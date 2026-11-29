@@ -36,7 +36,7 @@ const BAND_GROUP_RADIUS: f32 = 5.0;
 const BAND_GROUP_W: f32 = 172.0;
 /// Input and output meters side by side.
 const OUTPUT_W: f32 = METER_W * 2.0;
-const STRIP_KNOB: f32 = 34.0;
+const STRIP_KNOB: f32 = 26.0;
 const ROW_KNOB: f32 = 30.0;
 /// A single line of controls for the shortest cards.
 const LINE_H: f32 = 24.0;
@@ -711,6 +711,15 @@ mod tests {
         let short_of_room = PAD * 2.0 + bands + 17.0 + OUTPUT_W - 1.0;
         assert!(!arrange(Size::new(short_of_room, 360.0), false).strip);
         assert!(arrange(Size::new(short_of_room + 1.0, 360.0), false).strip);
+    }
+
+    #[test]
+    fn a_band_keeps_its_values_under_its_knobs() {
+        // The group's padding, the header, then the knob's column: two gaps,
+        // the name's line and the value's.
+        const AROUND_H: f32 = 8.0 + 17.0 + 2.0;
+        const TEXT_H: f32 = 2.0 * 2.0 + 13.0 + 14.3;
+        const { assert!(AROUND_H + STRIP_KNOB + TEXT_H <= STRIP_H) };
     }
 
     #[test]

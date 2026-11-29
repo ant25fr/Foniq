@@ -54,7 +54,7 @@ fn menu_has_item(
         let mut x = x0;
         while x < x1 {
             let msgs = events_at(app, Point::new(x, y), &click_events(x, y));
-            if msgs.iter().any(|m| pred(m)) {
+            if msgs.iter().any(&pred) {
                 return true;
             }
             x += 5.0;

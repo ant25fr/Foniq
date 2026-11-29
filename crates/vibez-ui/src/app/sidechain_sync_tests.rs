@@ -373,3 +373,24 @@ fn timing_reactivation_refreshes_choices_and_persists_restored_feedback_silence(
         [ExternalInputId(0)]
     );
 }
+
+#[test]
+fn meters_fall_with_time_however_many_readings_arrive() {
+    use std::time::{Duration, Instant};
+    let mut app = super::test_support::app();
+    let id = TrackId::new();
+    let start = Instant::now();
+    app.fall_meters(start);
+    app.observe_track_meter(id, 1.0, 0.5);
+    // A small buffer reports many quiet blocks in the same instant.
+    for _ in 0..200 {
+        app.observe_track_meter(id, 0.0, 0.0);
+    }
+    assert_eq!(app.track_meter_peaks[&id], (1.0, 0.5));
+    app.fall_meters(start + Duration::from_secs(1));
+    let (left, right) = app.track_meter_peaks[&id];
+    assert!((20.0 * left.log10() + 24.0).abs() < 0.01, "{left}");
+    assert!((right / left - 0.5).abs() < 1e-5);
+    app.fall_meters(start + Duration::from_secs(60));
+    assert_eq!(app.track_meter_peaks[&id], (0.0, 0.0));
+}

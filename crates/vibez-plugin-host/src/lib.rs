@@ -24,6 +24,9 @@ pub mod instance;
 mod output_note;
 pub mod paths;
 mod process_context;
+/// X11 only, like [`xembed`].
+#[cfg(not(any(windows, target_os = "macos")))]
+pub mod repaint;
 pub mod scan_helper;
 pub mod scanner;
 pub mod settings;

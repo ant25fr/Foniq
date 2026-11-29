@@ -171,13 +171,23 @@ impl PolyVoice for Voice {
 }
 
 impl Voice {
-    fn prepare(&mut self, sample_rate: f32) {
-        let capacity = (sample_rate / LOWEST_HZ) as usize + 4;
-        if self.ring.len() != capacity {
-            self.ring = vec![0.0; capacity];
-            self.write = 0;
-            self.loop_lp = 0.0;
+    /// A silent string, its delay line long enough for the lowest note. Made
+    /// with the instrument, off the audio thread.
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            ring: vec![0.0; (sample_rate / LOWEST_HZ) as usize + 4],
+            ..Self::default()
         }
+    }
+
+    /// Silences the string where it is, keeping its delay line.
+    fn clear(&mut self) {
+        let mut ring = std::mem::take(&mut self.ring);
+        ring.fill(0.0);
+        *self = Self {
+            ring,
+            ..Self::default()
+        };
     }
 
     /// Retunes the loop to the note's period bent by `semitones`.
@@ -197,7 +207,6 @@ impl Voice {
         stretch: f32,
         bend: f32,
     ) {
-        self.prepare(sample_rate);
         self.pitch = pitch;
         self.age = age;
         self.velocity = velocity as f32 / 127.0;
@@ -273,7 +282,7 @@ impl PluckedString {
         let params: [f32; param::COUNT] =
             std::array::from_fn(|index| PLUCKED_PARAMS[index].default);
         let mut synth = Self {
-            voices: std::array::from_fn(|_| Voice::default()),
+            voices: std::array::from_fn(|_| Voice::new(sample_rate)),
             sample_rate,
             volume: params[param::VOLUME_DB],
             gain: 10f32.powf(params[param::VOLUME_DB] / 20.0),
@@ -405,7 +414,7 @@ impl PluckedString {
 
     pub fn reset(&mut self) {
         for voice in &mut self.voices {
-            *voice = Voice::default();
+            voice.clear();
         }
         self.volume = self.params[param::VOLUME_DB];
         self.gain = 10f32.powf(self.volume / 20.0);

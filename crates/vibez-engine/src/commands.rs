@@ -48,12 +48,21 @@ pub enum EngineCommand {
     Stop,
     /// Seek the transport to an absolute sample position.
     Seek(u64),
+    /// Seek to `to` when playback reaches `at`, as a jump quantized to the
+    /// beat or the bar. Without playback of Arrange, or once `at` has passed,
+    /// it is a seek.
+    QueueJump {
+        at: u64,
+        to: u64,
+    },
     /// Change the project tempo.
     SetBpm(f64),
     /// Click on every beat while the transport plays.
     SetMetronome(bool),
     /// Level of the click, 0 to 2 where 1 is the normal level.
     SetMetronomeVolume(f32),
+    /// Starts the master's loudness measure again.
+    ResetLoudness,
     /// Arrange's time signatures.
     SetMeterMap(vibez_core::meter::MeterMap),
     /// Add, edit or remove (`None`) one of a channel's modulators.
@@ -77,6 +86,14 @@ pub enum EngineCommand {
     QueueClips {
         clips: Vec<Box<PreparedClipPlayback>>,
         quantization: MusicalBoundary,
+    },
+    /// [`Self::QueueClips`] for one exact Perform position `at`, as a follow
+    /// action's time ends there. A command arriving later than that lands on
+    /// the next `otherwise` boundary.
+    QueueClipsAt {
+        clips: Vec<Box<PreparedClipPlayback>>,
+        at: u64,
+        otherwise: MusicalBoundary,
     },
     /// Perform must silence Arrange even before the first Clip launch.
     BeginClipPerformance,
@@ -102,6 +119,9 @@ pub enum EngineCommand {
         prepared: Box<PreparedSectionPlaybackSource>,
         quantization: SectionLaunchQuantization,
     },
+    /// Cancel the queued Section without activating it, as when its Section
+    /// is deleted while waiting for the boundary.
+    CancelQueuedSection,
     /// Replace the currently active Section's resident source in place.
     /// The engine preserves its local playhead and returns ownership of the
     /// displaced source through `SectionSourceRefreshed`.

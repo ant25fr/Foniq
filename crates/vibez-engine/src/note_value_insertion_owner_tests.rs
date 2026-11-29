@@ -25,6 +25,7 @@ fn missing_track_or_clip_returns_complete_prepared_note_value_without_callback_h
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         };
         let source = PreparedPlaybackSource::new(
             Vec::new(),
@@ -81,6 +82,7 @@ fn missing_track_or_clip_returns_complete_prepared_note_value_without_callback_h
             velocity: 93,
             start_beat: 1.25,
             duration_beats: 0.75,
+            play: Default::default(),
         };
         let insertion = PreparedNoteInsertion::new(note);
         let identity = Arc::downgrade(&insertion.0.id.0);

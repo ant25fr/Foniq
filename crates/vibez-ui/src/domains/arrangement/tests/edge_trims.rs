@@ -362,6 +362,7 @@ fn note_clip(a: &mut ArrangementFixture, position_beats: f64) -> ArrangementSele
         notes: [0.5, 2.0, 5.0]
             .into_iter()
             .map(|start_beat| MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat,

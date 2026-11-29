@@ -15,13 +15,15 @@ vst3 = "0.3"
 rtrb = { workspace = true }
 libloading = "0.8"
 libc = "0.2"
+memmap2 = "0.9"
 dirs = "5"
 log = "0.4"
+audio_thread_priority = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSView", "NSResponder", "NSApplication", "NSGraphics", "NSEvent", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSView", "NSResponder", "NSApplication", "NSRunningApplication", "NSGraphics", "NSEvent", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry"] }
 
 [target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]

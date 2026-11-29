@@ -26,8 +26,10 @@ pub(super) fn initialize_audio_output(
     preferred_output_name: Option<String>,
     sample_rate: Option<u32>,
     buffer_size: u32,
+    output_periods: u32,
 ) -> InitialAudioOutput {
     let mut stream = AudioOutputStream::idle(engine);
+    stream.set_output_periods(output_periods);
     let requests = initial_output_requests(
         preferred_backend,
         preferred_output_name.clone(),
@@ -311,6 +313,33 @@ impl App {
         )
     }
 
+    pub(super) fn handle_set_output_periods(&mut self, periods: u32) -> Task<Message> {
+        let previous = self.state.audio_settings.output_periods;
+        if periods == previous || !(1..=vibez_audio_io::MAX_OUTPUT_PERIODS).contains(&periods) {
+            return Task::none();
+        }
+        self.choose_output_periods(periods);
+        let output = self.state.audio_settings.preferred_output_name.clone();
+        let applied = self.apply_audio_output_configuration_with_preference(
+            output.clone(),
+            output,
+            self.state.audio_settings.sample_rate,
+            self.state.audio_settings.buffer_size,
+        );
+        applied.unwrap_or_else(|| {
+            // The output kept playing as it was.
+            self.choose_output_periods(previous);
+            Task::none()
+        })
+    }
+
+    fn choose_output_periods(&mut self, periods: u32) {
+        self.state.audio_settings.output_periods = periods;
+        if let Some(stream) = self._stream.as_mut() {
+            stream.set_output_periods(periods);
+        }
+    }
+
     pub(super) fn handle_set_audio_sample_rate(
         &mut self,
         sample_rate: AudioSampleRate,
@@ -585,6 +614,19 @@ mod tests {
     use super::{initial_output_requests, live_output_requests, rejected_output_status};
     use vibez_audio_io::audio_host::AudioBackend;
     use vibez_audio_io::audio_stream::OutputStreamConfig;
+
+    #[test]
+    fn output_periods_are_kept_only_once_an_output_takes_them() {
+        use crate::message::Message;
+
+        let mut app = super::super::test_support::app();
+        assert_eq!(app.state.audio_settings.output_periods, 2);
+        // Without a stream to rebuild, and out of range, nothing changes.
+        for periods in [3, 0, 9] {
+            let _ = app.update(Message::SetOutputPeriods(periods));
+            assert_eq!(app.state.audio_settings.output_periods, 2);
+        }
+    }
 
     #[test]
     fn startup_fallbacks_progress_from_saved_device_to_device_defaults() {

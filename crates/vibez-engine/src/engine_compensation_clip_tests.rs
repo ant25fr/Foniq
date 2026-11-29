@@ -337,12 +337,10 @@ fn independent_clip_wraps_retain_effect_fader_send_and_device_audio_context() {
         };
         let send = if changed {
             0.25
+        } else if phase < 8 {
+            0.5
         } else {
-            if phase < 8 {
-                0.5
-            } else {
-                1.0
-            }
+            1.0
         };
         // The probe hears the Perform clock, which no Clip wrap or relaunch resets.
         let device_clock = physical - 521;

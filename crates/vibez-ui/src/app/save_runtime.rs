@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use crate::message::ProjectSaveToken;
 
 pub(super) const AUTO_SAVE_DEBOUNCE: Duration = Duration::from_secs(2);
+/// Wait before trying again after a save that failed.
+pub(super) const AUTO_SAVE_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 pub(super) struct SaveRuntime {
@@ -30,6 +32,19 @@ impl SaveRuntime {
 
     pub(super) fn set_auto_save_enabled(&mut self, enabled: bool, eligible: bool, now: Instant) {
         self.auto_save_deadline = (enabled && eligible).then_some(now + AUTO_SAVE_DEBOUNCE);
+    }
+
+    /// The edits are still unsaved: plan another try, unless a newer edit
+    /// already planned one.
+    pub(super) fn save_failed(
+        &mut self,
+        auto_save_enabled: bool,
+        has_project_path: bool,
+        now: Instant,
+    ) {
+        if auto_save_enabled && has_project_path && self.auto_save_deadline.is_none() {
+            self.auto_save_deadline = Some(now + AUTO_SAVE_RETRY);
+        }
     }
 
     pub(super) fn auto_save_due(&self, now: Instant) -> bool {
@@ -142,6 +157,25 @@ mod tests {
 
         runtime.set_auto_save_enabled(true, true, started + Duration::from_millis(20));
         assert!(runtime.auto_save_due(started + AUTO_SAVE_DEBOUNCE * 2));
+    }
+
+    #[test]
+    fn a_failed_save_is_tried_again_later() {
+        let started = Instant::now();
+        let mut runtime = SaveRuntime::default();
+        runtime.project_changed(true, true, started);
+        let token = runtime.begin_save(true).unwrap();
+        assert!(runtime.finish_save(token));
+
+        runtime.save_failed(true, true, started);
+        assert!(!runtime.auto_save_due(started + AUTO_SAVE_DEBOUNCE));
+        assert!(runtime.auto_save_due(started + AUTO_SAVE_RETRY));
+
+        // Nothing is planned without autosave or a file to write.
+        runtime.cancel_pending_auto_save();
+        runtime.save_failed(false, true, started);
+        runtime.save_failed(true, false, started);
+        assert!(!runtime.auto_save_due(started + AUTO_SAVE_RETRY));
     }
 
     #[test]

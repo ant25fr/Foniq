@@ -78,6 +78,7 @@ fn trim_track_mutes_materializes_midi_notes_across_unmuted_fragments() {
         position_beats: 0.0,
         duration_beats: 8.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 1.0,
@@ -217,6 +218,7 @@ fn split_looped_midi_materializes_both_looped_halves() {
         position_beats: 0.0,
         duration_beats: 8.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 2.0,
@@ -297,6 +299,7 @@ fn join_looped_midi_expands_repetitions_and_remains_looped() {
             position_beats,
             duration_beats: 8.0,
             notes: vec![MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 0.0,

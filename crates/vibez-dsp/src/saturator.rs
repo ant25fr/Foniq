@@ -24,6 +24,7 @@ use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
 use crate::oversampled::{quality, rates, Delay, Fade, Path, LATENCY, X2_PAD};
 pub use crate::oversampled::{LATENCY_SAMPLES, RAMP_FRAMES};
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const DRIVE_DB: usize = 0;
@@ -374,6 +375,9 @@ fn finite(sample: f32) -> f32 {
     }
 }
 
+/// Silence after which the filters and the delays hold nothing.
+const REST_SECONDS: f32 = 1.0;
+
 pub struct SaturatorEffect {
     sample_rate: f32,
     params: [f32; param::COUNT],
@@ -400,6 +404,7 @@ pub struct SaturatorEffect {
     dry: Delay<LATENCY>,
     x1: Delay<LATENCY>,
     x2: Delay<X2_PAD>,
+    quiet: Quiet,
 }
 
 impl SaturatorEffect {
@@ -431,6 +436,7 @@ impl SaturatorEffect {
             dry: Delay::EMPTY,
             x1: Delay::EMPTY,
             x2: Delay::EMPTY,
+            quiet: Quiet::default(),
         };
         for index in 0..param::COUNT {
             saturator.apply(index, true);
@@ -548,6 +554,7 @@ impl SaturatorEffect {
             }
         }
         self.params[index] = value;
+        self.quiet.wake();
         self.apply(index, automated || !self.started);
         true
     }
@@ -588,6 +595,13 @@ impl AudioEffect for SaturatorEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
+            return;
+        }
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
             return;
         }
         let ch = channels.min(2);
@@ -655,9 +669,11 @@ impl AudioEffect for SaturatorEffect {
                 frame[c] = finite(dry[c] * (1.0 - mix) + wet * gain * mix);
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.paths.iter_mut().for_each(Path::reset);
         self.pre.reset();
         self.post.reset();

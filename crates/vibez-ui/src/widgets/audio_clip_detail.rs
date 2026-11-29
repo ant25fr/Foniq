@@ -29,7 +29,8 @@ use crate::widgets::local_drag::LocalDrag;
 ///
 /// It shows the clip's content, the whole source its loop may reach, not
 /// the clip as it plays in the Arrangement, so a loop can be placed
-/// anywhere in it.
+/// anywhere in it. A reversed clip shows the stretch it plays turned round,
+/// so the playhead runs left to right over what is heard.
 pub struct AudioClipDetailWidget {
     pub location: vibez_project::TimelineLocation,
     pub track_id: TrackId,
@@ -242,6 +243,36 @@ impl AudioClipDetailWidget {
         Some(self.timeline().source_at(clip_frame))
     }
 
+    /// The content frames a reversed clip turns round: its loop, or the
+    /// span it plays when it does not loop. None while it plays forward.
+    fn turned_span(&self) -> Option<(u64, u64)> {
+        if self.playback_direction == ClipPlaybackDirection::Forward {
+            return None;
+        }
+        Some(if self.timeline().is_looping() {
+            (self.loop_start, self.loop_end)
+        } else {
+            (self.start_marker, self.played_end())
+        })
+    }
+
+    /// Where a content frame is shown, and equally the content frame shown
+    /// at a place: the turned span is its own inverse.
+    fn mirrored(&self, frame: f64) -> f64 {
+        match self.turned_span() {
+            Some((start, end)) if (start as f64..=end as f64).contains(&frame) => {
+                (start + end) as f64 - frame
+            }
+            _ => frame,
+        }
+    }
+
+    /// The x of a frame counted from the clip's window, as Warp Markers are.
+    fn window_to_x(&self, window_frame: u64, bounds: &Rectangle) -> f32 {
+        let content = self.source_offset.saturating_add(window_frame);
+        self.timeline_to_x(self.mirrored(content as f64).round() as u64, bounds)
+    }
+
     fn source_end(&self) -> u64 {
         self.warp_markers.source_end(
             self.source_offset
@@ -259,7 +290,7 @@ impl AudioClipDetailWidget {
             .warp_markers
             .timeline_at_source(source_frame as f64, self.source_offset, self.source_end())
             .round() as u64;
-        self.timeline_to_x(self.source_offset.saturating_add(local), bounds)
+        self.window_to_x(local, bounds)
     }
 
     fn mapped_source_frame(&self, timeline_frame: u64) -> f64 {
@@ -289,7 +320,8 @@ impl AudioClipDetailWidget {
     /// The frame under `x` counted from the clip's window, where Warp
     /// Markers count from.
     fn x_to_window_frame(&self, x: f32, bounds: &Rectangle, free: bool) -> u64 {
-        self.x_to_frame(x, bounds, free)
+        let shown = self.x_to_frame(x, bounds, free);
+        (self.mirrored(shown as f64).round() as u64)
             .saturating_sub(self.source_offset)
             .min(self.loop_range_frames())
     }
@@ -363,23 +395,14 @@ impl AudioClipDetailWidget {
                 .interior()
                 .iter()
                 .min_by(|left, right| {
-                    let left_x = self.timeline_to_x(
-                        self.source_offset.saturating_add(left.timeline_frame()),
-                        bounds,
-                    );
-                    let right_x = self.timeline_to_x(
-                        self.source_offset.saturating_add(right.timeline_frame()),
-                        bounds,
-                    );
+                    let left_x = self.window_to_x(left.timeline_frame(), bounds);
+                    let right_x = self.window_to_x(right.timeline_frame(), bounds);
                     (position.x - left_x)
                         .abs()
                         .total_cmp(&(position.x - right_x).abs())
                 })
                 .filter(|marker| {
-                    let x = self.timeline_to_x(
-                        self.source_offset.saturating_add(marker.timeline_frame()),
-                        bounds,
-                    );
+                    let x = self.window_to_x(marker.timeline_frame(), bounds);
                     (position.x - x).abs() <= WARP_HIT_RADIUS
                 })
                 .map(|marker| marker.source_frame())
@@ -474,8 +497,16 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
             if frame_end <= frame_start {
                 continue;
             }
-            let src_start = self.mapped_source_frame(frame_start.floor() as u64).floor() as usize;
-            let src_end = self.mapped_source_frame(frame_end.ceil() as u64).ceil() as usize;
+            let (a, b) = (self.mirrored(frame_start), self.mirrored(frame_end));
+            // A pixel straddling an edge of the turned span has one end on
+            // each side of the turn; it shows its first frame's side.
+            let (low, high) = if (b - a).abs() > (frame_end - frame_start) + 1.0 {
+                (a, a + 1.0)
+            } else {
+                (a.min(b), a.max(b))
+            };
+            let src_start = self.mapped_source_frame(low.floor() as u64).floor() as usize;
+            let src_end = self.mapped_source_frame(high.ceil() as u64).ceil() as usize;
             let (min_val, max_val) = peak_for_range(src_start, src_end.max(src_start + 1));
             let y_top = center_y - (max_val * half_h);
             let y_bottom = center_y - (min_val * half_h);
@@ -530,7 +561,7 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
             h,
             theme::text_dim(),
             theme::bg_surface(),
-            self.playback_direction == ClipPlaybackDirection::Forward,
+            true,
         );
 
         let ruler_border = canvas::Path::line(
@@ -586,13 +617,7 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
         // Warp Markers own the audible timing map. Their ruler handles are
         // intentionally distinct from the quieter Transient suggestions.
         for marker in self.warp_markers.interior() {
-            let x = self
-                .timeline_to_x(
-                    self.source_offset.saturating_add(marker.timeline_frame()),
-                    &bounds,
-                )
-                .floor()
-                + 0.5;
+            let x = self.window_to_x(marker.timeline_frame(), &bounds).floor() + 0.5;
             let selected = self.selected_warp_marker == Some(marker.source_frame());
             let color = if selected {
                 theme::meter_yellow()
@@ -646,7 +671,7 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
 
         if let Some(px) = self
             .playhead_timeline_frame()
-            .map(|frame| self.timeline_to_x(frame, &bounds))
+            .map(|frame| self.timeline_to_x(self.mirrored(frame as f64).round() as u64, &bounds))
             .filter(|px| (0.0..=w).contains(px))
         {
             let playhead_line =
@@ -721,9 +746,9 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                 let zoom_bound = self.wheel_zoom.matches(dy > 0.0, cfg!(target_os = "macos"));
                 let viewport = match wheel_intent(delta, state.shift_held || zoom_bound) {
                     WheelIntent::Zoom(factor) => view.zoomed(factor, anchor_x, width),
-                    WheelIntent::ScrollTime(pixels) | WheelIntent::Plain(pixels) => {
-                        view.scrolled(pixels, width)
-                    }
+                    WheelIntent::ScrollTime(pixels) => view.scrolled(pixels, width),
+                    // Down goes later, as along the timeline.
+                    WheelIntent::Plain(pixels) => view.scrolled(-pixels, width),
                 };
                 (
                     canvas::event::Status::Captured,
@@ -985,15 +1010,32 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                                 current_timeline_frame: timeline_frame,
                                 undo_gesture,
                             });
-                            Some(
-                                Message::Arrangement(ArrangementMsg::MoveWarpMarker {
+                            // The domain can refuse the Add this drag started
+                            // with (collision, window edge): retry it instead
+                            // of moving a marker that was never created, so
+                            // the drag lives once the pointer reaches a free
+                            // spot.
+                            let edit = if self
+                                .warp_markers
+                                .interior()
+                                .iter()
+                                .any(|marker| marker.source_frame() == source_frame)
+                            {
+                                ArrangementMsg::MoveWarpMarker {
                                     track_id: self.track_id,
                                     clip_id: self.clip_id,
                                     source_frame,
                                     timeline_frame,
-                                })
-                                .in_undo_gesture(undo_gesture),
-                            )
+                                }
+                            } else {
+                                ArrangementMsg::AddWarpMarker {
+                                    track_id: self.track_id,
+                                    clip_id: self.clip_id,
+                                    source_frame,
+                                    timeline_frame,
+                                }
+                            };
+                            Some(Message::Arrangement(edit).in_undo_gesture(undo_gesture))
                         }
                     }
                 };

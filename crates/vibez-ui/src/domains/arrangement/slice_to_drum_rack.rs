@@ -87,6 +87,7 @@ impl TimelineEditorState {
                 })
             });
             notes.push(MidiNote {
+                play: Default::default(),
                 pitch: drum_rack_pad_pitch(index).expect("slice count is capped to the rack"),
                 velocity: SLICE_VELOCITY,
                 start_beat: local_start as f64 / ctx.samples_per_beat,

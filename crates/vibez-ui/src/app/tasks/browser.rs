@@ -206,8 +206,12 @@ pub(in crate::app) async fn prepare_browser_import_audio_async(
             "vibez-warp-import-{}-{nonce}.wav",
             std::process::id()
         ));
-        vibez_audio_io::file_io::write_wav_file(&temporary, &rendered)
-            .map_err(|error| error.to_string())?;
+        vibez_audio_io::file_io::write_wav_file_as(
+            &temporary,
+            &rendered,
+            vibez_core::wav_depth::WavBitDepth::Float32,
+        )
+        .map_err(|error| error.to_string())?;
         let content = std::fs::read(&temporary).map_err(|error| error.to_string())?;
         let _ = std::fs::remove_file(&temporary);
         match source {

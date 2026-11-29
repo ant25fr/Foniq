@@ -631,12 +631,14 @@ mod tests {
             duration_beats: 8.0,
             notes: vec![
                 vibez_core::midi::MidiNote {
+                    play: Default::default(),
                     pitch: 60,
                     velocity: 100,
                     start_beat: 1.0,
                     duration_beats: 3.0,
                 },
                 vibez_core::midi::MidiNote {
+                    play: Default::default(),
                     pitch: 64,
                     velocity: 100,
                     start_beat: 5.0,
@@ -723,6 +725,7 @@ mod tests {
             .push(UiNoteClip {
                 name: "Loop".into(),
                 notes: vec![MidiNote {
+                    play: Default::default(),
                     pitch: 36,
                     velocity: 100,
                     start_beat: 1.0,
@@ -762,6 +765,7 @@ mod tests {
             name: "Pattern".into(),
             notes: (0..8)
                 .map(|step| MidiNote {
+                    play: Default::default(),
                     pitch: 36,
                     velocity: 100,
                     start_beat: f64::from(step) * 0.5,
@@ -1014,6 +1018,7 @@ mod tests {
             duration_beats: 1.0,
             notes: (0..note_count)
                 .map(|_| MidiNote {
+                    play: Default::default(),
                     pitch,
                     velocity: 100,
                     start_beat: 0.0,

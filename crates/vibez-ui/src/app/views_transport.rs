@@ -185,6 +185,8 @@ impl App {
             style::display_divider(),
             self.view_signature_field(),
             style::display_divider(),
+            self.view_key_field(),
+            style::display_divider(),
             self.view_swing_field(),
         ]
         .height(Length::Fill)

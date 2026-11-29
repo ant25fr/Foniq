@@ -357,6 +357,7 @@ fn a_legato_transition_plays_and_captures_from_its_start_position() {
     let notes = &mut Arc::make_mut(&mut clip.timeline).ensure(breaks).note_clips[0].notes;
     for (pitch, start_beat) in [(42, 0.5), (43, 3.0)] {
         notes.push(vibez_core::midi::MidiNote {
+            play: Default::default(),
             pitch,
             velocity: 100,
             start_beat,

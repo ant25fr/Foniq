@@ -449,6 +449,33 @@ impl BrowserState {
             )
     }
 
+    /// The files the catalog lists under `root`.
+    fn sources_under(&self, root: &std::path::Path) -> Vec<MediaSourceRef> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.root_path == root)
+            .map(|entry| entry.source.clone())
+            .collect()
+    }
+
+    /// Drops from the selection the files of `listed` the catalog no longer
+    /// holds. Files from elsewhere, as Recent and Pinned show them, stay.
+    fn forget_vanished(&mut self, listed: &[MediaSourceRef]) {
+        let gone: Vec<&MediaSourceRef> = listed
+            .iter()
+            .filter(|source| self.entry_for_source(source).is_none())
+            .collect();
+        if self
+            .selected_source
+            .as_ref()
+            .is_some_and(|selected| gone.contains(&selected))
+        {
+            self.clear_selection();
+        } else {
+            self.selected_extra.retain(|extra| !gone.contains(&extra));
+        }
+    }
+
     pub fn update(&mut self, msg: BrowserMsg) -> BrowserAction {
         let mut action = BrowserAction::default();
         if msg.hovers_a_device_target() {
@@ -794,6 +821,8 @@ impl BrowserState {
                 );
                 match result {
                     Ok(scan) => {
+                        let listed = self.sources_under(&root);
+                        let browsing_this_root = self.current_local_root() == Some(&root);
                         self.entries.retain(|entry| entry.root_path != root);
                         self.entries.extend(scan.entries);
                         self.entries.sort_by(|a, b| {
@@ -819,23 +848,17 @@ impl BrowserState {
                         if !from_watcher {
                             self.reset_results_window();
                         }
-                        let current_exists = self.current_folder.as_ref().is_none_or(|current| {
-                            self.roots.iter().any(|root| root == current)
-                                || self.folders.iter().any(|folder| &folder.path == current)
-                        });
-                        if !current_exists {
-                            self.select_local_folder(Some(root.clone()));
+                        let current_gone = browsing_this_root
+                            && self.current_folder.as_ref().is_some_and(|current| {
+                                !self.roots.contains(current)
+                                    && !self.folders.iter().any(|f| &f.path == current)
+                            });
+                        if current_gone {
+                            // The category on show stays.
+                            self.current_folder = Some(root.clone());
+                            self.expanded_local_folders.insert(root.clone());
                         }
-                        if self
-                            .selected_source
-                            .as_ref()
-                            .and_then(|selected| {
-                                self.entries.iter().find(|entry| &entry.source == selected)
-                            })
-                            .is_none()
-                        {
-                            self.clear_selection();
-                        }
+                        self.forget_vanished(&listed);
                         self.refresh_scan_diagnostics();
                         let root_count = self
                             .entries
@@ -875,6 +898,7 @@ impl BrowserState {
                 {
                     self.select_local_folder(None);
                 }
+                let listed = self.sources_under(&path);
                 self.entries.retain(|entry| entry.root_path != path);
                 self.folders.retain(|folder| folder.root_path != path);
                 self.bump_catalog_revision();
@@ -886,16 +910,7 @@ impl BrowserState {
                 self.scan_warnings.clear();
                 self.scan_error = None;
                 self.refresh_scan_diagnostics();
-                if self
-                    .selected_source
-                    .as_ref()
-                    .and_then(|selected| {
-                        self.entries.iter().find(|entry| &entry.source == selected)
-                    })
-                    .is_none()
-                {
-                    self.clear_selection();
-                }
+                self.forget_vanished(&listed);
                 action.persist_settings = true;
                 action.status = Some("Removed sample root".to_string());
             }

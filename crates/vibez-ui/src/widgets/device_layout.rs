@@ -3,6 +3,9 @@
 
 /// Knobs with their names and values.
 pub const KNOB_ROW_H: f32 = 74.0;
+/// The knob of a column in a knob row: small enough for its name and value
+/// to show under it once the row has its padding.
+pub const ROW_KNOB: f32 = 34.0;
 /// Names, values and small knobs on a single line.
 pub const LINE_H: f32 = 24.0;
 
@@ -75,6 +78,14 @@ mod tests {
     use super::*;
 
     const PLOT_MIN: f32 = 72.0;
+
+    #[test]
+    fn a_knob_its_name_and_its_value_fit_a_padded_row() {
+        // Two gaps of the column, the name's line and the value's.
+        const TEXT_H: f32 = 2.0 * 2.0 + 13.0 + 14.3;
+        const ROW_PADDING: f32 = 2.0 * 4.0;
+        const { assert!(ROW_KNOB + TEXT_H <= KNOB_ROW_H - ROW_PADDING) };
+    }
 
     #[test]
     fn opening_advanced_gives_up_the_plots_before_the_knobs() {

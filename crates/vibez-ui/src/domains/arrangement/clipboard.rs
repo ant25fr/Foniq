@@ -2,6 +2,7 @@
 
 use vibez_engine::commands::EngineCommand;
 
+use super::clip_copies::shown_lanes;
 use super::{ArrangementAction, ArrangementCtx, ArrangementMsg, EngineHandle};
 use crate::state::{
     ArrangementSelection, ClipClipboard, ClipboardClip, ProjectTracksState, TimelineEditorState,
@@ -123,11 +124,8 @@ impl TimelineEditorState {
                 ..Default::default()
             };
         };
-        let Some(anchor_index) = project_tracks
-            .tracks
-            .iter()
-            .position(|track| track.id == anchor_track)
-        else {
+        let lanes = shown_lanes(project_tracks, |id| id == anchor_track);
+        let Some(anchor_index) = lanes.iter().position(|id| *id == anchor_track) else {
             return ArrangementAction {
                 status: Some("Select a destination Project Track".to_string()),
                 ..Default::default()
@@ -139,7 +137,7 @@ impl TimelineEditorState {
             let Some(index) = anchor_index.checked_add(entry.track_offset()) else {
                 return incompatible_paste("the Track layout runs past the project");
             };
-            let Some(track) = project_tracks.tracks.get(index) else {
+            let Some(track) = lanes.get(index).and_then(|id| project_tracks.find(*id)) else {
                 return incompatible_paste("the Track layout runs past the project");
             };
             let compatible = match entry {

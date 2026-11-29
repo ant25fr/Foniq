@@ -247,6 +247,7 @@ fn loaded_instrument_formats_trigger_other_formats_on_the_exact_note_frames() {
                             velocity: 100,
                             start_beat: 3.0 / 24000.0,
                             duration_beats: 4.0 / 24000.0,
+                            play: Default::default(),
                         },
                     ),
                 })
@@ -381,6 +382,7 @@ fn all_instrument_source_formats_feed_builtins_and_hosted_receivers() {
                             velocity: 127,
                             start_beat: 0.0,
                             duration_beats: 1.0,
+                            play: Default::default(),
                         },
                     ),
                 })
@@ -656,6 +658,7 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
                     velocity: 100,
                     start_beat: 3.0 / 24000.0,
                     duration_beats: 4.0 / 24000.0,
+                    play: Default::default(),
                 }],
                 start_marker_beats: None,
                 loop_enabled: false,

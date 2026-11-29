@@ -7,9 +7,6 @@ use vibez_core::constants::{DEFAULT_TRACK_GAIN, DEFAULT_TRACK_PAN};
 #[cfg(test)]
 thread_local! { static SEND_SCAN_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
-/// Note events one block schedules before its scratch would grow.
-const SCHEDULED_NOTES_PER_BLOCK: usize = 128;
-
 impl EngineTrack {
     pub fn new(id: TrackId) -> Self {
         Self::with_playback_source(id, ArrangementPlaybackSource::prepare_empty())
@@ -32,6 +29,9 @@ impl EngineTrack {
             automation_mute: None,
             automation_overrides: AutomationOverrides::default(),
             mute_ramp: GainRamp::default(),
+            gain_glide: Default::default(),
+            pan_glide: Default::default(),
+            send_glides: Vec::with_capacity(super::CHANNEL_CAPACITY),
             launch_declick: GainRamp::default(),
             pickup_launch_notes: false,
             solo: false,
@@ -46,8 +46,8 @@ impl EngineTrack {
             sends: Vec::with_capacity(super::CHANNEL_CAPACITY),
             pre_fader_sends: Vec::with_capacity(super::CHANNEL_CAPACITY),
             instrument: None,
-            timed_note_ons: Vec::with_capacity(SCHEDULED_NOTES_PER_BLOCK),
-            timed_note_offs: Vec::with_capacity(SCHEDULED_NOTES_PER_BLOCK),
+            timed_note_ons: Vec::with_capacity(super::groove::SCHEDULED_NOTES_PER_BLOCK),
+            timed_note_offs: Vec::with_capacity(super::groove::SCHEDULED_NOTES_PER_BLOCK),
             note_repeats: TrackNoteRepeats::default(),
             active_notes: 0,
             note_owners: [None; 128],
@@ -64,6 +64,13 @@ impl EngineTrack {
     }
 
     pub(crate) fn set_send(&mut self, bus_id: TrackId, amount: f32) {
+        // A send first raised while the channel plays rises from where it
+        // was, which is nothing.
+        if self.gain_glide.started() && self.send_glides.iter().all(|(id, _)| *id != bus_id) {
+            let mut glides = super::SendGlides::default();
+            glides.gain.snap(self.static_send_amount(bus_id));
+            self.keep_send_glides(bus_id, glides);
+        }
         let can_insert =
             self.sends.len() < super::CHANNEL_CAPACITY && self.sends.len() < self.sends.capacity();
         match self.sends.iter_mut().find(|(id, _)| *id == bus_id) {
@@ -157,7 +164,7 @@ impl EngineTrack {
                         slot.effect.set_automated_param(param_index, native);
                     }
                 }
-                AutomationTarget::InstrumentParam { param_index } => {
+                AutomationTarget::InstrumentParam { param_index } if !overridden => {
                     if let Some(instrument) = self.instrument.as_mut() {
                         let native = match instrument.param_descriptors().get(param_index) {
                             Some(d) => d.min + value * (d.max - d.min),
@@ -174,6 +181,7 @@ impl EngineTrack {
                 | AutomationTarget::TrackPan
                 | AutomationTarget::TrackSwingOffset
                 | AutomationTarget::EffectParam { .. }
+                | AutomationTarget::InstrumentParam { .. }
                 | AutomationTarget::Send { .. }
                 // The transport reads the tempo lane itself.
                 | AutomationTarget::Tempo => {}
@@ -204,6 +212,40 @@ impl EngineTrack {
             .iter()
             .find(|(id, _)| *id == bus)
             .map_or(0.0, |(_, value)| *value)
+    }
+
+    /// Forgets where fader, pan and sends stood, so that the next block takes
+    /// their settings at once: a new plan has its own blend on the output.
+    pub(crate) fn settle_glides(&mut self) {
+        self.gain_glide = Default::default();
+        self.pan_glide = Default::default();
+        self.send_glides.clear();
+    }
+
+    /// Where the glides of the send into `bus` stand, to be played from and
+    /// given back with [`Self::keep_send_glides`]. One never heard starts on
+    /// its settings.
+    pub(crate) fn send_glides(&self, bus: TrackId) -> super::SendGlides {
+        self.send_glides
+            .iter()
+            .find(|(id, _)| *id == bus)
+            .map_or_else(Default::default, |(_, glides)| *glides)
+    }
+
+    pub(crate) fn keep_send_glides(&mut self, bus: TrackId, glides: super::SendGlides) {
+        if let Some(kept) = self.send_glides.iter_mut().find(|(id, _)| *id == bus) {
+            kept.1 = glides;
+            return;
+        }
+        if self.send_glides.len() == self.send_glides.capacity() {
+            // Entries of buses that are gone make room; never grow here.
+            let sends = &self.sends;
+            self.send_glides
+                .retain(|(id, _)| sends.iter().any(|(kept, _)| kept == id));
+        }
+        if self.send_glides.len() < self.send_glides.capacity() {
+            self.send_glides.push((bus, glides));
+        }
     }
 
     pub(crate) fn apply_delayed_automation(
@@ -312,6 +354,13 @@ impl EngineTrack {
         self.mute = muted;
         let effective_muted = self.effective_muted();
         self.mute_ramp.set_muted(effective_muted, immediate);
+    }
+
+    pub(crate) fn is_automation_overridden(
+        &self,
+        target: vibez_core::automation::AutomationTarget,
+    ) -> bool {
+        self.automation_overrides.contains(target)
     }
 
     pub(crate) fn set_automation_override(
@@ -659,6 +708,50 @@ impl EngineTrack {
         }
     }
 
+    /// A frozen track `latency` frames late: its clip is read where playback
+    /// was then, and is silent where nothing was playing. `positions` and
+    /// `frames` are the current block's.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_frozen_delayed(
+        &mut self,
+        clip: ClipId,
+        clock: &crate::compensation_controls::ChannelClock,
+        latency: u32,
+        positions: usize,
+        frames: usize,
+        channels: usize,
+    ) {
+        self.ensure_buffer(frames * channels);
+        let mut offset = 0;
+        while offset < frames {
+            let run = clock.delayed_run(latency, offset, frames, (positions, frames));
+            let length = run.end - offset;
+            let at = offset * channels;
+            match run.played {
+                Some((start, played)) => {
+                    // Later runs overwrite what a faster one rendered past
+                    // its own frames.
+                    let room = played.max(length) * channels;
+                    self.ensure_buffer(at + room);
+                    let part = &mut self.mix_buffer[at..at + room];
+                    self.playback_source.render_audio_of(
+                        Some(clip),
+                        &mut part[..played * channels],
+                        start,
+                        played,
+                        channels,
+                        None,
+                    );
+                    if played != length {
+                        repitch(part, played, length, channels);
+                    }
+                }
+                None => self.mix_buffer[at..at + length * channels].fill(0.0),
+            }
+            offset = run.end;
+        }
+    }
+
     pub fn process_effects(
         &mut self,
         frames: usize,
@@ -695,5 +788,38 @@ fn repitch(buffer: &mut [f32], from: usize, to: usize, channels: usize) {
         (0..to).for_each(&mut write);
     } else {
         (0..to).rev().for_each(&mut write);
+    }
+}
+
+#[cfg(test)]
+mod instrument_override_tests {
+    use super::*;
+    use vibez_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
+
+    #[test]
+    fn an_instrument_parameter_taken_back_ignores_its_lane() {
+        let mut track = EngineTrack::new(TrackId::new());
+        track.instrument = Some(vibez_instruments::create_instrument(
+            vibez_core::midi::InstrumentKind::SubtractiveSynth,
+            48_000.0,
+        ));
+        let target = AutomationTarget::InstrumentParam { param_index: 3 };
+        let mut lane = AutomationLane::new(target);
+        lane.insert_point(AutomationPoint {
+            beat: 0.0,
+            value: 0.0,
+            curve: 0.0,
+        });
+        track.playback_source.automation.push(lane);
+        let sustain = |track: &EngineTrack| track.instrument.as_ref().unwrap().get_param(3);
+        let manual = sustain(&track);
+
+        track.set_automation_override(target, true);
+        track.apply_automation(0.0);
+        assert_eq!(sustain(&track), manual);
+
+        track.set_automation_override(target, false);
+        track.apply_automation(0.0);
+        assert_eq!(sustain(&track), 0.0);
     }
 }

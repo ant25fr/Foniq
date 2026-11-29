@@ -270,9 +270,10 @@ impl ClapGuiHandle {
         Some((width, height))
     }
 
-    /// CLAP `clap_plugin_gui::set_size`.
+    /// CLAP `clap_plugin_gui::set_size`. A fixed-size editor must not be
+    /// asked: some plugins abort their process on it.
     pub fn set_size(&mut self, width: u32, height: u32) -> bool {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.can_resize() {
             return false;
         }
         let gui = unsafe { &*self.gui_ext };

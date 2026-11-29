@@ -36,25 +36,46 @@ impl StreamHealth {
     }
 }
 
-/// Smoothed fraction of each device buffer deadline spent in the audio
-/// callback, stored as basis points so both threads remain lock-free.
-#[derive(Clone, Default)]
-pub(super) struct StreamCpuLoad(Arc<AtomicU32>);
+/// What is measured of the output, lock-free for both threads: the smoothed
+/// fraction of each buffer deadline the callback spends, as basis points, and
+/// how often the output ran dry.
+#[derive(Clone)]
+pub(super) struct StreamCpuLoad {
+    load: Arc<AtomicU32>,
+    /// The underruns ALSA had reported before this output existed.
+    underruns_before: u64,
+}
+
+impl Default for StreamCpuLoad {
+    fn default() -> Self {
+        Self {
+            load: Arc::default(),
+            underruns_before: cpal::ALSA_OUTPUT_UNDERRUNS.load(Ordering::Relaxed),
+        }
+    }
+}
 
 impl StreamCpuLoad {
+    /// Every underrun ALSA reported since this output was made, whatever the
+    /// buffer size. Zero on other hosts, which do not report them.
+    pub(super) fn dropouts(&self) -> u32 {
+        let now = cpal::ALSA_OUTPUT_UNDERRUNS.load(Ordering::Relaxed);
+        u32::try_from(now.saturating_sub(self.underruns_before)).unwrap_or(u32::MAX)
+    }
+
     pub(super) fn record(&self, elapsed: Duration, frames: usize, sample_rate: u32) {
         let instantaneous = callback_load_basis_points(elapsed, frames, sample_rate);
-        let previous = self.0.load(Ordering::Relaxed);
+        let previous = self.load.load(Ordering::Relaxed);
         let smoothed = if previous == 0 {
             instantaneous
         } else {
             (previous.saturating_mul(4) + instantaneous) / 5
         };
-        self.0.store(smoothed, Ordering::Relaxed);
+        self.load.store(smoothed, Ordering::Relaxed);
     }
 
     pub(super) fn percent(&self) -> f32 {
-        self.0.load(Ordering::Relaxed) as f32 / 100.0
+        self.load.load(Ordering::Relaxed) as f32 / 100.0
     }
 }
 
@@ -142,6 +163,11 @@ impl OutputCallback {
         }
 
         let started = Instant::now();
+        // Devices that wait on another process share this block's time.
+        let frames = data.len() / self.channels.max(1);
+        let _deadline = vibez_core::audio_deadline::until(
+            started + Duration::from_secs_f64(frames as f64 / f64::from(self.sample_rate.max(1))),
+        );
         let mut processed = false;
         if let Ok(mut guard) = self.engine_slot.try_lock() {
             if let Some(engine) = guard.as_mut() {

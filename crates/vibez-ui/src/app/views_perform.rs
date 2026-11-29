@@ -17,6 +17,9 @@ use super::*;
 
 const PAD_SURFACE_MIN_WIDTH: f32 = 320.0;
 const SECTION_CONSTRUCTION_MIN_WIDTH: f32 = 460.0;
+/// The narrowest Section construction still worth showing beside the pads in
+/// a workspace too small for both at their usual least widths.
+const SECTION_CONSTRUCTION_NARROW_WIDTH: f32 = 260.0;
 const SECTION_TOOLBAR_INLINE_MIN_WIDTH: f32 = 640.0;
 pub(super) const SECTION_TRACK_GUTTER_WIDTH: f32 = 112.0;
 
@@ -75,8 +78,18 @@ pub(super) fn perform_tool_button(
 }
 
 pub(super) fn effective_perform_surface_width(preferred_width: f32, workspace_width: f32) -> f32 {
-    let maximum =
-        (workspace_width - SECTION_CONSTRUCTION_MIN_WIDTH - crate::shell_layout::PANE_GAP).max(0.0);
+    let gap = crate::shell_layout::PANE_GAP;
+    if workspace_width < PAD_SURFACE_MIN_WIDTH + SECTION_CONSTRUCTION_MIN_WIDTH + gap {
+        // The pads are what is performed on: they keep their room, and the
+        // construction takes what is left, or leaves.
+        let beside = workspace_width - PAD_SURFACE_MIN_WIDTH - gap;
+        return if beside >= SECTION_CONSTRUCTION_NARROW_WIDTH {
+            PAD_SURFACE_MIN_WIDTH
+        } else {
+            workspace_width.max(0.0)
+        };
+    }
+    let maximum = (workspace_width - SECTION_CONSTRUCTION_MIN_WIDTH - gap).max(0.0);
     let minimum = PAD_SURFACE_MIN_WIDTH.min(maximum);
     preferred_width.clamp(minimum, maximum)
 }
@@ -99,16 +112,15 @@ impl App {
             effective_perform_surface_width(self.state.view.perform_surface_width, workspace_width);
         let section_width = self.section_construction_width();
         let pad_surface = self.view_pad_surface(surface_width);
-        let section_construction = self.view_section_construction(section_width);
-
-        let workspace = row![
-            pad_surface,
-            self.view_perform_surface_splitter(),
-            section_construction
-        ]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .spacing(0);
+        let mut workspace = row![pad_surface]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .spacing(0);
+        if section_width > 0.0 {
+            workspace = workspace
+                .push(self.view_perform_surface_splitter())
+                .push(self.view_section_construction(section_width));
+        }
 
         self.perform_cards(self.section_record_group(), workspace)
     }
@@ -430,6 +442,15 @@ mod tests {
         assert_eq!(effective_perform_surface_width(640.0, 1400.0), 640.0);
         assert_eq!(effective_perform_surface_width(1200.0, 1400.0), 932.0);
         assert_eq!(effective_perform_surface_width(500.0, 820.0), 352.0);
+    }
+
+    #[test]
+    fn a_narrow_workspace_keeps_the_pads_whole() {
+        // Too narrow for both usual widths: the construction narrows.
+        assert_eq!(effective_perform_surface_width(500.0, 620.0), 320.0);
+        // Narrower still, it leaves the pads the whole workspace.
+        assert_eq!(effective_perform_surface_width(500.0, 560.0), 560.0);
+        assert_eq!(effective_perform_surface_width(500.0, 300.0), 300.0);
     }
 
     #[test]

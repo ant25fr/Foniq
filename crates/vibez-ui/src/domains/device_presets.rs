@@ -280,6 +280,30 @@ const LIMITER_KEYS: [(usize, &str, bool); 8] = {
     ]
 };
 
+const MAXIMIZER_KEYS: [(usize, &str, bool); 8] = {
+    use vibez_dsp::maximizer::param::*;
+    [
+        (THRESHOLD_DB, "threshold_db", false),
+        (CEILING_DB, "ceiling_db", false),
+        (RELEASE_MS, "release_ms", false),
+        (DENSITY, "density", false),
+        (CHARACTER, "character", true),
+        (STEREO_LINK, "stereo_link", false),
+        (TRUE_PEAK, "true_peak", true),
+        (GAIN_MATCH, "gain_match", true),
+    ]
+};
+
+/// A preset sets how Spyglass shows the signal; Reset is not a setting.
+const SPYGLASS_KEYS: [(usize, &str, bool); 3] = {
+    use vibez_dsp::spyglass::param::*;
+    [
+        (SPEED, "speed", false),
+        (TILT, "tilt", false),
+        (VIEW, "view", true),
+    ]
+};
+
 /// Every native Reverb parameter; its sync and freeze are choices.
 const REVERB_KEYS: [(usize, &str, bool); 10] = {
     use vibez_dsp::reverb::param::*;
@@ -352,6 +376,68 @@ const PITCH_SHIFTER_KEYS: [(usize, &str, bool); 3] = {
 const RING_MODULATOR_KEYS: [(usize, &str, bool); 2] = {
     use vibez_dsp::ring_modulator::param::*;
     [(FREQUENCY, "frequency", false), (MIX, "mix", false)]
+};
+
+const TAPE_KEYS: [(usize, &str, bool); 5] = {
+    use vibez_dsp::tape::param::*;
+    [
+        (DRIVE_DB, "drive", false),
+        (WOW, "wow", false),
+        (FLUTTER, "flutter", false),
+        (TONE, "tone", false),
+        (MIX, "mix", false),
+    ]
+};
+
+const EXCITER_KEYS: [(usize, &str, bool); 3] = {
+    use vibez_dsp::exciter::param::*;
+    [
+        (FREQUENCY, "frequency", false),
+        (DRIVE_DB, "drive", false),
+        (AMOUNT, "amount", false),
+    ]
+};
+
+const MICROSHIFT_KEYS: [(usize, &str, bool); 3] = {
+    use vibez_dsp::microshift::param::*;
+    [
+        (DETUNE_CENTS, "detune", false),
+        (DELAY_MS, "delay", false),
+        (MIX, "mix", false),
+    ]
+};
+
+const DUCK_KEYS: [(usize, &str, bool); 11] = {
+    use vibez_dsp::duck::param::*;
+    [
+        (TRIGGER, "trigger", true),
+        (RATE, "rate", true),
+        (CURVE, "curve", true),
+        (AMOUNT, "amount", false),
+        (LENGTH, "length", false),
+        (ATTACK, "attack", false),
+        (HOLD, "hold", false),
+        (RELEASE, "release", false),
+        (THRESHOLD, "threshold", false),
+        (BAND, "band", true),
+        (CROSSOVER, "crossover", false),
+    ]
+};
+
+const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 10] = {
+    use vibez_instruments::analog_drums::param::*;
+    [
+        (TUNE, "tune", false),
+        (KICK_DECAY, "kick_decay", false),
+        (KICK_SWEEP, "kick_sweep", false),
+        (SNARE_DECAY, "snare_decay", false),
+        (SNARE_SNAP, "snare_snap", false),
+        (HAT_DECAY, "hat_decay", false),
+        (TOM_DECAY, "tom_decay", false),
+        (CYMBAL_DECAY, "cymbal_decay", false),
+        (DRIVE, "drive", false),
+        (VOLUME_DB, "volume", false),
+    ]
 };
 
 const FREQUENCY_SHIFTER_KEYS: [(usize, &str, bool); 2] = {
@@ -616,6 +702,9 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         DevicePresetKind::Instrument(InstrumentKind::PluckedString) => {
             return Ok(plucked_keys());
         }
+        DevicePresetKind::Instrument(InstrumentKind::AnalogDrums) => {
+            return Ok(ANALOG_DRUMS_KEYS.to_vec());
+        }
         DevicePresetKind::Instrument(_) => {
             return Err("Presets are not yet supported by this built-in device".into());
         }
@@ -649,6 +738,12 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         EffectType::PitchShifter => Ok(PITCH_SHIFTER_KEYS.to_vec()),
         EffectType::RingModulator => Ok(RING_MODULATOR_KEYS.to_vec()),
         EffectType::FrequencyShifter => Ok(FREQUENCY_SHIFTER_KEYS.to_vec()),
+        EffectType::Tape => Ok(TAPE_KEYS.to_vec()),
+        EffectType::Exciter => Ok(EXCITER_KEYS.to_vec()),
+        EffectType::Microshift => Ok(MICROSHIFT_KEYS.to_vec()),
+        EffectType::Duck => Ok(DUCK_KEYS.to_vec()),
+        EffectType::Maximizer => Ok(MAXIMIZER_KEYS.to_vec()),
+        EffectType::Spyglass => Ok(SPYGLASS_KEYS.to_vec()),
         EffectType::Rack => Err("Racks have no presets yet".into()),
     }
 }
@@ -728,6 +823,7 @@ pub fn presets_for(kind: DevicePresetKind) -> Vec<DevicePreset> {
         DevicePresetKind::Instrument(InstrumentKind::WavetableSynth) => wavetable_factory_presets(),
         DevicePresetKind::Instrument(InstrumentKind::FmSynth) => fm_factory_presets(),
         DevicePresetKind::Instrument(InstrumentKind::PluckedString) => plucked_factory_presets(),
+        DevicePresetKind::Instrument(InstrumentKind::AnalogDrums) => analog_drums_factory_presets(),
         DevicePresetKind::Instrument(_) => Vec::new(),
     }
 }
@@ -1340,8 +1436,235 @@ pub fn factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
         EffectType::PitchShifter => pitch_shifter_factory_presets(),
         EffectType::RingModulator => ring_modulator_factory_presets(),
         EffectType::FrequencyShifter => frequency_shifter_factory_presets(),
+        EffectType::Tape => tape_factory_presets(),
+        EffectType::Exciter => exciter_factory_presets(),
+        EffectType::Microshift => microshift_factory_presets(),
+        EffectType::Duck => duck_factory_presets(),
+        EffectType::Maximizer => maximizer_factory_presets(),
+        EffectType::Spyglass => spyglass_factory_presets(),
         EffectType::Rack => Vec::new(),
     }
+}
+
+fn tape_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 4] = [
+        ("Init", &[]),
+        (
+            "Gentle Glue",
+            &[
+                ("drive", 4.0),
+                ("wow", 0.08),
+                ("flutter", 0.05),
+                ("tone", 15_000.0),
+            ],
+        ),
+        (
+            "Worn Cassette",
+            &[
+                ("drive", 10.0),
+                ("wow", 0.7),
+                ("flutter", 0.45),
+                ("tone", 6_000.0),
+            ],
+        ),
+        (
+            "Driven Reel",
+            &[
+                ("drive", 18.0),
+                ("wow", 0.15),
+                ("flutter", 0.1),
+                ("tone", 10_000.0),
+                ("mix", 0.8),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Tape),
+        &TAPE_KEYS,
+        vibez_dsp::tape::TAPE_PARAMS,
+        &presets,
+    )
+}
+
+fn exciter_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 4] = [
+        ("Init", &[]),
+        (
+            "Air",
+            &[("frequency", 8_000.0), ("drive", 10.0), ("amount", 0.35)],
+        ),
+        (
+            "Presence",
+            &[("frequency", 2_500.0), ("drive", 14.0), ("amount", 0.3)],
+        ),
+        (
+            "Bright Drums",
+            &[("frequency", 5_000.0), ("drive", 22.0), ("amount", 0.5)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Exciter),
+        &EXCITER_KEYS,
+        vibez_dsp::exciter::EXCITER_PARAMS,
+        &presets,
+    )
+}
+
+fn microshift_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 4] = [
+        ("Init", &[]),
+        (
+            "Subtle Width",
+            &[("detune", 5.0), ("delay", 8.0), ("mix", 0.35)],
+        ),
+        (
+            "Wide Vocal",
+            &[("detune", 12.0), ("delay", 18.0), ("mix", 0.5)],
+        ),
+        (
+            "Detuned Stack",
+            &[("detune", 28.0), ("delay", 4.0), ("mix", 0.6)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Microshift),
+        &MICROSHIFT_KEYS,
+        vibez_dsp::microshift::MICROSHIFT_PARAMS,
+        &presets,
+    )
+}
+
+fn analog_drums_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 4] = [
+        ("Init", &[]),
+        (
+            "Deep Floor",
+            &[
+                ("tune", -3.0),
+                ("kick_decay", 1.1),
+                ("kick_sweep", 0.35),
+                ("tom_decay", 0.6),
+            ],
+        ),
+        (
+            "Tight Box",
+            &[
+                ("tune", 2.0),
+                ("kick_decay", 0.2),
+                ("snare_decay", 0.09),
+                ("hat_decay", 0.025),
+                ("tom_decay", 0.18),
+                ("cymbal_decay", 0.6),
+            ],
+        ),
+        (
+            "Overdriven",
+            &[
+                ("kick_sweep", 0.8),
+                ("snare_snap", 0.75),
+                ("drive", 0.8),
+                ("volume", -9.0),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Instrument(InstrumentKind::AnalogDrums),
+        &ANALOG_DRUMS_KEYS,
+        vibez_instruments::analog_drums::ANALOG_DRUMS_PARAMS,
+        &presets,
+    )
+}
+
+fn duck_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        (
+            "Four to the Floor",
+            &[("curve", 1.0), ("amount", 1.0), ("length", 0.6)],
+        ),
+        (
+            "Pumping Pad",
+            &[
+                ("curve", 2.0),
+                ("amount", 0.9),
+                ("length", 1.0),
+                ("attack", 8.0),
+            ],
+        ),
+        (
+            "Bass Under Kick",
+            &[("amount", 1.0), ("length", 0.5), ("band", 1.0)],
+        ),
+        (
+            "Follow the Kick",
+            &[
+                ("trigger", 1.0),
+                ("amount", 0.85),
+                ("hold", 20.0),
+                ("release", 160.0),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Duck),
+        &DUCK_KEYS,
+        vibez_dsp::duck::DUCK_PARAMS,
+        &presets,
+    )
+}
+
+fn maximizer_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        (
+            "Streaming Level",
+            &[("threshold_db", -5.0), ("ceiling_db", -1.0)],
+        ),
+        (
+            "Club Loud",
+            &[
+                ("threshold_db", -10.0),
+                ("density", 0.25),
+                ("character", 2.0),
+            ],
+        ),
+        (
+            "Dense Drums",
+            &[
+                ("threshold_db", -8.0),
+                ("density", 0.6),
+                ("character", 1.0),
+                ("release_ms", 60.0),
+                ("stereo_link", 0.7),
+            ],
+        ),
+        (
+            "Compare Matched",
+            &[("threshold_db", -8.0), ("gain_match", 1.0)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Maximizer),
+        &MAXIMIZER_KEYS,
+        vibez_dsp::maximizer::MAXIMIZER_PARAMS,
+        &presets,
+    )
+}
+
+fn spyglass_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        ("Fast", &[("speed", 0.85)]),
+        ("Slow Average", &[("speed", 0.1), ("view", 2.0)]),
+        ("Flat", &[("tilt", 0.0)]),
+        ("History", &[("view", 4.0), ("speed", 0.75)]),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Spyglass),
+        &SPYGLASS_KEYS,
+        vibez_dsp::spyglass::SPYGLASS_PARAMS,
+        &presets,
+    )
 }
 
 fn chorus_factory_presets() -> Vec<DevicePreset> {

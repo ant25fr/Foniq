@@ -104,8 +104,14 @@ pub struct UiSettings {
     /// `None` uses the output device's default until the producer chooses one.
     #[serde(default)]
     pub audio_sample_rate: Option<u32>,
+    /// When a jump to a cue marker leaves, during playback.
+    #[serde(default)]
+    pub marker_jump: crate::domains::cue_markers::MarkerJump,
     #[serde(default = "default_audio_buffer_size")]
     pub audio_buffer_size: u32,
+    /// Periods of the buffer size a Linux output holds.
+    #[serde(default = "default_audio_output_periods")]
+    pub audio_output_periods: u32,
     /// Selected theme name (built-in or user `.vzt`); `None` means
     /// the default Charcoal.
     #[serde(default)]
@@ -121,6 +127,15 @@ pub struct UiSettings {
     /// Level of the metronome click, 0 to 2 where 1 is normal.
     #[serde(default = "default_metronome_volume")]
     pub metronome_volume: f32,
+    /// File type of Export Audio and Export Stems.
+    #[serde(default)]
+    pub export_format: vibez_core::wav_depth::ExportFormat,
+    /// Sample format of exported WAV and FLAC files.
+    #[serde(default)]
+    pub export_bit_depth: vibez_core::wav_depth::WavBitDepth,
+    /// Noise added to exported integer samples.
+    #[serde(default)]
+    pub export_dither: vibez_core::wav_depth::Dither,
     /// Multiplier applied to the whole logical coordinate space, so
     /// every panel, control and font grows or shrinks together. This is
     /// not timeline zoom: it changes how big the interface is drawn,
@@ -205,11 +220,16 @@ impl Default for UiSettings {
             preferred_audio_output: None,
             audio_device_preferences: AudioBackendPreferences::default(),
             audio_sample_rate: None,
+            marker_jump: Default::default(),
             audio_buffer_size: default_audio_buffer_size(),
+            audio_output_periods: default_audio_output_periods(),
             theme: None,
             confirm_project_track_deletion: false,
             auto_save_enabled: default_auto_save_enabled(),
             metronome_volume: default_metronome_volume(),
+            export_format: Default::default(),
+            export_dither: Default::default(),
+            export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
             colour_strength: crate::theme::ColourStrength::default(),
             check_for_updates: default_check_for_updates(),
@@ -307,6 +327,10 @@ const fn default_fixed_computer_velocity() -> u8 {
 
 const fn default_audio_buffer_size() -> u32 {
     512
+}
+
+const fn default_audio_output_periods() -> u32 {
+    vibez_audio_io::DEFAULT_OUTPUT_PERIODS
 }
 
 const fn default_metronome_volume() -> f32 {

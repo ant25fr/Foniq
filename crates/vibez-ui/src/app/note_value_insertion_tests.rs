@@ -29,6 +29,7 @@ fn pending_inner() -> InnerPending {
     );
     outer.app.state.arrangement.selected_note_clip = Some((outer.track, outer.resident));
     let note = MidiNote {
+        play: Default::default(),
         pitch: 60,
         velocity: 100,
         start_beat: 1.0,
@@ -104,6 +105,7 @@ fn piano_roll_note_growth_is_served_before_current_stale_batch_reuse_undo_stop_a
         } = pending_inner();
         let old = outer.engine.tracks()[0].playback_source.note_clips[0].notes[0];
         let reused = MidiNote {
+            play: Default::default(),
             pitch: 74,
             velocity: 55,
             start_beat: 2.5,

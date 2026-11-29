@@ -130,7 +130,8 @@ mod tests {
         let prepared = prepare_drum_rack_audio_async(clip).await.unwrap();
 
         assert_eq!(prepared.audio.num_frames(), 6);
-        let expected = [0.0, 1.0, 1.0, 1.0, 1.0, 0.0];
+        // Float media keeps what the source holds above full scale.
+        let expected = [0.0, 2.0, 3.0, 2.0, 3.0, 0.0];
         for (actual, expected) in prepared.audio.channels[0].iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-4);
         }

@@ -1,22 +1,40 @@
 //! The CLAP output event list, collecting the notes a plugin outputs during one process call.
 
 use clap_sys::events::{
-    clap_event_header, clap_event_midi, clap_event_note, clap_output_events,
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON,
+    clap_event_header, clap_event_midi, clap_event_note, clap_event_param_value,
+    clap_output_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF,
+    CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
 };
 use vibez_core::note_output::NoteOutput;
 
 use crate::output_note;
 
+/// Parameter values a plugin reports in one call; later ones in the same
+/// call replace the last.
+const PARAM_CHANGES: usize = 64;
+
 /// Lives on the stack for one `process` call; the plugin must not keep it.
 pub(super) struct ClapNoteOutput<'a> {
     output: &'a mut NoteOutput,
     frames: u32,
+    /// `(parameter id, value)` the plugin reported, as its editor moves one.
+    params: [(u32, f64); PARAM_CHANGES],
+    param_count: usize,
 }
 
 impl<'a> ClapNoteOutput<'a> {
     pub(super) fn new(output: &'a mut NoteOutput, frames: u32) -> Self {
-        Self { output, frames }
+        Self {
+            output,
+            frames,
+            params: [(0, 0.0); PARAM_CHANGES],
+            param_count: 0,
+        }
+    }
+
+    /// The parameter values reported during the call.
+    pub(super) fn params(&self) -> &[(u32, f64)] {
+        &self.params[..self.param_count]
     }
 
     /// Valid while `self` stays in place, which `process` guarantees by
@@ -45,6 +63,13 @@ impl<'a> ClapNoteOutput<'a> {
                     output_note::note_off(header.time, self.frames, note.key.into())
                 }
             }
+            CLAP_EVENT_PARAM_VALUE if fits::<clap_event_param_value>(&header) => {
+                let change = event.cast::<clap_event_param_value>().read_unaligned();
+                let slot = self.param_count.min(PARAM_CHANGES - 1);
+                self.params[slot] = (change.param_id, change.value);
+                self.param_count = slot + 1;
+                None
+            }
             CLAP_EVENT_MIDI if fits::<clap_event_midi>(&header) => {
                 let midi = event.cast::<clap_event_midi>().read_unaligned();
                 output_note::midi(header.time, self.frames, midi.data)
@@ -59,7 +84,8 @@ fn fits<T>(header: &clap_event_header) -> bool {
     header.size as usize >= std::mem::size_of::<T>()
 }
 
-/// Events other than notes (parameter gestures, CC) are accepted and unused.
+/// Notes and parameter values are collected; other events (gestures) are
+/// accepted and unused.
 unsafe extern "C" fn try_push(
     list: *const clap_output_events,
     event: *const clap_event_header,
@@ -120,5 +146,35 @@ mod tests {
 
         assert!(accepted < NoteOutput::CAPACITY);
         assert_eq!(accepted, output.notes().len());
+    }
+
+    #[test]
+    fn a_parameter_the_editor_moves_is_collected() {
+        let mut output = NoteOutput::default();
+        let mut list = ClapNoteOutput::new(&mut output, 64);
+        let events = list.events();
+        let change = clap_event_param_value {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_param_value>() as u32,
+                time: 0,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_PARAM_VALUE,
+                flags: 0,
+            },
+            param_id: 42,
+            cookie: std::ptr::null_mut(),
+            note_id: -1,
+            port_index: -1,
+            channel: -1,
+            key: -1,
+            value: 0.75,
+        };
+        for _ in 0..PARAM_CHANGES + 3 {
+            let event = (&change as *const clap_event_param_value).cast();
+            assert!(unsafe { (events.try_push.unwrap())(&events, event) });
+        }
+        assert_eq!(list.params().len(), PARAM_CHANGES);
+        assert_eq!(list.params()[0], (42, 0.75));
+        assert!(output.notes().is_empty());
     }
 }

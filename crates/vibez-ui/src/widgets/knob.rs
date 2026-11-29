@@ -51,9 +51,16 @@ impl KnobWidget {
 pub struct KnobState {
     drag: ValueDrag,
     undo_gesture: Option<UndoGestureId>,
+    /// The wheel keeps one undo gesture while the scrolling lasts; a pause
+    /// or a click ends the adjustment, like Live's single undo step per
+    /// parameter change.
+    wheel_gesture: Option<(UndoGestureId, Instant)>,
     shift_held: bool,
     double_click: DoubleClick,
 }
+
+/// Without a scroll for this long, the next notch opens a new undo step.
+const WHEEL_GESTURE_TIMEOUT: Duration = Duration::from_secs(1);
 
 impl canvas::Program<Message> for KnobWidget {
     type State = KnobState;
@@ -191,6 +198,7 @@ impl canvas::Program<Message> for KnobWidget {
 
                     if state.drag.grab(cursor, bounds, self.value) {
                         state.undo_gesture = Some(UndoGestureId::new());
+                        state.wheel_gesture = None;
                     }
                     return (canvas::event::Status::Captured, None);
                 }
@@ -238,9 +246,15 @@ impl canvas::Program<Message> for KnobWidget {
 
                 let new_pan = (self.value + scroll_y * step).clamp(0.0, 1.0);
 
+                let gesture = match state.wheel_gesture {
+                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => gesture,
+                    _ => UndoGestureId::new(),
+                };
+                state.wheel_gesture = Some((gesture, Instant::now()));
+
                 return (
                     canvas::event::Status::Captured,
-                    Some(Message::set_track_pan(self.track_id, new_pan)),
+                    Some(Message::set_track_pan(self.track_id, new_pan).in_undo_gesture(gesture)),
                 );
             }
 
@@ -263,4 +277,45 @@ fn build_arc(center: iced::Point, radius: f32, start: f32, end: f32) -> canvas::
             end_angle: iced::Radians(end),
         });
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::widget::canvas::Program;
+
+    #[test]
+    fn wheel_notches_share_one_undo_gesture_until_a_click_ends_it() {
+        let knob = KnobWidget::new(TrackId::new(), 0.5, Color::WHITE);
+        let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
+        let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
+        let scroll = || {
+            canvas::Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+            })
+        };
+        let gesture_of = |message: Option<Message>| match message {
+            Some(Message::UndoGesture { id, .. }) => id,
+            other => panic!("a wheel notch must carry an undo gesture, got {other:?}"),
+        };
+
+        let mut state = KnobState::default();
+        let first = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        let second = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        assert_eq!(
+            first, second,
+            "successive wheel notches merge into one undo step"
+        );
+
+        let pressed = knob.update(
+            &mut state,
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            bounds,
+            cursor,
+        );
+        assert_eq!(pressed.0, canvas::event::Status::Captured);
+
+        let after_click = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        assert_ne!(first, after_click, "a click ends the wheel adjustment");
+    }
 }

@@ -18,7 +18,10 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-use vibez_core::audio_buffer::DecodedAudio;
+pub use vibez_core::audio_buffer::DecodedAudio;
+
+pub use crate::export_encode::{write_audio_file_as, write_audio_file_dithered};
+pub use crate::wav_encode::{encode_wav, encode_wav_as, write_wav_file, write_wav_file_as};
 
 // ---------------------------------------------------------------------------
 // Error type
@@ -339,72 +342,6 @@ pub fn resample_audio(
         channels: output_channels,
         sample_rate: target_sample_rate,
     })
-}
-
-// ---------------------------------------------------------------------------
-// Writing
-// ---------------------------------------------------------------------------
-
-/// Write a [`DecodedAudio`] buffer to a 16-bit PCM WAV file.
-///
-/// Samples are clamped to `[-1.0, 1.0]` and scaled to `i16`. Parent directories
-/// are created as needed. A zero-frame buffer produces a valid empty WAV.
-pub fn write_wav_file(path: &Path, audio: &DecodedAudio) -> Result<(), FileIoError> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-
-    std::fs::write(path, encode_wav(audio))?;
-    Ok(())
-}
-
-/// Encode a [`DecodedAudio`] buffer as 16-bit PCM WAV bytes in memory.
-/// Completed recordings use this to stage the exact bytes directly without a
-/// temporary file and second filesystem read.
-pub fn encode_wav(audio: &DecodedAudio) -> Vec<u8> {
-    let num_channels = audio.num_channels().max(1) as u16;
-    let num_frames = audio.num_frames();
-    let sample_rate = audio.sample_rate;
-    let bits_per_sample: u16 = 16;
-    let byte_rate = sample_rate * num_channels as u32 * (bits_per_sample as u32 / 8);
-    let block_align = num_channels * bits_per_sample / 8;
-    let data_size = (num_frames * num_channels as usize * 2) as u32;
-    let file_size = 36 + data_size;
-
-    let mut buf = Vec::with_capacity(44 + data_size as usize);
-
-    buf.extend_from_slice(b"RIFF");
-    buf.extend_from_slice(&file_size.to_le_bytes());
-    buf.extend_from_slice(b"WAVE");
-
-    buf.extend_from_slice(b"fmt ");
-    buf.extend_from_slice(&16u32.to_le_bytes());
-    buf.extend_from_slice(&1u16.to_le_bytes());
-    buf.extend_from_slice(&num_channels.to_le_bytes());
-    buf.extend_from_slice(&sample_rate.to_le_bytes());
-    buf.extend_from_slice(&byte_rate.to_le_bytes());
-    buf.extend_from_slice(&block_align.to_le_bytes());
-    buf.extend_from_slice(&bits_per_sample.to_le_bytes());
-
-    buf.extend_from_slice(b"data");
-    buf.extend_from_slice(&data_size.to_le_bytes());
-
-    let channel_slices: Vec<&[f32]> = (0..num_channels as usize)
-        .map(|ch| audio.channels.get(ch).map(Vec::as_slice).unwrap_or(&[]))
-        .collect();
-
-    for frame in 0..num_frames {
-        for ch_data in &channel_slices {
-            let sample = ch_data.get(frame).copied().unwrap_or(0.0);
-            let clamped = sample.clamp(-1.0, 1.0);
-            let as_i16 = (clamped * i16::MAX as f32).round() as i16;
-            buf.extend_from_slice(&as_i16.to_le_bytes());
-        }
-    }
-
-    buf
 }
 
 // ---------------------------------------------------------------------------

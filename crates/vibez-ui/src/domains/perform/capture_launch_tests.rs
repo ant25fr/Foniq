@@ -19,12 +19,14 @@ fn midi_section(name: &str, track_id: TrackId, pitch: u8) -> Section {
         duration_beats: 16.0,
         notes: vec![
             MidiNote {
+                play: Default::default(),
                 pitch,
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 0.5,
             },
             MidiNote {
+                play: Default::default(),
                 pitch,
                 velocity: 90,
                 start_beat: 10.0,
@@ -164,6 +166,7 @@ fn a_track_with_several_section_clips_still_writes_one_clip_per_launch() {
     second.id = ClipId::new();
     second.position_beats = 8.0;
     second.notes = vec![MidiNote {
+        play: Default::default(),
         pitch: 40,
         velocity: 80,
         start_beat: 1.0,

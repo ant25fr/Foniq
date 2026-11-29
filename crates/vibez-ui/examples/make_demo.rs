@@ -8,6 +8,7 @@ use vibez_project::{Project, TimelineInfo};
 
 fn note(pitch: u8, velocity: u8, start_beat: f64, duration_beats: f64) -> MidiNote {
     MidiNote {
+        play: Default::default(),
         pitch,
         velocity,
         start_beat,
@@ -87,7 +88,8 @@ fn drum_bar(bar: f64, with_snare: bool) -> Vec<MidiNote> {
 }
 
 fn main() {
-    let drums = track("Drums", InstrumentKind::DrumRack, 0);
+    // Analog Drums synthesizes its kit, so the demo needs no sample files.
+    let drums = track("Drums", InstrumentKind::AnalogDrums, 0);
     let bass = track("Bass", InstrumentKind::SubtractiveSynth, 2);
     let chords = track("Chords", InstrumentKind::SubtractiveSynth, 4);
     let lead = track("Lead", InstrumentKind::SubtractiveSynth, 6);
@@ -169,6 +171,8 @@ fn main() {
     let project = Project {
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),
+        cue_markers: Default::default(),
+        key: None,
         reduced_latency_monitoring: false,
         master: None,
         buses: Vec::new(),

@@ -44,15 +44,15 @@ const CROSS_TRACK_MIN_PX: f32 = 20.0;
 /// as one double-click (which drops a new pattern at that beat).
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(300);
 
-/// Where an unmodified vertical wheel gesture should be handled.
-///
-/// Arrange treats it as timeline panning. Section construction lives inside
-/// a vertical track scroller, so its lanes must let the parent consume it.
+/// What Shift and the wheel do over a lane. The plain wheel always goes on
+/// to the track list, which scrolls up and down.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum VerticalWheelRouting {
+enum ShiftWheel {
+    /// Arrange pans along the timeline, as in Live.
     #[default]
-    PanTimeline,
-    BubbleToTrackScroller,
+    Pans,
+    /// Section construction zooms.
+    Zooms,
 }
 
 /// Interaction state for clip canvas.
@@ -70,7 +70,7 @@ pub struct ClipInteractionState {
 
 /// Canvas for ONE track's clip area (waveforms, borders, names, playhead overlay).
 pub struct TrackClipCanvas {
-    vertical_wheel_routing: VerticalWheelRouting,
+    shift_wheel: ShiftWheel,
     pub track_id: TrackId,
     pub track_ids: Vec<TrackId>,
     /// True vertical layout of every row in this column, so a rubber-band
@@ -255,7 +255,7 @@ impl TrackClipCanvas {
             })
             .collect();
         let lane = Self {
-            vertical_wheel_routing: VerticalWheelRouting::default(),
+            shift_wheel: ShiftWheel::default(),
             track_id,
             track_ids,
             row_spans: Vec::new(),
@@ -353,11 +353,9 @@ impl TrackClipCanvas {
         self
     }
 
-    /// Let the surrounding track list handle ordinary vertical wheel input.
-    /// Horizontal wheel input and Shift+wheel remain lane-local timeline
-    /// navigation gestures.
-    pub fn with_vertical_track_scrolling(mut self) -> Self {
-        self.vertical_wheel_routing = VerticalWheelRouting::BubbleToTrackScroller;
+    /// Makes Shift and the wheel zoom, as a Section's lanes do.
+    pub fn with_shift_wheel_zoom(mut self) -> Self {
+        self.shift_wheel = ShiftWheel::Zooms;
         self
     }
 
@@ -941,7 +939,7 @@ impl canvas::Program<Message> for TrackClipCanvas {
                 }
             }
 
-            // -- Scroll: pan / Shift+scroll: zoom --
+            // -- Wheel: tracks scroll / Shift: pan or zoom / bound: zoom --
             canvas::Event::Mouse(iced::mouse::Event::WheelScrolled { delta }) => {
                 if cursor.is_over(bounds) {
                     let (dx, dy) = crate::timeline_geometry::wheel_delta_pixels(delta);
@@ -954,9 +952,11 @@ impl canvas::Program<Message> for TrackClipCanvas {
                             ))),
                         );
                     }
-                    // Shift+scroll, or the bound wheel combo, zooms
+                    // The bound wheel combo zooms, and so does Shift in a
+                    // Section
                     let zoom_bound = self.wheel_zoom.matches(dy > 0.0, cfg!(target_os = "macos"));
-                    if dy.abs() > 0.0 && (state.shift_held || zoom_bound) {
+                    let shift_zooms = state.shift_held && self.shift_wheel == ShiftWheel::Zooms;
+                    if dy.abs() > 0.0 && (shift_zooms || zoom_bound) {
                         let anchor_x = cursor
                             .position_in(bounds)
                             .map(|position| position.x)
@@ -969,17 +969,13 @@ impl canvas::Program<Message> for TrackClipCanvas {
                             })),
                         );
                     }
-                    // Plain scroll for horizontal panning
-                    if dy.abs() > 0.0 {
-                        if self.vertical_wheel_routing
-                            == VerticalWheelRouting::BubbleToTrackScroller
-                        {
-                            return (canvas::event::Status::Ignored, None);
-                        }
+                    // Shift pans along the timeline; the plain wheel is the
+                    // track list's
+                    if dy.abs() > 0.0 && state.shift_held {
                         return (
                             canvas::event::Status::Captured,
                             Some(Message::View(ViewMsg::ScrollArrangement(
-                                self.geometry().beats_for_width(dy),
+                                -self.geometry().beats_for_width(dy),
                             ))),
                         );
                     }

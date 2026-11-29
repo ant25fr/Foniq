@@ -44,13 +44,38 @@ const ENV_ALLOW: &[&str] = &[
     "LOCALAPPDATA",
     "USERPROFILE",
     "COMSPEC",
+    "SYSTEMDRIVE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMFILES(X86)",
+    "COMMONPROGRAMW6432",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
 ];
 
 /// Variable prefixes that survive (locale, XDG dirs, audio/GUI toolkits).
 const ENV_ALLOW_PREFIXES: &[&str] = &["LC_", "XDG_", "PULSE_", "PIPEWIRE_", "GDK_", "QT_", "GTK_"];
 
+/// Whether `name` survives, on Windows where `windows`: names there ignore
+/// case, so the system's `Path` and `SystemRoot` are these.
+fn allowed_on(name: &str, windows: bool) -> bool {
+    let name = if windows {
+        std::borrow::Cow::Owned(name.to_ascii_uppercase())
+    } else {
+        std::borrow::Cow::Borrowed(name)
+    };
+    ENV_ALLOW.contains(&name.as_ref()) || ENV_ALLOW_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
 fn allowed(name: &str) -> bool {
-    ENV_ALLOW.contains(&name) || ENV_ALLOW_PREFIXES.iter().any(|p| name.starts_with(p))
+    allowed_on(name, cfg!(windows))
 }
 
 /// The current environment reduced to the allowlist.
@@ -222,5 +247,15 @@ mod tests {
         assert!(!allowed("AWS_SECRET_ACCESS_KEY"));
         assert!(!allowed("GITHUB_TOKEN"));
         assert!(!allowed("SSH_AUTH_SOCK"));
+    }
+
+    #[test]
+    fn windows_names_ignore_case_and_still_drop_secrets() {
+        for name in ["Path", "SystemRoot", "ProgramFiles(x86)", "windir"] {
+            assert!(allowed_on(name, true), "{name}");
+        }
+        assert!(!allowed_on("Path", false));
+        assert!(!allowed_on("Aws_Secret_Access_Key", true));
+        assert!(!allowed_on("GitHub_Token", true));
     }
 }

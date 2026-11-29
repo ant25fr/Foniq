@@ -23,3 +23,18 @@ pub fn balance_pan(pan: f32) -> (f32, f32) {
 pub fn any_solo(tracks: &[Box<EngineTrack>]) -> bool {
     tracks.iter().any(|track| track.solo)
 }
+
+/// The gain the post-fader stage applies to `channel` of `channels`: the
+/// pan moves the stereo pair, and any further channel passes it untouched
+/// instead of riding the right channel's gain.
+pub fn post_fader_pan_gain(left: f32, right: f32, channels: usize, channel: usize) -> f32 {
+    if channels == 1 {
+        1.0
+    } else {
+        match channel {
+            0 => left,
+            1 => right,
+            _ => 1.0,
+        }
+    }
+}

@@ -56,6 +56,9 @@ fn choice_style(selected: bool, status: button::Status) -> button::Style {
     }
 }
 
+/// The narrowest launcher whose toolbar holds the selected Clip's options.
+const LAUNCH_OPTIONS_INLINE_WIDTH: f32 = 1100.0;
+
 /// The chance of follow action A, shown as A against B.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Chance(u8);
@@ -464,11 +467,19 @@ impl App {
             .font(PERFORM_TECH)
             .size(9)
             .color(th::text_dim()),
-            self.view_selected_clip_launch_options(),
-            horizontal_space(),
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
+        // The selected Clip's options sit in the toolbar where they fit, and
+        // on a row of their own where they would be crushed.
+        let options_inline = width >= LAUNCH_OPTIONS_INLINE_WIDTH;
+        let heading = if options_inline {
+            heading
+                .push(self.view_selected_clip_launch_options())
+                .push(horizontal_space())
+        } else {
+            heading.push(horizontal_space())
+        };
         let actions = row![
             button(text("+ Audio").size(11))
                 .padding([6, 10])
@@ -498,6 +509,15 @@ impl App {
                 .into()
         };
         workspace = workspace.push(container(toolbar).padding([if compact { 4 } else { 10 }, 12]));
+        if !options_inline && self.state.perform.clip_editor.selected.is_some() {
+            workspace = workspace.push(
+                container(self.view_selected_clip_launch_options()).padding(iced::Padding {
+                    bottom: 4.0,
+                    left: 2.0,
+                    ..iced::Padding::ZERO
+                }),
+            );
+        }
         // A drag gets a column beside the last track to drop a new one in.
         let new_track_column = self.state.browser.drag_source.is_some();
         if self.state.project_tracks.tracks.is_empty() && !new_track_column {

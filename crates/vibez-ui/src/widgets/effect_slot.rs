@@ -164,10 +164,11 @@ pub fn view_effect_slot<'a>(
                 .as_ref()
                 .map(|device| device.format.as_str()),
             latency,
-            has_gui.then_some(PluginGuiKey::Effect {
+            PluginGuiKey::Effect {
                 track_id,
                 effect_id: effect.id,
-            }),
+            },
+            has_gui,
         )
     } else {
         container(Space::new(Length::Fixed(120.0), Length::Fixed(2.0)))

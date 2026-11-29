@@ -15,6 +15,13 @@ use crate::state::UiClip;
 
 use super::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WarpTarget {
+    Current,
+    Changed,
+    Gone,
+}
+
 impl App {
     pub(super) fn apply_audio_quantize_success_at(
         &mut self,
@@ -40,6 +47,49 @@ impl App {
         self.with_timeline_editor_at(location, move |editor, _project_tracks, _engine| {
             editor.apply_clip_bpm_detected(track_id, clip_id, bpm, confidence)
         })
+    }
+
+    /// What has become of the clip a background warp was asked for.
+    pub(super) fn warp_target(
+        &self,
+        location: vibez_project::TimelineLocation,
+        track_id: TrackId,
+        clip_id: ClipId,
+        success: &crate::message::ClipWarpSuccess,
+    ) -> WarpTarget {
+        let clip = self
+            .timeline_content_at(location, track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id));
+        match clip {
+            None => WarpTarget::Gone,
+            Some(clip)
+                if success
+                    .expected
+                    .as_ref()
+                    .is_none_or(|expected| expected.matches(clip)) =>
+            {
+                WarpTarget::Current
+            }
+            Some(_) => WarpTarget::Changed,
+        }
+    }
+
+    /// An imported Clip replaces what it covers on its lane, as in Live.
+    /// The other Clips of its multi-row drop are spared.
+    pub(super) fn overwrite_under_import(
+        &mut self,
+        location: vibez_project::TimelineLocation,
+        placed: Vec<crate::state::ArrangementSelection>,
+        batch: Option<u64>,
+    ) {
+        let spared = self.state.browser.join_drop_batch(batch, &placed);
+        let samples_per_beat = self.state.transport.samples_per_beat();
+        // The import already marked the project changed and took its Undo
+        // step, so there is nothing further to route.
+        self.with_timeline_editor_at(location, move |editor, _, engine| {
+            editor.overwrite_under_import(engine, &placed, &spared, samples_per_beat);
+            Default::default()
+        });
     }
 
     pub(super) fn apply_clip_warp_success_at(
@@ -431,8 +481,13 @@ impl App {
             transpose_semitones: clip.transpose.semitones(),
         };
         let _ = sample_rate;
+        let expected = crate::message::WarpExpectation::of(clip);
         self.state.status_text = format!("Warping to {project_bpm:.0} BPM...");
         Task::perform(crate::warp::warp_clip_async(input), move |result| {
+            let result = result.map(|mut success| {
+                success.expected = Some(expected.clone());
+                success
+            });
             Message::ClipWarpReady {
                 location,
                 track_id,
@@ -467,7 +522,15 @@ impl App {
             project_bpm: self.state.transport.bpm,
             confidence_threshold: self.state.warp_confidence_threshold,
         };
-        Task::perform(auto_warp_clip_async(input), move |outcome| {
+        let expected = self
+            .state
+            .arrange_content(track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
+            .map(crate::message::WarpExpectation::of);
+        Task::perform(auto_warp_clip_async(input), move |mut outcome| {
+            if let crate::message::AutoWarpOutcome::Warped { success, .. } = &mut outcome {
+                success.expected.clone_from(&expected);
+            }
             Message::ClipAutoWarpReady {
                 track_id,
                 clip_id,
@@ -538,6 +601,11 @@ impl App {
         source: MediaSourceRef,
     ) -> Task<Message> {
         if self.refuse_frozen_track(track_id) {
+            return Task::none();
+        }
+        // The track may have been deleted while the file was decoded.
+        if self.state.find_track(track_id).is_none() {
+            self.state.status_text = format!("{name} was not added: its track is gone");
             return Task::none();
         }
         let existing_end = self
@@ -732,6 +800,7 @@ impl App {
                 Some(track_id) => BrowserImportTarget::ArrangementClipAt {
                     track_id,
                     position_samples,
+                    batch: None,
                 },
                 None => BrowserImportTarget::ArrangementNewTrackAt {
                     position_samples,
@@ -755,5 +824,30 @@ impl App {
         };
         self.state.status_text = format!("Loading {}...", source.display_name());
         self.dispatch_drop_for_target(source, target)
+    }
+}
+
+#[cfg(test)]
+mod orphan_import_tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_decoded_for_a_deleted_track_leaves_no_trace() {
+        let mut app = super::super::test_support::app();
+        let audio = Arc::new(vibez_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.0; 64]],
+            sample_rate: 44_100,
+        });
+        let _ = app.update(Message::ClipAudioDecoded(
+            TrackId::new(),
+            ClipId::new(),
+            audio,
+            "gone.wav".into(),
+            MediaSourceRef::LocalFile {
+                path: "gone.wav".into(),
+            },
+        ));
+        assert!(app.state.status_text.contains("its track is gone"));
+        assert!(!app.state.project.dirty);
     }
 }

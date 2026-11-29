@@ -37,6 +37,15 @@ const CONTEXT_MENU_EDGE_INSET: f32 = 16.0;
 const CONTEXT_MENU_CARD_PADDING: f32 = 8.0;
 const CONTEXT_MENU_CLIP_WIDTH: f32 = 220.0 + CONTEXT_MENU_CARD_PADDING;
 
+/// Room the clip menu needs: its rows and colour swatches.
+const CONTEXT_MENU_CLIP_HEIGHT: f32 = 470.0;
+
+/// `y`, raised as far as a menu `height` tall needs to end inside the window.
+fn context_menu_y(y: f32, height: f32, window_height: f32) -> f32 {
+    y.min(window_height - height - CONTEXT_MENU_EDGE_INSET)
+        .max(0.0)
+}
+
 fn context_menu_width(target: &ContextMenuTarget) -> f32 {
     match target {
         ContextMenuTarget::Clip { .. } => CONTEXT_MENU_CLIP_WIDTH,
@@ -1052,7 +1061,15 @@ impl App {
             context_menu_width(&menu.target),
             self.state.view.window_width,
         );
-        let y = menu.y;
+        // The clip menu is long: it opens higher near the foot of the window.
+        let y = match menu.target {
+            ContextMenuTarget::Clip { .. } => context_menu_y(
+                menu.y,
+                CONTEXT_MENU_CLIP_HEIGHT,
+                self.state.view.window_height,
+            ),
+            _ => menu.y,
+        };
 
         let menu_btn =
             |icon_char: char, label_text: String, msg: Message| -> Element<'_, Message> {
@@ -1119,6 +1136,27 @@ impl App {
                     "Toggle Loop".into(),
                     Message::Arrangement(ArrangementMsg::ToggleSelectedClipLoop),
                 ));
+                if !is_note_clip {
+                    let reversed = self
+                        .state
+                        .arrangement
+                        .timeline
+                        .get(track_id)
+                        .and_then(|content| content.clips.iter().find(|c| c.id == clip_id))
+                        .is_some_and(|clip| {
+                            clip.playback_direction
+                                == vibez_core::track::ClipPlaybackDirection::Reverse
+                        });
+                    col = col.push(menu_btn(
+                        icons::FLIP_HORIZONTAL_2,
+                        if reversed {
+                            "Play Forward".into()
+                        } else {
+                            "Reverse".into()
+                        },
+                        Message::Arrangement(ArrangementMsg::ToggleClipReverse(track_id, clip_id)),
+                    ));
+                }
                 // Clip color: one swatch per palette entry, for patterns and
                 // audio clips alike; the clip falls back to the track color
                 // until one is picked.
@@ -1173,11 +1211,6 @@ impl App {
                     Message::join_selected_clips(),
                 ));
                 if !is_note_clip {
-                    col = col.push(menu_btn(
-                        icons::SKIP_BACK,
-                        "Toggle Reverse".into(),
-                        Message::Arrangement(ArrangementMsg::ToggleClipReverse(track_id, clip_id)),
-                    ));
                     col = col.push(menu_btn(
                         icons::AUDIO_WAVEFORM,
                         "Create Crossfade".into(),
@@ -1871,6 +1904,21 @@ mod tests {
         assert_eq!(project_track_deletion_list_height(1), 28.0);
         assert_eq!(project_track_deletion_list_height(2), 60.0);
         assert_eq!(project_track_deletion_list_height(8), 120.0);
+    }
+
+    #[test]
+    fn the_clip_menu_opens_higher_near_the_foot_of_the_window() {
+        use super::{context_menu_y, CONTEXT_MENU_CLIP_HEIGHT, CONTEXT_MENU_EDGE_INSET};
+        let raised = context_menu_y(850.0, CONTEXT_MENU_CLIP_HEIGHT, 900.0);
+        assert_eq!(
+            raised + CONTEXT_MENU_CLIP_HEIGHT,
+            900.0 - CONTEXT_MENU_EDGE_INSET
+        );
+        assert_eq!(
+            context_menu_y(120.0, CONTEXT_MENU_CLIP_HEIGHT, 900.0),
+            120.0
+        );
+        assert_eq!(context_menu_y(300.0, CONTEXT_MENU_CLIP_HEIGHT, 400.0), 0.0);
     }
 
     #[test]

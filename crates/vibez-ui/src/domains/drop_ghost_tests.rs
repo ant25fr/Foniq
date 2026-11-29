@@ -21,6 +21,7 @@ fn source(file: &str) -> MediaSourceRef {
 /// Two drum hits in a file whose End of Track lands a tick past its bar.
 fn drum_phrase() -> MidiFileImport {
     let hit = |pitch, start_beat| MidiNote {
+        play: Default::default(),
         pitch,
         velocity: 100,
         start_beat,

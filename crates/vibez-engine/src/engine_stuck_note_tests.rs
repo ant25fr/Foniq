@@ -89,6 +89,7 @@ fn engine_with_held_note() -> (
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 8.0,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -165,6 +166,7 @@ fn run_scenario(
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: note_dur,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -240,6 +242,7 @@ fn looped_note_ons_per_bar(batch_render: bool) -> Vec<usize> {
                     velocity: 100,
                     start_beat: step as f64 * 0.5,
                     duration_beats: 0.5,
+                    play: Default::default(),
                 }),
             })
             .unwrap();
@@ -520,12 +523,14 @@ fn editing_a_launcher_pattern_releases_removed_notes_and_preserves_other_voices(
                                 velocity: 100,
                                 start_beat: 0.0,
                                 duration_beats: 4.0,
+                                play: Default::default(),
                             },
                             MidiNote {
                                 pitch: 67,
                                 velocity: 100,
                                 start_beat: 1.0,
                                 duration_beats: 1.0,
+                                play: Default::default(),
                             },
                         ]
                     } else {
@@ -535,12 +540,14 @@ fn editing_a_launcher_pattern_releases_removed_notes_and_preserves_other_voices(
                                 velocity: 100,
                                 start_beat: 0.0,
                                 duration_beats: 4.0,
+                                play: Default::default(),
                             },
                             MidiNote {
                                 pitch: 64,
                                 velocity: 100,
                                 start_beat: 0.0,
                                 duration_beats: 4.0,
+                                play: Default::default(),
                             },
                         ]
                     },
@@ -585,6 +592,7 @@ fn a_legato_launch_picks_up_notes_already_sounding_at_its_start() {
         velocity: 100,
         start_beat,
         duration_beats,
+        play: Default::default(),
     };
     for batch_render in [false, true] {
         let track = TrackId::new();

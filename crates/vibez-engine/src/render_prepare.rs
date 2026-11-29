@@ -66,7 +66,8 @@ pub(super) fn channel(
                 InstrumentStateInfo::SubtractiveSynth { params }
                 | InstrumentStateInfo::WavetableSynth { params }
                 | InstrumentStateInfo::FmSynth { params }
-                | InstrumentStateInfo::PluckedString { params } => {
+                | InstrumentStateInfo::PluckedString { params }
+                | InstrumentStateInfo::AnalogDrums { params } => {
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
                     }

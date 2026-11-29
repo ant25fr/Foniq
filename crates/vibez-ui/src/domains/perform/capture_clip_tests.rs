@@ -10,6 +10,7 @@ fn source(track_id: TrackId, pitch: u8, beats: f64) -> LauncherClip {
         position_beats: 0.0,
         duration_beats: beats,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch,
             velocity: 100,
             start_beat: 0.0,

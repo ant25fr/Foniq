@@ -90,12 +90,14 @@ fn appending_a_lane_at_full_capacity_preserves_audio_and_owners_without_callback
             velocity: 127,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         },
         MidiNote {
             pitch: 60,
             velocity: 100,
             start_beat: 2.0,
             duration_beats: 1.0,
+            play: Default::default(),
         },
     ];
     let expected_notes = notes.clone();

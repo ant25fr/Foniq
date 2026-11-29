@@ -80,6 +80,7 @@ fn lanes_with_pending_notes(notes: usize) -> Lanes {
                 velocity: 100,
                 start_beat: index as f64 / notes as f64,
                 duration_beats: 0.1,
+                play: Default::default(),
             }),
         });
     }

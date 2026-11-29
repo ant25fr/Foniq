@@ -551,8 +551,10 @@ pub fn builtins() -> Vec<ThemePalette> {
         light(Seed {
             name: "Porcelain",
             base: lch(0.965, 0.004, 85.0),
-            text: LIGHT_TEXT,
-            accent: lch(0.66, 0.17, 50.0).color(),
+            // Darker ink and accent than the other light theme: the 8 to
+            // 10 px captions and the lit labels read thin on porcelain.
+            text: [0.18, 0.30, 0.42],
+            accent: lch(0.52, 0.15, 45.0).color(),
             tracks: [
                 lch(0.63, 0.17, 27.0),
                 lch(0.68, 0.15, 55.0),
@@ -720,6 +722,24 @@ mod tests {
             })
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn porcelain_captions_and_lit_labels_stay_readable() {
+        let theme = builtin_by_name("Porcelain").unwrap();
+        for (surface, behind) in theme.text_surfaces() {
+            // Small captions keep AAA, hints keep AA.
+            for (role, colour, floor) in [
+                ("text_dim", theme.text_dim, 7.0),
+                ("text_muted", theme.text_muted, 4.5),
+            ] {
+                let ratio = contrast_ratio(colour, behind);
+                assert!(ratio >= floor, "{role} on {surface}: {ratio:.2}");
+            }
+        }
+        // A lit control draws its label in `bg_dark` over the accent.
+        let lit = contrast_ratio(theme.bg_dark, theme.accent);
+        assert!(lit >= 4.5, "lit label: {lit:.2}");
     }
 
     #[test]

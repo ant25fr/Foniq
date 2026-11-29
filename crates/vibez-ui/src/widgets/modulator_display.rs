@@ -168,8 +168,12 @@ impl EnvelopePlot {
         ]
     }
 
-    /// The handle nearest `pointer`, within reach.
+    /// The handle nearest `pointer`, within reach. A plot too small to draw
+    /// holds nothing to grab: `draw` leaves it empty, so clicks pass.
     fn hit(&self, pointer: Point, width: f32, height: f32) -> Option<EnvelopePoint> {
+        if height < MIN_HEIGHT || width <= INSET * 2.0 {
+            return None;
+        }
         self.handles(width, height)
             .into_iter()
             .map(|(point, at)| (point, at.distance(pointer)))
@@ -295,6 +299,19 @@ impl canvas::Program<Message> for EnvelopePlot {
                     return (canvas::event::Status::Captured, None);
                 }
             }
+            // Escape cancels the drag this plot holds, and the plot captures
+            // it so it does nothing else (docs/PATTERNS.md, Undo).
+            canvas::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                ..
+            }) => {
+                if let Some((_, gesture)) = state.drag.take() {
+                    return (
+                        canvas::event::Status::Captured,
+                        Some(Message::CancelUndoGesture(gesture)),
+                    );
+                }
+            }
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let local = LocalDrag::unclamped().position(cursor, bounds);
                 if let (Some((point, gesture)), Some(pointer)) = (state.drag, local) {
@@ -343,6 +360,7 @@ impl canvas::Program<Message> for EnvelopePlot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::widget::canvas::Program;
     use vibez_core::modulation::ModShape;
 
     fn envelope() -> EnvelopePlot {
@@ -352,6 +370,46 @@ mod tests {
             settings: ModulatorSettings::default(),
             accent: Color::WHITE,
         }
+    }
+
+    #[test]
+    fn escape_cancels_an_envelope_drag() {
+        let plot = envelope();
+        let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(260.0, 80.0));
+        let at = plot.handles(260.0, 80.0)[0].1;
+        let mut state = EnvelopePlotState::default();
+        let escape = || {
+            canvas::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                physical_key: iced::keyboard::key::Physical::Code(
+                    iced::keyboard::key::Code::Escape,
+                ),
+                location: iced::keyboard::Location::Standard,
+                modifiers: iced::keyboard::Modifiers::default(),
+                text: None,
+            })
+        };
+
+        let pressed = plot.update(
+            &mut state,
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            bounds,
+            mouse::Cursor::Available(at),
+        );
+        assert_eq!(pressed.0, canvas::event::Status::Captured);
+
+        let cancelled = plot.update(&mut state, escape(), bounds, mouse::Cursor::Available(at));
+        assert_eq!(cancelled.0, canvas::event::Status::Captured);
+        assert!(
+            matches!(cancelled.1, Some(Message::CancelUndoGesture(_))),
+            "Escape while dragging must cancel the gesture, got {:?}",
+            cancelled.1
+        );
+
+        // The drag is gone: a second Escape passes through.
+        let second = plot.update(&mut state, escape(), bounds, mouse::Cursor::Available(at));
+        assert_eq!(second.0, canvas::event::Status::Ignored);
     }
 
     #[test]
@@ -374,6 +432,18 @@ mod tests {
         assert_eq!(top.sustain, 1.0);
         let floor = plot.dragged(EnvelopePoint::Decay, Point::new(100.0, 200.0), 260.0, 80.0);
         assert_eq!(floor.sustain, 0.0);
+    }
+
+    #[test]
+    fn a_plot_too_small_to_draw_holds_nothing_to_grab() {
+        let plot = envelope();
+        for (_, at) in plot.handles(260.0, 80.0) {
+            assert!(plot.hit(at, 260.0, 80.0).is_some());
+            // The same geometry crushed below the drawing minimum: `draw`
+            // leaves the canvas empty, so a click there must not grab.
+            assert_eq!(plot.hit(at, 260.0, MIN_HEIGHT - 1.0), None);
+        }
+        assert_eq!(plot.hit(Point::new(130.0, 8.0), 260.0, 12.0), None);
     }
 
     fn plot(shape: ModShape, phase: f32, cycles: f64) -> LfoPlot {

@@ -109,6 +109,7 @@ fn render(
             velocity: 100,
             start_beat: 997.0 / 24000.0,
             duration_beats: 10.0 / 24000.0,
+            play: Default::default(),
         }],
         start_marker_beats: None,
         loop_enabled: false,

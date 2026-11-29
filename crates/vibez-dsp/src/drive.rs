@@ -15,6 +15,7 @@ use vibez_core::effect::{EffectType, ParamDescriptor};
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
 use crate::oversampled::{rates, Delay, Fade, Path, LATENCY, X2_PAD};
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const AMOUNT: usize = 0;
@@ -170,6 +171,9 @@ fn finite(sample: f32) -> f32 {
     }
 }
 
+/// Silence after which the filters and the delays hold nothing.
+const REST_SECONDS: f32 = 2.0;
+
 pub struct DriveEffect {
     sample_rate: f32,
     params: [f32; param::COUNT],
@@ -192,6 +196,7 @@ pub struct DriveEffect {
     classic: Delay<LATENCY>,
     x1: Delay<LATENCY>,
     x2: Delay<X2_PAD>,
+    quiet: Quiet,
 }
 
 impl DriveEffect {
@@ -203,6 +208,7 @@ impl DriveEffect {
         };
         let params = std::array::from_fn(|index| DRIVE_PARAMS[index].default);
         Self {
+            quiet: Quiet::default(),
             sample_rate,
             params,
             applied: params,
@@ -240,6 +246,9 @@ impl DriveEffect {
         .clamp(descriptor.min, descriptor.max);
         if self.params[index] == value && !automated {
             return true;
+        }
+        if self.params[index] != value {
+            self.quiet.wake();
         }
         self.params[index] = value;
         let immediate = automated || !self.started;
@@ -355,6 +364,13 @@ impl AudioEffect for DriveEffect {
         if channels == 0 {
             return;
         }
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            return;
+        }
         let ch = channels.min(2);
         let tone_beta = (-std::f64::consts::TAU * TONE_SPLIT_HZ / self.sample_rate as f64).exp();
         for frame in buffer.chunks_exact_mut(channels) {
@@ -433,9 +449,11 @@ impl AudioEffect for DriveEffect {
                 frame[c] = finite((dry[c] * (1.0 - mix) + processed * mix) * output);
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         let sample_rate = self.sample_rate;
         let params = self.params;
         *self = Self::new(sample_rate);

@@ -82,10 +82,10 @@ impl NoteOutput {
         self.dropped
     }
 
-    /// Rebuild from wire parts (used by the out-of-process plugin bridge,
-    /// where the notes crossed a process boundary).
-    pub fn from_parts(notes: Vec<BlockNote>, dropped: u64) -> Self {
-        Self { notes, dropped }
+    /// Counts notes lost before they reached this output, as in the
+    /// out-of-process plugin bridge.
+    pub fn record_dropped(&mut self, count: u64) {
+        self.dropped = self.dropped.saturating_add(count);
     }
 }
 

@@ -326,6 +326,7 @@ pub fn compute_warp(input: WarpClipInput) -> Result<ClipWarpSuccess, String> {
         new_loop_end: scale(input.loop_end),
         detected_bpm: input.clip_bpm,
         warped_to_bpm: input.project_bpm,
+        expected: None,
     })
 }
 

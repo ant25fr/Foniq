@@ -168,23 +168,19 @@ impl TimelineEditorState {
             }
         }
 
-        let top_index = copied
+        // Lanes are counted as shown: a folded group's tracks are passed
+        // over, unless a copied clip is on one.
+        let sources: Vec<TrackId> = copied.iter().map(ClipboardClip::source_track).collect();
+        let lanes = shown_lanes(project_tracks, |id| sources.contains(&id));
+        let lane_of = |id: TrackId| lanes.iter().position(|lane| *lane == id);
+        if let Some(top) = copied
             .iter()
-            .filter_map(|entry| {
-                project_tracks
-                    .tracks
-                    .iter()
-                    .position(|track| track.id == entry.source_track())
-            })
-            .min();
-        if let Some(top_index) = top_index {
+            .filter_map(|entry| lane_of(entry.source_track()))
+            .min()
+        {
             for entry in &mut copied {
-                if let Some(index) = project_tracks
-                    .tracks
-                    .iter()
-                    .position(|track| track.id == entry.source_track())
-                {
-                    entry.set_track_offset(index - top_index);
+                if let Some(lane) = lane_of(entry.source_track()) {
+                    entry.set_track_offset(lane - top);
                 }
             }
         }
@@ -240,4 +236,18 @@ impl TimelineEditorState {
         self.overwrite_under(engine, &placed, spb);
         selected
     }
+}
+
+/// The project's tracks in timeline order, without those a folded group hides
+/// unless `keep` asks for them.
+pub(super) fn shown_lanes(
+    project_tracks: &ProjectTracksState,
+    keep: impl Fn(TrackId) -> bool,
+) -> Vec<TrackId> {
+    project_tracks
+        .tracks
+        .iter()
+        .map(|track| track.id)
+        .filter(|id| !project_tracks.is_folded_away(*id) || keep(*id))
+        .collect()
 }

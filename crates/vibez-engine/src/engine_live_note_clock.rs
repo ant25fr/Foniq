@@ -16,6 +16,10 @@ pub(super) struct LiveNoteClock<'a> {
     pub(super) path: u32,
     pub(super) performing: bool,
     pub(super) continuous_sample: u64,
+    /// Positions the block covers and the output frames it plays them in:
+    /// equal unless the tempo is automated.
+    pub(super) positions: usize,
+    pub(super) frames: usize,
 }
 
 impl LiveNoteClock<'_> {
@@ -48,13 +52,31 @@ impl LiveNoteClock<'_> {
     /// When the note is heard, on the continuous output clock.
     pub(super) fn due(&self, effective: u64) -> u64 {
         self.continuous_sample
-            .saturating_add(effective.saturating_sub(self.perform))
+            .saturating_add(self.frames_for(effective.saturating_sub(self.perform)))
             .saturating_add(self.path as u64)
+    }
+
+    /// The output frames that play `positions` of this block.
+    fn frames_for(&self, positions: u64) -> u64 {
+        if self.positions == 0 {
+            positions
+        } else {
+            (u128::from(positions) * self.frames as u128 / self.positions as u128) as u64
+        }
+    }
+
+    /// The positions that `frames` output frames of this block play.
+    fn positions_for(&self, frames: u64) -> u64 {
+        if self.frames == 0 {
+            frames
+        } else {
+            (u128::from(frames) * self.positions as u128 / self.frames as u128) as u64
+        }
     }
 
     fn heard_sample(&self, sample: u64, context: Option<PresentationPosition>) -> u64 {
         context.map_or_else(
-            || sample.saturating_sub(self.omitted as u64),
+            || sample.saturating_sub(self.positions_for(u64::from(self.omitted))),
             |context| {
                 if self.performing {
                     context.perform
@@ -66,13 +88,20 @@ impl LiveNoteClock<'_> {
     }
 
     fn context(&self, sample: u64) -> Option<PresentationPosition> {
-        let relative = sample as i128 - self.perform as i128 - self.omitted as i128;
+        // Latency is counted in output frames, so the note's place in the
+        // block is turned into frames before the two are compared.
+        let from_start = if sample >= self.perform {
+            i128::from(self.frames_for(sample - self.perform))
+        } else {
+            -i128::from(self.frames_for(self.perform - sample))
+        };
+        let relative = from_start - i128::from(self.omitted);
         if relative < 0 {
             return u32::try_from(-relative)
                 .ok()
                 .and_then(|delay| self.presentation.before_block(delay));
         }
-        let delta = relative as u64;
+        let delta = self.positions_for(relative as u64);
         Some(PresentationPosition {
             arrange: self.arrange.saturating_add(delta),
             perform: self.perform.saturating_add(delta),
@@ -81,7 +110,7 @@ impl LiveNoteClock<'_> {
                 section_record::section_sample_for_performance(
                     self.local,
                     self.perform,
-                    sample.saturating_sub(self.omitted as u64),
+                    sample.saturating_sub(self.positions_for(u64::from(self.omitted))),
                     active.length_samples,
                 )
             }),
@@ -89,3 +118,7 @@ impl LiveNoteClock<'_> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "engine_live_note_clock_tests.rs"]
+mod tests;

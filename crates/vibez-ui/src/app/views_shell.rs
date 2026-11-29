@@ -1,8 +1,7 @@
 //! Split out of app.rs; inherent methods on [`super::App`].
 
 use iced::widget::{
-    button, canvas, column, container, horizontal_space, mouse_area, progress_bar, row, stack,
-    text, Space,
+    button, canvas, column, container, mouse_area, progress_bar, row, stack, text, Space,
 };
 use iced::{Element, Length, Theme};
 
@@ -107,14 +106,16 @@ impl App {
             .height(Length::Fill)
             .into(),
         };
-        let work_column = column![
-            workspace,
+        // The devices keep their height: there is nothing to drag over them.
+        let divider: Element<'_, Message> = if self.device_panel_shown() {
+            Space::with_height(PANE_GAP).into()
+        } else {
             vertical_pane_splitter(
                 self.state.view.detail_panel_resize_active,
                 Message::View(ViewMsg::BeginDetailPanelResize),
-            ),
-            self.view_detail_panel()
-        ];
+            )
+        };
+        let work_column = column![workspace, divider, self.view_detail_panel()];
         let browser_workspace = matches!(
             self.state.view.workspace,
             Workspace::Arrange | Workspace::Perform
@@ -307,6 +308,26 @@ impl App {
         .into()
     }
 
+    /// Live's Re-Enable Automation button, there while any lane is suspended
+    /// by a control taken back by hand.
+    fn view_reenable_automation(&self) -> Option<Element<'_, Message>> {
+        let suspended = self.state.automation_ui.overridden.len();
+        (suspended > 0).then(|| {
+            let lanes = if suspended == 1 { "lane" } else { "lanes" };
+            button(
+                text(format!("RE-ENABLE AUTOMATION · {suspended} {lanes}"))
+                    .size(9)
+                    .wrapping(text::Wrapping::None),
+            )
+            .on_press(Message::Automation(
+                crate::domains::automation::AutomationMsg::ReenableAll,
+            ))
+            .padding([2, 8])
+            .style(crate::widgets::control_style::style(Some(th::accent())))
+            .into()
+        })
+    }
+
     pub(super) fn view_status(&self) -> Element<'_, Message> {
         let quiet = |label: String| -> Element<'_, Message> {
             text(label)
@@ -315,15 +336,22 @@ impl App {
                 .wrapping(text::Wrapping::None)
                 .into()
         };
-        let mut content = row![
+        // The message takes what the rest leaves, cut off rather than
+        // pushing the rest onto a second line.
+        let message = container(
             text(&self.state.status_text)
                 .shaping(crate::typography::USER_TEXT_SHAPING)
                 .size(STATUS_TEXT_SIZE)
-                .color(th::text_dim()),
-            horizontal_space(),
-        ]
-        .spacing(STATUS_SPACING)
-        .align_y(iced::Alignment::Center);
+                .color(th::text_dim())
+                .wrapping(text::Wrapping::None),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(STATUS_TEXT_SIZE * 1.3))
+        .clip(true);
+        let mut content = row![message]
+            .spacing(STATUS_SPACING)
+            .align_y(iced::Alignment::Center);
+        content = content.push_maybe(self.view_reenable_automation());
         content = match self.state.export_progress {
             Some(percent) => content.push(
                 row![

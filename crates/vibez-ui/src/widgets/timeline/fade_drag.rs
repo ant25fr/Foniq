@@ -446,6 +446,12 @@ impl TrackClipCanvas {
             let clip_x = self.beat_to_x(clip.position as f64 / spb);
             let clip_width = self.geometry().width_for_beats(clip.duration as f64 / spb);
             let handle = gain_handle(clip_x, clip_width)?;
+            // The handle straddles the title bar's edge: until the Clip is
+            // selected, the bar keeps its clicks and moves the Clip.
+            let on_title = pos.y < CLIP_Y + CLIP_TITLE_HEIGHT;
+            if on_title && !self.selected_clips.contains(&clip.clip_id) {
+                return None;
+            }
             ((pos.x - handle.x).abs() <= GAIN_HANDLE_HALF_WIDTH + 2.0).then(|| GainDrag {
                 undo_gesture: UndoGestureId::new(),
                 clip_id: clip.clip_id,

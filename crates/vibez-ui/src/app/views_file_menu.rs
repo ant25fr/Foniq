@@ -15,6 +15,8 @@ use crate::domains::project::ProjectMsg;
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
 use crate::theme as th;
+use crate::widgets::device_controls::toggle;
+use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
 
 use super::*;
 
@@ -60,10 +62,78 @@ impl App {
 
         let new_btn = make_menu_btn("New Project...", icons::PLUS, Message::NewProject);
         let export_btn = make_menu_btn(
-            "Export to WAV...",
+            "Export Audio...",
             icons::AUDIO_WAVEFORM,
             Message::ExportProject,
         );
+
+        // The file type of both audio exports, picked with the menu open.
+        let mut formats = row![
+            text("Format").size(11).color(th::text_dim()),
+            horizontal_space(),
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        for format in ExportFormat::ALL {
+            formats = formats.push(toggle(
+                text(format.label()).size(10).into(),
+                format == self.state.export_format,
+                Message::SetExportFormat(format),
+                th::accent(),
+            ));
+        }
+        let format_row = container(formats)
+            .padding([0, 16])
+            .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill);
+
+        // And the sample format of WAV and FLAC files; MP3 has none.
+        let mut depths = row![
+            text("Bits").size(11).color(th::text_dim()),
+            horizontal_space(),
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        for depth in WavBitDepth::ALL {
+            depths = depths.push(toggle(
+                text(depth.label()).size(10).into(),
+                depth == self.state.export_bit_depth,
+                Message::SetExportBitDepth(depth),
+                th::accent(),
+            ));
+        }
+        let depth_row = container(depths)
+            .padding([0, 16])
+            .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill);
+
+        // Integer samples are dithered; float ones need none.
+        let mut dithers = row![
+            text("Dither").size(11).color(th::text_dim()),
+            horizontal_space(),
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        for dither in Dither::ALL {
+            dithers = dithers.push(toggle(
+                text(dither.label()).size(10).into(),
+                dither == self.state.export_dither,
+                Message::SetExportDither(dither),
+                th::accent(),
+            ));
+        }
+        let dither_row = container(dithers)
+            .padding([0, 16])
+            .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill);
+        let integers = match self.state.export_format {
+            ExportFormat::Wav => self.state.export_bit_depth != WavBitDepth::Float32,
+            ExportFormat::Flac => true,
+            ExportFormat::Mp3 => false,
+        };
 
         let export_stems_btn = make_menu_btn(
             "Export Stems...",
@@ -150,6 +220,9 @@ impl App {
             .push(recent_btn)
             .push(save_btn)
             .push(save_as_btn)
+            .push(format_row)
+            .push_maybe((self.state.export_format != ExportFormat::Mp3).then_some(depth_row))
+            .push_maybe(integers.then_some(dither_row))
             .push(export_btn)
             .push(export_stems_btn)
             .push(export_midi_btn)

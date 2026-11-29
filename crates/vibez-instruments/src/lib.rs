@@ -1,5 +1,6 @@
 //! Instrument rendering and native ownership configuration.
 
+pub mod analog_drums;
 pub mod drum_rack;
 pub(crate) mod envelope;
 pub mod fm;
@@ -33,6 +34,7 @@ use vibez_core::audio_buffer::DecodedAudio;
 use vibez_core::effect::ParamDescriptor;
 use vibez_core::midi::InstrumentKind;
 
+use analog_drums::AnalogDrums;
 use drum_rack::DrumRack;
 use fm::FmSynth;
 use plucked::PluckedString;
@@ -49,6 +51,7 @@ pub fn descriptors_for(kind: InstrumentKind) -> &'static [ParamDescriptor] {
         InstrumentKind::WavetableSynth => wavetable::WAVETABLE_PARAMS,
         InstrumentKind::FmSynth => fm::FM_PARAMS,
         InstrumentKind::PluckedString => plucked::PLUCKED_PARAMS,
+        InstrumentKind::AnalogDrums => analog_drums::ANALOG_DRUMS_PARAMS,
         InstrumentKind::Sampler => sampler::SAMPLER_PARAMS,
         // The drum rack has per-pad state, no top-level params.
         InstrumentKind::DrumRack => &[],
@@ -185,6 +188,7 @@ pub fn create_instrument(kind: InstrumentKind, sample_rate: f32) -> Box<dyn Inst
         InstrumentKind::WavetableSynth => wrap(WavetableSynth::new(sample_rate)),
         InstrumentKind::FmSynth => wrap(FmSynth::new(sample_rate)),
         InstrumentKind::PluckedString => wrap(PluckedString::new(sample_rate)),
+        InstrumentKind::AnalogDrums => wrap(AnalogDrums::new(sample_rate)),
         InstrumentKind::Sampler => wrap(Sampler::new(sample_rate)),
         InstrumentKind::DrumRack => wrap(DrumRack::new(sample_rate)),
     }
@@ -197,3 +201,6 @@ fn wrap<T: Instrument + 'static>(instrument: T) -> Box<dyn Instrument> {
 #[cfg(test)]
 #[path = "pitch_bend_tests.rs"]
 mod pitch_bend_tests;
+#[cfg(test)]
+#[path = "rest_tests.rs"]
+mod rest_tests;

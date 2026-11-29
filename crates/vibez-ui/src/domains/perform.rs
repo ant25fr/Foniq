@@ -211,6 +211,9 @@ pub struct PerformState {
     /// Engine-owned playback truth mirrored from Section events.
     pub playing_section: Option<SectionId>,
     pub queued_section: Option<SectionId>,
+    /// The section last handed to the engine to launch, which it may play
+    /// before it says so.
+    pub sent_section: Option<SectionId>,
     pub pending_section_boundary_samples: Option<u64>,
     pub section_playhead_samples: u64,
     /// Engine-owned, zero-based clock for the current Perform session.
@@ -525,7 +528,26 @@ impl PerformState {
                 }
             }
             PerformMsg::DeleteSection(id) => {
-                if ctx.workspace_visible && Arc::make_mut(&mut self.sections).remove(id).is_some() {
+                // A take being recorded into the section would have nowhere
+                // to land.
+                if self.section_record.is_active()
+                    && self
+                        .section_record
+                        .target()
+                        .is_some_and(|(target, _)| target == id)
+                {
+                    return PerformAction {
+                        status: Some("Stop the Section Record before deleting its section"),
+                        ..PerformAction::default()
+                    };
+                }
+                let removed = ctx
+                    .workspace_visible
+                    .then(|| Arc::make_mut(&mut self.sections).remove(id))
+                    .flatten();
+                if let Some(removed) = removed {
+                    // Capture may still be told what this section played.
+                    self.capture.keep_deleted(removed);
                     self.section_editor.remove_viewport(id);
                     if self.selected_section == Some(id) {
                         self.selected_section = None;
@@ -575,6 +597,17 @@ impl PerformState {
             }
             PerformMsg::SetSectionLengthBeats(id, beats) => {
                 if ctx.workspace_visible {
+                    if self.section_record.is_active()
+                        && self
+                            .section_record
+                            .target()
+                            .is_some_and(|(target, _)| target == id)
+                    {
+                        return PerformAction {
+                            status: Some("Stop the Section Record before changing its length"),
+                            ..PerformAction::default()
+                        };
+                    }
                     if let Some(section) = Arc::make_mut(&mut self.sections).by_id_mut(id) {
                         section.length_beats = beats.clamp(
                             sections::MIN_SECTION_LENGTH_BEATS,

@@ -107,6 +107,9 @@ fn instrument_rail_width(width: f32) -> f32 {
     (width * 0.3).clamp(154.0, 176.0)
 }
 
+/// A window shorter than this, in interface pixels, holds the pads flat.
+const CRAMPED_WINDOW_HEIGHT: f32 = 700.0;
+
 impl App {
     fn perform_pad_grid_size(&self, surface_width: f32) -> f32 {
         let mode = self.state.perform.mode;
@@ -129,6 +132,12 @@ impl App {
                         .max(112.0),
                 )
                 .min((surface_width - 28.0 - rail_width).max(1.0))
+        } else if self.state.view.window_height < CRAMPED_WINDOW_HEIGHT {
+            // A large interface scale leaves little height: the grid takes
+            // what is left rather than being cut off.
+            pad_grid_height.min(
+                (self.state.view.window_height - self.effective_detail_height() - 300.0).max(112.0),
+            )
         } else {
             pad_grid_height
         }
@@ -270,6 +279,14 @@ impl App {
             ]
             .spacing(5)
             .align_y(iced::Alignment::Center);
+            // A cramped window drops the surface's title to give the pads
+            // its height.
+            let heading: Element<'_, Message> =
+                if self.state.view.window_height < CRAMPED_WINDOW_HEIGHT {
+                    iced::widget::Space::new(0, 0).into()
+                } else {
+                    heading.into()
+                };
             if mode == PerformMode::TrackMutes {
                 row![
                     heading,
@@ -531,7 +548,12 @@ impl App {
                     target
                 };
                 (
-                    crate::widgets::piano_roll::pitch_name(preview.pitch),
+                    selected_instrument
+                        .and_then(|track| pad_drum_name(track.instrument_kind, preview.pitch))
+                        .map_or_else(
+                            || crate::widgets::piano_roll::pitch_name(preview.pitch),
+                            str::to_string,
+                        ),
                     detail,
                     selected_instrument
                         .map(|track| th::track_color(track.color_index))
@@ -544,7 +566,13 @@ impl App {
         let coordinate_color = th::blend(th::text_dim(), th::text(), 0.2);
 
         let clip_layout = self.state.perform.layout == vibez_project::PerformLayout::Clips;
-        let small = clip_layout && pad_size < 60.0;
+        let small = pad_size < if clip_layout { 60.0 } else { 44.0 };
+        // A flat pad of an empty slot says which one it is.
+        let title = if small && !clip_layout && mode == PerformMode::Sections && section.is_none() {
+            format!("{ordinal:02}")
+        } else {
+            title
+        };
         let title_size = if small { 9.0 } else { 13.0 };
         let title = if clip_layout {
             crate::typography::fit(
@@ -603,7 +631,11 @@ impl App {
         let pad_face = container(face)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(if small { 2 } else { 8 })
+            .padding(match (small, clip_layout) {
+                (false, _) => 8,
+                (true, true) => 2,
+                (true, false) => 0,
+            })
             .style(move |_theme: &Theme| container::Style {
                 background: Some(
                     iced::gradient::Linear::new(2.35)
@@ -651,7 +683,7 @@ impl App {
         let pad: Element<'_, Message> = container(pad_face)
             .width(Length::FillPortion(1))
             .height(Length::Fill)
-            .padding(3)
+            .padding(if small && !clip_layout { 1 } else { 3 })
             .style(move |_theme: &Theme| container::Style {
                 background: Some(
                     if pressed {
@@ -730,6 +762,17 @@ impl App {
     }
 }
 
+/// What a pad is called on an instrument whose notes each play a named drum.
+fn pad_drum_name(
+    kind: Option<vibez_core::midi::InstrumentKind>,
+    pitch: u8,
+) -> Option<&'static str> {
+    (kind == Some(vibez_core::midi::InstrumentKind::AnalogDrums))
+        .then(|| vibez_instruments::analog_drums::Drum::from_note(pitch))
+        .flatten()
+        .map(|drum| drum.name())
+}
+
 #[cfg(test)]
 mod tests {
     use super::pending_track_mute_label;
@@ -758,6 +801,25 @@ mod tests {
         assert_eq!(
             pending_track_mute_label(pending, 72_000, 120.0, 48_000),
             "PENDING LIVE · IN 0.00 BEATS"
+        );
+    }
+}
+
+#[cfg(test)]
+mod pad_name_tests {
+    use super::pad_drum_name;
+    use vibez_core::midi::InstrumentKind;
+
+    #[test]
+    fn analog_drum_pads_are_named_after_their_drum() {
+        let named = |pitch| pad_drum_name(Some(InstrumentKind::AnalogDrums), pitch);
+        // The first pad at the home octave, then a note no drum answers.
+        assert_eq!(named(36), Some("Kick"));
+        assert_eq!(named(38), Some("Snare"));
+        assert_eq!(named(37), None);
+        assert_eq!(
+            pad_drum_name(Some(InstrumentKind::SubtractiveSynth), 36),
+            None
         );
     }
 }

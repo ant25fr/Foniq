@@ -9,6 +9,7 @@ use crate::domains::midi_file_import::MidiFileLayout;
 
 fn hit(pitch: u8, start_beat: f64, duration_beats: f64) -> MidiNote {
     MidiNote {
+        play: Default::default(),
         pitch,
         velocity: 100,
         start_beat,

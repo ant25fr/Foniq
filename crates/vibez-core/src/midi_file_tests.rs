@@ -63,6 +63,7 @@ fn note(pitch: u8, velocity: u8, start_beat: f64, duration_beats: f64) -> MidiNo
         velocity,
         start_beat,
         duration_beats,
+        play: Default::default(),
     }
 }
 

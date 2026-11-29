@@ -1,0 +1,47 @@
+---
+name: compile-fin-de-session
+description: Compile et teste le workspace Rust à la fin de chaque session de travail. À utiliser avant de conclure toute session où des fichiers du projet ont été modifiés, et quand l'utilisateur demande de compiler.
+---
+
+# Compilation de fin de session
+
+À exécuter avant le message de conclusion, dès qu'un fichier du projet a changé.
+
+Avant de lancer la compilation, nettoyer le dossier target.
+
+## 1. Compiler
+
+`signalsmith-stretch` a besoin de libclang. Si `LIBCLANG_PATH` n'est pas défini
+et que LLVM n'est pas installé, utiliser celui du paquet Python `clang`.
+
+PowerShell :
+
+```powershell
+if (-not $env:LIBCLANG_PATH) { $env:LIBCLANG_PATH = "$env:APPDATA\Python\Python312\site-packages\clang\native" }
+cargo build --workspace
+```
+
+Bash (Git Bash) :
+
+```bash
+export LIBCLANG_PATH="${LIBCLANG_PATH:-$APPDATA\\Python\\Python312\\site-packages\\clang\\native}"
+cargo build --workspace
+```
+
+Si `cargo build` échoue parce que l'exécutable est verrouillé, l'application est
+ouverte : le signaler à l'utilisateur, ne pas tuer le processus sans accord.
+
+## 2. Tester les crates modifiées
+
+```bash
+cargo test -p <crate> --lib
+```
+
+`vibez-ui` prend environ cinq minutes : le lancer quand `crates/vibez-ui`,
+`crates/vibez-core` ou `crates/vibez-engine` ont changé.
+
+## 3. Rapporter
+
+Dire dans la conclusion si la compilation et les tests passent, avec le nombre de
+tests. En cas d'échec, montrer l'erreur et ne pas annoncer le travail comme
+terminé. Préciser si l'application n'a pas été lancée.

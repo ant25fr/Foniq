@@ -183,6 +183,11 @@ fn apply_clip_resync(
     );
 }
 
+/// How fast a level meter falls once its signal drops.
+const METER_FALL_DB_PER_SECOND: f32 = 24.0;
+
+use crate::widgets::level_meter::CLIP_HOLD as METER_CLIP_HOLD;
+
 impl App {
     pub(super) fn observe_track_meter(
         &mut self,
@@ -191,11 +196,51 @@ impl App {
         peak_r: f32,
     ) {
         let peaks = self.track_meter_peaks.entry(track_id).or_default();
-        peaks.0 = peak_l.max(peaks.0 * 0.85);
-        peaks.1 = peak_r.max(peaks.1 * 0.85);
+        peaks.0 = peak_l.max(peaks.0);
+        peaks.1 = peak_r.max(peaks.1);
+        if peak_l >= 1.0 || peak_r >= 1.0 {
+            self.track_clip_at
+                .insert(track_id, std::time::Instant::now());
+        }
+    }
+
+    /// Whether the channel's meter shows its clip witness at `now`.
+    pub(super) fn track_clipped(
+        &self,
+        track_id: vibez_core::id::TrackId,
+        now: std::time::Instant,
+    ) -> bool {
+        self.track_clip_at
+            .get(&track_id)
+            .is_some_and(|at| now.duration_since(*at) < METER_CLIP_HOLD)
+    }
+
+    /// Lets every meter fall by the time gone since it last did. The rate
+    /// does not depend on how many readings arrive, so not on the audio
+    /// buffer's size.
+    pub(super) fn fall_meters(&mut self, now: std::time::Instant) {
+        let Some(then) = self.meters_fell_at.replace(now) else {
+            return;
+        };
+        let seconds = now.saturating_duration_since(then).as_secs_f32();
+        let left = vibez_core::level::db_to_amplitude(-METER_FALL_DB_PER_SECOND * seconds);
+        let fall = |peak: &mut f32| {
+            *peak *= left;
+            // Under the meters' floor there is nothing left to show.
+            if *peak < 1e-5 {
+                *peak = 0.0;
+            }
+        };
+        for (left, right) in self.track_meter_peaks.values_mut() {
+            fall(left);
+            fall(right);
+        }
+        fall(&mut self.state.peak_l);
+        fall(&mut self.state.peak_r);
     }
 
     pub(super) fn poll_engine_events(&mut self) {
+        self.fall_meters(std::time::Instant::now());
         if let Some(command) = self
             .state
             .perform
@@ -219,6 +264,12 @@ impl App {
                     } => {
                         self.accept_device_meter(track_id, effect_id, generation, input, output);
                     }
+                    EngineEvent::EffectAnalysis {
+                        track_id,
+                        effect_id,
+                        generation,
+                        meter,
+                    } => self.accept_device_analysis(track_id, effect_id, generation, meter),
                     EngineEvent::EffectDynamics {
                         track_id,
                         effect_id,
@@ -316,13 +367,18 @@ impl App {
                     EngineEvent::PerformancePosition(pos) => {
                         self.state.perform.performance_position_samples = pos;
                     }
+                    EngineEvent::Loudness(loudness) => self.state.loudness = loudness,
                     EngineEvent::Metering(MeteringEvent { peak_l, peak_r, .. }) => {
-                        self.state.peak_l = peak_l.max(self.state.peak_l * 0.85);
-                        self.state.peak_r = peak_r.max(self.state.peak_r * 0.85);
+                        self.state.peak_l = peak_l.max(self.state.peak_l);
+                        self.state.peak_r = peak_r.max(self.state.peak_r);
                         self.track_meter_peaks.insert(
                             vibez_core::id::TrackId::MASTER,
                             (self.state.peak_l, self.state.peak_r),
                         );
+                        if self.state.peak_l >= 1.0 || self.state.peak_r >= 1.0 {
+                            self.track_clip_at
+                                .insert(vibez_core::id::TrackId::MASTER, std::time::Instant::now());
+                        }
                     }
                     EngineEvent::ClipQueued {
                         request_id,
@@ -449,8 +505,12 @@ impl App {
                         self.state.perform.clip_editor.started_at.clear();
                         self.state.perform.clip_editor.clear_queue();
                         self.state.perform.clip_editor.pending.clear();
+                        // A relaunched Clip starts its follow actions over;
+                        // keeping the fired periods would skip the first one.
+                        self.state.perform.clip_editor.followed.clear();
                         self.state.perform.playing_section = None;
                         self.state.perform.queued_section = None;
+                        self.state.perform.sent_section = None;
                         self.state.perform.pending_section_boundary_samples = None;
                         self.state.perform.section_playhead_samples = 0;
                         self.state.perform.clear_pending_track_mutes();
@@ -650,9 +710,15 @@ impl App {
                         refreshed,
                         offsets,
                     } => {
-                        if let Some(section) = self.state.perform.sections.by_id(section_id) {
-                            let source =
-                                CapturedTimelineSource::from_section_with_offsets(section, offsets);
+                        let perform = &self.state.perform;
+                        let source = perform
+                            .sections
+                            .by_id(section_id)
+                            .or_else(|| perform.capture.deleted_section(section_id))
+                            .map(|section| {
+                                CapturedTimelineSource::from_section_with_offsets(section, offsets)
+                            });
+                        if let Some(source) = source {
                             if refreshed {
                                 self.state.perform.capture.refresh(
                                     source,
@@ -856,6 +922,7 @@ mod tests {
         Arc::make_mut(&mut clip.timeline).ensure(track).note_clips[0]
             .notes
             .push(vibez_core::midi::MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 0.0,
@@ -1033,6 +1100,7 @@ mod tests {
         Arc::make_mut(&mut clip.timeline).ensure(track).note_clips[0]
             .notes
             .push(vibez_core::midi::MidiNote {
+                play: Default::default(),
                 pitch: 42,
                 velocity: 100,
                 start_beat: 1.0,
@@ -1182,3 +1250,7 @@ mod recording_observation_tests;
 #[cfg(test)]
 #[path = "clip_length_change_tests.rs"]
 mod clip_length_change_tests;
+
+#[cfg(test)]
+#[path = "meter_clip_witness_tests.rs"]
+mod meter_clip_witness_tests;

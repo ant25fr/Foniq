@@ -592,6 +592,14 @@ impl PerformState {
                 else {
                     return PerformAction::default();
                 };
+                // Over itself, unchanged: replacing it would stop it.
+                if self.clips.at(track_id, row).is_some_and(|held| {
+                    held.id == source.id
+                        && held.launch == source.launch
+                        && Arc::ptr_eq(&held.timeline, &source.timeline)
+                }) {
+                    return PerformAction::default();
+                }
                 clip_launch = match self.clear_cell_for(&source, track_id, row, ctx.project_tracks)
                 {
                     Ok(stop) => stop,

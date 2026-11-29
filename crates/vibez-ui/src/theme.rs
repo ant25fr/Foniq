@@ -822,9 +822,7 @@ pub fn ruler_brace_off() -> Color {
 /// `.vzt` themes.
 ///
 /// Faint tints and fades are mixed with this rather than painted
-/// translucent: the renderer blends alpha in linear light, which makes a
-/// faint tint several times stronger than its token and fades dark ink on a
-/// light background far more than on a dark one.
+/// translucent, so a shade is one opaque colour whatever lies under it.
 pub fn blend(from: Color, to: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
     let keep = 1.0 - amount;

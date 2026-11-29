@@ -16,6 +16,7 @@ mod groove;
 mod live_hold;
 mod modulation;
 pub(crate) use modulation::{ModulationClock, ModulationState};
+mod glide;
 #[cfg(test)]
 mod live_hold_tests;
 mod note_repeat;
@@ -25,9 +26,10 @@ mod render_context;
 mod routed_notes;
 pub use effect_slot::EffectSlot;
 pub(crate) use effect_slot::MeterSide;
+pub(crate) use glide::{glide_frames, Glide, SendGlides};
 use groove::collect_timed_note_events;
 pub(crate) use groove::frame_for_beat;
-pub use pan::{any_solo, balance_pan, equal_power_pan};
+pub use pan::{any_solo, balance_pan, equal_power_pan, post_fader_pan_gain};
 use render_context::InstrumentRenderBlock;
 pub(crate) use render_context::InstrumentRenderContext;
 pub(crate) use routed_notes::RoutedNotes;
@@ -162,6 +164,11 @@ pub struct EngineTrack {
     automation_mute: Option<bool>,
     automation_overrides: AutomationOverrides,
     mute_ramp: GainRamp,
+    /// The fader and pan as last played.
+    pub(crate) gain_glide: Glide,
+    pub(crate) pan_glide: Glide,
+    /// Each send as last played.
+    send_glides: Vec<(TrackId, SendGlides)>,
     launch_declick: GainRamp,
     /// Set when a Clip starts mid-pattern, so the next render sounds the
     /// notes it would already be holding.
@@ -221,6 +228,38 @@ pub struct EngineTrack {
     pub(crate) routed_notes: routed_notes::RoutedNotes,
     /// The Browser's MIDI audition, played here and never recorded.
     pub(crate) audition_notes: RoutedNotes<u64>,
+}
+
+/// The last timeline position output frame `frame` plays, in a block that
+/// plays `positions` of them over `frames`. The two differ under an
+/// automated tempo; asking about the last one lets no position go unheard.
+fn last_position(start: u64, frame: usize, positions: usize, frames: usize) -> u64 {
+    if frames == 0 {
+        return start;
+    }
+    let reached = (frame as u64 + 1) * positions as u64 / frames as u64;
+    start.saturating_add(reached).saturating_sub(1)
+}
+
+#[cfg(test)]
+mod last_position_tests {
+    use super::last_position;
+
+    #[test]
+    fn an_unchanged_tempo_asks_about_the_frames_own_position() {
+        assert_eq!(last_position(1_000, 0, 64, 64), 1_000);
+        assert_eq!(last_position(1_000, 63, 64, 64), 1_063);
+    }
+
+    #[test]
+    fn every_block_reaches_its_last_position_whatever_the_tempo() {
+        for (positions, frames) in [(150, 100), (64, 100), (1, 100)] {
+            assert_eq!(
+                last_position(1_000, frames - 1, positions, frames),
+                999 + positions as u64
+            );
+        }
+    }
 }
 
 impl EngineTrack {
@@ -310,9 +349,12 @@ impl EngineTrack {
         // clip events, so retain its frame walk while the clip scheduler is
         // block-indexed.
         for frame in 0..frames {
-            let (triggers, count) =
-                self.note_repeats
-                    .triggers_at(repeat_pos + frame as u64, bpm, sample_rate, swing);
+            let (triggers, count) = self.note_repeats.triggers_at(
+                last_position(repeat_pos, frame, positions, frames),
+                bpm,
+                sample_rate,
+                swing,
+            );
             for trigger in triggers.into_iter().take(count).flatten() {
                 let instrument = self.instrument.as_mut().unwrap();
                 instrument.note_off_at(trigger.pitch, frame as u32);
@@ -401,9 +443,12 @@ impl EngineTrack {
         let mut auditioned = 0;
 
         for frame in 0..frames {
-            let (repeat_triggers, repeat_count) =
-                self.note_repeats
-                    .triggers_at(repeat_pos + frame as u64, bpm, sample_rate, swing);
+            let (repeat_triggers, repeat_count) = self.note_repeats.triggers_at(
+                last_position(repeat_pos, frame, positions, frames),
+                bpm,
+                sample_rate,
+                swing,
+            );
 
             let instrument = self.instrument.as_mut().unwrap();
             while note_off_index < self.timed_note_offs.len()
@@ -578,6 +623,8 @@ impl EngineTrack {
 }
 
 #[cfg(test)]
+mod note_play_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
@@ -596,6 +643,23 @@ mod tests {
         let (l, r) = equal_power_pan(0.0);
         assert!((l - 1.0).abs() < 1e-6);
         assert!(r.abs() < 1e-6);
+    }
+
+    #[test]
+    fn channels_beyond_the_stereo_pair_skip_the_pan_gain() {
+        let (left, right) = equal_power_pan(1.0);
+        // A hard-right pan must not tilt a wider channel's later channels.
+        assert_eq!(crate::mixer::post_fader_pan_gain(left, right, 4, 0), left);
+        assert_eq!(crate::mixer::post_fader_pan_gain(left, right, 4, 1), right);
+        assert_eq!(
+            crate::mixer::post_fader_pan_gain(left, right, 4, 2),
+            1.0,
+            "channel 3 must pass the pan untouched, not ride the right gain"
+        );
+        assert_eq!(crate::mixer::post_fader_pan_gain(left, right, 4, 3), 1.0);
+        // Mono skips the pan entirely; stereo keeps its pair.
+        assert_eq!(crate::mixer::post_fader_pan_gain(left, right, 1, 0), 1.0);
+        assert_eq!(crate::mixer::post_fader_pan_gain(left, right, 2, 1), right);
     }
 
     #[test]

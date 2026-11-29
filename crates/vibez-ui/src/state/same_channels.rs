@@ -4,8 +4,8 @@ use super::ui_types::same_audio;
 use super::{ProjectTrack, ProjectTracksState, UiDrumPad, UiEffect};
 
 impl ProjectTracksState {
-    /// Mixer values, send levels and built-in device values may differ, since
-    /// undo sends them as control commands. Meter readings and reported
+    /// Mixer values, send levels, built-in device values and the key may
+    /// differ, since undo sends them as control commands. Meter readings and reported
     /// latencies change while the song plays, descriptors and GUI flags
     /// follow from the device itself, names and colours are only drawn, and
     /// MIDI From reaches the engine through the routing sync after any
@@ -14,6 +14,8 @@ impl ProjectTracksState {
         let Self {
             reduced_latency_monitoring,
             midi_mappings: _,
+            cue_markers: _,
+            key: _,
             tracks,
             master,
             buses,

@@ -30,12 +30,14 @@ fn app_with_selected_notes() -> (App, TrackId, ClipId) {
     };
     clip.notes = vec![
         MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 1.0,
         },
         MidiNote {
+            play: Default::default(),
             pitch: 64,
             velocity: 90,
             start_beat: 2.0,

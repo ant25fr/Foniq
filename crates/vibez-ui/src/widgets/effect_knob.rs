@@ -368,9 +368,16 @@ pub fn format_value(value: f32, unit: &str) -> String {
 pub struct EffectKnobState {
     drag: ValueDrag,
     undo_gesture: Option<UndoGestureId>,
+    /// The wheel keeps one undo gesture while the scrolling lasts; a pause
+    /// or a click ends the adjustment, like Live's single undo step per
+    /// parameter change.
+    wheel_gesture: Option<(UndoGestureId, Instant)>,
     shift_held: bool,
     double_click: DoubleClick,
 }
+
+/// Without a scroll for this long, the next notch opens a new undo step.
+const WHEEL_GESTURE_TIMEOUT: Duration = Duration::from_secs(1);
 
 impl canvas::Program<Message> for EffectKnobWidget {
     type State = EffectKnobState;
@@ -509,6 +516,7 @@ impl canvas::Program<Message> for EffectKnobWidget {
 
                     if state.drag.grab(cursor, bounds, self.normalized()) {
                         state.undo_gesture = Some(UndoGestureId::new());
+                        state.wheel_gesture = None;
                     }
                     return (canvas::event::Status::Captured, None);
                 }
@@ -590,9 +598,15 @@ impl canvas::Program<Message> for EffectKnobWidget {
                 let new_norm = (norm + scroll_y * step).clamp(0.0, 1.0);
                 let new_value = self.denormalize(new_norm);
 
+                let gesture = match state.wheel_gesture {
+                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => gesture,
+                    _ => UndoGestureId::new(),
+                };
+                state.wheel_gesture = Some((gesture, Instant::now()));
+
                 return (
                     canvas::event::Status::Captured,
-                    Some(self.wheel_value_message(new_value)),
+                    Some(self.wheel_value_message(new_value).in_undo_gesture(gesture)),
                 );
             }
 
@@ -621,6 +635,7 @@ fn build_arc(center: iced::Point, radius: f32, start: f32, end: f32) -> canvas::
 mod tests {
     use super::*;
     use crate::domains::arrangement::ArrangementMsg;
+    use iced::widget::canvas::Program;
 
     #[test]
     fn gain_decibel_knob_keeps_unity_centered_and_emits_native_amplitude() {
@@ -734,5 +749,49 @@ mod tests {
                 ..
             }) if value == 5.0
         ));
+    }
+
+    #[test]
+    fn wheel_notches_share_one_undo_gesture_until_a_click_ends_it() {
+        let knob = EffectKnobWidget::new(
+            TrackId::new(),
+            EffectId::new(),
+            0,
+            0.5,
+            0.0,
+            1.0,
+            0.5,
+            Color::WHITE,
+        );
+        let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
+        let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
+        let scroll = || {
+            canvas::Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+            })
+        };
+        let gesture_of = |message: Option<Message>| match message {
+            Some(Message::UndoGesture { id, .. }) => id,
+            other => panic!("a wheel notch must carry an undo gesture, got {other:?}"),
+        };
+
+        let mut state = EffectKnobState::default();
+        let first = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        let second = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        assert_eq!(
+            first, second,
+            "successive wheel notches merge into one undo step"
+        );
+
+        let pressed = knob.update(
+            &mut state,
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            bounds,
+            cursor,
+        );
+        assert_eq!(pressed.0, canvas::event::Status::Captured);
+
+        let after_click = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
+        assert_ne!(first, after_click, "a click ends the wheel adjustment");
     }
 }

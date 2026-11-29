@@ -22,6 +22,7 @@ use crate::delay::filter::FeedbackFilters;
 use crate::delay::ramp::ScalarRamp;
 use crate::delay::synced_beats;
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const TIME_MS: usize = 0;
@@ -312,6 +313,12 @@ impl Hiss {
     }
 }
 
+/// Silence after which the whole tape has passed the heads and been heard as
+/// silent. Tape hiss keeps a worn Echo working.
+const REST_SECONDS: f32 = 10.0;
+/// A mix from which a tail still ringing shows in the output.
+const AUDIBLE_MIX: f32 = 0.01;
+
 pub struct EchoEffect {
     sample_rate: f32,
     valid: bool,
@@ -338,6 +345,7 @@ pub struct EchoEffect {
     tone_state: [f32; 2],
     wear_state: [f32; 2],
     hiss: Hiss,
+    quiet: Quiet,
 }
 
 impl EchoEffect {
@@ -367,6 +375,7 @@ impl EchoEffect {
         // The loop's cuts are always in.
         filters.reset(1.0, 1.0);
         let mut echo = Self {
+            quiet: Quiet::default(),
             sample_rate: rate,
             valid,
             targets,
@@ -411,6 +420,9 @@ impl EchoEffect {
             _ => value,
         }
         .clamp(descriptor.min, descriptor.max);
+        if self.targets[index] != value {
+            self.quiet.wake();
+        }
         self.targets[index] = target;
         let frames = self.ramp_frames();
         match index {
@@ -437,6 +449,7 @@ impl AudioEffect for EchoEffect {
     }
 
     fn set_audio_context(&mut self, context: vibez_core::audio_context::DeviceAudioContext) {
+        self.quiet.tempo(context.bpm);
         self.bpm = context.bpm;
     }
 
@@ -470,6 +483,14 @@ impl AudioEffect for EchoEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
+            return;
+        }
+        // At no mix the output says nothing of the echoes: keep working then.
+        let heard_nothing = Quiet::silence(buffer) && self.targets[param::MIX] >= AUDIBLE_MIX;
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
             return;
         }
         if !self.valid {
@@ -575,9 +596,11 @@ impl AudioEffect for EchoEffect {
                 *right = dry[1] * (1.0 - mix) + wet[1] * mix;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.tapes.iter_mut().for_each(Tape::clear);
         self.diffusers.iter_mut().flatten().for_each(Allpass::clear);
         self.head = None;

@@ -203,6 +203,9 @@ pub enum EngineEvent {
     /// Peak and RMS meter readings for the most recent audio buffer.
     Metering(MeteringEvent),
 
+    /// The master's loudness, as each 100 ms of it is measured.
+    Loudness(vibez_dsp::loudness::Loudness),
+
     /// Per-track peak meter readings.
     TrackMeter(TrackMeterEvent),
 
@@ -221,6 +224,14 @@ pub enum EngineEvent {
         effect_id: vibez_core::id::EffectId,
         generation: u64,
         meter: vibez_core::effect::DynamicsMeter,
+    },
+
+    /// An analyser's latest measures.
+    EffectAnalysis {
+        track_id: TrackId,
+        effect_id: vibez_core::id::EffectId,
+        generation: u64,
+        meter: vibez_core::effect::AnalyzerMeter,
     },
 
     /// Drum Rack pitches triggered by resident MIDI clips during the latest
@@ -406,9 +417,11 @@ impl EngineEvent {
             | Self::DisposeInstrument(_)
             | Self::SidechainInputMeter { .. }
             | Self::Metering(_)
+            | Self::Loudness(_)
             | Self::TrackMeter(_)
             | Self::EffectMeter { .. }
             | Self::EffectDynamics { .. }
+            | Self::EffectAnalysis { .. }
             | Self::TrackNoteActivity(_)
             | Self::ClipQueued { .. }
             | Self::ClipEventsDropped { .. }
@@ -475,6 +488,25 @@ impl PartialEq for EngineEvent {
             (Self::DisposeInstrument(left), Self::DisposeInstrument(right)) => left == right,
             (Self::PlaybackPosition(left), Self::PlaybackPosition(right)) => left == right,
             (Self::PerformancePosition(left), Self::PerformancePosition(right)) => left == right,
+            (
+                Self::EffectAnalysis {
+                    track_id: left_track_id,
+                    effect_id: left_effect_id,
+                    generation: left_generation,
+                    meter: left_meter,
+                },
+                Self::EffectAnalysis {
+                    track_id: right_track_id,
+                    effect_id: right_effect_id,
+                    generation: right_generation,
+                    meter: right_meter,
+                },
+            ) => {
+                left_track_id == right_track_id
+                    && left_effect_id == right_effect_id
+                    && left_generation == right_generation
+                    && left_meter == right_meter
+            }
             (
                 Self::EffectDynamics {
                     track_id: left_track,

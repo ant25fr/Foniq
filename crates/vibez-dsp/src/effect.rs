@@ -9,6 +9,11 @@ pub trait AudioEffect: Send {
         None
     }
 
+    /// An analyser's measures, for the device that shows them.
+    fn take_analysis(&mut self) -> Option<vibez_core::effect::AnalyzerMeter> {
+        None
+    }
+
     /// Native devices opt in so hosted adapters cannot be mistaken for a
     /// built-in merely because they share its fallback effect type.
     fn supports_level_meter(&self) -> bool {

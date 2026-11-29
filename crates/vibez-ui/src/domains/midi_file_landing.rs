@@ -51,6 +51,7 @@ impl MidiLanding {
             BrowserImportTarget::ArrangementClipAt {
                 track_id,
                 position_samples,
+                ..
             } if midi_track(track_id) => Ok(Self::Arrange {
                 onto: Some(track_id),
                 beat: beat(position_samples),
@@ -69,6 +70,7 @@ impl MidiLanding {
                 section_id,
                 track_id,
                 position_samples,
+                ..
             } if midi_track(track_id) && ctx.perform.sections.by_id(section_id).is_some() => {
                 Ok(Self::Section {
                     section_id,

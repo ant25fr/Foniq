@@ -44,6 +44,7 @@ fn notes(position_beats: f64, duration_beats: f64) -> UiNoteClip {
         name: "Hats".to_string(),
         notes: (0..duration_beats as usize)
             .map(|beat| MidiNote {
+                play: Default::default(),
                 pitch: 42,
                 velocity: 100,
                 start_beat: beat as f64,

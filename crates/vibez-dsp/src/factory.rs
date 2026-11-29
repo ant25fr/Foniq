@@ -6,22 +6,28 @@ use crate::chorus::ChorusEffect;
 use crate::compressor::CompressorEffect;
 use crate::delay::DelayEffect;
 use crate::drive::DriveEffect;
+use crate::duck::DuckEffect;
 use crate::echo::EchoEffect;
 use crate::effect::AudioEffect;
 use crate::eq::EqEffect;
+use crate::exciter::ExciterEffect;
 use crate::filter::FilterEffect;
 use crate::flanger::FlangerEffect;
 use crate::frequency_shifter::FrequencyShifterEffect;
 use crate::gain::GainEffect;
 use crate::gate::GateEffect;
 use crate::limiter::LimiterEffect;
+use crate::maximizer::MaximizerEffect;
+use crate::microshift::MicroshiftEffect;
 use crate::multiband_dynamics::MultibandDynamicsEffect;
 use crate::phaser::PhaserEffect;
 use crate::pitch_shifter::PitchShifterEffect;
 use crate::reverb::ReverbEffect;
 use crate::ring_modulator::RingModulatorEffect;
 use crate::saturator::SaturatorEffect;
+use crate::spyglass::SpyglassEffect;
 use crate::stereo_widener::StereoWidenerEffect;
+use crate::tape::TapeEffect;
 
 /// Create an effect instance from its type.
 pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn AudioEffect> {
@@ -39,6 +45,8 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Eq => Box::new(EqEffect::new(sample_rate)),
         EffectType::Echo => Box::new(EchoEffect::new(sample_rate)),
         EffectType::Limiter => Box::new(LimiterEffect::new(sample_rate)),
+        EffectType::Maximizer => Box::new(MaximizerEffect::new(sample_rate)),
+        EffectType::Spyglass => Box::new(SpyglassEffect::new(sample_rate)),
         EffectType::Saturator => Box::new(SaturatorEffect::new(sample_rate)),
         EffectType::MultibandDynamics => Box::new(MultibandDynamicsEffect::new(sample_rate)),
         EffectType::Chorus => Box::new(ChorusEffect::new(sample_rate)),
@@ -47,6 +55,10 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::PitchShifter => Box::new(PitchShifterEffect::new(sample_rate)),
         EffectType::RingModulator => Box::new(RingModulatorEffect::new(sample_rate)),
         EffectType::FrequencyShifter => Box::new(FrequencyShifterEffect::new(sample_rate)),
+        EffectType::Tape => Box::new(TapeEffect::new(sample_rate)),
+        EffectType::Exciter => Box::new(ExciterEffect::new(sample_rate)),
+        EffectType::Microshift => Box::new(MicroshiftEffect::new(sample_rate)),
+        EffectType::Duck => Box::new(DuckEffect::new(sample_rate)),
         EffectType::Rack => Box::new(crate::rack::RackEffect::new(
             &Default::default(),
             sample_rate,

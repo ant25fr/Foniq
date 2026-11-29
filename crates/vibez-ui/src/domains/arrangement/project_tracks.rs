@@ -325,13 +325,14 @@ impl ArrangementState {
                 action.status = Some(format!("Grouped {} channel(s) into {name}", members.len()));
             }
             ArrangementMsg::SetMidiEffects(track_id, effects) => {
+                let key = project_tracks.key;
                 if let Some(track) = project_tracks
                     .tracks
                     .iter_mut()
                     .find(|track| track.id == track_id)
                 {
                     track.midi_effects = effects;
-                    engine.send(EngineCommand::SetMidiEffects(track_id, effects));
+                    engine.send(EngineCommand::SetMidiEffects(track_id, effects.in_key(key)));
                 }
             }
             ArrangementMsg::AddSelectionToGroup(group) => {

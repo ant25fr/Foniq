@@ -95,6 +95,8 @@ pub struct AudioEngine {
     /// interleaved stereo. Always empty on the audio thread.
     offline_stems: Vec<(TrackId, Vec<f32>)>,
     metronome_volume: f32,
+    /// Measures the master's loudness, before the audition bus and the click.
+    loudness: vibez_dsp::loudness::LoudnessMeter,
     /// Arrange's time signatures, which the metronome counts.
     meter: vibez_core::meter::MeterMap,
     /// The render slice in progress, when the block is split.
@@ -131,6 +133,8 @@ pub struct AudioEngine {
     /// loop boundary; suppresses the post-advance discontinuity flush
     /// for that block (segment-2 notes are legitimately sounding).
     split_wrap_handled: bool,
+    /// A quantized jump waiting: where it leaves from and where it goes.
+    pending_jump: Option<(u64, u64)>,
     active_section: Option<ActiveSectionPlayback>,
     clip_performance: bool,
     pending_clip_batch: Option<clip_batch::PendingClipBatch>,
@@ -327,6 +331,7 @@ impl AudioEngine {
             metronome: false,
             offline_stems: Vec::new(),
             metronome_volume: 1.0,
+            loudness: vibez_dsp::loudness::LoudnessMeter::new(DEFAULT_SAMPLE_RATE),
             meter: Default::default(),
             tempo_slice: None,
             tempo_advance: None,
@@ -349,6 +354,7 @@ impl AudioEngine {
             clip_resync_track: None,
             clip_through_request: 0,
             split_wrap_handled: false,
+            pending_jump: None,
             active_section: None,
             clip_performance: false,
             pending_clip_batch: None,
@@ -487,6 +493,14 @@ impl AudioEngine {
         }
         self.apply_compensation_transition(output, channels, project_muted);
         self.flush_processing_errors();
+        if self
+            .loudness
+            .process(output, channels, self.transport.is_playing())
+        {
+            let _ = self
+                .event_tx
+                .push(EngineEvent::Loudness(self.loudness.reading()));
+        }
 
         // ---- 4.5 Audition Bus (post-master, outside project graph) ------
         self.audition.process(

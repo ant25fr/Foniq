@@ -345,6 +345,9 @@ pub enum InstrumentStateInfo {
     PluckedString {
         params: Vec<f32>,
     },
+    AnalogDrums {
+        params: Vec<f32>,
+    },
     Sampler {
         params: Vec<f32>,
         source: Option<MediaSourceRef>,

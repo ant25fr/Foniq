@@ -391,7 +391,7 @@ impl App {
                             }),
                     )
                     .with_drop_refusal(refusal.clone())
-                    .with_vertical_track_scrolling();
+                    .with_shift_wheel_zoom();
                     canvas.wheel_zoom = self.wheel_zoom();
                     canvas
                 };

@@ -1,7 +1,6 @@
 //! Smoke test for the `vibez-plugin-bridge` subprocess: it must answer
 //! control requests, refuse to load a nonexistent plugin WITHOUT dying,
-//! answer audio requests (with failure) when no plugin is loaded, and exit
-//! cleanly on Quit. A real crashing plugin would kill the bridge process;
+//! refuse shared audio memory it cannot map, and exit cleanly on Quit. A real crashing plugin would kill the bridge process;
 //! the parent side treats that as "device bypassed" (see bridge/child.rs).
 
 use std::io::Write;
@@ -78,33 +77,27 @@ fn bridge_load_failure_stays_alive_and_quits_cleanly() {
         other => panic!("expected response, got {other:?}"),
     }
 
-    // Audio with no plugin loaded: bridge must answer ok=false, not die.
-    let audio = AudioRequest {
-        channels: 2,
-        frames: 4,
-        buffer: vec![0.0; 8],
-        inputs: vec![],
+    // Shared memory that is not there is refused, not fatal.
+    let attach = ControlFrame::Request {
+        seq: 4,
+        req: BridgeRequest::AttachAudio {
+            path: "/definitely/missing/audio".to_string(),
+        },
     };
-    stdin
-        .write_all(&encode_frame(
-            KIND_AUDIO_REQ,
-            1,
-            &encode_audio_request(&audio),
-        ))
-        .unwrap();
+    stdin.write_all(&encode_control(&attach)).unwrap();
     stdin.flush().unwrap();
-    let (kind, seq, payload) = rx
-        .recv_timeout(Duration::from_secs(15))
-        .expect("bridge answers audio frame");
-    assert_eq!(kind, KIND_AUDIO_RESP);
-    assert_eq!(seq, 1);
-    let resp = decode_audio_response(&payload).expect("valid audio response");
-    assert!(!resp.ok, "no plugin loaded -> process reports failure");
+    match recv_control(&rx) {
+        ControlFrame::Response { seq, result } => {
+            assert_eq!(seq, 4);
+            assert!(result.is_err(), "missing memory must be refused");
+        }
+        other => panic!("expected response, got {other:?}"),
+    }
 
     // Control still works after all that.
     let get = ControlFrame::Request {
         seq: 2,
-        req: BridgeRequest::GetParam { index: 0 },
+        req: BridgeRequest::GetParams,
     };
     stdin.write_all(&encode_control(&get)).unwrap();
     stdin.flush().unwrap();

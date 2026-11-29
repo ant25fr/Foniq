@@ -16,6 +16,7 @@ fn warp_success(
         new_loop_end: 0,
         detected_bpm: 128.0,
         warped_to_bpm: 120.0,
+        expected: None,
     }
 }
 
@@ -818,4 +819,119 @@ fn submit_clip_bpm_parses_and_rejects_garbage() {
     );
     assert!(!action.mark_dirty);
     assert_eq!(a.tracks[0].clips[0].original_bpm, Some(140.5));
+}
+
+#[test]
+fn a_fade_typed_in_seconds_keeps_and_makes_crossfade_links() {
+    let mut a = arrangement_with_tracks(1);
+    let (track_id, outgoing) = add_audio_clip(&mut a, 0, 0, 44_100);
+    let (_, incoming) = add_audio_clip(&mut a, 0, 22_050, 44_100);
+    let mut engine = RecordingEngine::default();
+    let mut submit = |a: &mut ArrangementFixture, text: &str| {
+        a.audio_clip_inspector_edits
+            .insert((incoming, AudioClipInspectorField::FadeIn), text.into());
+        a.update(
+            ArrangementMsg::SubmitAudioClipInspectorField {
+                track_id,
+                clip_id: incoming,
+                field: AudioClipInspectorField::FadeIn,
+            },
+            &mut engine,
+            ArrangementCtx::default(),
+        )
+    };
+    let link = |a: &ArrangementFixture| {
+        let clips = &a.tracks[0].clips;
+        (
+            clips[0].fades.crossfade_out_to(),
+            clips[1].fades.crossfade_in_from(),
+        )
+    };
+
+    // Typing the overlap links the pair, as dragging the handle there does.
+    assert!(submit(&mut a, "0.500").mark_dirty);
+    assert_eq!(link(&a), (Some(incoming), Some(outgoing)));
+    // Entering the value shown changes nothing.
+    assert!(!submit(&mut a, "0.5").mark_dirty);
+    assert_eq!(link(&a), (Some(incoming), Some(outgoing)));
+    // Another length unlinks both sides.
+    assert!(submit(&mut a, "0.250").mark_dirty);
+    assert_eq!(link(&a), (None, None));
+}
+
+#[test]
+fn a_fade_knob_left_where_it_was_makes_no_undo_step() {
+    let mut a = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut a, 0, 0, 44_100);
+    let msg = ArrangementMsg::SetAudioClipRotaryValue {
+        track_id,
+        clip_id,
+        field: crate::state::AudioClipRotaryField::FadeIn,
+        value: 0.0,
+    };
+    // The app waits for the domain before it takes an undo step.
+    assert!(msg.defers_project_edit());
+    let action = a.update(
+        msg,
+        &mut RecordingEngine::default(),
+        ArrangementCtx::default(),
+    );
+    assert!(!action.mark_dirty);
+}
+
+#[test]
+fn a_transpose_left_where_it_was_renders_nothing() {
+    let mut a = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut a, 0, 0, 44_100);
+    let mut engine = RecordingEngine::default();
+    let field = AudioClipInspectorField::Transpose;
+    a.audio_clip_inspector_edits
+        .insert((clip_id, field), "0".into());
+    for msg in [
+        ArrangementMsg::SubmitAudioClipInspectorField {
+            track_id,
+            clip_id,
+            field,
+        },
+        ArrangementMsg::SetAudioClipRotaryValue {
+            track_id,
+            clip_id,
+            field: crate::state::AudioClipRotaryField::Transpose,
+            value: 0.2,
+        },
+    ] {
+        let action = a.update(msg, &mut engine, ArrangementCtx::default());
+        assert!(!action.mark_dirty);
+        assert!(action.transpose_render.is_none());
+    }
+    assert!(a.audio_clip_inspector_edits.is_empty());
+}
+
+#[test]
+fn a_warp_for_a_removed_or_edited_clip_changes_nothing() {
+    let mut a = arrangement_with_tracks(1);
+    let (tid, cid) = add_audio_clip(&mut a, 0, 0, 1000);
+    let clip = a.arrangement.timeline.get(tid).unwrap().clips[0].clone();
+    let mut success = warp_success(Arc::clone(&clip.audio));
+    success.expected = Some(crate::message::WarpExpectation::of(&clip));
+    let mut engine = RecordingEngine::default();
+
+    // Trimmed while the warp rendered.
+    Arc::make_mut(&mut a.arrangement.timeline)
+        .get_mut(tid)
+        .unwrap()
+        .clips[0]
+        .duration = 600;
+    let action = a.apply_clip_warp_success(&mut engine, tid, cid, success.clone());
+    assert!(!action.mark_dirty && engine.0.is_empty());
+    assert!(!a.arrangement.timeline.get(tid).unwrap().clips[0].warped);
+
+    Arc::make_mut(&mut a.arrangement.timeline)
+        .get_mut(tid)
+        .unwrap()
+        .clips
+        .clear();
+    success.expected = None;
+    let action = a.apply_clip_warp_success(&mut engine, tid, cid, success);
+    assert!(!action.mark_dirty && engine.0.is_empty());
 }

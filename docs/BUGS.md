@@ -1,70 +1,758 @@
 # Suivi des bugs
 
-## Corrigés le 27/11/2026 (session racks et follow actions)
+Organisation du fichier : ce qui reste à faire en tête, puis les limites assumées
+et l'historique. Un bug corrigé quitte « À corriger » et s'ajoute en tête de
+l'historique. « Confirmé » demande un test qui échoue ou une trace claire dans le
+code ; sinon « Probable ».
 
-Trouvés dans le code ajouté par la session, avant livraison.
+1. [À corriger](#1-à-corriger)
+2. [À vérifier dans l'application](#2-à-vérifier-dans-lapplication)
+3. [Limites connues](#3-limites-connues)
+4. [Zones relues](#4-zones-relues)
+5. [Historique des corrections](#5-historique-des-corrections)
+
+## 1. À corriger
+
+### Distribution
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Le site n'est pas en ligne (`ant25fr.github.io/Vybe` répond 404) : GitHub Pages est à activer dans les réglages du dépôt (source : GitHub Actions), puis ces changements à pousser | Réglages du dépôt | Confirmé ; ne peut pas être fait depuis le code |
+
+### Mixeur et performances
+
+Vus en ouvrant la démo Drum and Bass (28/11/2026).
+
+| Effet | Piste | Statut |
+|---|---|---|
+| La charge en lecture reste notable sur un Xeon E3-1245 : 48 % affichés sur le drop de la démo (environ 75 % avant les correctifs du 29/11), le fil audio prenant 44 % d'un cœur, sans coupure | `vibez-engine`, effets, interface | En grande partie corrigé le 29/11 |
+
+Mesures du 29/11/2026 (moteur seul, 256 échantillons à 48 kHz, huit mesures du
+drop, meilleur de trois passes ; un processus de mesure, sans interface) :
+
+| Moteur | En lecture | À l'arrêt |
+|---|---|---|
+| Avant les correctifs | environ 48 % | environ 41 % |
+| EQ filtré par paires de canaux | environ 42 % | environ 37 % |
+| Avec en plus l'EQ et les synthés au repos | environ 36 % | 27 à 31 % |
+
+- compresseurs, limiteur, Maximizer, Saturator, Spyglass, réverbération,
+  delay, écho, Phaser, Chorus, Flanger et Auto Pan se mettent au repos après un
+  silence ; les oscillateurs restent à l'heure, et une queue cachée par un mix
+  nul continue d'être calculée ;
+- dans l'application (affichage imbriqué, interface dessinée par le
+  processeur) : fil audio en temps réel à 44 % d'un cœur, fil de l'interface à
+  63 %. La part de l'interface sur le bureau réel n'est pas mesurée ;
+- la baisse de fréquence vue au banc de mesure ne touche pas ce fil : avec
+  `schedutil`, un fil temps réel tourne à la fréquence maximale ;
+- Gate, Drive, Multiband Dynamics, Exciter, Tape, Ring Modulator, Frequency
+  Shifter, Widener et Gain se reposent aussi, et les plugins CLAP qui demandent
+  à dormir ne sont plus appelés ;
+- calculent encore le silence : Filter, Microshift, Pitch Shifter, Bitcrush,
+  Duck et les plugins VST3 ;
+- dans la démo, le souffle de bande de l'écho (environ -90 dB, voulu) tient la
+  chaîne du master éveillée même à l'arrêt.
+
+## 2. À vérifier dans l'application
+
+| À vérifier | Piste |
+|---|---|
+| Pont des plugins : export depuis l'application avec un plugin, et un plugin vraiment lourd | `bridge/shm.rs`, `remote_instance.rs` |
+| Pont des plugins sous Windows : l'environnement filtré du processus isolé, jamais compilé ni essayé ; vérifier qu'un plugin s'y charge | `bridge/child.rs`, `sandbox.rs` |
+| Pont des plugins sous Windows et macOS : ni compilé ni essayé depuis la réécriture ; l'attente y interroge la mémoire au lieu d'un futex | `bridge/wait.rs` |
+| Écoute de Duck, calé sur le temps et déclenché par sidechain, en lecture et à l'export | `vibez-dsp/src/duck.rs` |
+| Écoute de Tape, Exciter, Microshift, Maximizer et Analog Drums ; cartes Duck et Maximizer en thème clair ; loudness affichée pendant la lecture d'un vrai morceau | `vibez-dsp`, `analog_drums.rs` |
+| Écoute des glissements de fader, de send et du fondu de solo ; reprise d'une automation avec un contrôleur MIDI | `mixer/glide.rs`, `app/automation_takeover.rs` |
+| En thème sombre, le texte clair paraît un peu plus fin et les voiles transparents plus faibles : à juger sur un écran réel | `Cargo.toml` |
+| Pas à pas avec un contrôleur MIDI, écoute de la probabilité et des répétitions | Fonctions du 27/11/2026 |
+| Forme d'onde d'un enregistrement en boucle (demande une entrée audio) | `domains/audio_recording.rs` |
+| À la souris : les poignées de fondu d'un clip survolé prennent une bande de 7 px en haut de son corps, auparavant au curseur et au redimensionnement | `widgets/timeline/fade_drag.rs` |
+| Éditeurs de plugins (Odin2, VIBE FM, Synth MultiBand 3) sur le bureau réel, au clavier compris | `bridge/helper.rs` |
+| Première ouverture d'un éditeur isolé, qui a dépassé 20 s une fois sans se reproduire : l'attente est portée à 60 s et Xlib est préparé pour plusieurs fils | `bridge/x_errors.rs`, `GUI_OPEN_TIMEOUT` |
+| macOS : le code se vérifie pour `aarch64-apple-darwin` (types seulement), sans compilation C ni édition de liens ; confirmer à la prochaine publication, puis remettre les liens `.dmg` sur le site | `release.yml`, `site/index.html` |
+| Nombre de périodes de la sortie à l'oreille, à 1 et petit tampon | `stream_config.rs` |
+| Sortie audio sous Windows et macOS avec la copie de CPAL (non modifiée pour eux) | `third_party/cpal-alsa` |
+| Saut vers un repère calé sur la mesure : à l'oreille, avec une automation de tempo et une boucle | `engine_tempo.rs` |
+| Saisie pas à pas au clavier d'un vrai AZERTY ; voies CHA et REP à la souris | `app/step_input.rs`, `velocity_lane.rs` |
+| Export DAWproject (repères, tempo, signatures) relu par Bitwig | `dawproject.rs` |
+| Dither « Shaped » à l'écoute | `export_encode.rs` |
+| Pont : priorité temps réel donnée par rtkit sur un poste sans droit direct ; paramètres bougés dans un éditeur CLAP et VST3 ; plugin CLAP qui s'endort et se réveille | `bridge/helper.rs`, `clap_host/instance.rs` |
+| Éditeurs GTK (XEmbed) hors isolation (corrigés dans le pont) : aucun plugin GTK installé pour l'essai | `xembed.rs` |
+| Redimensionnement demandé par un plugin CLAP dans le pont : aucun plugin installé ne le demande | `bridge/helper.rs` |
+| Écoute de la démo Drum and Bass `demo-dnb.vibez` : mesurée, jamais écoutée | `examples/make_dnb_demo.rs` |
+| Spyglass à l'oreille et comparé à un autre analyseur ; témoins d'écrêtage avec un vrai signal d'entrée et sur la barre de contrôle | `spyglass.rs`, `widgets/level_meter.rs` |
+| Molette sur les voies d'Arrange avec un pavé tactile ; cinq vues de Spyglass dans les thèmes clairs | `clips.rs`, `spyglass_device.rs` |
+| Export depuis l'application : la boîte de dialogue ne s'ouvre pas sur l'affichage de vérification | `app/update.rs`, `ExportProject` |
+| Coupures audio avec ton propre projet : aucune sur le projet d'essai | `stream_config.rs` |
+| Paquets à la prochaine publication : `cargo deb`, AppImage, installateur et image macOS | `Cargo.toml`, `release.yml`, `vibez.iss` |
+| Compilation de LAME, isolation, messages d'erreur du pont et rappels de descripteurs CLAP sous Windows et macOS | `Cargo.toml`, `bridge/`, `clap_host/host_impl.rs` |
+
+### Vérifié le 28/11/2026
+
+Sur un affichage séparé de 1600 × 900 (puis 1280 × 800 et 1600 × 1300), avec un
+projet d'essai : groupe, prises, boucle, automation de tempo, de volume et de
+panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
+
+| Vérification | Résultat |
+|---|---|
+| Les 20 thèmes, vue Arrange et appareils | Lisibles |
+| Cartes Tape, Exciter, Microshift et Analog Drums en thème Porcelain | Correctes |
+| Encadrement des groupes avec voies de prises, thème Porcelain | Correct |
+| Règle des secondes et position sous automation du tempo | Justes, comparées au calcul |
+| Reprise à la souris d'un fader automatisé | La courbe est suspendue ; voir les deux défauts de signalement ci-dessus |
+| Échelle 80 % | Correcte ; 150 % en défaut (ci-dessus) |
+| Réglages de follow action | Corrects en 1600 px ; en défaut à 1280 px |
+| Pads d'Analog Drums dans Perform | Nommés par élément |
+| Éditeurs d'Odin2 et VIBE FM : ouverture, glissement d'un potard, fermeture par la fenêtre, réouverture | Fonctionnent dans le pont ; hors isolation, VIBE FM s'ouvre à sa taille |
+| Lecture du projet d'essai avec Odin2, sortie muette, 55 s à 512 puis à 256 | Aucun message « underrun » (quantum PipeWire non forcé ce jour) |
+| Exports WAV, FLAC et MP3 à 44,1, 48 et 96 kHz, relus par ffmpeg | Sans erreur, titre présent, MP3 à 48 kHz depuis 96 |
+| Loudness intégrée comparée à `ebur128` de ffmpeg | Écart d'au plus 0,1 LU, la précision affichée par ffmpeg |
+| Binaires de publication (`cargo build --release -p vibez --bins`) | Les trois sont produits et listés par les paquets |
+| Réponse audio de mauvaise taille du pont | Sans objet depuis la mémoire partagée : la taille est fixée par la demande |
+
+## 3. Limites connues
+
+### Maximizer, loudness et formats d'export
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Le Maximizer traite deux canaux ; Density agit sans anticipation ni suréchantillonnage | `maximizer.rs` | Choix de conception |
+| La loudness n'affiche ni crête vraie ni plage de dynamique ; elle repart à chaque lecture depuis l'arrêt | `loudness.rs`, `engine_transport_commands.rs` | Limite connue |
+| La loudness mesure les deux premiers canaux, sans le métronome ni l'écoute du navigateur | `engine.rs` | Choix de conception |
+| MP3 à 320 kbit/s seulement ; seul le titre est inscrit, et pas s'il sort de l'ASCII ; un FLAC demandé en 32 bits flottants est écrit en 24 bits | `export_encode.rs` | Limite connue |
+
+### Pont des plugins
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Le thread audio attend le calcul du plugin, au plus ce qu'il reste de la durée du bloc ; un plugin plus lent que cela est tu pour ce bloc. L'éviter demanderait un bloc de latence en plus, à compenser comme celle d'un appareil | `remote_instance.rs`, `shared_wait` | Choix de conception : aucune latence ajoutée |
+
+### Duck
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Six courbes fixes : pas d'enveloppe dessinable ni de conversion d'un fichier audio en courbe (Duck 2 le propose) | `duck.rs` | Limite connue |
+| Une seule bande basse, séparée en 12 dB par octave ; pas de multibande à trois voies | `duck.rs` | Limite connue |
+| Pas de déclenchement MIDI | `duck.rs` | Limite connue |
+| En mode Beat, la source de sidechain reste proposée mais ne sert pas ; à l'arrêt, le signal passe sans atténuation | `duck.rs`, `widgets/effect_slot.rs` | Choix de conception |
+| Dans un rack, le mode Sidechain ne reçoit que le signal du rack | `rack.rs` | Limite connue |
+| La forme d'onde retournée d'un clip inversé et bouclé dont le marqueur de départ précède la boucle montre l'amorce à l'endroit | `widgets/audio_clip_detail.rs` | Limite connue |
+
+### Tape, Exciter, Microshift et Analog Drums
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Tape et Exciter ne suréchantillonnent pas : un Drive élevé sur un signal aigu replie des harmoniques | `tape.rs`, `exciter.rs` | Choix de conception |
+| Les trois effets ne traitent que deux canaux | `vibez-dsp` | Choix de conception |
+| Analog Drums : une voix par élément, pas de volume ni de panoramique par élément, pas de pitch bend | `analog_drums.rs` | Choix de conception |
+
+### Navigation, repères et piano roll
+
+| Effet | Piste | Statut |
+|---|---|---|
+| La barre de contrôle ne tient sur une rangée qu'à partir de 1600 px : la resserrer demande une seconde présentation du transport | `app/views_control_bar.rs` | Choix assumé, non levé le 29/11 |
+| Les tirages de probabilité sont les mêmes à chaque tour de la boucle d'Arrange (ils changent d'un passage de boucle de clip à l'autre) | `vibez-core/src/note_play.rs`, `sounds` | Limite connue, venue de l'export identique à l'écoute |
+| Un saut calé sur la mesure demandé pendant une Capture est immédiat | `engine_transport_commands.rs`, `command_queue_jump` | Limite connue |
+
+### Exports
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Le format DAWproject n'a pas de champ pour la tonalité du projet : elle n'est pas écrite | `vibez-project/src/dawproject.rs` | Limite du format |
+
+### Tempo, signatures et modulateurs
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Sous automation du tempo, l'audio suit en changeant de hauteur (comme Re-Pitch) : pas d'étirement en direct, et les clips non warpés suivent aussi | `mixer/channel_strip.rs`, `render_repitched` | Limite connue (écart avec Live) |
+| L'automation du tempo interdit l'enregistrement audio, le freeze et le bounce d'une piste | `app/audio_recording.rs`, `app/track_freeze.rs` | Limite connue |
+| L'aimantation « Bar » et les barres du piano roll restent tous les quatre temps | `state/ui_types.rs`, `widgets/piano_roll/draw.rs` | Limite connue |
+| Les libellés de longueur et l'inspecteur de clips comptent en 4/4 | `vibez-core/src/time.rs` | Limite connue |
+| Perform, le lanceur de clips et le décompte comptent en 4/4 au tempo du projet | `engine_metronome.rs` | Limite connue |
+| Les potards d'un paramètre modulé montrent sa valeur centrale, sans animation | `widgets/device_controls.rs` | Limite connue |
+| Dans Perform, la modulation est mise à jour une fois par bloc audio | `engine_section_queue.rs`, `engine_clip_launcher.rs` | Limite connue |
+| Les plugins, sends, mute et swing ne sont pas modulables ; 4 modulateurs et 8 cibles par canal | `vibez-core/src/modulation.rs` | Limite connue |
+| La carte Modulators a une largeur fixe, sans les quatre largeurs de la charte | `app/modulator_devices.rs` | Écart à la charte |
+| La courbe du LFO suit la lecture d'Arrange ; à l'arrêt ou dans Perform, sa phase peut différer de celle du moteur (la vitesse est la même) | `app/modulator_devices.rs` | Limite connue |
+| La courbe du LFO se rafraîchit à 30 images par seconde et ne montre pas fidèlement les fréquences au-delà d'environ 10 Hz | `app/mod.rs` | Limite connue |
+
+### Racks et follow actions
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Un rack ne contient que des effets intégrés : ni plugins, ni instruments, ni racks imbriqués | `vibez-core/src/rack.rs` | Limite connue |
+| Un rack d'une voie de plus de deux canaux laisse passer le signal non traité | `vibez-dsp/src/rack.rs`, `process` | Limite connue |
+| Ajouter, retirer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
+| Seuls les macros et les volumes de chaîne sont automatisables, pas les paramètres internes | `domains/rack.rs` | Limite connue |
+| Une macro couvre toute la plage du paramètre : pas de réglage de plage | `domains/rack.rs`, `Map` | Limite connue |
+| Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack, pas de préréglages de rack | `app/views_devices.rs` | Limite connue |
+| Les follow actions sont déclenchées par le rafraîchissement de l'interface : une interface bloquée peut les retarder d'un pas | `domains/perform/follow_actions.rs` | Limite connue |
+
+### Prises, groupes, gel et MIDI
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Pas de renommage, déplacement ou rognage dans une voie de prise | `widgets/timeline/take_lane.rs` | Limite connue (écart avec Live) |
+| La voie d'un groupe ne montre ni les prises en cours d'enregistrement ni la sélection de temps, et n'accepte pas de dépôt d'échantillon | `widgets/group_lane.rs` | Limite connue |
+| Pas de prises MIDI : Arrange n'enregistre que l'audio | `app/audio_recording.rs` | Limite connue |
+| Les parties montées se raccordent par deux fondus de 4 ms, pas par un fondu enchaîné | `domains/arrangement/takes.rs` | Limite connue |
+| Une version antérieure de vibez ouvrant le projet jouerait les prises par-dessus le montage | champ `take_lane` du fichier de projet | Limite connue |
+| Une piste gelée ne joue pas ses clips figés dans Perform : elle rejoue ses instruments | `engine_graph.rs` | Limite connue (Live fige aussi la vue Session) |
+| Le pitch bend n'agit pas sur les plugins ni sur Analog Drums | `vibez-plugin-host`, `analog_drums.rs` | Limite connue |
+
+### Spyglass et témoins d'écrêtage
+
+- Le spectrogramme montre les niveaux mesurés, sans la pente Tilt, pour que ses
+  couleurs correspondent à son échelle (de -80 à 0 dB).
+- Le piano roll cadre les notes d'après la hauteur estimée du panneau ; une
+  étendue plus haute que la grille est centrée, ses extrêmes hors de vue.
+- Le spectrogramme et les crêtes maintenues couvrent les six dernières secondes
+  reçues par la carte : ils repartent de zéro quand on change de piste.
+- Le spectre mesure la somme des deux côtés : ce qu'ils portent en opposition
+  n'y paraît pas, la corrélation le signale.
+- Dans un rack, la carte de Spyglass ne reçoit aucune mesure.
+- La mesure intégrée court depuis le dernier Reset, pas depuis le début de la
+  lecture ; Reset compte comme une modification du projet.
+- Le témoin s'éteint après trois secondes, sans maintien jusqu'au clic comme
+  dans Live. Celui d'un appareil n'existe que tant que sa carte est affichée, et
+  peut rester ces trois secondes quand une autre piste prend sa place.
+
+### Petits écrans et grandes échelles
+
+- Sous 700 px de hauteur d'interface, les pads de Perform sont aplatis et
+  n'affichent que leur numéro ou leur nom, sans titre de surface.
+- Quand le panneau du clip est bas, la voie de vélocité s'efface devant les
+  notes, et le piano roll peut ne montrer que deux ou trois touches.
+- La construction de section disparaît quand l'espace ne laisse pas 260 px à
+  côté des pads.
+
+### Fichiers déposés ensemble
+
+- Quand les durées sont inconnues ou changées par le warp, les clips ne se
+  chevauchent plus mais peuvent se suivre dans l'ordre de leur préparation
+  plutôt que dans celui de la sélection.
+
+## 4. Zones relues
+
+Export DAWproject, effets intégrés, entrée MIDI, sends, groupes, freeze, démarrage,
+transport du moteur, rendu hors ligne, métronome, autosauvegarde, navigateur
+(recherche, résultats, sélection, tags, scan des racines, 27/11/2026), cartes des
+effets simples et menu contextuel des clips (27/11/2026), ordonnancement des notes
+par bloc, application des warps et éditeur de clip audio (27/11/2026).
+
+En partie : lanceur de clips (lancement, édition des cases), enregistrement audio
+(aperçu en boucle, finalisation, suivi de l'entrée, enregistrement de clips),
+navigateur (ni la carte des sons ni l'audition en détail).
+
+La console de mixage et le pont des plugins CLAP ont été revus le 27/11/2026.
+
+Le 28/11/2026 : follow actions du lanceur (domaine, file, moteur), racks
+(domaine, carte, noyau et DSP), carte des modulateurs et poignées de gain,
+Perform (sections, Capture, Section Record), protocole du pont (mémoire
+partagée, attente, fils), marqueurs de warp. Il ne reste plus de zone jamais
+relue. Repris ensuite : faders et potards de la console (molette, double-clic)
+et découpe aux marqueurs d'un clip inversé. Repris avec la quatrième série :
+rejeu du projet à l'ouverture (marqueurs de warp), retrait de chaînes de rack
+et dépôt multi-fichiers sur une piste, refus d'édition pendant un Section
+Record, relâchement de touche au débordement de l'anneau du pont.
+
+Le 28/11/2026, les vérifications du chapitre 2 ont ajouté : intégration continue,
+export face à l'automation suspendue, affichage à d'autres tailles et échelles,
+projet de démonstration.
+
+Le 29/11/2026, quatrième série : probabilité et exports (MIDI, DAWproject,
+dither), saut quantifié du transport, saisie pas à pas, mémoire partagée et
+paramètres du pont, repos des effets restants et des plugins CLAP.
+
+Le 29/11/2026 : surveillance des dossiers du navigateur, fenêtres des éditeurs
+de plugins sous X11 (isolées ou non), molette le long de la timeline, liens de
+distribution.
+
+## 5. Historique des corrections
+
+Du plus récent au plus ancien. Dernier lancement complet des tests : 3897 réussis,
+4 ignorés, aucun échec (29/11/2026).
+
+### 29/11/2026 : appareils à taille fixe, piano roll, exports, pont et repos
+
+| Effet | Où |
+|---|---|
+| Le panneau des appareils s'étirait avec la fenêtre : il a une hauteur fixe de 320 px dans toutes les vues, comme celui de Bitwig | `shell_layout.rs`, `views_detail.rs` |
+| La probabilité sonnait autrement à l'export : chaque passage tire le même résultat à l'écoute, au rendu, en MIDI et en DAWproject | `note_play.rs`, `sounds` |
+| DAWproject ignorait les repères, l'automation du tempo et les changements de signature | `dawproject.rs` |
+| Le dithering des exports se choisit : Off, Triangular, Shaped | `export_encode.rs`, menu File |
+| Un saut vers un repère pendant la lecture attend la mesure (ou le temps), au réglage « Cue marker jumps » ; raccourcis par défaut Ctrl+Alt+M, Alt+Maj+flèches | `engine_tempo.rs`, `cue_markers.rs` |
+| Voies Chance et Repeats sous le piano roll, tirées à la souris | `velocity_lane.rs` |
+| Couper une note à répétitions garde la longueur des répétitions | `fragment_geometry.rs` |
+| Un clip peut sortir de la tonalité du projet (« No scale », gamme chromatique) | `scale.rs`, `views_detail.rs` |
+| Saisie pas à pas au clavier d'ordinateur (positions A à ;, Z X octave, C V vélocité) | `app/step_input.rs` |
+| Pont : paramètres bougés par le plugin relus, 32 canaux et 64 entrées, temps réel demandé à rtkit, plugin trop lent signalé sur sa carte | `bridge/`, `device_chrome.rs` |
+| Erreurs X sans gestionnaire de fenêtres : plus observées avec Odin2 CLAP et VST3 depuis l'attente de la fenêtre | essai sous Xephyr |
+| Neuf effets de plus et les plugins CLAP endormis ne calculent plus le silence | `quiet.rs`, `clap_host/instance.rs` |
+
+### 29/11/2026 : distribution, limites de la sortie audio et repos des effets
+
+| Effet | Où |
+|---|---|
+| Les deux compilations macOS échouaient : trois erreurs dans la fenêtre du pont (fonction AppKit non activée, trait non importé) | `bridge/helper.rs`, `vibez-plugin-host/Cargo.toml` |
+| Un échec macOS empêchait la mise à jour du site : il se publie si les téléchargements Linux et Windows existent, vérifiés un à un, aussi depuis `dev` | `.github/workflows/pages.yml` |
+| L'identifiant macOS devient `io.github.ant25fr.vybe` (aucune image publiée ne portait l'ancien ici) | `Info.plist` |
+| La reprise ignorait les courbes d'une section ou d'un clip en file ou tout juste envoyé | `app/automation_takeover.rs` |
+| Les coupures n'étaient comptées qu'avec une taille de tampon choisie, par une estimation : chaque coupure signalée par ALSA est comptée | `third_party/cpal-alsa`, `ALSA_OUTPUT_UNDERRUNS` |
+| Une coupure signalée par `poll` pouvait être prise pour une panne de la sortie : le flux est relancé | `third_party/cpal-alsa` |
+| La sortie retenait toujours deux tampons : « Output periods » (1 à 3) se règle dans les réglages audio | `stream_config.rs`, `views_settings_audio.rs` |
+| Réverbération, delay, écho, Phaser, Chorus, Flanger et Auto Pan se reposent après un silence | `vibez-dsp`, `quiet.rs` |
+| La démo Drum and Bass réenregistrée est revenue à sa version d'origine | `assets/demo-dnb.vibez` |
+
+### 29/11/2026 : liens, molette, surveillance des dossiers et éditeurs
+
+| Effet | Où |
+|---|---|
+| README, site, installateur Windows, `Cargo.toml` et hôte CLAP renvoyaient au dépôt d'origine : ils pointent vers `ant25fr/Vybe`, dont la v0.8.0 est publiée (liens vérifiés) | `README.md`, `site/index.html`, `vibez.iss`, `host_impl.rs` |
+| Quand le système n'a plus d'instance inotify à donner, les dossiers du navigateur n'étaient plus surveillés et le test associé échouait : ils sont alors relus toutes les 10 s | `app/local_watcher.rs`, `open_watcher` |
+| La molette vers le bas reculait dans le morceau (règle, aperçu, Maj sur les voies, éditeur de clip audio) : elle avance, comme dans Live | `widgets/timeline/`, `group_lane.rs`, `audio_clip_detail.rs` |
+| L'éditeur isolé d'Odin2 restait en partie noir jusqu'au survol : les fenêtres de l'éditeur sont invitées à se redessiner 0,25 s, 1 s et 3 s après l'ouverture ou un redimensionnement | `vibez-plugin-host/src/repaint.rs` |
+| Hors isolation, ouvrir un éditeur pouvait arrêter l'application ou le laisser vide : la fenêtre n'existait pas encore pour le plugin quand il s'y attachait (erreur X `BadWindow`) | `plugin_window/x11.rs` |
+| Par précaution, les erreurs X venues ensuite d'un éditeur hébergé ne sont plus prises par la fenêtre de l'application pour les siennes | `plugin_window/x_errors.rs` |
+
+Vérifié sur un affichage imbriqué (Xephyr et Metacity) avec Odin2 CLAP et VST3,
+pas sur le bureau réel.
+
+### 29/11/2026 : repos des effets à mémoire courte
+
+| Effet | Où |
+|---|---|
+| Saturator calculait le silence : il se repose après une seconde sans rien entendre ni rendre | `vibez-dsp/src/saturator.rs`, `quiet.rs` |
+| Limiteur et Maximizer de même, après 1 s plus seize fois leur relâchement (au moins 10,6 s) | `limiter.rs`, `maximizer.rs` |
+| Compresseur de même, après 1 s plus seize fois son relâchement le plus lent (au moins 4 s), tant que sa chaîne latérale est muette elle aussi | `compressor.rs` |
+| Spyglass de même, après 8 s et ses mesures au plancher | `spyglass.rs` |
+| L'EQ ne se reposait que sur un silence parfait : tout niveau sous -180 dB compte comme silence, les filtres en amont n'atteignant pas toujours zéro | `eq.rs`, `Quiet::silence` |
+
+### 29/11/2026 : calcul au repos
+
+| Effet | Où |
+|---|---|
+| L'EQ calculait le silence : une fois l'entrée muette, les réglages posés et les filtres éteints (240 dB sous le niveau maximal), il ne calcule plus rien et reprend au premier son | `vibez-dsp/src/eq.rs`, `at_rest` |
+| Les synthés soustractif, wavetable et FM calculaient chaque échantillon sans aucune voix : ils gardent seulement leur LFO à l'heure | `synth.rs`, `wavetable.rs`, `fm.rs`, `rest` |
+
+### 29/11/2026 : coût de l'EQ
+
+| Effet | Où |
+|---|---|
+| L'EQ de console calculait ses deux canaux l'un après l'autre : ils sont filtrés ensemble, pour environ 30 % de coût en moins (0,91 % à 0,63 % d'un cœur), avec une sortie identique au bit près | `vibez-dsp/src/eq.rs`, `eq_response.rs`, `process_frame` |
+
+### 29/11/2026 : automation, annulation et affichage
+
+| Effet | Où |
+|---|---|
+| Rien ne signalait une courbe suspendue hors de sa voie : un bouton « RE-ENABLE AUTOMATION » de la barre d'état les rétablit toutes, comme le bouton global de Live | `app/views_shell.rs`, `domains/automation.rs`, `ReenableAll` |
+| Un long message de la barre d'état faisait passer la version et le nom du projet sur deux lignes : il est coupé | `app/views_shell.rs` |
+| Annuler un changement de tonalité reconstruisait tout le projet et fermait les éditeurs de plugins : seuls les effets Scale reçoivent la tonalité | `state/same_channels.rs`, `app/project_replay.rs` |
+| La courbe d'un LFO d'une piste de Perform se rafraîchissait à 10 images par seconde | `app/modulator_devices.rs`, `lfo_plot_shown` |
+| Des fichiers déposés ensemble se chevauchaient quand leur durée estimée était inconnue ou fausse : chacun se place après ceux de son dépôt déjà posés | `app/drop_batch_placement.rs` |
+
+### 29/11/2026 : pont des plugins et racks
+
+| Effet | Où |
+|---|---|
+| Avec un rappel plus long qu'un bloc du pont, les notes d'un plugin isolé arrivaient en avance ou se perdaient : le pont garde chaque note pour le bloc où tombe son échantillon | `bridge/late_notes.rs`, `helper.rs` |
+| Sous Windows, le processus isolé recevait tout l'environnement du logiciel : il est filtré comme ailleurs, noms comparés sans tenir compte de la casse (non compilé ici) | `bridge/child.rs`, `sandbox.rs` |
+| « Un clip joué garde l'ancienne automation après le retrait d'une chaîne de rack » : non reproduit, un test montre que le moteur reçoit les courbes déplacées | `app/rack_chains_tests.rs` |
+
+### 29/11/2026 : petits écrans et renommage
+
+| Effet | Où |
+|---|---|
+| À 150 % en 1600 × 900, la surface de Perform s'effondrait : les pads gardent leur largeur, la construction de section prend le reste, et ils s'aplatissent lisiblement faute de hauteur | `app/views_perform.rs`, `views_perform_pads.rs` |
+| En 1280 × 800, la rangée des follow actions était écrasée : les options du clip choisi passent sur leur propre ligne sous 1100 px | `app/views_clip_launcher.rs` |
+| En 1280 × 800, les notes du piano roll disparaissaient : la voie de vélocité s'efface quand la place manque | `app/piano_roll_framing.rs`, `views_detail.rs` |
+| Le champ de renommage restait affiché : Échap abandonne le nouveau nom, un clic ailleurs le garde, comme dans Live | `app/rename_focus.rs` |
+
+### 29/11/2026 : follow actions
+
+| Effet | Où |
+|---|---|
+| Une follow action coupait son clip jusqu'à trois temps en avance quand la fin de sa période tombait hors de la grille : le moteur lance à la position exacte de cette fin, et ne revient à la grille que si l'ordre arrive trop tard | `commands.rs`, `QueueClipsAt` ; `engine_clip_batch.rs` ; `domains/perform/follow_actions.rs` |
+| Une période était consommée même sans mise en file : elle est retentée tant que la cible n'est pas prête | `app/clip_launcher.rs`, `retry_follow_action` |
+| « Deux follow actions sur des frontières différentes perdent un lancement » : non reproduit, un test montre que les deux ont lieu | `engine_clip_batch_tests.rs` |
+
+### 29/11/2026 : charge CPU, sections et limites
+
+| Effet | Où |
+|---|---|
+| En 1600 px, la barre de contrôle débordait de 15 px : le « % » de la charge CPU passait à la ligne | `app/views_control_bar.rs`, `views_control_status.rs` |
+| Supprimer une section qui joue la laissait jouer sans pad : la lecture s'arrête, de même quand une annulation la retire | `app/actions.rs`, `stop_deleted_section` |
+| Supprimer la section d'un Section Record jetait la prise : la suppression est refusée tant que la prise dure | `domains/perform.rs`, `DeleteSection` |
+| Pendant Capture, les évènements d'une section supprimée étaient jetés | `domains/perform/capture.rs`, `keep_deleted` |
+| Une section modifiée juste après son lancement, ou en file, jouait sans la modification | `app/actions.rs` ; `engine_drain_commands.rs`, `RefreshSection` |
+| « Un clip du lanceur en lecture ne suit pas les annulations » : non reproduit, un test montre que l'annulation atteint le moteur | `app/clip_launcher.rs` |
+| Limite levée : la reprise à la main voit aussi les courbes de la section et du clip joués, même non affichés | `app/automation_takeover.rs` |
+| Limite levée : un send passé avant ou après le fader fond en 5 ms | `engine_graph.rs`, `mixer/glide.rs` |
+| Limite levée : les coupures audio sont comptées et dites dans la barre d'état et l'indicateur de charge (Linux) | `audio_stream/callback.rs`, `app/views_control_status.rs` |
+| Limite levée : un plugin isolé trop lent est nommé dans la barre d'état | `bridge/child.rs`, `silent_blocks` ; `app/late_plugins.rs` |
+
+### 29/11/2026 : dix corrections et couleurs du spectrogramme
+
+Le spectrogramme de Spyglass prend les couleurs « magma », du noir au jaune
+pâle selon le niveau, avec son échelle (`widgets/spyglass_device.rs`).
+
+| Effet | Où |
+|---|---|
+| Plusieurs fichiers déposés ensemble pouvaient se perdre, chaque préparation annulant la précédente : elles vivent côte à côte, et Échap ou un autre projet les annulent toutes | `app/tracked_request.rs`, `RequestBatch` |
+| La courbe d'un paramètre d'instrument s'appliquait alors qu'il était repris | `mixer/channel_strip.rs` |
+| La durée de l'aperçu d'Arrange ignorait l'automation du tempo | `state/mod.rs`, `song_seconds` ; `widgets/arrange_corner.rs` |
+| Le bouton RE-ENABLE était illisible | `app/views_automation.rs` |
+| Les groupes occupaient des lignes vides dans les sends, et comptaient dans les banques | `widgets/mixer_strip.rs`, `returns` |
+| Les vumètres d'en-tête et de la barre de contrôle étaient linéaires : ils sont en décibels, jaunes dès -12 dB, rouges dès -3 dB | `widgets/vu_meter.rs`, `level_meter.rs` |
+| Le piano roll s'ouvrait sur C4 : il cadre les notes du clip, ou la première banque d'un Drum Rack vide | `app/piano_roll_framing.rs` |
+| Un clic sur un nom de piste lançait le renommage : il sélectionne, le double-clic renomme | `app/channel_name_press.rs` |
+| Un fichier aux groupes dispersés s'ouvrait avec un encadrement coupé | `app/project_io.rs` |
+| Le test du pont bloqué échouait sous charge : il attend l'arrêt effectif du pont (0 échec sur 20 sous charge) | `tests/bridge_realtime.rs` |
+
+### 28/11/2026 : molette, vues de Spyglass
+
+| Effet | Où |
+|---|---|
+| Dans Arrange, la molette ne faisait défiler les pistes que sur leurs en-têtes : elle les fait aussi défiler sur les voies, et Maj + molette avance dans le morceau, comme dans Live. Le zoom reste sur Ctrl + molette | `widgets/timeline/clips.rs`, `widgets/group_lane.rs` |
+| Spyglass ne mesurait pas la bande de 20 kHz à 44,1 kHz | `vibez-dsp/src/spyglass.rs`, `HIGHEST_CENTRE` |
+| La démo Drum and Bass réenregistrée avec une piste vide est régénérée | `assets/demo-dnb.vibez` |
+
+### 28/11/2026 : témoins d'écrêtage
+
+| Effet | Où |
+|---|---|
+| Seul le mixeur signalait un écrêtage, d'un trait de 2 px confondu avec sa dernière diode : le témoin a sa place au-dessus de l'échelle, et les en-têtes de piste et de groupe (entrée comprise), la sortie de la barre de contrôle et les vumètres des appareils en ont un aussi | `widgets/console.rs`, `vu_meter.rs`, `level_meter.rs`, `track_header.rs` |
+
+### 28/11/2026 : export, Clippy et démo
+
+| Effet | Où |
+|---|---|
+| L'export, les stems, le freeze et le bounce rejouaient une courbe reprise à la main : ils rendent le réglage manuel, comme la lecture, jusqu'à la réactivation de la courbe | `app/bounce.rs`, `offline_render_request` |
+| La tâche Clippy de l'intégration continue échouait : les 36 avertissements distincts sont corrigés et ses deux commandes passent en local (clippy 0.1.93). Au passage, `wheel_action_for`, inutilisée, est retirée ; ses tests portent sur `WheelZoom` | `.github/workflows/ci.yml` (inchangé), tout le workspace |
+| La piste Drums du projet de démonstration était muette : elle utilise Analog Drums, qui synthétise son kit sans fichier ; un test vérifie que chaque piste de la démo s'entend | `assets/demo.vibez`, `examples/make_demo.rs`, `app/demo_project_tests.rs` |
+
+### 28/11/2026 : cinquième série de cinq points
+
+Les tests moteur qui attendaient qu'un réglage modifié en cours de lecture
+s'applique au premier échantillon laissent désormais passer le glissement.
+
+| Effet | Où |
+|---|---|
+| Le gain, le panoramique et les sends changeaient d'un coup au début d'un bloc : un changement à la main glisse en 5 ms. Une courbe d'automation et un nouveau routage s'appliquent comme avant | `mixer/glide.rs`, `engine_graph.rs`, `engine_compensation_transition.rs` |
+| Activer ou quitter un solo coupait le signal d'un coup : les arêtes du mixage fondent en 5 ms | `engine_graph.rs`, `routing.rs`, `edge_fades` |
+| Déplacer à la main un fader, un panoramique ou un send automatisé ne reprenait pas la main : la courbe est suspendue, comme dans Live, jusqu'à sa réactivation ; une ouverture de projet ou une reconstruction l'oublie | `app/automation_takeover.rs`, `app/project_io.rs` |
+| Les faders des en-têtes d'Arrange montraient le réglage manuel : ils suivent la courbe comme ceux du mixeur | `app/views_arrangement.rs`, `widgets/track_header.rs` |
+| La poignée de gain d'un clip non sélectionné prenait des clics à la barre de titre : celle-ci les garde tant que le clip n'est pas sélectionné | `widgets/timeline/fade_drag.rs` |
+
+### 28/11/2026 : quatrième série de cinq points
+
+| Effet | Où |
+|---|---|
+| Changer la longueur d'une section pendant son Section Record est refusé avec un statut (« Stop the Section Record before changing its length ») : la prise bouclait sur la nouvelle longueur en repliant les notes sur celle du départ ; la longueur redevient éditable une fois la prise finie | `domains/perform.rs`, `SetSectionLengthBeats` |
+| Un relâchement de touche refusé par un anneau d'évènements plein n'est plus perdu : le pont le met de côté et le renvoie au premier bloc ayant de la place, la touche ne reste pas tenue | `bridge/remote_instance.rs`, `note_off_at` (retient le refus), `process_with_inputs` (renvoie avant chaque échange) |
+| À l'ouverture d'un projet, le moteur reçoit les marqueurs de warp assainis comme l'interface : un projet ancien ou un audio réencodé ne joue plus warpé sous un éditeur qui l'affiche non warpé | `app/project_io.rs`, `AddClip` (appelle `sanitize_for_clip` comme `install_loaded_clip`) |
+| La reprise manuelle d'une automation de chaîne suit le retrait d'une chaîne précédente : le drapeau de reprise migre vers le nouvel index de chaîne, celui de la chaîne retirée disparaît | `app/rack_chains.rs`, `retarget_rack_chains` ; `domains/rack.rs`, `target_after_chain_removal` |
+| Plusieurs fichiers déposés ensemble sur une piste de section se suivent comme dans Arrange : chaque clip atterrit où le précédent se termine, au lieu de s'empiler au point de dépôt | `app/update_media.rs`, `on_drop_sample_on_arrangement` |
+
+### 28/11/2026 : troisième série de cinq points
+
+| Effet | Où |
+|---|---|
+| Sur une sortie de plus de deux canaux, les canaux 3 et suivants recevaient le gain panoramique de droite : le panoramique ne déplace plus que la paire stéréo, les canaux suivants passent | `mixer/pan.rs`, `post_fader_pan_gain` ; `engine_graph.rs`, étage après fader |
+| Un plugin isolé ne signalait jamais sa fréquence d'activation : le moteur détecte désormais le désaccord comme en processus (arrêt et message) au lieu de le laisser jouer faux | `bridge/remote_instance.rs`, `activation_sample_rate` |
+| Une valeur de paramètre non finie rapportée par un plugin isolé tuait le pont (JSON `null`, décodage échoué) : elle traverse comme zéro, le pont reste debout | `bridge/protocol.rs`, `wire_f32` ; `bridge/helper.rs`, `param_values` |
+| Annuler ou rétablir pendant la lecture d'une section rafraîchit la source résidente du moteur, comme toute édition de section jouante | `app/project_replay.rs`, `restore_snapshot_state` |
+| Supprimer une section en file l'annule (nouvelle commande `CancelQueuedSection`), et une source résidente arrivant pour une section disparue n'est plus mise en file | `commands.rs` ; `engine_drain_commands.rs` ; `app/update.rs`, `Message::Perform`, `SectionResidencyReady` |
+
+### 28/11/2026 : deuxième série de cinq points
+
+| Effet | Où |
+|---|---|
+| Chaque cran de molette sur le potard de panoramique créait une étape d'annulation : les crans partagent un geste tant que le défilement dure (une seconde sans cran ou un clic le termine, comme Live) | `widgets/knob.rs`, `WheelScrolled` |
+| Un double-clic sur un fader (console et en-tête de piste) revient à 0 dB, comme il recentre le panoramique ; un glissement annule le suivi de double-clic, comme dans l'éditeur de clip audio | `widgets/fader.rs` |
+| Un double-clic sur un transient portant déjà un marqueur de warp rapportait « rien » : un statut l'annonce (« This Transient already carries a Warp Marker »), et l'ajout refusé dit pourquoi il ne tient pas | `domains/arrangement/warp_markers.rs`, `AddWarpMarker` |
+| La découpe d'un clip inversé créait une tranche d'une trame quand un marqueur tombait pile sur un retour de boucle : le marqueur y est ignoré, le retour coupant déjà | `domains/arrangement/slicing.rs`, `marker_cut_positions` |
+| Échap annule un glissement de courbe d'enveloppe et reprend l'éditeur comme avant, comme les glissements de la timeline (docs/PATTERNS.md, Undo) | `widgets/modulator_display.rs` |
+
+### 28/11/2026 : première série de la recherche du jour
+
+Cinq corrections de la recherche du 28/11/2026, chacune avec son test de
+non-régression.
+
+| Effet | Où |
+|---|---|
+| L'état des follow actions déjà tirées survit à l'arrêt du transport : la première période était sautée après un arrêt puis une reprise ; il est vidé comme la file et les lancements en attente | `app/engine_events.rs`, `PlaybackStopped` |
+| Chaque cran de molette sur un potard de carte d'appareil créait une étape d'annulation : les crans partagent un geste tant que le défilement dure (une seconde sans cran ou un clic le termine, comme Live). Le potard de panoramique de la console reste à corriger | `widgets/effect_knob.rs`, `WheelScrolled` |
+| Le tracé d'enveloppe d'un modulateur captait les clics quand il était trop petit pour être dessiné : la garde de taille manquait au test de saisie | `widgets/modulator_display.rs`, `hit` |
+| Ajouter le premier marqueur de warp ne réajustait pas la boucle, qui pouvait rester amorcée avant la fenêtre : le domaine appelle le clamp, et le clamp fait aussi remonter le départ de boucle dans la fenêtre (le redimensionnement en profite) | `domains/arrangement/warp_markers.rs`, `AddWarpMarker` ; `state/ui_types.rs`, `clamp_loop_to_warp_map` |
+| Un glissement de transient dont le premier ajout de marqueur était refusé ne faisait plus rien : le glissement réessaie l'ajout tant que le marqueur n'existe pas, puis le déplace | `widgets/audio_clip_detail.rs`, `AudioMarkerDrag::Warp` |
+
+### 27/11/2026 : coupures audio (underrun ALSA)
+
+Mesures sous PipeWire (quantum forcé à 256 à 48 kHz), tampon réglé à 512 à
+44,1 kHz, huit secondes par essai. Au repos, aucune coupure. Avec un rappel
+occupé à 75 % de son temps, 13 à 23 coupures ; à 85 %, jusqu'à 115 ; un seul
+retard de 12 ms, 7. Avec un anneau de 1024, aucune coupure dans ces mêmes cas.
+
+| Effet | Où |
+|---|---|
+| La sortie ne retenait que le tampon choisi, dont environ 6 ms restaient disponibles : elle en retient deux | `stream_config.rs`, `audio_stream.rs` |
+| Chaque plugin isolé en retard attendait un bloc entier, l'un après l'autre : ils se partagent le temps restant du rappel | `vibez-core/src/audio_deadline.rs`, `remote_instance.rs` |
+| En version de développement, l'hébergement des plugins n'était pas optimisé | `Cargo.toml` |
+
+### 27/11/2026 : limites levées
+
+| Effet | Où |
+|---|---|
+| Les exports MIDI et DAWproject écrivent les répétitions de note | `vibez-core/src/midi.rs`, `dawproject.rs` |
+| Les exports WAV et FLAC en 16 et 24 bits sont désormais ditherisés ; le silence reste muet | `export_encode.rs` |
+| Un MP3 exporté porte son titre | `export_encode.rs` |
+| La mesure LUFS repart à l'ouverture d'un projet ou à sa création | `app/project_io.rs` |
+| La molette de hauteur agit sur le Drum Rack | `vibez-instruments/src/drum_rack.rs` |
+| Dans Perform, les pads d'Analog Drums portent le nom de leur élément | `app/views_perform_pads.rs` |
+
+### 27/11/2026 : console de mixage
+
+| Effet | Où |
+|---|---|
+| Un send repris à la main sur sa courbe continuait de suivre l'automation | `engine_graph.rs` |
+| Les vumètres retombaient d'autant plus vite que le tampon audio était petit, et celui du master deux fois par bloc : ils retombent de 24 dB par seconde | `app/engine_events.rs` |
+| Les faders, panoramiques et sends du mixeur ne montraient pas la valeur réellement entendue : le fader et le panoramique suivent leur courbe, et un send repris à la main montre son réglage | `widgets/mixer_strip.rs` |
+
+### 27/11/2026 : bac à sable des plugins CLAP
+
+Essais avec Odin2, VIBE FM et Synth MultiBand 3 : chargement, son, état,
+rechargement et éditeurs.
+
+| Effet | Où |
+|---|---|
+| Ouvrir l'éditeur d'Odin2 arrêtait le pont : un redimensionnement était demandé à un éditeur de taille fixe | `gui.rs` |
+| La moindre erreur du serveur X arrêtait le pont, et donc le son de l'appareil | `bridge/x_errors.rs` |
+| Un plugin isolé demandant à redémarrer (nouvelle latence) n'était jamais redémarré | `bridge/helper.rs`, `remote_instance.rs` |
+| Le pont quittait sans détruire le plugin, puis était tué aussitôt | `bridge/helper.rs`, `bridge/child.rs` |
+
+### 27/11/2026 : limites de la latence sous tempo automatisé
+
+| Effet | Où |
+|---|---|
+| Un appareil retardé ne changeait de tempo qu'à la tranche de rendu suivante : il reçoit le tempo de chaque tranche entendue | `engine_graph.rs`, `heard_tempi` |
+| Après un départ, un déplacement ou un bouclage, la position d'un clip gelé retardé était estimée : il suit l'historique de la voie, et se tait là où rien ne jouait | `compensation_controls.rs`, `mixer/channel_strip.rs` |
+| La conversion des notes en direct sous tempo automatisé a ses tests | `engine_live_note_clock_tests.rs` |
+
+### 27/11/2026 : compensation de latence sous automation du tempo
+
+| Effet | Où |
+|---|---|
+| Les horloges des voies retardées avançaient d'une position par échantillon de sortie, quel que soit le tempo : appareils placés après un appareil en retard, automation compensée et positions entendues dérivaient à chaque tranche | `compensation_controls.rs`, `compensation_clock.rs` |
+| Un appareil retardé recevait le tempo de la position en cours de lecture, et non celui de la position d'où venait son audio | `engine_graph.rs` |
+| Un clip gelé retardé retranchait des échantillons de sortie à une position du morceau | `engine_graph.rs`, `delayed_position` |
+| Les notes jouées en direct mêlaient positions et échantillons de sortie | `engine_live_note_clock.rs` |
+
+### 27/11/2026 : plugin activé deux fois
+
+| Effet | Où |
+|---|---|
+| Activer un plugin déjà chargé, donc déjà actif, l'activait une seconde fois : Odin2 arrêtait alors le processus du pont. Le plugin est d'abord désactivé. Révélé par les tests une fois Odin2 installé ; l'application n'envoie pas cette seconde activation | `clap_host/instance.rs`, `vst3_host/instance.rs` |
+
+### 27/11/2026 : pont des plugins hors du chemin bloquant
+
+| Effet | Où |
+|---|---|
+| Le pont allouait, prenait des verrous, écrivait dans un tube et attendait la réponse sur le thread audio, au moins 150 ms avant de déclarer un plugin bloqué. Audio, notes et paramètres passent par une mémoire partagée sans verrou ni allocation ; l'attente est bornée à la durée du bloc | `bridge/shm.rs`, `bridge/wait.rs`, `remote_instance.rs`, `helper.rs` |
+| Un changement de paramètre, une réinitialisation ou un arrêt demandés par le thread audio attendaient une réponse jusqu'à 10 secondes | `remote_instance.rs` |
+| Demander si le pont était vivant prenait un verrou sur le thread audio | `bridge/child.rs`, `is_crashed` |
+| Une erreur de traitement signalée par le plugin dans le pont n'était pas transmise à l'application | `bridge/helper.rs` |
+| Sur un appel découpé en plusieurs blocs, seules les notes du dernier étaient rapportées | `remote_instance.rs` |
+| Les identifiants des entrées externes étaient remplacés par leur rang | `bridge/helper.rs` |
+
+### 27/11/2026 : allocations sur le thread audio
+
+Deux tests parcourent tous les effets (seuls et dans un rack) et tous les
+instruments, et échouent au moindre appel au tas pendant ce que le thread audio
+leur demande : `realtime_allocations.rs` dans `vibez-dsp` et `vibez-instruments`.
+Les plugins n'y sont pas.
+
+| Effet | Où |
+|---|---|
+| Plucked String allouait la ligne à retard d'une corde à sa première note, et la libérait puis réallouait après chaque réinitialisation, sur le thread audio : les lignes sont allouées avec l'instrument et seulement effacées | `vibez-instruments/src/plucked.rs` |
+
+### 27/11/2026 : import sur un clip existant
+
+| Effet | Où |
+|---|---|
+| Un échantillon ou un fichier MIDI importé sur un clip s'empilait dessus : il remplace maintenant la partie recouverte (rognage, découpe ou suppression), comme dans Live, en un seul pas d'annulation. Les clips d'un même dépôt multiple ne s'effacent pas entre eux | `app/media_import.rs`, `domains/arrangement/overwrite.rs` |
+
+### 27/11/2026 : Duck, clip inversé et série de corrections
+
+Ajout : effet Duck. Vus à l'écran en thème Charcoal : forme d'onde inversée, carte
+Duck dans ses deux modes, menus du piano roll des effets MIDI, Stereo Widener et
+Multiband Dynamics.
+
+| Effet | Où |
+|---|---|
+| L'éditeur de clip dessinait la forme d'onde à l'endroit quand le clip jouait à l'envers | `widgets/audio_clip_detail.rs` |
+| Plus de 128 notes dans un bloc agrandissaient un tampon sur le thread audio : il est alloué à 1024, sans croître ni perdre de relâchement | `mixer/groove.rs` |
+| Sous automation du tempo, une répétition de note tombant juste avant le bouclage pouvait sauter ou arriver en retard | `mixer.rs`, `last_position` |
+| Une réponse audio de mauvaise taille laissait passer le signal non traité sans erreur | `bridge/child.rs` |
+| Les évènements du pont s'empilaient sans lecteur ; le seul évènement n'appelle aucune action, la file est retirée | `bridge/child.rs` |
+| Hors isolation, une taille provisoire périmée pouvait être renvoyée à l'éditeur | `plugin_window/x11.rs` |
+| Un warp ou un auto-warp fini après une modification du clip l'écrasait : le warp est refait, l'auto-warp abandonné | `message_results.rs`, `domains/arrangement/warp_ops.rs` |
+| Un warp fini après la suppression du clip créait une étape d'annulation et envoyait des commandes | `app/update.rs`, `warp_ops.rs` |
+| Un clip décodé pour une piste supprimée créait une étape d'annulation et partait au moteur | `app/media_import.rs` |
+| Une erreur de l'entrée audio pendant l'arrêt d'un enregistrement jetait la prise | `app/audio_recording.rs` |
+| Au panneau par défaut, l'en-tête de Stereo Widener était tronqué | `widgets/stereo_widener_device.rs` |
+| Les libellés de seuil de Multiband Dynamics se chevauchaient | `widgets/multiband_dynamics_display.rs` |
+| Un double-clic sur un appareil du navigateur l'ajoutait deux fois | `state/browser_state.rs` |
+| Les menus du piano roll, des effets MIDI et le menu Snap étaient gris | `app/views_detail.rs`, `app/midi_effect_devices.rs` |
+
+### 27/11/2026 : valeurs sous les potards
+
+Vérifié avec la galerie des cartes (`cargo run -p vibez-ui --example <appareil>
+--features dev-gallery`) ; Stereo Widener et Multiband Dynamics dans l'application.
+
+| Effet | Où |
+|---|---|
+| Les valeurs sous les potards n'apparaissaient pas sur la rangée principale des cartes d'effet : le potard de 40 px écrasait la dernière ligne. Les cartes partagent un potard de 34 px | `widgets/device_layout.rs`, `ROW_KNOB` |
+| Même défaut sur la rangée des quatre bandes de l'EQ : potard de 26 px, hauteur de rangée inchangée | `widgets/eq_device.rs` |
+
+### 27/11/2026 : nouveaux appareils et inversion d'un clip
+
+Ajouts : effets Tape, Exciter et Microshift, instrument Analog Drums, bouton
+REVERSE à côté de LOOP dans l'éditeur de clip, « Reverse » remonté sous « Toggle
+Loop » dans le menu du clip (l'inversion existait déjà). Vus à l'écran en thème
+Charcoal, 1600 × 900.
+
+| Effet | Où |
+|---|---|
+| Le menu contextuel d'un clip pouvait sortir de la fenêtre par le bas | `app/views_overlays.rs` |
+| Les valeurs des cartes Chorus, Flanger, Pitch Shifter, Ring Modulator et Frequency Shifter étaient invisibles sous les potards | `widgets/simple_fx_device.rs` |
+| Trouvés dans le code ajouté : un réglage chargé glissait depuis sa valeur par défaut au début d'un rendu (Tape, Microshift) | `tape.rs`, `microshift.rs` |
+| Trouvés dans le code ajouté : notes d'Analog Drums sans nom dans le piano roll, piste exportée en MIDI comme mélodique, carte courte n'affichant que 6 réglages sur 10 | `app/views_detail.rs`, `app/stem_export.rs`, `widgets/analog_drums_device.rs` |
+
+### 27/11/2026 : navigateur
+
+| Effet | Où |
+|---|---|
+| Retirer un tag avec un filtre actif laissait l'échantillon dans la liste | `state/browser_tags.rs` |
+| La fin du scan d'une racine ramenait à son dossier et quittait la catégorie affichée | `domains/browser.rs` |
+| Un scan effaçait la sélection et l'aperçu d'un fichier de Recent ou Pinned hors des racines | `domains/browser.rs` |
+| Un clic simple gardait les autres lignes d'une sélection multiple | `app/update_media.rs` |
+| Une recherche avec une majuscule accentuée empêchait les flèches et la sélection avec Maj | `app/media.rs` |
+| Créer un tag dans un dossier disparu laissait un tag invisible | `state/browser_tags.rs` |
+| Sélectionner un média non local laissait l'aperçu « en chargement » | `app/actions.rs` |
+| Retirer avec Ctrl la ligne principale gardait son ancienne forme d'onde | `app/update_media.rs` |
+| L'ordre des échantillons d'un emplacement de tags changeait d'une fois à l'autre | `state/browser_tags.rs` |
+
+### 27/11/2026 : groupes encadrés
+
+| Effet | Où |
+|---|---|
+| Dans Arrange, une bande à la couleur du groupe descend le long de ses pistes, prises et automations, se ferme sous la dernière, et l'en-tête du groupe est teinté | `widgets/group_frame.rs`, `app/views_arrangement.rs` |
+
+### 27/11/2026 : repères déplaçables et lisibilité
+
+| Effet | Où |
+|---|---|
+| Un repère ne se déplaçait pas à la souris : glisser le déplace sur la grille (Alt la libère), clic droit pendant le glissement l'annule, un seul pas d'annulation | `widgets/timeline/marker_lane.rs` |
+| Le saut vers un repère se fait maintenant au relâchement du clic, pour le distinguer d'un glissement | `widgets/timeline/marker_lane.rs` |
+| Porcelain : texte et accent assombris, libellés allumés passés de 2,70:1 à 4,77:1 | `themes.rs` |
+| En thème clair, le texte fin paraissait délavé : wgpu mélangeait l'anticrénelage en lumière linéaire. L'option `web-colors` d'iced le mélange en sRGB, pour tous les thèmes | `Cargo.toml` |
+
+### 27/11/2026 : vérification à l'écran
+
+Thème Charcoal, 1600 × 900 puis 1280 × 800. Vus et fonctionnels : repères, pas à pas,
+menus Chance et Repeat, « Project key », rangée « WAV bits » du menu File.
+
+| Effet | Où |
+|---|---|
+| Avec une tonalité choisie, les deux menus du champ KEY poussaient l'indicateur Audio/CPU hors de la barre ; leur fond gris tranchait avec l'afficheur | `app/cue_marker_views.rs` |
+| Barre de contrôle sur deux rangées : le panneau du bas tiré au maximum masquait la piste d'Arrange (déjà le cas sous 1440 px, étendu à 1600 px) | `app/views_detail.rs` |
+
+### 27/11/2026 : repères, tonalité, probabilité et pas à pas
+
+Trouvés dans le code ajouté, avant livraison.
+
+| Effet | Où |
+|---|---|
+| Une touche MIDI relâchée après avoir masqué le clip restait « enfoncée » : le pas à pas n'avançait plus | `app/midi_input.rs` |
+| Les raccourcis des repères déplaçaient le transport d'Arrange depuis Perform | `app/update.rs` |
+| Le rendu hors ligne aurait ignoré la tonalité du projet pour les effets Scale qui la suivent | `app/bounce.rs` |
+
+### 27/11/2026 : quatrième série de cinq points
+
+La correction de la latence du pont n'a pas de test. L'entrée « La latence du rack est
+fixée à sa construction » a été retirée : aucun effet intégré ne change sa latence.
+
+| Effet | Où |
+|---|---|
+| Un kit de batterie enregistré dans un dossier était écrit en 16 bits et écrêté à 0 dBFS : il est en 32 bits flottant | `app/drum_kits.rs` |
+| Une signature saisie mais non validée restait affichée : Échap l'abandonne (cliquer ailleurs ne le fait toujours pas) | `app/keyboard.rs` |
+| Un plugin isolé dont la latence retombait à zéro gardait l'ancienne valeur | `bridge/remote_instance.rs` |
+| Un auto-warp sans tempo détecté, ou pour un clip disparu, créait une étape d'annulation vide | `app/update.rs`, `domains/arrangement/warp_ops.rs` |
+| Coller un clip du lanceur sur lui-même l'arrêtait et le remplaçait | `domains/perform/clip_launcher.rs` |
+
+### 27/11/2026 : troisième série de cinq points
+
+Un test de découpe vers le Drum Rack attend désormais les valeurs de la source, et non
+plus des échantillons écrêtés par l'écriture en 16 bits.
+
+| Effet | Où |
+|---|---|
+| Un potard ou un champ de transposition laissé à sa valeur ne relance plus le rendu et ne crée plus d'étape d'annulation | `domains/arrangement/audio_clip_inspector.rs` |
+| Bouncer en place supprimait les prises : elles suivent la nouvelle piste audio | `app/track_freeze.rs` |
+| Les enregistrements et les médias rendus étaient écrits en 16 bits, avec arrondi et écrêtage : ils sont en 32 bits flottant (fichiers deux fois plus gros) | `app/generated_media.rs`, `app/tasks/browser.rs` |
+| L'écoute d'une prise continuait sans repère hors d'Arrange : elle s'arrête quand on quitte Arrange | `app/update.rs` |
+| Les messages d'erreur du pont étaient jetés : ils sont recopiés sur la sortie d'erreur de l'application, préfixés `vibez-plugin-bridge:` (non essayé sous Windows) | `bridge/child.rs` |
+
+### 27/11/2026 : deuxième série de cinq points
+
+| Effet | Où |
+|---|---|
+| Après le retrait d'une chaîne de rack, l'automation (Arrange, sections, lanceur), la modulation et le mapping MIDI des chaînes suivantes les suivent ; ceux de la chaîne retirée disparaissent | `app/rack_chains.rs` |
+| Un potard de fondu laissé à sa valeur ne crée plus d'étape d'annulation vide | `domains/arrangement/messages.rs` |
+| Un fondu saisi en secondes passe par la même édition que la poignée (fondus enchaînés compris) ; ressaisir la valeur affichée ne casse plus le lien | `domains/arrangement/audio_clip_inspector.rs` |
+| Pendant un enregistrement en boucle, la forme d'onde d'Arrange montre la passe en cours, dans la boucle | `domains/audio_recording.rs` |
+| La règle des minutes et secondes suit l'automation du tempo | `widgets/timeline/time_ruler.rs`, `vibez-core/src/tempo.rs` |
+
+### 27/11/2026 : première série de cinq points
+
+La nouvelle tentative d'autosauvegarde n'est testée que dans sa planification.
+
+| Effet | Où |
+|---|---|
+| Un plugin CLAP qui ajoutait ou retirait un minuteur ou un descripteur pendant son rappel bloquait le fil principal (la partie descripteurs, propre à Unix, n'est ni compilée ni testée sous Windows) | `clap_host/host_impl.rs` |
+| Bounce et freeze écrêtaient à 0 dBFS : ils écrivent en 32 bits flottant | `app/tasks/render.rs` |
+| Une autosauvegarde qui échouait n'était pas retentée : nouvel essai après 30 s | `app/save_runtime.rs` |
+| Copier puis coller par-dessus un groupe replié visait ses pistes masquées | `domains/arrangement/clip_copies.rs`, `clipboard.rs` |
+| L'enveloppe d'un modulateur ne durait pas les temps de Decay et Release réglés et dessinés (les projets existants sonnent un peu différemment) | `mixer/modulation.rs` |
+
+### 27/11/2026 : racks et follow actions
 
 | Effet | Où |
 |---|---|
 | Un paramètre mappé sur une macro à zéro affichait la valeur de la macro mais le moteur jouait l'ancienne | `vibez-dsp/src/rack.rs` |
 | La carte du rack construisait un effet à chaque image pour lire ses paramètres | `domains/rack.rs`, `descriptors` |
 | Un rack d'un fichier abîmé pouvait dépasser les limites de la carte | `app/project_io.rs`, `loaded_rack` |
+| Ouvrir un menu, un dialogue ou glisser un échantillon changeait la racine de la vue : la chaîne d'appareils (et les autres zones défilantes) revenait à gauche | `app/views_shell.rs` |
 
-## Limites connues des racks et des follow actions
+### 26/11/2026 : plugins isolés sous Linux
 
-| Effet | Piste | Statut |
-|---|---|---|
-| Un rack ne contient que des effets intégrés : ni plugins, ni instruments, ni racks imbriqués | `vibez-core/src/rack.rs` | Limite connue |
-| Ajouter, retirer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
-| Après le retrait d'une chaîne, l'automation, la modulation et le mapping MIDI des volumes des chaînes suivantes restent sur l'ancien numéro | `domains/rack.rs`, `RemoveChain` | Confirmé à la lecture |
-| Seuls les macros et les volumes de chaîne sont automatisables, pas les paramètres internes | `domains/rack.rs` | Limite connue |
-| Une macro couvre toute la plage du paramètre : pas de réglage de plage | `domains/rack.rs`, `Map` | Limite connue |
-| La latence du rack est fixée à sa construction : un paramètre interne qui la change ne la met pas à jour | `vibez-dsp/src/rack.rs` | Probable |
-| Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack, pas de préréglages de rack | `app/views_devices.rs` | Limite connue |
-| Les follow actions sont déclenchées par le rafraîchissement de l'interface : une interface bloquée peut les retarder d'un pas | `domains/perform/follow_actions.rs` | Limite connue |
-| Les réglages de follow action ajoutent une rangée chargée à l'en-tête du clip, non vérifiée à l'écran | `app/views_clip_launcher.rs` | À vérifier dans l'application |
+Vérifiés en pilotant `vibez-plugin-bridge` avec Surge XT, Vital, ZL Splitter, Synth
+MultiBand 3 et VIBE FM VST.
 
-## Interfaces des plugins isolés sous Linux (26/11/2026)
+| Effet | Où |
+|---|---|
+| Éditeurs VST3 vides : le pont ne servait pas leur boucle d'événements | `bridge/helper.rs` |
+| Fenêtre vide à la réouverture d'un éditeur | `bridge/helper.rs` |
+| La taille provisoire de la fenêtre était renvoyée à l'éditeur, qui changeait de taille | `bridge/helper.rs` |
+| Un désabonnement ou un redimensionnement demandé pendant un rappel VST3 était perdu | `vst3_host/runloop.rs` |
+| Éditeurs GTK (XEmbed) noirs, avec ou sans isolation | `xembed.rs` |
+| Redimensionnement demandé par un plugin CLAP ignoré dans le pont | `bridge/helper.rs` |
+| Le pont n'était pas livré dans les paquets : les plugins s'y chargeaient sans isolation | `Cargo.toml` (deb), `release.yml`, `vibez.iss` |
 
-Vérifiées en pilotant `vibez-plugin-bridge` avec Surge XT, Vital, ZL Splitter,
-Synth MultiBand 3 et VIBE FM VST. L'ouverture depuis l'application et la saisie
-à la souris et au clavier restent à vérifier.
+### 26/11/2026 : tempo, signatures et modulateurs
 
-| Effet | Où | Statut |
-|---|---|---|
-| Éditeurs VST3 vides : le pont ne servait pas leur boucle d'événements | `bridge/helper.rs` | Corrigé |
-| Fenêtre vide à la réouverture d'un éditeur | `bridge/helper.rs` | Corrigé |
-| Éditeurs GTK (XEmbed) noirs, avec ou sans isolation | `xembed.rs` | Corrigé (hors isolation : non vérifié) |
-| La taille provisoire de la fenêtre était renvoyée à l'éditeur, qui changeait de taille | `bridge/helper.rs` | Corrigé |
-| Redimensionnement demandé par un plugin CLAP ignoré dans le pont | `bridge/helper.rs` | Corrigé, non vérifié |
-| Un désabonnement ou un redimensionnement demandé pendant un rappel VST3 était perdu | `vst3_host/runloop.rs` | Corrigé |
-| Le pont n'était pas livré dans les paquets : les plugins s'y chargeaient sans isolation | `Cargo.toml` (deb), `release.yml`, `vibez.iss` | Corrigé ; paquets non construits, à vérifier à la prochaine publication |
-| L'isolation, désormais active dans les paquets, n'a pas été essayée sous Windows ni macOS | `bridge/helper.rs` | À vérifier |
-| Un plugin CLAP qui ajoute ou retire un minuteur ou un descripteur pendant son rappel bloque le fil principal | `clap_host/host_impl.rs`, `poll_timers`, `poll_fds` | Confirmé à la lecture |
-| Hors isolation, la taille provisoire peut aussi être renvoyée à l'éditeur | `plugin_window/x11.rs` | Probable |
-| Les messages d'erreur du pont sont jetés | `bridge/child.rs` | Confirmé à la lecture |
-
-## Retour au début de la chaîne d'appareils (26/11/2026)
-
-| Effet | Où | Statut |
-|---|---|---|
-| Ouvrir un menu, un dialogue ou glisser un échantillon changeait la racine de la vue : la chaîne d'appareils (et les autres zones défilantes) revenait à gauche | `app/views_shell.rs` | Corrigé, testé le 27/11/2026 |
-
-## Session fondus, volume de clip et courbe LFO (26/11/2026)
-
-Compilé et testé le 27/11/2026 (3606 tests réussis).
-
-| Effet | Où | Statut |
-|---|---|---|
-| Saisir un fondu en secondes dans le panneau Clip ne passe pas par la même édition que la poignée : un fondu enchaîné lié peut rester incohérent | `domains/arrangement/audio_clip_inspector.rs` | Probable |
-| Un potard de fondu ramené à une valeur identique crée une étape d’annulation vide | `domains/arrangement/messages.rs`, `defers_project_edit` | Probable |
-| Les poignées survolées peuvent capter des clics proches du haut du corps d'un clip, auparavant pris par le déplacement du curseur ou le redimensionnement | `widgets/timeline/fade_drag.rs` | À vérifier dans l'application |
-| La courbe du LFO suit la lecture d'Arrange ; à l'arrêt ou dans Perform, sa phase peut différer de celle du moteur (la vitesse est la même) | `app/modulator_devices.rs` | Limite connue |
-| La courbe du LFO se rafraîchit à 30 images par seconde et ne montre pas fidèlement les fréquences au-delà d'environ 10 Hz | `app/mod.rs` | Limite connue |
-
-## Corrigés le 26/11/2026 (session tempo, signatures et modulateurs)
-
-Trouvés dans le code ajouté par la session, avant livraison.
+Trouvés dans le code ajouté, avant livraison.
 
 | Effet | Où |
 |---|---|
@@ -75,27 +763,7 @@ Trouvés dans le code ajouté par la session, avant livraison.
 | On pouvait automatiser le tempo avec une piste gelée ou pendant un enregistrement | `app/frozen_guard.rs`, `app/update.rs` |
 | Les barres de mesure de la voie d'un groupe supposaient quatre temps | `widgets/group_lane.rs` |
 
-## Limites connues du tempo, des signatures et des modulateurs
-
-| Effet | Piste | Statut |
-|---|---|---|
-| Sous automation du tempo, l'audio suit en changeant de hauteur (comme Re-Pitch) : pas d'étirement en direct, et les clips non warpés suivent aussi | `mixer/channel_strip.rs`, `render_repitched` | Limite connue (écart avec Live) |
-| L'automation du tempo interdit l'enregistrement audio, le freeze et le bounce d'une piste | `app/audio_recording.rs`, `app/track_freeze.rs` | Limite connue |
-| Les durées affichées en secondes sur la règle du bas supposent le tempo du projet | `widgets/timeline/time_ruler.rs` | Confirmé à la lecture |
-| La compensation de latence et les positions entendues sont approchées sous automation du tempo | `engine_graph.rs`, horloges de voie | Probable |
-| La répétition de note jouée pendant une lecture d'Arrange à tempo automatisé peut sauter des coups | `mixer.rs` | Probable |
-| L'aimantation « Bar » et les barres du piano roll restent tous les quatre temps | `state/ui_types.rs`, `widgets/piano_roll/draw.rs` | Limite connue |
-| Les libellés de longueur et l'inspecteur de clips comptent en 4/4 | `vibez-core/src/time.rs` | Limite connue |
-| Perform, le lanceur de clips et le décompte comptent en 4/4 au tempo du projet | `engine_metronome.rs` | Limite connue |
-| L'export DAWproject n'écrit que la première signature et pas l'automation du tempo | `vibez-project/src/dawproject.rs` | Limite connue |
-| Un champ de signature saisi mais non validé reste affiché | `app/views_transport.rs` | Probable |
-| Les potards d'un paramètre modulé montrent sa valeur centrale, sans animation | `widgets/device_controls.rs` | Limite connue |
-| Dans Perform, la modulation est mise à jour une fois par bloc audio | `engine_section_queue.rs`, `engine_clip_launcher.rs` | Limite connue |
-| Les plugins, sends, mute et swing ne sont pas modulables ; 4 modulateurs et 8 cibles par canal | `vibez-core/src/modulation.rs` | Limite connue |
-| Le relâchement dessiné par la courbe d'enveloppe part du maintien et dure le temps réglé, alors que le moteur le parcourt à la vitesse d'une course complète | `widgets/modulator_display.rs`, `mixer/modulation.rs` | Confirmé à la lecture |
-| La carte Modulators a une largeur fixe, sans les quatre largeurs de la charte | `app/modulator_devices.rs` | Écart à la charte |
-
-## Corrigés le 26/11/2026 (session pistes gelées, renommage, démarrage)
+### 26/11/2026 : pistes gelées, renommage, démarrage
 
 | Effet | Où |
 |---|---|
@@ -110,7 +778,7 @@ Trouvés dans le code ajouté par la session, avant livraison.
 | Glisser des clips par-dessus un groupe replié visait des pistes masquées | `domains/arrangement/clip_moves.rs` |
 | Le glissement d'un en-tête n'avait pas de repère visuel | `app/header_drag.rs`, `app/views_arrangement.rs` |
 
-## Corrigés le 26/11/2026 (session freeze, gammes, effets MIDI, groupes)
+### 26/11/2026 : freeze, gammes, effets MIDI, groupes
 
 | Effet | Où |
 |---|---|
@@ -118,41 +786,7 @@ Trouvés dans le code ajouté par la session, avant livraison.
 | Dégeler ou bouncer en place demandait de confirmer la suppression d'une piste | `app/track_freeze.rs` |
 | L'export DAWproject perdait l'imbrication des groupes | `vibez-project/src/dawproject.rs` |
 
-## Écarts avec Live corrigés ensuite (26/11/2026)
-
-Glisser-déposer des en-têtes dans les groupes, repli dans Mix, attente de
-latence des pistes monitorées dans un groupe partagé, freeze sur la piste
-elle-même, arpégiateur calé sur la grille, gamme enregistrée par clip et
-appliquée au déplacement des notes, tranche d'un groupe placée avant ses
-pistes dans Mix.
-
-## Restants
-
-| Effet | Piste | Statut |
-|---|---|---|
-| Bouncer en place une piste supprime ses prises (annulable) | `app/track_freeze.rs`, `finish_track_render` | Confirmé à la lecture |
-| Pendant un enregistrement en boucle, la forme d'onde en direct dépasse la fin de boucle | `domains/audio_recording.rs`, aperçu linéaire | Confirmé à la lecture |
-| Pas de renommage, déplacement ou rognage dans une voie de prise | `widgets/timeline/take_lane.rs` | Limite connue (écart avec Live) |
-| L'écoute d'une prise n'est signalée que dans Arrange : elle continue sans repère dans Mix | `app/views_takes.rs` | Confirmé à la lecture |
-| La voie d'un groupe ne montre ni les prises en cours d'enregistrement ni la sélection de temps, et n'accepte pas de dépôt d'échantillon | `widgets/group_lane.rs` | Limite connue |
-| Le README, le site et l'installateur Windows renvoient encore au dépôt d'origine | `README.md`, `site/index.html`, `packaging/windows/vibez.iss` | Confirmé à la lecture |
-| Pas de prises MIDI : Arrange n'enregistre que l'audio | `app/audio_recording.rs` | Limite connue |
-| Une autosauvegarde qui échoue n'est pas retentée avant la modification suivante | `app/update_project.rs` | Confirmé à la lecture |
-| Les parties montées se raccordent par deux fondus de 4 ms, pas par un fondu enchaîné | `domains/arrangement/takes.rs` | Limite connue |
-| Une version antérieure de vibez ouvrant le projet jouerait les prises par-dessus le montage | champ `take_lane` du fichier de projet | Limite connue |
-| Coller des clips de plusieurs pistes sous un groupe replié peut viser ses pistes masquées | `domains/arrangement/clipboard.rs` | Probable |
-| Une piste gelée ne joue pas ses clips figés dans Perform : elle rejoue ses instruments | Limite connue (Live fige aussi la vue Session) | Limite connue |
-| Le pitch bend n'agit ni sur le Drum Rack ni sur les plugins | `vibez-instruments`, `vibez-plugin-host` | Limite connue |
-
-## Zones relues
-
-Export DAWproject, effets intégrés, entrée MIDI, tags du navigateur, sends,
-groupes, freeze, démarrage, transport du moteur, rendu hors ligne, métronome,
-autosauvegarde (27/11/2026).
-
-## Pas encore relues
-
-Perform et lanceur de clips, enregistrement audio, pont de plugins isolés,
-warping.
-
-Lanceur de clips : seuls les follow actions et le lancement ont été relus.
+Écarts avec Live corrigés ensuite : glisser-déposer des en-têtes dans les groupes,
+repli dans Mix, attente de latence des pistes monitorées dans un groupe partagé, freeze
+sur la piste elle-même, arpégiateur calé sur la grille, gamme enregistrée par clip et
+appliquée au déplacement des notes, tranche d'un groupe placée avant ses pistes dans Mix.

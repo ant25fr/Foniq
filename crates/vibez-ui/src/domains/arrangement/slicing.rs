@@ -102,6 +102,10 @@ pub(crate) fn marker_cut_positions(clip: &UiClip, markers: AudioSliceMarkers) ->
             .collect(),
     };
     let timeline = clip.timeline();
+    // A marker sitting exactly on a loop wrap adds nothing: the wrap is
+    // already a boundary. Keeping both would cut a reversed clip one frame
+    // from the wrap, leaving a one-frame slice between the two.
+    let wraps: Vec<u64> = clip.timeline().wraps().collect();
     let mut cuts = Vec::new();
     for source_frame in source_frames {
         let timeline_source = if clip.warp_markers.is_empty() {
@@ -117,6 +121,9 @@ pub(crate) fn marker_cut_positions(clip: &UiClip, markers: AudioSliceMarkers) ->
             timeline
                 .occurrences_of(timeline_source)
                 .filter_map(|position| {
+                    if wraps.contains(&position) {
+                        return None;
+                    }
                     let cut = match clip.playback_direction {
                         ClipPlaybackDirection::Forward => position,
                         ClipPlaybackDirection::Reverse => {

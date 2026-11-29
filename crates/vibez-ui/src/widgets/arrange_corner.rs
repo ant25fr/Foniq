@@ -36,12 +36,14 @@ pub fn arrange_corner<'a>(
     .into()
 }
 
-/// Song length beside the minimap, in bars and minutes.
-pub fn song_length_label(seconds: f64, bpm: f64) -> String {
-    if seconds <= 0.0 || bpm <= 0.0 {
+/// Song length beside the minimap, in bars and minutes: `beats` long, which
+/// last `seconds` once the tempo lane has had its say.
+pub fn song_length_label(beats: f64, seconds: f64) -> String {
+    if beats <= 0.0 || seconds <= 0.0 {
         return "Empty".into();
     }
-    let bars = (seconds * bpm / 60.0 / BEATS_PER_BAR).ceil() as u64;
+    // A hair over a bar line, from rounding to samples, starts no new bar.
+    let bars = (beats / BEATS_PER_BAR - 1e-6).ceil() as u64;
     let whole_seconds = seconds.round() as u64;
     format!(
         "{}, {}:{:02}",
@@ -67,9 +69,9 @@ mod tests {
 
     #[test]
     fn the_song_length_reads_in_whole_bars_and_minutes() {
-        assert_eq!(song_length_label(140.0, 120.0), "70 bars, 2:20");
-        assert_eq!(song_length_label(61.0, 120.0), "31 bars, 1:01");
-        assert_eq!(song_length_label(2.0, 120.0), "1 bar, 0:02");
+        assert_eq!(song_length_label(280.0, 140.0), "70 bars, 2:20");
+        assert_eq!(song_length_label(122.0, 61.0), "31 bars, 1:01");
+        assert_eq!(song_length_label(4.0, 2.0), "1 bar, 0:02");
     }
 
     #[test]
@@ -86,6 +88,6 @@ mod tests {
 
     #[test]
     fn an_empty_song_has_no_length() {
-        assert_eq!(song_length_label(0.0, 120.0), "Empty");
+        assert_eq!(song_length_label(0.0, 0.0), "Empty");
     }
 }

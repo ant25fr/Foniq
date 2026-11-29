@@ -308,3 +308,20 @@ fn an_empty_clip_takes_the_new_clip_length_and_free_keeps_four_bars() {
     let two_bars = create(&mut state, &tracks, track, 1);
     assert_eq!(length(&state, two_bars), 8.0);
 }
+
+#[test]
+fn pasting_a_clip_over_itself_leaves_it_playing() {
+    let tracks = tracks(1);
+    let track = tracks[0].id;
+    let mut state = launcher();
+    let id = create(&mut state, &tracks, track, 0);
+    let clip = state.clips.by_id(id).unwrap().clone();
+    state.clip_editor.playing.insert(track, clip);
+    send(&mut state, &tracks, ClipMsg::Copy);
+    let before = Arc::clone(&state.clips);
+
+    let action = send(&mut state, &tracks, ClipMsg::Paste);
+
+    assert_eq!(action.clip_launch, None);
+    assert!(Arc::ptr_eq(&before, &state.clips));
+}

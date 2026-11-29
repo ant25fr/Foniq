@@ -14,12 +14,14 @@ fn midi_track_with_clip() -> (TimelineEditorState, TrackId, ClipId) {
         duration_beats: 4.0,
         notes: vec![
             MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 0.1,
                 duration_beats: 0.5,
             },
             MidiNote {
+                play: Default::default(),
                 pitch: 64,
                 velocity: 100,
                 start_beat: 1.9,
@@ -254,6 +256,7 @@ fn quantize_snaps_notes_and_reports_count() {
         &mut tracks,
         PianoRollCtx {
             snap_grid: SnapGrid::QUARTER,
+            project_key: None,
         },
     );
     let clip = &tracks.get(tid).unwrap().note_clips[0];
@@ -311,6 +314,7 @@ fn enabling_loop_without_a_loop_region_loops_the_current_clip_length() {
     clip.loop_start_beats = 0.0;
     clip.loop_end_beats = 0.0;
     clip.notes.push(MidiNote {
+        play: Default::default(),
         pitch: 67,
         velocity: 100,
         start_beat: 6.0,

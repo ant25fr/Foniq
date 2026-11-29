@@ -10,7 +10,7 @@ AppId={{8F2C1B6A-4E1D-4C6B-9A57-3D2E9C4B7F10}
 AppName=vibez
 AppVersion={#MyAppVersion}
 AppPublisher=Alex Wanyoike
-AppPublisherURL=https://github.com/alexanderwanyoike/vibez
+AppPublisherURL=https://github.com/ant25fr/Vybe
 DefaultDirName={autopf}\vibez
 DefaultGroupName=vibez
 DisableProgramGroupPage=yes
@@ -33,6 +33,7 @@ Source: "..\..\target\release\vibez.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\vibez-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\vibez-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo.vibez"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-dnb.vibez"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

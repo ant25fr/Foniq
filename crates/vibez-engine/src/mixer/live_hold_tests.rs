@@ -19,6 +19,7 @@ fn note(start_beat: f64, duration_beats: f64) -> MidiNote {
         velocity: 100,
         start_beat,
         duration_beats,
+        play: Default::default(),
     }
 }
 

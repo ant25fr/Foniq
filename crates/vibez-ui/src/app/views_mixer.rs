@@ -55,9 +55,14 @@ impl App {
         .into()
     }
 
+    /// How many buses the strips' send rows can show.
+    fn return_count(&self) -> usize {
+        crate::widgets::mixer_strip::returns(&self.state.project_tracks.buses).count()
+    }
+
     /// The whole desk's height: the bank switch when shown, then the strips.
     pub(super) fn mix_desk_height(&self) -> f32 {
-        let buses = self.state.project_tracks.buses.len();
+        let buses = self.return_count();
         let bank_bar = if crate::widgets::mixer_strip::send_banks(buses) > 1 {
             BANK_BAR_H
         } else {
@@ -70,12 +75,12 @@ impl App {
     /// taller than the desk.
     pub(super) fn mix_strip_height(&self) -> f32 {
         let spare = self.mix_workspace_height() - self.mix_desk_height();
-        strip_height(self.state.project_tracks.buses.len()) + spare.max(0.0)
+        strip_height(self.return_count()) + spare.max(0.0)
     }
 
     /// The work column under the chrome row, down to the gap above the
     /// status bar, which the Mix card, its divider and the detail card share.
-    fn mix_column_height(&self) -> f32 {
+    pub(super) fn mix_column_height(&self) -> f32 {
         let chrome = match super::views_control_bar::control_bar_rows(self.state.view.window_width)
         {
             super::views_control_bar::ControlBarRows::One => 1.0,
@@ -90,11 +95,12 @@ impl App {
     /// The Mix card's height above the divider.
     pub(super) fn mix_workspace_height(&self) -> f32 {
         let column = self.mix_column_height();
-        let detail = crate::shell_layout::mix_detail_height(
-            column,
-            self.mix_desk_height(),
-            self.state.view.mix_detail_panel_height,
-        );
+        let chosen = if self.device_panel_shown() {
+            Some(crate::shell_layout::DEVICE_PANEL_HEIGHT)
+        } else {
+            self.state.view.mix_detail_panel_height
+        };
+        let detail = crate::shell_layout::mix_detail_height(column, self.mix_desk_height(), chosen);
         (column - crate::shell_layout::PANE_GAP - detail).max(0.0)
     }
 
@@ -115,7 +121,7 @@ impl App {
     /// bus fits one bank.
     fn view_send_bank_bar(&self) -> Option<Element<'_, Message>> {
         use crate::widgets::mixer_strip::{send_banks, SENDS_PER_BANK};
-        let banks = send_banks(self.state.project_tracks.buses.len());
+        let banks = send_banks(self.return_count());
         if banks < 2 {
             return None;
         }
@@ -165,6 +171,7 @@ impl App {
             &self.state.project_tracks.buses,
             MixerStripView {
                 peaks: self.track_meter_peaks.get(&id).copied().unwrap_or_default(),
+                clipped: self.track_clipped(id, std::time::Instant::now()),
                 selected: if role == StripRole::Master {
                     self.state.arrangement.selected_track == Some(id)
                 } else {
@@ -183,6 +190,8 @@ impl App {
                     && self.state.view.editing_track_name == Some(id),
                 height,
                 send_bank: self.state.view.mixer_send_bank,
+                automation_ui: &self.state.automation_ui,
+                loudness: self.state.loudness,
                 edit_text: &self.state.view.edit_name_text,
                 playhead_beat: self.state.transport.position_beats(),
                 automation: self
@@ -411,7 +420,7 @@ mod desk_fit_tests {
     #[test]
     fn the_mix_workspace_is_as_tall_as_its_desk_until_the_detail_panel_needs_the_room() {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1440.0;
+        app.state.view.window_width = 1600.0;
         app.state.view.window_height = 900.0;
         assert_eq!(app.mix_workspace_height(), app.mix_desk_height());
 
@@ -446,12 +455,12 @@ mod divider_tests {
     use crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT;
     use crate::state::Workspace;
 
-    /// Mix in a 1440 x 900 window, with the divider held: its work column
+    /// Mix in a 1600 x 900 window, with the divider held: its work column
     /// runs 814 px from the 52 px chrome row down to the gap above the
     /// status bar.
     fn dragging_in_mix() -> super::App {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1440.0;
+        app.state.view.window_width = 1600.0;
         app.state.view.window_height = 900.0;
         app.state.view.workspace = Workspace::Mix;
         let _ = app.update(Message::View(ViewMsg::BeginDetailPanelResize));

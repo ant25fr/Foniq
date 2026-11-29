@@ -7,13 +7,13 @@ use crate::state::{
 use iced::keyboard::{Key, Modifiers};
 use vibez_core::id::TrackId;
 
-/// An app with one MIDI track holding one note clip, and whether that
-/// clip is open in the piano roll.
-
 /// Test shim: route through the default shortcut map.
 fn gkh(key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -> Option<Message> {
     super::keyboard::global_key_handler(key, modifiers, &crate::shortcuts::Shortcuts::default())
 }
+
+/// An app with one MIDI track holding one note clip, open in the piano roll
+/// when `open`.
 fn app_with_note_clip(open: bool) -> App {
     let mut app = super::test_support::app();
     app.state.view.workspace = crate::state::Workspace::Arrange;

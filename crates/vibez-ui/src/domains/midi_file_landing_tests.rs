@@ -59,6 +59,7 @@ fn a_midi_lane_takes_the_drop_at_its_beat_and_an_audio_lane_refuses_it() {
         project.resolve(BrowserImportTarget::ArrangementClipAt {
             track_id: project.midi,
             position_samples: 8_000,
+            batch: None,
         }),
         Ok(MidiLanding::Arrange {
             onto: Some(project.midi),
@@ -69,6 +70,7 @@ fn a_midi_lane_takes_the_drop_at_its_beat_and_an_audio_lane_refuses_it() {
         project.resolve(BrowserImportTarget::ArrangementClipAt {
             track_id: project.audio,
             position_samples: 0,
+            batch: None,
         }),
         Err(MIDI_FILE_TARGETS.into())
     );
@@ -103,6 +105,7 @@ fn a_section_target_must_still_exist() {
         section_id,
         track_id: project.midi,
         position_samples: 2_000,
+        batch: None,
     };
 
     assert_eq!(

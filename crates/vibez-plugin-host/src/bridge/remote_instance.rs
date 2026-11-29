@@ -2,56 +2,82 @@
 //! hosted in a `vibez-plugin-bridge` subprocess (see [`super::child`]).
 //!
 //! The engine and the device wrappers cannot tell a remote instance apart
-//! from an in-process one. If the plugin crashes or hangs inside the bridge,
-//! the audio call fails, the block is silenced and the device reports a
-//! local processing failure — the DAW itself keeps running.
+//! from an in-process one. Everything the audio thread calls goes through
+//! memory shared with the bridge (see [`super::shm`]): no lock, no heap call,
+//! no pipe, and never a wait longer than the block it plays. A block the
+//! plugin does not finish in time is silent; a plugin that stops answering, or
+//! dies, silences its device and reports a local processing failure, and the
+//! DAW keeps running.
 
-use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use vibez_core::audio_context::DeviceAudioContext;
 use vibez_core::effect::ParamDescriptor;
-use vibez_core::note_output::{BlockNote, NoteOutput};
+use vibez_core::note_output::NoteOutput;
 use vibez_core::routing::{ExternalInputBlock, ExternalInputDescriptor};
 
-use super::child::{AudioOutcome, BridgeChild, BridgeError};
+use super::child::{BridgeChild, BridgeError};
 use super::protocol::*;
+use super::shm::{BlockInput, Event, HostPort, AUDIO_SAMPLES, MAX_FRAMES};
 use crate::instance::PluginInstance;
 
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 const STATE_TIMEOUT: Duration = Duration::from_secs(30);
-const MIN_AUDIO_TIMEOUT: Duration = Duration::from_millis(150);
+/// The shortest wait for a block: the engine cuts blocks down to a single
+/// frame at loop wraps and automation steps, and the bridge still needs time
+/// to wake.
+const MIN_BLOCK_WAIT: Duration = Duration::from_millis(2);
+/// What a plugin gets once the callback's time is spent: enough to wake and
+/// hand back a short block.
+const LAST_WAIT: Duration = Duration::from_micros(300);
+/// A render has no deadline to keep, only a hung plugin to give up on.
+const OFFLINE_WAIT: Duration = Duration::from_secs(30);
+/// A block still unanswered after this long means the plugin is hung.
+const HUNG_AFTER: Duration = Duration::from_secs(5);
 
-const ERR_CRASHED: &'static str = "Plugin crashed or hung in its sandbox process — device bypassed";
+const ERR_CRASHED: &str = "Plugin crashed or hung in its sandbox process — device bypassed";
+const ERR_FAILED: &str = "Plugin failed to process in its sandbox process — device bypassed";
+
+/// The wait a block may take when the callback it belongs to is `due`: what
+/// is left of the callback, so that several late plugins do not each wait a
+/// whole block. A plugin met when nothing is left still gets time to answer
+/// if it is ready.
+fn shared_wait(alone: Duration, due: Option<Instant>, now: Instant) -> Duration {
+    due.map_or(alone, |due| {
+        due.saturating_duration_since(now).max(LAST_WAIT).min(alone)
+    })
+}
 
 pub struct RemotePluginInstance {
     child: Arc<BridgeChild>,
+    port: HostPort,
     name: String,
     descriptors: Vec<ParamDescriptor>,
+    /// Each parameter as last set, so reading one never asks the bridge.
+    values: Vec<f32>,
     external_inputs: Vec<ExternalInputDescriptor>,
     is_instrument: bool,
-    latency: AtomicU32,
-    /// Frames per round trip (set by `prepare`); process calls larger than
-    /// this are chunked.
-    max_block: AtomicU32,
-    /// f64 bits of the sample rate, for audio-timeout computation.
-    sample_rate_bits: AtomicU64,
-    error: Mutex<Option<&'static str>>,
-    /// Written by `process_audio` (&mut self), read by `note_output` (&self)
-    /// on the same engine thread.
-    note_output: UnsafeCell<Option<NoteOutput>>,
+    latency: u32,
+    /// The plugin asked to be restarted, which the application does away
+    /// from the audio thread.
+    restart: bool,
+    /// Most frames one exchange carries: the plugin's own largest block.
+    max_block: usize,
+    sample_rate: f64,
+    context: Option<DeviceAudioContext>,
+    error: Option<&'static str>,
+    notes: NoteOutput,
+    /// Note-offs a full event ring refused: retried at the next exchange, so
+    /// a key the bridge could not hear released does not stay held.
+    stranded_offs: u128,
 }
 
-// UnsafeCell makes this !Sync; the engine only ever drives one instance
-// from one audio thread, which is exactly the in-process contract too.
-unsafe impl Send for RemotePluginInstance {}
-
 impl RemotePluginInstance {
-    /// Build from a successful `Load` exchange. `child` is kept alive by
-    /// this instance and by the UI-side handle.
-    pub fn new(child: Arc<BridgeChild>, loaded: &LoadedInfo) -> Self {
+    /// Build from a successful `Load` exchange and the shared memory the
+    /// bridge has mapped. `child` is kept alive by this instance and by the
+    /// UI-side handle.
+    pub(super) fn new(child: Arc<BridgeChild>, port: HostPort, loaded: &LoadedInfo) -> Self {
         let descriptors = loaded
             .descriptors
             .iter()
@@ -66,17 +92,20 @@ impl RemotePluginInstance {
         child.set_has_gui(loaded.has_gui);
         Self {
             child,
+            port,
             name: loaded.name.clone(),
             descriptors,
+            values: loaded.values.clone(),
             external_inputs: loaded.external_inputs.clone(),
             is_instrument: loaded.is_instrument,
-            latency: AtomicU32::new(loaded.latency),
-            // Never chunk below one full engine block (MAX_BLOCK_FRAMES = 4096),
-            // so one process call is a single round trip.
-            max_block: AtomicU32::new(loaded.max_buffer_size.max(4096)),
-            sample_rate_bits: AtomicU64::new(loaded.sample_rate.to_bits()),
-            error: Mutex::new(None),
-            note_output: UnsafeCell::new(None),
+            latency: loaded.latency,
+            restart: false,
+            max_block: (loaded.max_buffer_size as usize).clamp(1, MAX_FRAMES),
+            sample_rate: loaded.sample_rate,
+            context: None,
+            error: None,
+            notes: NoteOutput::default(),
+            stranded_offs: 0,
         }
     }
 
@@ -84,47 +113,112 @@ impl RemotePluginInstance {
         &self.child
     }
 
-    fn sample_rate(&self) -> f64 {
-        f64::from_bits(self.sample_rate_bits.load(Ordering::Relaxed))
+    /// Blocks the plugin finished too late to be heard.
+    pub fn late_blocks(&self) -> u64 {
+        self.port.late_blocks()
     }
 
-    fn audio_timeout(&self, frames: usize) -> Duration {
-        let sr = self.sample_rate();
-        let block_ms = if sr > 0.0 {
-            frames as f64 * 4000.0 / sr
+    /// How long the audio thread waits for a block of `frames`.
+    fn block_wait(&self, frames: usize) -> Duration {
+        if self.child.is_offline() {
+            return OFFLINE_WAIT;
+        }
+        let block = if self.sample_rate > 0.0 {
+            Duration::from_secs_f64(frames as f64 / self.sample_rate)
         } else {
-            1000.0
+            Duration::ZERO
         };
-        MIN_AUDIO_TIMEOUT + Duration::from_millis(block_ms as u64)
+        shared_wait(
+            block.max(MIN_BLOCK_WAIT),
+            vibez_core::audio_deadline::current(),
+            Instant::now(),
+        )
     }
 
-    fn request(
-        &self,
-        req: BridgeRequest,
-        timeout: Duration,
-    ) -> Result<BridgeResponse, BridgeError> {
-        let result = self.child.request(req, timeout);
-        if result.is_err() {
-            *self.error.lock().unwrap() = Some(ERR_CRASHED);
+    fn request(&mut self, req: BridgeRequest, timeout: Duration) -> Option<BridgeResponse> {
+        match self.child.request(req, timeout) {
+            Ok(response) => Some(response),
+            Err(BridgeError::Remote(_)) => None,
+            Err(_) => {
+                self.error = Some(ERR_CRASHED);
+                None
+            }
         }
-        result
     }
 
-    fn note_from_wire(&self, notes_in: &[BlockNoteWire], dropped: u64) {
-        let notes = notes_in
-            .iter()
-            .map(|n| BlockNote {
-                frame: n.frame,
-                pitch: n.pitch,
-                velocity: n.velocity,
-                on: n.on,
-            })
-            .collect();
-        // Safety: only the engine thread touches this cell (process_audio
-        // takes &mut self; note_output reads it on the same thread).
-        unsafe {
-            *self.note_output.get() = Some(NoteOutput::from_parts(notes, dropped));
+    fn refresh_values(&mut self) {
+        if let Some(BridgeResponse::Params(values)) =
+            self.request(BridgeRequest::GetParams, CONTROL_TIMEOUT)
+        {
+            self.values = values;
         }
+    }
+
+    /// One exchange of at most `max_block` frames, `offset` frames into the
+    /// call's buffer. False when the rest of the call must stay silent.
+    fn exchange(
+        &mut self,
+        chunk: &mut [f32],
+        channels: usize,
+        inputs: &[ExternalInputBlock<'_>],
+        offset: usize,
+    ) -> bool {
+        // A block that missed its deadline is still the bridge's: nothing new
+        // goes over until it comes back, and its sound is of no use then.
+        if self.port.busy() {
+            if self.port.waiting_for() >= HUNG_AFTER && !self.child.has_control_request() {
+                self.child.abandon();
+                self.error = Some(ERR_CRASHED);
+            } else {
+                self.child.note_silent_block();
+            }
+            return false;
+        }
+        let frames = chunk.len() / channels;
+        self.port.submit(
+            chunk,
+            channels,
+            self.context,
+            inputs.iter().map(|input| {
+                let start = (offset * input.channels).min(input.samples.len());
+                BlockInput {
+                    id: input.id.0,
+                    channels: input.channels,
+                    samples: &input.samples[start..],
+                    connected: input.connected,
+                }
+            }),
+        );
+        let child = &self.child;
+        if !self
+            .port
+            .wait(self.block_wait(frames), || child.is_crashed())
+        {
+            self.port.count_late();
+            if self.child.is_offline() || self.child.is_crashed() {
+                self.child.abandon();
+                self.error = Some(ERR_CRASHED);
+            } else {
+                self.child.note_silent_block();
+            }
+            return false;
+        }
+        let reply = self.port.collect(chunk, &mut self.notes, offset as u32);
+        // What the plugin's editor moved reads back here as it does when the
+        // plugin runs in this process.
+        let values = &mut self.values;
+        self.port.changes(|change| {
+            if let Some(known) = values.get_mut(change.index as usize) {
+                *known = change.value;
+            }
+        });
+        // Zero counts: a plugin may drop its lookahead.
+        self.latency = reply.latency;
+        self.restart = reply.restart;
+        if !reply.ok {
+            self.error = Some(ERR_FAILED);
+        }
+        reply.ok
     }
 }
 
@@ -135,6 +229,7 @@ pub struct LoadedInfo {
     pub has_gui: bool,
     pub latency: u32,
     pub descriptors: Vec<ParamDescriptorWire>,
+    pub values: Vec<f32>,
     pub external_inputs: Vec<ExternalInputDescriptor>,
     pub sample_rate: f64,
     pub max_buffer_size: u32,
@@ -145,66 +240,53 @@ impl PluginInstance for RemotePluginInstance {
         &self.external_inputs
     }
 
+    /// The rate the bridge activated the plugin at, so the engine can flag a
+    /// device left behind by a sample-rate change like it does in-process.
+    fn activation_sample_rate(&self) -> Option<u32> {
+        (self.sample_rate > 0.0).then_some(self.sample_rate as u32)
+    }
+
     fn process_with_inputs(
         &mut self,
         buffer: &mut [f32],
         channels: usize,
         inputs: &[ExternalInputBlock<'_>],
     ) {
+        self.notes.clear();
         if self.child.is_crashed() {
             buffer.fill(0.0);
-            *self.error.lock().unwrap() = Some(ERR_CRASHED);
+            self.error = Some(ERR_CRASHED);
             return;
         }
-        let channels = channels.max(1);
-        let frames = buffer.len() / channels;
-        let max_block = (self.max_block.load(Ordering::Relaxed) as usize).max(1);
-        let timeout = self.audio_timeout(frames);
-
-        let mut offset = 0usize;
-        while offset < frames {
-            let chunk_frames = (frames - offset).min(max_block);
-            let chunk = &mut buffer[offset * channels..(offset + chunk_frames) * channels];
-            let input_wire: Vec<(usize, Vec<f32>)> = inputs
-                .iter()
-                .map(|b| {
-                    let start = offset * b.channels;
-                    let end = (offset + chunk_frames) * b.channels;
-                    let slice = b
-                        .samples
-                        .get(start..end.min(b.samples.len()))
-                        .unwrap_or(&[]);
-                    let mut v = slice.to_vec();
-                    v.resize(chunk_frames * b.channels, 0.0);
-                    (b.channels, v)
-                })
-                .collect();
-            match self
-                .child
-                .process_audio(chunk, channels, &input_wire, timeout)
-            {
-                Ok(AudioOutcome {
-                    notes,
-                    dropped,
-                    latency,
-                }) => {
-                    if latency > 0 {
-                        self.latency.store(latency, Ordering::Relaxed);
-                    }
-                    self.note_from_wire(&notes, dropped);
+        // A full ring may have refused a note-off: the next block carries it
+        // as soon as the bridge has consumed the queued events, so the
+        // released key does not stay held.
+        let channels = channels.clamp(1, AUDIO_SAMPLES);
+        let step = self.max_block.min(AUDIO_SAMPLES / channels).max(1);
+        let mut offset = 0;
+        let mut remaining = buffer;
+        while remaining.len() >= channels {
+            let frames = (remaining.len() / channels).min(step);
+            let (chunk, rest) = std::mem::take(&mut remaining).split_at_mut(frames * channels);
+            while self.stranded_offs != 0 {
+                let pitch = self.stranded_offs.trailing_zeros() as u8;
+                if !self.port.push(Event::NoteOff { pitch, frame: 0 }) {
+                    break;
                 }
-                Err(_) => {
-                    chunk.fill(0.0);
-                    *self.error.lock().unwrap() = Some(ERR_CRASHED);
-                    return;
-                }
+                self.stranded_offs &= !(1u128 << pitch);
             }
-            offset += chunk_frames;
+            if !self.exchange(chunk, channels, inputs, offset) {
+                chunk.fill(0.0);
+                rest.fill(0.0);
+                return;
+            }
+            offset += frames;
+            remaining = rest;
         }
     }
 
     fn set_audio_context(&mut self, context: DeviceAudioContext) {
-        let _ = self.child.send_audio_context(context.into());
+        self.context = Some(context);
     }
 
     fn processing_failure_is_local(&self) -> bool {
@@ -217,7 +299,32 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn reconfiguration_requested(&self) -> bool {
-        false
+        self.restart && !self.child.is_crashed()
+    }
+
+    fn stop_for_reconfiguration(&mut self) {
+        self.stop_processing();
+    }
+
+    fn reconfigure_on_main_thread(&mut self) -> Result<(), String> {
+        // Asked once: a plugin that cannot restart must not be asked forever.
+        self.restart = false;
+        match self
+            .child
+            .request(BridgeRequest::Reconfigure, STATE_TIMEOUT)
+        {
+            Ok(BridgeResponse::Reconfigured {
+                latency,
+                external_inputs,
+            }) => {
+                self.latency = latency;
+                self.external_inputs = external_inputs;
+                self.error = None;
+                Ok(())
+            }
+            Ok(_) => Err(format!("{} answered out of turn", self.name)),
+            Err(error) => Err(format!("{} could not restart: {error}", self.name)),
+        }
     }
 
     fn processing_configuration_valid(&self) -> bool {
@@ -225,7 +332,7 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn latency_samples(&self) -> u32 {
-        self.latency.load(Ordering::Relaxed)
+        self.latency
     }
 
     fn name(&self) -> &str {
@@ -241,17 +348,21 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn set_param(&mut self, index: usize, value: f32) -> bool {
-        matches!(
-            self.request(BridgeRequest::SetParam { index, value }, CONTROL_TIMEOUT),
-            Ok(BridgeResponse::Bool(true)) | Ok(BridgeResponse::Unit)
-        )
+        if index >= self.descriptors.len() {
+            return false;
+        }
+        let sent = self.port.push(Event::Param {
+            index: index as u32,
+            value,
+        });
+        if let Some(known) = self.values.get_mut(index).filter(|_| sent) {
+            *known = value;
+        }
+        sent
     }
 
     fn get_param(&self, index: usize) -> f32 {
-        match self.request(BridgeRequest::GetParam { index }, CONTROL_TIMEOUT) {
-            Ok(BridgeResponse::Param(v)) => v,
-            _ => 0.0,
-        }
+        self.values.get(index).copied().unwrap_or(0.0)
     }
 
     fn process_audio(&mut self, buffer: &mut [f32], channels: usize) {
@@ -259,26 +370,15 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn note_on(&mut self, pitch: u8, velocity: u8) {
-        let _ = self.child.send_note(NoteEvent {
-            on: true,
-            pitch,
-            velocity,
-            frame: 0,
-        });
+        self.note_on_at(pitch, velocity, 0);
     }
 
     fn note_off(&mut self, pitch: u8) {
-        let _ = self.child.send_note(NoteEvent {
-            on: false,
-            pitch,
-            velocity: 0,
-            frame: 0,
-        });
+        self.note_off_at(pitch, 0);
     }
 
     fn note_on_at(&mut self, pitch: u8, velocity: u8, frame_offset: u32) {
-        let _ = self.child.send_note(NoteEvent {
-            on: true,
+        self.port.push(Event::NoteOn {
             pitch,
             velocity,
             frame: frame_offset,
@@ -286,41 +386,46 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn note_off_at(&mut self, pitch: u8, frame_offset: u32) {
-        let _ = self.child.send_note(NoteEvent {
-            on: false,
+        if !self.port.push(Event::NoteOff {
             pitch,
-            velocity: 0,
             frame: frame_offset,
-        });
+        }) {
+            // The ring was full: keep the release, the next block carries it.
+            self.stranded_offs |= 1u128 << pitch;
+        }
     }
 
     fn reset(&mut self) {
-        let _ = self.request(BridgeRequest::Reset, CONTROL_TIMEOUT);
+        self.stranded_offs = 0;
+        self.port.push(Event::Reset);
+        self.port.ring();
     }
 
     fn note_output(&self) -> Option<&NoteOutput> {
-        // Safety: written only from process_audio (&mut self) and read here
-        // on the same engine thread.
-        unsafe { (*self.note_output.get()).as_ref() }
+        Some(&self.notes)
     }
 
     fn save_state(&mut self) -> Option<Vec<u8>> {
         match self.request(BridgeRequest::SaveState, STATE_TIMEOUT) {
-            Ok(BridgeResponse::State(data)) => data,
+            Some(BridgeResponse::State(data)) => data,
             _ => None,
         }
     }
 
     fn load_state(&mut self, data: &[u8]) -> bool {
-        matches!(
+        let loaded = matches!(
             self.request(
                 BridgeRequest::LoadState {
                     data: data.to_vec()
                 },
                 STATE_TIMEOUT
             ),
-            Ok(BridgeResponse::Bool(true))
-        )
+            Some(BridgeResponse::Bool(true))
+        );
+        if loaded {
+            self.refresh_values();
+        }
+        loaded
     }
 
     fn is_instrument(&self) -> bool {
@@ -328,16 +433,13 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn prepare(&mut self, sample_rate: f64, max_buffer_size: u32) {
-        self.sample_rate_bits
-            .store(sample_rate.to_bits(), Ordering::Relaxed);
-        // One round trip per engine block (<= 4096 frames): never chunk
-        // smaller than that.
-        let max_block = max_buffer_size.max(4096);
-        self.max_block.store(max_block, Ordering::Relaxed);
+        self.sample_rate = sample_rate;
+        // One round trip per engine block where the plugin can take it.
+        self.max_block = (max_buffer_size as usize).clamp(1, MAX_FRAMES);
         let _ = self.request(
             BridgeRequest::Prepare {
                 sample_rate,
-                max_buffer_size: max_block,
+                max_buffer_size,
             },
             CONTROL_TIMEOUT,
         );
@@ -346,19 +448,38 @@ impl PluginInstance for RemotePluginInstance {
     fn activate(&mut self) -> bool {
         matches!(
             self.request(BridgeRequest::Activate, CONTROL_TIMEOUT),
-            Ok(BridgeResponse::Bool(true)) | Ok(BridgeResponse::Unit)
+            Some(BridgeResponse::Bool(true)) | Some(BridgeResponse::Unit)
         )
     }
 
     fn take_processing_error(&mut self) -> Option<&'static str> {
-        self.error.lock().unwrap().take()
+        self.error.take()
     }
 
     fn stop_processing(&mut self) {
-        let _ = self.request(BridgeRequest::StopProcessing, CONTROL_TIMEOUT);
+        self.port.push(Event::StopProcessing);
+        self.port.ring();
     }
 
     fn deactivate(&mut self) {
         let _ = self.request(BridgeRequest::Deactivate, CONTROL_TIMEOUT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_plugins_share_one_block_of_waiting() {
+        let block = Duration::from_millis(5);
+        let now = Instant::now();
+        // Rendering offline, or outside a live callback, each has the block.
+        assert_eq!(shared_wait(block, None, now), block);
+        let due = Some(now + block);
+        assert_eq!(shared_wait(block, due, now), block);
+        let later = now + Duration::from_millis(4);
+        assert_eq!(shared_wait(block, due, later), Duration::from_millis(1));
+        assert_eq!(shared_wait(block, due, now + block * 2), LAST_WAIT);
     }
 }

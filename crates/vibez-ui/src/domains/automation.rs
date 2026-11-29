@@ -84,6 +84,8 @@ pub enum AutomationMsg {
         track_id: TrackId,
         target: AutomationTarget,
     },
+    /// Return every overridden parameter to its lane (view/runtime only).
+    ReenableAll,
     /// Live preview while the lane's bottom edge is dragged (view-only).
     PreviewLaneHeight {
         lane_id: LaneId,
@@ -117,6 +119,7 @@ impl AutomationMsg {
                 | AutomationMsg::LanePickerQuery(_)
                 | AutomationMsg::CloseLanePicker
                 | AutomationMsg::ReenableAutomation { .. }
+                | AutomationMsg::ReenableAll
                 | AutomationMsg::PreviewLaneHeight { .. }
                 | AutomationMsg::SetLaneHeight { .. }
                 | AutomationMsg::TogglePencil { .. }
@@ -680,6 +683,16 @@ impl AutomationState {
                         .unwrap_or_else(|| "Parameter".to_string())
                 ));
             }
+            AutomationMsg::ReenableAll => {
+                for (track_id, target) in self.overridden.drain() {
+                    engine.send(EngineCommand::SetAutomationOverride {
+                        track_id,
+                        target,
+                        overridden: false,
+                    });
+                }
+                action.status = Some("All automation re-enabled".into());
+            }
             AutomationMsg::PreviewLaneHeight { lane_id, height } => {
                 self.lane_heights
                     .insert(lane_id, height.clamp(LANE_HEIGHT_MIN, LANE_HEIGHT_MAX));
@@ -803,6 +816,30 @@ impl AutomationState {
         } else {
             self.overridden.remove(&(track_id, target));
         }
+    }
+
+    /// What the lane driving `target` says at `beat`, from 0 to 1; `None`
+    /// without a lane, or when its control was taken back by hand.
+    pub fn driven_value(
+        &self,
+        track_id: TrackId,
+        target: AutomationTarget,
+        lanes: &[AutomationLane],
+        beat: f64,
+    ) -> Option<f32> {
+        lanes
+            .iter()
+            .find(|lane| lane.target == target)
+            .filter(|_| !self.is_overridden(track_id, target))
+            .and_then(|lane| lane.value_at(beat))
+            .map(|value| value.clamp(0.0, 1.0))
+    }
+
+    /// The channel gain heard at `beat`: its lane's, or the fader's.
+    pub fn heard_gain(&self, track: &ProjectTrack, lanes: &[AutomationLane], beat: f64) -> f32 {
+        // A gain lane spans 0 to 2.
+        self.driven_value(track.id, AutomationTarget::TrackGain, lanes, beat)
+            .map_or(track.gain, |value| value * 2.0)
     }
 
     pub fn is_overridden(&self, track_id: TrackId, target: AutomationTarget) -> bool {

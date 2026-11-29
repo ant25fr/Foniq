@@ -6,6 +6,7 @@
 //! key handler routes through [`Shortcuts::action_for`] first, so a rebind
 //! takes effect immediately.
 
+use crate::domains::cue_markers::CueMarkerMsg;
 use std::collections::HashMap;
 
 use iced::keyboard::key::Named;
@@ -225,6 +226,9 @@ pub enum ShortcutAction {
     PreviousTake,
     AddToGroup,
     RemoveFromGroup,
+    ToggleCueMarker,
+    PreviousCueMarker,
+    NextCueMarker,
 }
 
 impl ShortcutAction {
@@ -269,6 +273,9 @@ impl ShortcutAction {
         ShortcutAction::PreviousTake,
         ShortcutAction::AddToGroup,
         ShortcutAction::RemoveFromGroup,
+        ShortcutAction::ToggleCueMarker,
+        ShortcutAction::PreviousCueMarker,
+        ShortcutAction::NextCueMarker,
     ];
 
     pub fn id(&self) -> &'static str {
@@ -313,6 +320,9 @@ impl ShortcutAction {
             ShortcutAction::PreviousTake => "previous-take",
             ShortcutAction::AddToGroup => "add-to-group",
             ShortcutAction::RemoveFromGroup => "remove-from-group",
+            ShortcutAction::ToggleCueMarker => "toggle-cue-marker",
+            ShortcutAction::PreviousCueMarker => "previous-cue-marker",
+            ShortcutAction::NextCueMarker => "next-cue-marker",
         }
     }
 
@@ -358,6 +368,9 @@ impl ShortcutAction {
             ShortcutAction::PreviousTake => "Previous take for the selected clip",
             ShortcutAction::AddToGroup => "Move selection into selected group",
             ShortcutAction::RemoveFromGroup => "Move selection out of its group",
+            ShortcutAction::ToggleCueMarker => "Set or delete a cue marker at the playhead",
+            ShortcutAction::PreviousCueMarker => "Previous cue marker",
+            ShortcutAction::NextCueMarker => "Next cue marker",
         }
     }
 
@@ -397,6 +410,9 @@ impl ShortcutAction {
             | ShortcutAction::UngroupTracks
             | ShortcutAction::AddToGroup
             | ShortcutAction::RemoveFromGroup => "Groups",
+            ShortcutAction::ToggleCueMarker
+            | ShortcutAction::PreviousCueMarker
+            | ShortcutAction::NextCueMarker => "Cue markers",
             ShortcutAction::FreezeTrack
             | ShortcutAction::BounceInPlace
             | ShortcutAction::RenameTrack => "Tracks",
@@ -467,6 +483,13 @@ impl ShortcutAction {
             ShortcutAction::PreviousTake => vec![KeyCombo::new("ArrowUp", true, false, true)],
             ShortcutAction::AddToGroup => vec![KeyCombo::new("g", true, false, true)],
             ShortcutAction::RemoveFromGroup => vec![KeyCombo::new("g", true, true, true)],
+            // Live and Bitwig leave these unbound; arrows with Ctrl+Alt stay
+            // with the desktop, which switches workspaces with them.
+            ShortcutAction::ToggleCueMarker => vec![KeyCombo::new("m", true, false, true)],
+            ShortcutAction::PreviousCueMarker => {
+                vec![KeyCombo::new("ArrowLeft", false, true, true)]
+            }
+            ShortcutAction::NextCueMarker => vec![KeyCombo::new("ArrowRight", false, true, true)],
         }
     }
 
@@ -510,7 +533,7 @@ impl ShortcutAction {
             }
             ShortcutAction::QuickAdd => Message::OpenQuickAdd,
             // Wheel actions are matched from wheel events (see
-            // Shortcuts::wheel_action_for); bound to a key instead, they zoom
+            // WheelZoom); bound to a key instead, they zoom
             // the arrangement around its centre.
             ShortcutAction::OverviewZoomIn => Message::View(ViewMsg::ZoomIn),
             ShortcutAction::OverviewZoomOut => Message::View(ViewMsg::ZoomOut),
@@ -529,6 +552,9 @@ impl ShortcutAction {
             ShortcutAction::RemoveFromGroup => {
                 Message::Arrangement(ArrangementMsg::RemoveSelectionFromGroup)
             }
+            ShortcutAction::ToggleCueMarker => Message::CueMarker(CueMarkerMsg::Toggle),
+            ShortcutAction::PreviousCueMarker => Message::CueMarker(CueMarkerMsg::Previous),
+            ShortcutAction::NextCueMarker => Message::CueMarker(CueMarkerMsg::Next),
             ShortcutAction::FreezeTrack => Message::ToggleSelectedTrackFreeze,
             ShortcutAction::BounceInPlace => Message::BounceSelectedTrackInPlace,
             ShortcutAction::RenameTrack => Message::RenameSelectedTrack,
@@ -578,22 +604,6 @@ impl Shortcuts {
                     .iter()
                     .any(|combo| combo.matches_event_with(key, modifiers, on_macos, true))
             })
-        })
-    }
-
-    /// Which wheel-bound action, if any, this wheel turn triggers.
-    pub fn wheel_action_for(
-        &self,
-        direction_up: bool,
-        modifiers: Modifiers,
-        on_macos: bool,
-    ) -> Option<ShortcutAction> {
-        ShortcutAction::ALL.iter().copied().find(|action| {
-            action.is_wheel()
-                && self
-                    .combos_for(*action)
-                    .iter()
-                    .any(|combo| combo.matches_wheel(direction_up, modifiers, on_macos))
         })
     }
 
@@ -757,23 +767,12 @@ mod tests {
         assert!(ShortcutAction::OverviewZoomIn.is_wheel());
         assert!(ShortcutAction::OverviewZoomOut.is_wheel());
         assert!(!ShortcutAction::Duplicate.is_wheel());
-        assert_eq!(
-            shortcuts.wheel_action_for(true, ctrl(), false),
-            Some(ShortcutAction::OverviewZoomIn)
-        );
-        assert_eq!(
-            shortcuts.wheel_action_for(false, ctrl(), false),
-            Some(ShortcutAction::OverviewZoomOut)
-        );
+        let zooms = |up, held| wheel_zoom(&shortcuts, held).matches(up, false);
+        assert!(zooms(true, ctrl()));
+        assert!(zooms(false, ctrl()));
         // Plain wheel and Shift+Ctrl+wheel are not bound by default.
-        assert_eq!(
-            shortcuts.wheel_action_for(true, Modifiers::empty(), false),
-            None
-        );
-        assert_eq!(
-            shortcuts.wheel_action_for(true, ctrl() | Modifiers::SHIFT, false),
-            None
-        );
+        assert!(!zooms(true, Modifiers::empty()));
+        assert!(!zooms(true, ctrl() | Modifiers::SHIFT));
         // Wheel combos never answer key events.
         assert_eq!(
             shortcuts.action_for(&Key::Character(WHEEL_UP.into()), ctrl(), false),
@@ -788,11 +787,9 @@ mod tests {
             ShortcutAction::OverviewZoomIn,
             vec![KeyCombo::new(WHEEL_UP, false, false, false)],
         );
-        assert_eq!(
-            shortcuts.wheel_action_for(true, Modifiers::empty(), false),
-            Some(ShortcutAction::OverviewZoomIn)
-        );
-        assert_eq!(shortcuts.wheel_action_for(true, ctrl(), false), None);
+        let zooms = |up, held| wheel_zoom(&shortcuts, held).matches(up, false);
+        assert!(zooms(true, Modifiers::empty()));
+        assert!(!zooms(true, ctrl()));
         assert!(shortcuts.is_custom(ShortcutAction::OverviewZoomIn));
         assert_eq!(
             KeyCombo::new(WHEEL_UP, true, false, false).label(false),

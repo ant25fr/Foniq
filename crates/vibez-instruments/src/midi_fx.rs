@@ -185,8 +185,10 @@ mod tests {
     #[test]
     fn an_arpeggiated_key_sounds_in_steps() {
         let mut instrument = MidiFxInstrument::new(SubtractiveSynth::new(48_000.0));
-        let mut arpeggiator = Arpeggiator::default();
-        arpeggiator.gate = 10;
+        let arpeggiator = Arpeggiator {
+            gate: 10,
+            ..Default::default()
+        };
         instrument.set_midi_effects(MidiEffects {
             arpeggiator: Some(arpeggiator),
             ..Default::default()

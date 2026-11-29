@@ -93,6 +93,9 @@ impl App {
             Some(InstrumentKind::PluckedString) => Some(InstrumentStateInfo::PluckedString {
                 params: track.instrument_params.clone(),
             }),
+            Some(InstrumentKind::AnalogDrums) => Some(InstrumentStateInfo::AnalogDrums {
+                params: track.instrument_params.clone(),
+            }),
             Some(InstrumentKind::Sampler) => Some(InstrumentStateInfo::Sampler {
                 params: track.instrument_params.clone(),
                 source: track.sample_source.clone(),

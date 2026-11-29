@@ -103,11 +103,24 @@ pub struct MidiEffects {
     pub chord: ChordKind,
     #[serde(default)]
     pub scale: Option<Scale>,
+    /// The Scale effect takes the project's key in place of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_key: bool,
     #[serde(default)]
     pub arpeggiator: Option<Arpeggiator>,
 }
 
 impl MidiEffects {
+    /// What the engine plays: the project's key in place of the effect's own
+    /// scale when it follows the key.
+    pub fn in_key(self, key: Option<Scale>) -> Self {
+        if self.follow_key {
+            Self { scale: key, ..self }
+        } else {
+            self
+        }
+    }
+
     /// Whether notes pass through untouched.
     pub fn is_neutral(&self) -> bool {
         *self == Self::default()
@@ -297,10 +310,11 @@ impl MidiProcessor {
         if let Some(position) = &mut self.position {
             *position += u64::from(frames);
         }
-        for timer in [&mut self.next_step, &mut self.note_end] {
-            if let Some(left) = timer {
-                *left = left.saturating_sub(frames);
-            }
+        for left in [&mut self.next_step, &mut self.note_end]
+            .into_iter()
+            .flatten()
+        {
+            *left = left.saturating_sub(frames);
         }
     }
 

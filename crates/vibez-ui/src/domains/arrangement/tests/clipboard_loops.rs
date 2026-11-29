@@ -53,6 +53,7 @@ fn partial_time_selection_copies_audio_and_trimmed_midi() {
         position_beats: 1.0,
         duration_beats: 6.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,
@@ -170,6 +171,7 @@ fn selected_midi_loop_activation_without_a_loop_region_loops_the_clip_length() {
         position_beats: 0.0,
         duration_beats: 8.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 6.0,
@@ -329,6 +331,7 @@ fn duplicate_preserves_audio_and_midi_loop_settings() {
         position_beats: 0.0,
         duration_beats: 8.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,

@@ -3,14 +3,13 @@
 //! The bridge hosts ONE plugin instance in its own process. Its main thread
 //! is the plugin's "UI thread" (JUCE binds its MessageManager here — the
 //! same rule the in-process loader follows) and runs a platform message loop
-//! for the plugin window; a dedicated worker thread reads stdin frames and
-//! acts as the plugin's processing thread:
+//! for the plugin window. Two more threads serve the host:
 //!
-//! - control frames are forwarded to the main thread (params, state, GUI,
-//!   lifecycle are main-thread class in CLAP/VST3),
-//! - audio and note frames are executed inline on the worker thread, in
-//!   wire order, so sample-accurate note scheduling survives the hop. Audio
-//!   payloads are processed in place (zero-copy frame views).
+//! - one reads control frames from stdin and forwards them to the main thread
+//!   (state, GUI and lifecycle are main-thread class in CLAP/VST3),
+//! - the plugin's processing thread watches the shared memory (see
+//!   [`super::shm`]): it applies the queued notes and parameter changes in
+//!   order and processes each block in place.
 //!
 //! The plugin window is sized to the plugin's own preferred size (and follows
 //! plugin-initiated resizes) on Windows, macOS and Linux.
@@ -23,12 +22,14 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use vibez_core::routing::{ExternalInputBlock, ExternalInputId};
 
+use super::late_notes::LateNotes;
 use super::protocol::*;
+use super::shm::{BridgePort, Event, ParamChange, MAX_CHANGES, MAX_INPUTS};
 use crate::gui::PluginGuiHandle;
 use crate::instance::PluginInstance;
 
@@ -46,15 +47,23 @@ fn with_gui<R>(f: impl FnOnce(&mut PluginGuiHandle) -> R) -> Option<R> {
 struct Shared {
     instance: Mutex<Option<Box<dyn PluginInstance>>>,
     stdout: Mutex<std::io::Stdout>,
+    /// The memory shared with the host, once it has asked for it.
+    audio: OnceLock<BridgePort>,
 }
 
 impl Shared {
+    /// Runs `f` on the instance, after the events queued ahead of it.
     fn with_inst<R>(&self, f: impl FnOnce(&mut Box<dyn PluginInstance>) -> R) -> Result<R, String> {
         // A plugin panic while holding the lock must not poison the bridge.
         let mut guard = self.instance.lock().unwrap_or_else(|e| e.into_inner());
         let inst = guard
             .as_mut()
             .ok_or_else(|| "no plugin loaded".to_string())?;
+        if let Some(port) = self.audio.get() {
+            if port.pending().is_none() {
+                port.drain(None, |event| apply(inst.as_mut(), event));
+            }
+        }
         Ok(f(inst))
     }
 
@@ -72,79 +81,62 @@ pub fn run() -> ExitCode {
     // thread before any plugin code runs.
     crate::set_clap_main_thread();
     platform::init();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    super::x_errors::keep_running();
 
     let stdout = std::io::stdout();
     let shared = Arc::new(Shared {
         instance: Mutex::new(None),
         stdout: Mutex::new(stdout),
+        audio: OnceLock::new(),
     });
     let (main_tx, main_rx) = mpsc::channel::<ControlFrame>();
     let quit = Arc::new(AtomicBool::new(false));
 
-    // Worker thread: audio + notes + context, plus forwarding control
-    // requests to the main thread.
+    // Reader thread: control requests, forwarded to the main thread.
+    {
+        let quit = Arc::clone(&quit);
+        std::thread::Builder::new()
+            .name("vibez-bridge-control".into())
+            .spawn(move || {
+                let mut stdin = std::io::stdin().lock();
+                while !quit.load(Ordering::SeqCst) {
+                    let Ok(Some(frame)) = read_frame(&mut stdin) else {
+                        break;
+                    };
+                    if frame.kind() != KIND_CONTROL {
+                        continue;
+                    }
+                    if let Ok(request @ ControlFrame::Request { .. }) =
+                        serde_json::from_slice::<ControlFrame>(frame.payload())
+                    {
+                        if main_tx.send(request).is_err() {
+                            break;
+                        }
+                    }
+                }
+            })
+            .expect("spawn bridge control thread");
+    }
+
+    // Processing thread: blocks and events from the shared memory.
     {
         let shared = Arc::clone(&shared);
         let quit = Arc::clone(&quit);
         std::thread::Builder::new()
             .name("vibez-bridge-audio".into())
             .spawn(move || {
-                let mut stdin = std::io::stdin().lock();
-                loop {
-                    if quit.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    match read_frame(&mut stdin) {
-                        Ok(Some(frame)) => match frame.kind() {
-                            KIND_CONTROL => {
-                                match serde_json::from_slice::<ControlFrame>(frame.payload()) {
-                                    Ok(req @ ControlFrame::Request { .. }) => {
-                                        if main_tx.send(req).is_err() {
-                                            break;
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            KIND_AUDIO_REQ => {
-                                let seq = frame.seq();
-                                let mut frame = frame;
-                                let resp = handle_audio(&shared, frame.payload_mut());
-                                let out = encode_frame(
-                                    KIND_AUDIO_RESP,
-                                    seq,
-                                    &encode_audio_response(resp.0, resp.1, &resp.2, resp.3, resp.4),
-                                );
-                                if !shared.write_frame(&out) {
-                                    break;
-                                }
-                            }
-                            KIND_NOTE => {
-                                if let Some(ev) = decode_note_event(frame.payload()) {
-                                    let _ = shared.with_inst(|inst| {
-                                        if ev.on {
-                                            inst.note_on_at(ev.pitch, ev.velocity, ev.frame);
-                                        } else {
-                                            inst.note_off_at(ev.pitch, ev.frame);
-                                        }
-                                    });
-                                }
-                            }
-                            KIND_CONTEXT => {
-                                if let Some(ctx) = decode_audio_context(frame.payload()) {
-                                    let _ = shared.with_inst(|inst| {
-                                        inst.set_audio_context(ctx.into());
-                                    });
-                                }
-                            }
-                            _ => {}
-                        },
-                        Ok(None) => break,
-                        Err(_) => break,
+                ask_for_realtime_priority();
+                let mut late = LateNotes::default();
+                let mut watch = ParamWatch::default();
+                while !quit.load(Ordering::SeqCst) {
+                    match shared.audio.get() {
+                        Some(port) => serve_audio(&shared, port, &mut late, &mut watch),
+                        None => std::thread::sleep(Duration::from_millis(1)),
                     }
                 }
             })
-            .expect("spawn bridge worker thread");
+            .expect("spawn bridge audio thread");
     }
 
     // Main thread: control requests + platform message loop.
@@ -184,59 +176,213 @@ pub fn run() -> ExitCode {
     }
 
     quit.store(true, Ordering::SeqCst);
+    tear_down(&shared);
     ExitCode::SUCCESS
 }
 
-/// Process one audio block in place. Returns
-/// `(ok, buffer, notes, dropped, latency)`; `buffer` aliases the payload.
-fn handle_audio<'a>(
-    shared: &Shared,
-    payload: &'a mut [u8],
-) -> (bool, &'a [f32], Vec<BlockNoteWire>, u64, u32) {
-    let Some(req) = decode_audio_request_mut(payload) else {
-        return (false, &[], Vec::new(), 0, 0);
-    };
-    let channels = req.channels.max(1);
-    let blocks: Vec<ExternalInputBlock<'_>> = req
-        .inputs
-        .iter()
-        .enumerate()
-        .map(|(i, (ch, samples))| ExternalInputBlock {
-            id: ExternalInputId(i as u32),
-            channels: *ch,
-            samples,
-            connected: true,
-        })
-        .collect();
-    let buf: &'a mut [f32] = req.buffer;
-    let mut guard = shared.instance.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(inst) = guard.as_mut() else {
-        return (false, &[], Vec::new(), 0, 0);
-    };
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        inst.process_with_inputs(buf, channels, &blocks);
-    }));
-    let latency = inst.latency_samples();
-    match result {
-        Ok(()) => {
-            let (notes, dropped) = match inst.note_output() {
-                Some(n) => (
-                    n.notes().iter().map(|b| BlockNoteWire::from(*b)).collect(),
-                    n.dropped(),
-                ),
-                None => (Vec::new(), 0),
-            };
-            (true, buf, notes, dropped, latency)
+/// Destroys the editor, then the plugin, on its main thread: leaving the
+/// process with a live plugin skips its own cleanup, and some abort then.
+fn tear_down(shared: &Shared) {
+    close_gui();
+    drop(GUI.with(|g| g.borrow_mut().take()));
+    // Taken under the lock, so no block is half done.
+    let instance = shared
+        .instance
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    drop(instance);
+}
+
+/// Hands one queued event to the plugin.
+fn apply(instance: &mut dyn PluginInstance, event: Event) {
+    match event {
+        Event::NoteOn {
+            pitch,
+            velocity,
+            frame,
+        } => instance.note_on_at(pitch, velocity, frame),
+        Event::NoteOff { pitch, frame } => instance.note_off_at(pitch, frame),
+        Event::Param { index, value } => {
+            let _ = instance.set_param(index as usize, value);
         }
-        Err(_) => {
-            // The plugin panicked inside the bridge: report failure but keep
-            // the bridge alive so the parent can still save state / quit.
-            for s in buf.iter_mut() {
-                *s = 0.0;
-            }
-            (false, buf, Vec::new(), 0, latency)
+        Event::Reset => instance.reset(),
+        Event::StopProcessing => instance.stop_processing(),
+    }
+}
+
+/// The processing thread runs ahead of ordinary threads where the system
+/// allows it, as the host's own audio thread waits for it. Best effort: it
+/// needs the right to use real-time scheduling.
+fn ask_for_realtime_priority() {
+    #[cfg(target_os = "linux")]
+    {
+        let priority = libc::sched_param { sched_priority: 60 };
+        // SAFETY: sets this thread's own scheduling with a valid parameter.
+        let refused = unsafe {
+            libc::pthread_setschedparam(
+                libc::pthread_self(),
+                libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK,
+                &priority,
+            )
+        };
+        if refused != 0 {
+            ask_the_system_for_realtime(refused);
         }
     }
+}
+
+/// Asks the desktop's real-time service (rtkit), which grants what a user
+/// may not take alone, as the host's own audio thread is granted it.
+#[cfg(target_os = "linux")]
+fn ask_the_system_for_realtime(refused: libc::c_int) {
+    // The service limits how long such a thread runs between two sleeps and
+    // signals an overrun first: a slow block must not end the bridge.
+    // SAFETY: ignoring a signal installs no handler of ours.
+    unsafe { libc::signal(libc::SIGXCPU, libc::SIG_IGN) };
+    // Zero frames lets the crate choose a budget for this rate.
+    match audio_thread_priority::promote_current_thread_to_real_time(0, 48_000) {
+        // Held for the thread's life, which is the process's: nothing has
+        // to give the priority back.
+        Ok(_) => log::debug!("bridge: real-time priority granted by the system"),
+        Err(error) => {
+            log::warn!("bridge: no real-time priority ({refused}; {error})");
+        }
+    }
+}
+
+/// Finds the parameters the plugin moved on its own, through its editor or a
+/// preset, by comparing a stretch of them after each block with what the host
+/// last knew.
+#[derive(Default)]
+struct ParamWatch {
+    known: Vec<f32>,
+    next: usize,
+    found: Vec<ParamChange>,
+    started: bool,
+}
+
+/// Parameters compared after one block: a plugin with thousands is gone
+/// round in a few tens of blocks.
+const COMPARED: usize = 128;
+
+impl ParamWatch {
+    /// Starts, once, from what the plugin holds before its first block, which
+    /// is what the host was told when it loaded. It allocates, so only then.
+    fn start(&mut self, instance: &dyn PluginInstance) {
+        if !self.started {
+            self.started = true;
+            self.known = param_values(instance);
+            self.found = Vec::with_capacity(MAX_CHANGES);
+        }
+    }
+
+    /// The host moved a parameter itself: it is not news to it.
+    fn sent(&mut self, event: Event) {
+        if let Event::Param { index, value } = event {
+            if let Some(known) = self.known.get_mut(index as usize) {
+                *known = value;
+            }
+        }
+    }
+
+    fn changes(&mut self, instance: &dyn PluginInstance) -> &[ParamChange] {
+        self.found.clear();
+        let count = self.known.len();
+        for _ in 0..COMPARED.min(count) {
+            if self.found.len() == self.found.capacity() {
+                break;
+            }
+            let index = self.next;
+            self.next = (self.next + 1) % count;
+            let value = crate::bridge::protocol::wire_f32(instance.get_param(index));
+            if (value - self.known[index]).abs() > f32::EPSILON {
+                self.known[index] = value;
+                self.found.push(ParamChange {
+                    index: index as u32,
+                    value,
+                });
+            }
+        }
+        &self.found
+    }
+}
+
+/// Answers the pending block, or passes on the events no block carries, or
+/// sleeps until there is something to do.
+fn serve_audio(shared: &Shared, port: &BridgePort, late: &mut LateNotes, watch: &mut ParamWatch) {
+    let bell = port.bell();
+    if port.pending().is_none() && !port.has_events() {
+        port.sleep(bell, Duration::from_millis(100));
+        return;
+    }
+    // A plugin panic while holding the lock must not poison the bridge.
+    let mut guard = shared.instance.lock().unwrap_or_else(|e| e.into_inner());
+    // Looked at again under the lock: a block may have arrived meanwhile.
+    let Some(block) = port.pending() else {
+        match guard.as_mut() {
+            // No block carries these: they are heard at once.
+            Some(instance) => port.drain(None, |event| {
+                if event == Event::Reset {
+                    late.clear();
+                }
+                watch.sent(event);
+                apply(instance.as_mut(), event)
+            }),
+            None => port.drain(None, |_| {}),
+        }
+        return;
+    };
+    let Some(instance) = guard.as_mut() else {
+        port.drain(Some(block.event_limit), |_| {});
+        port.answer(&block, false, 0, false, None, &[]);
+        return;
+    };
+    watch.start(instance.as_ref());
+    let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let frames = block.frames as u32;
+        late.start(frames, |event| apply(instance.as_mut(), event));
+        port.drain(Some(block.event_limit), |event| {
+            watch.sent(event);
+            late.hear(event, frames, |event| apply(instance.as_mut(), event))
+        });
+        if let Some(context) = block.context {
+            instance.set_audio_context(context);
+        }
+        port.process(&block, |audio, lent| {
+            let inputs: [ExternalInputBlock<'_>; MAX_INPUTS] = std::array::from_fn(|index| {
+                let input = lent.get(index);
+                ExternalInputBlock {
+                    id: ExternalInputId(input.map_or(0, |input| input.id)),
+                    channels: input.map_or(0, |input| input.channels),
+                    samples: input.map_or(&[][..], |input| input.samples),
+                    connected: input.is_some_and(|input| input.connected),
+                }
+            });
+            instance.process_with_inputs(audio, block.channels, &inputs[..lent.len()]);
+        });
+        instance.take_processing_error().is_none()
+    }))
+    // The plugin panicked inside the bridge: report failure but keep the
+    // bridge alive so the host can still save state and quit.
+    .unwrap_or(false);
+    let latency = instance.latency_samples();
+    let restart = instance.reconfiguration_requested();
+    let changes = watch.changes(instance.as_ref());
+    port.answer(
+        &block,
+        ok,
+        latency,
+        restart,
+        instance.note_output(),
+        changes,
+    );
+}
+
+fn param_values(instance: &dyn PluginInstance) -> Vec<f32> {
+    (0..instance.param_count())
+        .map(|index| crate::bridge::protocol::wire_f32(instance.get_param(index)))
+        .collect()
 }
 
 fn loaded_response(inst: &dyn PluginInstance, has_gui: bool) -> BridgeResponse {
@@ -250,6 +396,7 @@ fn loaded_response(inst: &dyn PluginInstance, has_gui: bool) -> BridgeResponse {
             .iter()
             .map(ParamDescriptorWire::from)
             .collect(),
+        values: param_values(inst),
         external_inputs: inst.external_inputs().to_vec(),
     }
 }
@@ -314,6 +461,15 @@ fn handle_control(shared: &Shared, req: BridgeRequest) -> Result<BridgeResponse,
                 other => Err(format!("unknown plugin format '{other}'")),
             }
         }
+        BridgeRequest::AttachAudio { path } => {
+            let port = BridgePort::open(Path::new(&path))
+                .map_err(|error| format!("cannot map the shared audio memory: {error}"))?;
+            shared
+                .audio
+                .set(port)
+                .map_err(|_| "audio memory is already attached".to_string())?;
+            Ok(BridgeResponse::Unit)
+        }
         BridgeRequest::Prepare {
             sample_rate,
             max_buffer_size,
@@ -326,20 +482,16 @@ fn handle_control(shared: &Shared, req: BridgeRequest) -> Result<BridgeResponse,
             inst.deactivate();
             BridgeResponse::Unit
         }),
-        BridgeRequest::StopProcessing => shared.with_inst(|inst| {
-            inst.stop_processing();
-            BridgeResponse::Unit
-        }),
-        BridgeRequest::Reset => shared.with_inst(|inst| {
-            inst.reset();
-            BridgeResponse::Unit
-        }),
-        BridgeRequest::SetParam { index, value } => shared.with_inst(|inst| {
-            let _ = inst.set_param(index, value);
-            BridgeResponse::Unit
-        }),
-        BridgeRequest::GetParam { index } => {
-            shared.with_inst(|inst| BridgeResponse::Param(inst.get_param(index)))
+        BridgeRequest::Reconfigure => shared.with_inst(|inst| {
+            inst.stop_for_reconfiguration();
+            inst.reconfigure_on_main_thread()
+                .map(|()| BridgeResponse::Reconfigured {
+                    latency: inst.latency_samples(),
+                    external_inputs: inst.external_inputs().to_vec(),
+                })
+        })?,
+        BridgeRequest::GetParams => {
+            shared.with_inst(|inst| BridgeResponse::Params(param_values(inst.as_ref())))
         }
         BridgeRequest::SaveState => {
             shared.with_inst(|inst| BridgeResponse::State(inst.save_state()))
@@ -347,16 +499,6 @@ fn handle_control(shared: &Shared, req: BridgeRequest) -> Result<BridgeResponse,
         BridgeRequest::LoadState { data } => {
             shared.with_inst(|inst| BridgeResponse::Bool(inst.load_state(&data)))
         }
-        BridgeRequest::NoteOutput => shared.with_inst(|inst| match inst.note_output() {
-            Some(n) => BridgeResponse::NoteOutput {
-                notes: n.notes().iter().map(|b| BlockNoteWire::from(*b)).collect(),
-                dropped: n.dropped(),
-            },
-            None => BridgeResponse::NoteOutput {
-                notes: Vec::new(),
-                dropped: 0,
-            },
-        }),
         BridgeRequest::OpenGui { width, height } => open_gui(width, height),
         BridgeRequest::CloseGui => {
             close_gui();
@@ -647,7 +789,7 @@ mod platform {
     use std::cell::{Cell, RefCell};
 
     use objc2::rc::Retained;
-    use objc2::MainThreadMarker;
+    use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSView, NSWindow,
         NSWindowStyleMask,
@@ -671,9 +813,7 @@ mod platform {
         // JUCE/AppKit need a shared NSApplication on the main thread.
         if let Some(mtm) = MainThreadMarker::new() {
             let app = NSApplication::sharedApplication(mtm);
-            unsafe {
-                app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-            }
+            app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
         }
     }
 
@@ -794,6 +934,7 @@ mod platform {
     use x11rb::wrapper::ConnectionExt as _;
 
     use crate::gui::GuiParent;
+    use crate::repaint::{self, Repaints};
 
     struct X11 {
         conn: RustConnection,
@@ -804,15 +945,24 @@ mod platform {
         size: Cell<(u32, u32)>,
         resizable: Cell<bool>,
         last_embed: Cell<Instant>,
+        repaints: Cell<Repaints>,
     }
 
     impl X11 {
+        /// The editor is owed a repaint: the window was shown or resized.
+        fn repaint_later(&self) {
+            let mut repaints = self.repaints.get();
+            repaints.schedule(Instant::now());
+            self.repaints.set(repaints);
+        }
+
         /// Map the window and wait for the server: the plugin parents its
         /// editor from its own connection, so the window must exist there.
         fn map(&self) {
             let _ = self.conn.map_window(self.win);
             let _ = self.conn.sync();
             self.mapped.set(true);
+            self.repaint_later();
         }
 
         /// The window opens at a provisional size before the editor reports
@@ -920,6 +1070,7 @@ mod platform {
                     size: Cell::new((width.max(320), height.max(240))),
                     resizable: Cell::new(true),
                     last_embed: Cell::new(Instant::now()),
+                    repaints: Cell::default(),
                 });
             }
             true
@@ -965,6 +1116,7 @@ mod platform {
                         .width(width.max(1))
                         .height(height.max(1)),
                 );
+                x.repaint_later();
                 let _ = x.conn.flush();
             }
         });
@@ -1015,27 +1167,25 @@ mod platform {
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 return;
             };
-            loop {
-                match x.conn.poll_for_event() {
-                    Ok(Some(event)) => match event {
-                        Event::ConfigureNotify(cfg) => {
-                            let (w, h) = (cfg.width as u32, cfg.height as u32);
-                            if w > 0 && h > 0 && (w, h) != x.size.get() {
-                                x.size.set((w, h));
-                                let _ = super::with_gui(|g| {
-                                    if let Some((w, h)) = g.resize_from_host(w, h) {
-                                        x.size.set((w, h));
-                                        let _ = x.conn.configure_window(
-                                            x.win,
-                                            &xproto::ConfigureWindowAux::new().width(w).height(h),
-                                        );
-                                    }
-                                });
-                            }
+            while let Ok(Some(event)) = x.conn.poll_for_event() {
+                match event {
+                    Event::ConfigureNotify(cfg) => {
+                        let (w, h) = (cfg.width as u32, cfg.height as u32);
+                        if w > 0 && h > 0 && (w, h) != x.size.get() {
+                            x.size.set((w, h));
+                            x.repaint_later();
+                            let _ = super::with_gui(|g| {
+                                if let Some((w, h)) = g.resize_from_host(w, h) {
+                                    x.size.set((w, h));
+                                    let _ = x.conn.configure_window(
+                                        x.win,
+                                        &xproto::ConfigureWindowAux::new().width(w).height(h),
+                                    );
+                                }
+                            });
                         }
-                        other => x.note_close_request(&other),
-                    },
-                    _ => break,
+                    }
+                    other => x.note_close_request(&other),
                 }
             }
             if x.mapped.get() && x.last_embed.get().elapsed() >= Duration::from_millis(100) {
@@ -1043,6 +1193,11 @@ mod platform {
                 let (w, h) = x.size.get();
                 let _ = crate::xembed::sync_clients(&x.conn, x.win, w, h);
             }
+            let mut repaints = x.repaints.get();
+            if x.mapped.get() && repaints.due(Instant::now()) {
+                repaint::expose_children(&x.conn, x.win);
+            }
+            x.repaints.set(repaints);
             let _ = x.conn.flush();
         });
     }

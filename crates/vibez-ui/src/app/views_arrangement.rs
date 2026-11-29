@@ -21,12 +21,13 @@ use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::timeline_snap::SnapTargets;
 use crate::widgets::arrange_corner::{arrange_corner, arrangement_size_labels, song_length_label};
+use crate::widgets::group_frame::GroupFrame;
 use crate::widgets::group_lane::{GroupLaneWidget, MiniClip};
 use crate::widgets::quiet_scroll;
 use crate::widgets::timeline::{
     build_row_spans, ArrangementMinimap, LaneGhost, MinimapTrack, NewTrackLane, RulerWidget,
-    TimeRulerWidget, TimelineClip, TrackClipCanvas, ARRANGE_RULER_HEIGHT, OVERVIEW_HEIGHT,
-    TIME_RULER_HEIGHT,
+    TimeRulerWidget, TimelineClip, TrackClipCanvas, ARRANGE_RULER_HEIGHT, MARKER_LANE_HEIGHT,
+    OVERVIEW_HEIGHT, TIME_RULER_HEIGHT,
 };
 use crate::widgets::track_header::{
     view_editable_channel_name, view_group_header, view_track_header, with_resize_edge,
@@ -54,11 +55,23 @@ const CHANNEL_ROW_HEIGHT: f32 = 26.0;
 /// stays visible however tall the rack grows.
 pub(super) const ARRANGE_ONE_TRACK_VISIBLE_HEIGHT: f32 = OVERVIEW_HEIGHT
     + ARRANGE_RULER_HEIGHT
+    + MARKER_LANE_HEIGHT
     + vibez_project::TrackHeight::MIN.pixels()
     + CHANNEL_ROW_HEIGHT
     + TIME_RULER_HEIGHT;
 
 impl App {
+    /// A header fader's gain: what is heard at the playhead.
+    fn heard_gain(&self, track: &crate::state::ProjectTrack) -> f32 {
+        let lanes = self
+            .state
+            .arrange_content(track.id)
+            .map_or(&[][..], |content| content.automation.as_slice());
+        self.state
+            .automation_ui
+            .heard_gain(track, lanes, self.state.transport.position_beats())
+    }
+
     /// Width of the clip lanes, right of the track headers.
     pub(super) fn arrange_lane_width(&self) -> f32 {
         (self.browser_workspace_width() - crate::widgets::track_header::TRACK_HEADER_TOTAL_WIDTH)
@@ -256,7 +269,7 @@ impl App {
         };
         let minimap_spacer = arrange_corner(
             "Overview".into(),
-            song_length_label(self.state.duration_seconds(), bpm),
+            song_length_label(self.state.song_beats(), self.state.song_seconds()),
             TRACK_HEADER_TOTAL_WIDTH,
             OVERVIEW_HEIGHT,
         );
@@ -369,6 +382,19 @@ impl App {
             let input_channels = self.state.audio_settings.input_channel_count();
             let input_target = self.state.audio_recording.armed_track == Some(track.id)
                 || self.state.audio_recording.monitor_track == Some(track.id);
+            // The band closes under the track's last row.
+            let frame = self.group_frame(track.id);
+            let takes_below = self.take_rows_height(timeline, track) > 0.0;
+            let header_frame = if takes_below || automation_open {
+                frame.open()
+            } else {
+                frame.clone()
+            };
+            let takes_frame = if automation_open {
+                frame.open()
+            } else {
+                frame.clone()
+            };
             let header = with_resize_edge(
                 view_track_header(
                     track,
@@ -377,6 +403,8 @@ impl App {
                         editing_name: editing,
                         automation_open,
                         hovered: self.state.view.hovered_track_header == Some(track.id),
+                        indent: frame.indent(),
+                        heard_gain: Some(self.heard_gain(track)),
                     },
                     &self.state.view.edit_name_text,
                     TrackHeaderRecordingView {
@@ -387,6 +415,13 @@ impl App {
                             .unwrap_or_default(),
                         input_channels,
                         armed: self.state.audio_recording.armed_track == Some(track.id),
+                        clipped: if input_target {
+                            self.state
+                                .audio_recording
+                                .input_clipped(std::time::Instant::now())
+                        } else {
+                            self.track_clipped(track.id, std::time::Instant::now())
+                        },
                         input_peaks: input_target.then_some((
                             self.state.audio_recording.input_peak_l,
                             self.state.audio_recording.input_peak_r,
@@ -445,7 +480,11 @@ impl App {
                 canvas.wheel_zoom = self.wheel_zoom();
                 canvas
             };
-            if let Some(preview) = self.state.audio_recording.preview_for_track(track.id) {
+            if let Some(preview) = self
+                .state
+                .audio_recording
+                .arrange_preview_for_track(track.id)
+            {
                 let name = match preview.source {
                     crate::domains::audio_recording::AudioRecordingSource::HardwareInput => {
                         "RECORDING INPUT".into()
@@ -527,7 +566,7 @@ impl App {
                 crate::domains::desktop_pointer::PointerTarget::Lane(track_id),
             );
 
-            let header = drop_cue(header, self.drop_would_move(track.id));
+            let header = drop_cue(header_frame.around(header), self.drop_would_move(track.id));
             let header = mouse_area(header)
                 .on_release(Message::HeaderReleased(track.id))
                 .on_right_press(Message::View(ViewMsg::ShowContextMenu {
@@ -538,10 +577,11 @@ impl App {
             let track_row = row![header, clip_canvas].height(Length::Fixed(span.lane_height));
 
             track_rows = track_rows.push(track_row);
-            track_rows = self.push_take_lanes(track_rows, timeline, track, geometry);
+            track_rows = self.push_take_lanes(track_rows, timeline, track, geometry, &takes_frame);
 
             if automation_open {
-                track_rows = self.push_automation_lanes(track_rows, timeline, track, track_color);
+                track_rows =
+                    self.push_automation_lanes(track_rows, timeline, track, track_color, &frame);
             }
         }
 
@@ -694,8 +734,13 @@ impl App {
             channel_rows =
                 channel_rows.push(row![header, filler].height(Length::Fixed(CHANNEL_ROW_HEIGHT)));
             if expanded {
-                channel_rows =
-                    self.push_automation_lanes(channel_rows, timeline, channel, chan_color);
+                channel_rows = self.push_automation_lanes(
+                    channel_rows,
+                    timeline,
+                    channel,
+                    chan_color,
+                    &GroupFrame::default(),
+                );
             }
         }
 
@@ -708,6 +753,7 @@ impl App {
 
         let time_ruler: Element<'_, Message> = canvas(TimeRulerWidget {
             bpm,
+            tempo: self.state.tempo_lane().cloned(),
             zoom_level,
             scroll_offset_beats: scroll_offset,
         })
@@ -724,7 +770,15 @@ impl App {
             time_ruler
         ];
 
-        let content = column![minimap_row, ruler_row, track_body, channel_footer, time_row];
+        let marker_row = self.view_marker_row(zoom_level, scroll_offset);
+        let content = column![
+            minimap_row,
+            ruler_row,
+            marker_row,
+            track_body,
+            channel_footer,
+            time_row
+        ];
 
         // mouse_area only provides on_right_press (no cursor position),
         // so use the globally tracked cursor for the scrollable background.
@@ -959,6 +1013,22 @@ fn group_clip_rows(
 }
 
 impl App {
+    /// The bands beside the row of `id`.
+    fn group_frame(&self, id: TrackId) -> GroupFrame {
+        let project = &self.state.project_tracks;
+        let bands = project
+            .ancestors(id)
+            .iter()
+            .rev()
+            .filter_map(|&group| project.find(group))
+            .map(|group| th::track_color(group.color_index))
+            .collect();
+        GroupFrame {
+            bands,
+            closing: project.groups_ending_at(id),
+        }
+    }
+
     /// A group's row with its automation lanes under it.
     fn push_group_row<'a>(
         &'a self,
@@ -975,7 +1045,14 @@ impl App {
             .find(|b| b.id == group);
         match bus {
             Some(bus) if self.state.automation_ui.expanded.contains(&group) => {
-                self.push_automation_lanes(rows, timeline, bus, th::track_color(bus.color_index))
+                // A group's own lanes carry its band too.
+                let color = th::track_color(bus.color_index);
+                let mut frame = self.group_frame(group);
+                frame.bands.push(color);
+                if bus.folded {
+                    frame.closing = 0;
+                }
+                self.push_automation_lanes(rows, timeline, bus, color, &frame)
             }
             _ => rows,
         }
@@ -1009,6 +1086,11 @@ impl App {
         let selected = timeline.selected_track == Some(group)
             || self.state.arrangement.selected_channels.contains(&group);
         let height = self.state.track_heights.height(group).pixels();
+        let mut frame = self.group_frame(group);
+        // An open group's rows go on below it.
+        if !bus.folded || self.state.automation_ui.expanded.contains(&group) {
+            frame.closing = 0;
+        }
         let header = view_group_header(
             bus,
             GroupHeaderView {
@@ -1017,13 +1099,15 @@ impl App {
                     editing_name: self.state.view.editing_track_name == Some(group),
                     automation_open: self.state.automation_ui.expanded.contains(&group),
                     hovered: self.state.view.hovered_track_header == Some(group),
+                    indent: frame.indent(),
+                    heard_gain: Some(self.heard_gain(bus)),
                 },
+                clipped: self.track_clipped(group, std::time::Instant::now()),
                 peaks: self
                     .track_meter_peaks
                     .get(&group)
                     .copied()
                     .unwrap_or_default(),
-                depth: project.ancestors(group).len(),
             },
             &self.state.view.edit_name_text,
         );
@@ -1037,7 +1121,7 @@ impl App {
             y: self.state.view.cursor_y,
             target: ContextMenuTarget::TrackHeader { track_id: group },
         });
-        let header = mouse_area(drop_cue(header, self.drop_would_move(group)))
+        let header = mouse_area(drop_cue(frame.around(header), self.drop_would_move(group)))
             .on_release(Message::HeaderReleased(group))
             .on_right_press(menu.clone());
         let lane = canvas(GroupLaneWidget {
@@ -1069,6 +1153,34 @@ impl App {
 mod group_lane_rows_tests {
     use super::*;
     use crate::state::{ProjectTrack, UiClip};
+
+    #[test]
+    fn a_group_closes_under_its_last_track_and_nested_groups_close_together() {
+        let mut app = super::super::test_support::app();
+        let channel = |name: &str, color| ProjectTrack::new(TrackId::new(), name.into(), color);
+        let (mut outer, mut inner) = (channel("Outer", 1), channel("Inner", 2));
+        outer.is_group = true;
+        inner.is_group = true;
+        inner.output = Some(outer.id);
+        let (mut first, mut last) = (channel("A", 3), channel("B", 4));
+        first.output = Some(outer.id);
+        last.output = Some(inner.id);
+        let outside = channel("C", 5);
+        let ids = [first.id, last.id, outside.id, inner.id];
+        let project = std::sync::Arc::make_mut(&mut app.state.project_tracks);
+        project.tracks.extend([first, last, outside]);
+        project.buses.extend([outer, inner]);
+
+        let frames = ids.map(|id| app.group_frame(id));
+
+        assert_eq!(frames[0].bands, [th::track_color(1)]);
+        assert_eq!(frames[0].closing, 0);
+        assert_eq!(frames[1].bands, [th::track_color(1), th::track_color(2)]);
+        assert_eq!(frames[1].closing, 2);
+        assert!(frames[2].bands.is_empty());
+        // The inner group, folded, would end the outer one.
+        assert_eq!(frames[3].closing, 1);
+    }
 
     #[test]
     fn a_group_lane_shows_one_row_per_track_with_its_clips_in_place() {

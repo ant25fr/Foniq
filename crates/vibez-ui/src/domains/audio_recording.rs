@@ -110,11 +110,29 @@ pub struct AudioRecordingState {
     live_waveform: LiveWaveformPreview,
     pub input_peak_l: f32,
     pub input_peak_r: f32,
+    /// When the input last reached digital full scale.
+    input_clip_at: Option<Instant>,
     pub truncated: bool,
     stop_requested_at: Option<Instant>,
 }
 
 impl AudioRecordingState {
+    /// Takes the input meter's latest peaks.
+    pub fn observe_input_meter(&mut self, peak_l: f32, peak_r: f32, now: Instant) {
+        self.input_peak_l = peak_l;
+        self.input_peak_r = peak_r;
+        if peak_l >= 1.0 || peak_r >= 1.0 {
+            self.input_clip_at = Some(now);
+        }
+    }
+
+    /// Whether the input meter shows its clip witness at `now`.
+    pub fn input_clipped(&self, now: Instant) -> bool {
+        self.input_clip_at.is_some_and(|at| {
+            now.saturating_duration_since(at) < crate::widgets::level_meter::CLIP_HOLD
+        })
+    }
+
     pub fn is_recording(&self) -> bool {
         self.phase == AudioRecordingPhase::Recording
     }
@@ -174,6 +192,26 @@ impl AudioRecordingState {
             frames_per_peak: self.live_waveform.frames_per_peak,
             source: self.source?,
         })
+    }
+
+    /// The preview as Arrange draws it: round a loop, only the pass being
+    /// recorded, inside the loop.
+    pub fn arrange_preview_for_track(&self, track_id: TrackId) -> Option<AudioRecordingPreview> {
+        let mut preview = self.preview_for_track(track_id)?;
+        let passes = crate::domains::arrangement::recording_passes(
+            preview.position,
+            preview.duration,
+            self.loop_region,
+            0,
+        );
+        let &(position, offset, length) = passes.last()?;
+        if offset > 0 {
+            let first = usize::try_from(offset).ok()? / preview.frames_per_peak.max(1);
+            preview.peaks = Arc::new(preview.peaks.get(first..).unwrap_or_default().to_vec());
+        }
+        preview.position = position;
+        preview.duration = length;
+        Some(preview)
     }
 
     pub fn request_stop(&mut self) -> bool {
@@ -244,6 +282,27 @@ mod tests {
         assert!(state.request_stop());
         state.stop_requested_at = Some(Instant::now() - STOP_ACK_TIMEOUT);
         assert!(state.stop_ack_timed_out(Instant::now()));
+    }
+
+    #[test]
+    fn a_loop_recording_previews_its_current_pass_inside_the_loop() {
+        let track = TrackId::new();
+        let mut state = AudioRecordingState::default();
+        state.arm(track);
+        assert!(state.begin(1_000, AudioRecordingSource::HardwareInput));
+        state.loop_region = Some((640, 2_280));
+        // A quiet first pass of 1280 frames, then 300 loud ones.
+        state.captured_frames = vec![[0.1, -0.1]; 1_280];
+        state.captured_frames.extend([[0.8, -0.8]; 300]);
+        state.captured_frames_appended(0);
+
+        let preview = state.arrange_preview_for_track(track).unwrap();
+        assert_eq!((preview.position, preview.duration), (640, 300));
+        assert!(preview.peaks.iter().all(|peak| *peak == (-0.8, 0.8)));
+        // Without a loop the preview runs on from where it started.
+        state.loop_region = None;
+        let preview = state.arrange_preview_for_track(track).unwrap();
+        assert_eq!((preview.position, preview.duration), (1_000, 1_580));
     }
 
     #[test]

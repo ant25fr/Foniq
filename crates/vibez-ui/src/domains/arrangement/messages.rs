@@ -551,6 +551,7 @@ impl ArrangementMsg {
                     | Self::JoinSelectedClips
                     | Self::SubmitAudioClipInspectorField { .. }
                     | Self::SetAudioClipFade { .. }
+                    | Self::SetAudioClipRotaryValue { .. }
                     | Self::SetAudioClipFadeCurve { .. }
                     | Self::SetAudioClipCrossfadeCurve { .. }
                     | Self::AddTransientMarker { .. }

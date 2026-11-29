@@ -430,6 +430,7 @@ fn switching_sections_releases_notes_from_the_previous_source() {
                                 velocity: 100,
                                 start_beat: 0.0,
                                 duration_beats: 4.0,
+                                play: Default::default(),
                             }],
                             0.0,
                             false,
@@ -1042,6 +1043,46 @@ fn section_refresh_acknowledgement_state_matrix_returns_displaced_or_rejected_ow
             assert_eq!(incoming_owner.strong_count(), usize::from(applied));
         }
     }
+}
+
+#[test]
+fn a_section_edited_while_it_waits_launches_as_edited() {
+    let mut fixture = section_refresh_fixture(0);
+    warm_section_refresh(&mut fixture);
+    let next = SectionId::new();
+    let before = constant_audio(4096, 0.5);
+    fixture
+        .commands
+        .push(EngineCommand::QueueSection {
+            prepared: section_refresh_source(fixture.track_id, next, before),
+            quantization: vibez_core::perform::SectionLaunchQuantization::OneBar,
+        })
+        .unwrap();
+    let edited = constant_audio(4096, 0.75);
+    let edited_audio = Arc::as_ptr(&edited);
+    fixture
+        .commands
+        .push(EngineCommand::RefreshSection(section_refresh_source(
+            fixture.track_id,
+            next,
+            edited,
+        )))
+        .unwrap();
+    let mut output = [0.0; 64];
+    process_refresh_block(&mut fixture.engine, &mut output);
+
+    // The playing section goes on, and the waiting one holds the edit.
+    assert_refresh_left_audio(&output, 0.25);
+    let queued = fixture
+        .engine
+        .queued_section
+        .as_ref()
+        .expect("still waiting");
+    assert_eq!(queued.prepared.section_id, next);
+    assert_eq!(
+        Arc::as_ptr(&queued.prepared.tracks()[0].source.clips[0].audio),
+        edited_audio
+    );
 }
 
 #[test]

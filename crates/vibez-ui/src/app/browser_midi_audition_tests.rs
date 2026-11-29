@@ -226,6 +226,7 @@ fn a_read_that_finishes_after_another_selection_is_ignored() {
                 tracks: vec![MidiFileTrack {
                     name: None,
                     notes: vec![MidiNote {
+                        play: Default::default(),
                         pitch: 36,
                         velocity: 100,
                         start_beat: 0.0,

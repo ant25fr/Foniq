@@ -21,6 +21,19 @@ impl TimelineEditorState {
         success: ClipWarpSuccess,
     ) -> ArrangementAction {
         let mut action = ArrangementAction::default();
+        // The clip may have gone, or been edited, while it rendered.
+        let applies = self.find_content(track_id).is_some_and(|content| {
+            content.clips.iter().any(|clip| {
+                clip.id == clip_id
+                    && success
+                        .expected
+                        .as_ref()
+                        .is_none_or(|expected| expected.matches(clip))
+            })
+        });
+        if !applies {
+            return action;
+        }
         self.unlink_crossfades_for_clip(engine, track_id, clip_id);
         engine.send(EngineCommand::ReplaceClipAudio {
             track_id,
@@ -86,6 +99,13 @@ impl TimelineEditorState {
         outcome: AutoWarpOutcome,
     ) -> ArrangementAction {
         let mut action = ArrangementAction::default();
+        // The clip may have gone while its tempo was being detected.
+        if !self
+            .find_content(track_id)
+            .is_some_and(|content| content.clips.iter().any(|clip| clip.id == clip_id))
+        {
+            return action;
+        }
         match outcome {
             AutoWarpOutcome::NotDetected => {
                 action.status = Some(
@@ -109,7 +129,12 @@ impl TimelineEditorState {
                 action.mark_dirty = true;
             }
             AutoWarpOutcome::Warped { success, .. } => {
-                return self.apply_clip_warp_success(engine, track_id, clip_id, success);
+                let applied = self.apply_clip_warp_success(engine, track_id, clip_id, success);
+                if applied.mark_dirty {
+                    return applied;
+                }
+                action.status =
+                    Some("Auto-warp skipped: the clip changed while it was analysed".into());
             }
         }
         action

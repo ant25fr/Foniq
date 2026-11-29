@@ -56,6 +56,107 @@ fn queue(
         .unwrap();
 }
 
+/// Runs `engine` in blocks until it reports `count` Clips taking over, and
+/// returns each one's track and position.
+fn transitions(
+    engine: &mut AudioEngine,
+    events: &mut rtrb::Consumer<EngineEvent>,
+    count: usize,
+) -> Vec<(TrackId, u64)> {
+    let mut seen = Vec::new();
+    let mut output = [0.0; 14];
+    for _ in 0..2_000 {
+        assert_eq!(
+            crate::retirement::tests::allocations(|| engine.process(&mut output, 2)),
+            (0, 0)
+        );
+        while let Ok(event) = events.pop() {
+            if let EngineEvent::ClipTransitioned {
+                track_id,
+                effective_at_samples,
+                ..
+            } = event
+            {
+                seen.push((track_id, effective_at_samples));
+            }
+        }
+        if seen.len() >= count {
+            break;
+        }
+    }
+    seen
+}
+
+fn two_playing_tracks() -> (
+    AudioEngine,
+    Producer<EngineCommand>,
+    rtrb::Consumer<EngineEvent>,
+    [TrackId; 2],
+) {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let tracks = [TrackId::new(), TrackId::new()];
+    commands.push(EngineCommand::SetSampleRate(100)).unwrap();
+    commands.push(EngineCommand::SetBpm(60.0)).unwrap();
+    for track in tracks {
+        commands.push(EngineCommand::add_track(track)).unwrap();
+    }
+    commands
+        .push(EngineCommand::QueueClips {
+            clips: vec![clip(tracks[0], 1), clip(tracks[1], 2)],
+            quantization: MusicalBoundary::Immediate,
+        })
+        .unwrap();
+    assert_eq!(transitions(&mut engine, &mut events, 2).len(), 2);
+    (engine, commands, events, tracks)
+}
+
+#[test]
+fn a_launch_asked_for_one_position_takes_over_there() {
+    let (mut engine, mut commands, mut events, [first, _]) = two_playing_tracks();
+    // Off every beat of 100 samples.
+    commands
+        .push(EngineCommand::QueueClipsAt {
+            clips: vec![clip(first, 3)],
+            at: 253,
+            otherwise: MusicalBoundary::OneBar,
+        })
+        .unwrap();
+    assert_eq!(transitions(&mut engine, &mut events, 1), [(first, 253)]);
+}
+
+#[test]
+fn a_launch_arriving_after_its_position_keeps_to_the_grid() {
+    let (mut engine, mut commands, mut events, [first, _]) = two_playing_tracks();
+    commands
+        .push(EngineCommand::QueueClipsAt {
+            clips: vec![clip(first, 3)],
+            at: 0,
+            otherwise: MusicalBoundary::OneBeat,
+        })
+        .unwrap();
+    let taken = transitions(&mut engine, &mut events, 1);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].1 % 100, 0, "{taken:?}");
+}
+
+#[test]
+fn two_launches_queued_together_for_different_positions_both_happen() {
+    let (mut engine, mut commands, mut events, [first, second]) = two_playing_tracks();
+    for (track, request, at) in [(first, 3, 257), (second, 4, 341)] {
+        commands
+            .push(EngineCommand::QueueClipsAt {
+                clips: vec![clip(track, request)],
+                at,
+                otherwise: MusicalBoundary::OneBar,
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        transitions(&mut engine, &mut events, 2),
+        [(first, 257), (second, 341)]
+    );
+}
+
 #[test]
 fn oversized_missing_target_packet_never_grows_retirement_storage_in_the_callback() {
     let (mut engine, mut commands, mut events) = AudioEngine::new();
@@ -170,6 +271,7 @@ fn partial_packet_releases_tracks_atomically_at_one_source_timestamp_and_keeps_o
         engine.queue_clips(
             vec![clip(ids[2], 7)],
             MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -206,7 +308,7 @@ fn partial_packet_releases_tracks_atomically_at_one_source_timestamp_and_keeps_o
             .pending_retirements
             .reserve(2)
             .expect("fixture admits its original owner-return budget");
-        engine.queue_clips(clips, quantization, &mut retirement_allowance)
+        engine.queue_clips(clips, quantization, None, &mut retirement_allowance)
     };
     assert!(engine.tracks[..2]
         .iter()
@@ -335,6 +437,7 @@ fn newer_quantized_packet_supersedes_only_its_targets_and_keeps_unrelated_deadli
         engine.queue_clips(
             vec![clip(ids[0], 1), clip(ids[1], 2)],
             MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -351,6 +454,7 @@ fn newer_quantized_packet_supersedes_only_its_targets_and_keeps_unrelated_deadli
         engine.queue_clips(
             vec![clip(ids[1], 3)],
             MusicalBoundary::OneBeat,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -409,6 +513,7 @@ fn stalled_quantized_packet_moves_only_the_missed_boundary_to_the_next_achievabl
         engine.queue_clips(
             vec![clip(id, 8)],
             MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -447,6 +552,7 @@ fn late_publication_keeps_the_original_source_timestamp_and_physical_release() {
         engine.queue_clips(
             vec![clip(id, 1)],
             MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -473,6 +579,7 @@ fn late_publication_keeps_the_original_source_timestamp_and_physical_release() {
         engine.queue_clips(
             vec![clip(id, 2)],
             MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -540,6 +647,7 @@ fn in_segment_release_retains_the_actual_output_clock_prefix() {
         engine.queue_clips(
             vec![clip(id, 1)],
             MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -556,6 +664,7 @@ fn in_segment_release_retains_the_actual_output_clock_prefix() {
         engine.queue_clips(
             vec![next],
             MusicalBoundary::OneBeat,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -615,6 +724,7 @@ fn publication_after_the_original_audible_due_time_does_not_add_device_latency_a
         engine.queue_clips(
             vec![clip(id, 1)],
             MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -641,6 +751,7 @@ fn publication_after_the_original_audible_due_time_does_not_add_device_latency_a
         engine.queue_clips(
             vec![clip(id, 2)],
             MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -695,6 +806,7 @@ fn publishing_does_not_count_ui_slots_before_a_real_heard_deadline() {
     let prepared = clip(id, 1);
     let original = &*prepared as *const PreparedClipPlayback;
     engine.pending_clip_batch = Some(PendingClipBatch {
+        at: None,
         clips: vec![prepared],
         quantization: MusicalBoundary::Immediate,
         boundary: 1,
@@ -743,6 +855,7 @@ fn resync_does_not_announce_a_clip_before_its_reported_delay_is_heard() {
         engine.queue_clips(
             vec![clip(id, 1)],
             MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -763,6 +876,7 @@ fn resync_does_not_announce_a_clip_before_its_reported_delay_is_heard() {
         _ => unreachable!(),
     };
     engine.pending_clip_batch = Some(PendingClipBatch {
+        at: None,
         clips: vec![owner],
         quantization: MusicalBoundary::Immediate,
         boundary: 0,
@@ -877,6 +991,7 @@ fn inline_capture_stop_does_not_consume_packet_owner_admission_capacity() {
         engine.queue_clips(
             vec![clip(id, 92)],
             MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -1360,6 +1475,7 @@ fn staging_at_a_real_render_offset_cannot_spend_recovered_ring_slots() {
         // This lower-layer render witness starts with an already owned packet.
         // Public command admission cannot enter with all ordinary credits used.
         engine.pending_clip_batch = Some(PendingClipBatch {
+            at: None,
             clips: packet,
             quantization: MusicalBoundary::Immediate,
             boundary: engine.performance_position,

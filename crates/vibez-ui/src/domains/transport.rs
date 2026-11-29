@@ -31,6 +31,11 @@ pub enum TransportMsg {
     Seek(f64),
     /// Seek to an absolute musical position on the arrangement ruler.
     SeekToBeat(f64),
+    /// Go to `to` once playback reaches `at`, both in beats.
+    QueueJump {
+        at: f64,
+        to: f64,
+    },
     BpmChanged(String),
     BpmSubmit,
     /// Increment/decrement project BPM by a whole beat-per-minute.
@@ -232,6 +237,17 @@ impl TransportState {
                     let sample_pos = normalized.clamp(0.0, 1.0) * ctx.total_duration_samples as f64;
                     self.place_play_start(sample_pos / self.samples_per_beat(), engine);
                 }
+                TransportAction::ClearTimeSelection
+            }
+            TransportMsg::QueueJump { at, to } => {
+                // The playhead moves when the engine gets there.
+                let to = to.max(0.0);
+                self.play_start_beats = to;
+                self.continue_beats = to;
+                engine.send(EngineCommand::QueueJump {
+                    at: self.beats_to_samples(at),
+                    to: self.beats_to_samples(to),
+                });
                 TransportAction::ClearTimeSelection
             }
             TransportMsg::SeekToBeat(beat) => {

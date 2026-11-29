@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use vibez_core::drum_kit::{DrumKit, KIT_FILE};
 use vibez_core::id::TrackId;
+use vibez_core::wav_depth::WavBitDepth;
 
 use crate::domains::drum_kits::{kit_from_rack, rack_pads, KitSample, SampleToWrite, FACTORY_KITS};
 
@@ -67,11 +68,9 @@ fn read_kit_folder(folder: &Path, sample_rate: u32) -> Result<(DrumKit, Vec<KitS
 fn write_kit_folder(folder: &Path, kit: &DrumKit, samples: &[SampleToWrite]) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     for (file, audio) in samples {
-        std::fs::write(
-            folder.join(file),
-            vibez_audio_io::file_io::encode_wav(audio),
-        )
-        .map_err(|error| format!("{file}: {error}"))?;
+        // Float keeps what a pad's sample holds above full scale.
+        let bytes = vibez_audio_io::file_io::encode_wav_as(audio, WavBitDepth::Float32);
+        std::fs::write(folder.join(file), bytes).map_err(|error| format!("{file}: {error}"))?;
     }
     let text = serde_json::to_string_pretty(kit).map_err(|error| error.to_string())?;
     std::fs::write(folder.join(KIT_FILE), text).map_err(|error| error.to_string())
@@ -261,6 +260,22 @@ mod tests {
         let loaded = rack_pads(&read, &staged);
         assert_eq!(loaded[3].param(param::TUNE), -3.0);
         assert!(loaded[3].audio.is_some());
+    }
+
+    #[test]
+    fn a_saved_kit_keeps_samples_above_full_scale() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut pads = crate::state::default_drum_rack_pads();
+        pads[0].audio = Some(Arc::new(vibez_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![1.5; 64]],
+            sample_rate: 44_100,
+        }));
+        let (kit, samples) = kit_from_rack("Loud", &pads).unwrap();
+        write_kit_folder(folder.path(), &kit, &samples).unwrap();
+
+        let (_, staged) = read_kit_folder(folder.path(), 44_100).unwrap();
+
+        assert_eq!(staged[0].audio.channels[0], vec![1.5; 64]);
     }
 
     #[test]

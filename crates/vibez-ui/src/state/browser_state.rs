@@ -1,7 +1,9 @@
 //! Sample-browser and audition UI state.
 //! Split from state/mod.rs.
 
+use super::ArrangementSelection;
 use super::*;
+use vibez_core::id::ClipId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SampleBrowserMode {
@@ -318,9 +320,15 @@ pub struct BrowserState {
     pub pending_taggable: Option<PendingTaggableDrag>,
     /// The device (instrument / effect / plug-in) an active drag carries.
     pub tag_drag: Option<BrowserTaggable>,
+    /// The device row clicked last, and when: a double-click adds one device.
+    pub last_device_click: Option<(BrowserTaggable, std::time::Instant)>,
     /// Transient: the track a multi-row empty-area drop's group created, so
     /// the group's other clips land on it instead of making new tracks.
     pub new_track_group: Option<(u64, vibez_core::id::TrackId)>,
+    /// Transient: the Clips each multi-row lane drop has placed so far.
+    pub drop_batches: std::collections::HashMap<u64, std::collections::HashSet<ClipId>>,
+    /// Transient: the number the last such drop took.
+    pub last_drop_batch: u64,
     pub drag_label: Option<String>,
     pub drag_target: Option<BrowserDropTarget>,
     /// Set while the drag in flight is a file from another app.
@@ -341,6 +349,46 @@ pub enum DesktopDrop {
     /// Dropped before any target was under the pointer, so the next target
     /// the pointer reports takes it.
     Dropped,
+}
+
+/// Two clicks on one device row closer than this are one double-click.
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+
+impl BrowserState {
+    /// A number for a drop of several sources on one lane.
+    pub fn begin_drop_batch(&mut self) -> u64 {
+        self.last_drop_batch += 1;
+        self.last_drop_batch
+    }
+
+    /// Adds `placed` to a drop's Clips and returns every one it holds; none
+    /// for a source dropped on its own.
+    pub fn join_drop_batch(
+        &mut self,
+        batch: Option<u64>,
+        placed: &[ArrangementSelection],
+    ) -> std::collections::HashSet<ClipId> {
+        let Some(batch) = batch else {
+            return Default::default();
+        };
+        let clips = self.drop_batches.entry(batch).or_default();
+        clips.extend(placed.iter().map(|selection| selection.clip_id()));
+        clips.clone()
+    }
+
+    /// Whether a click on a device row at `now` acts. The second click of a
+    /// double-click does not; the first has already added the device.
+    pub fn accepts_device_click(
+        &mut self,
+        item: &BrowserTaggable,
+        now: std::time::Instant,
+    ) -> bool {
+        let repeat = self.last_device_click.as_ref().is_some_and(|(last, at)| {
+            last == item && now.saturating_duration_since(*at) < DOUBLE_CLICK
+        });
+        self.last_device_click = Some((item.clone(), now));
+        !repeat
+    }
 }
 
 impl Default for BrowserState {
@@ -422,6 +470,9 @@ impl Default for BrowserState {
             drag_extra: Vec::new(),
             pending_taggable: None,
             tag_drag: None,
+            last_device_click: None,
+            drop_batches: Default::default(),
+            last_drop_batch: 0,
             new_track_group: None,
             drag_label: None,
             drag_target: None,
@@ -1273,5 +1324,26 @@ impl BrowserState {
         let results_width =
             self.effective_dock_width(window_width) - self.places_pane_width(window_width);
         results_width >= 400.0
+    }
+}
+
+#[cfg(test)]
+mod device_click_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+    use vibez_core::effect::EffectType;
+
+    #[test]
+    fn a_double_click_on_a_device_acts_once() {
+        let mut browser = BrowserState::default();
+        let delay = BrowserTaggable::Effect(EffectType::Delay);
+        let reverb = BrowserTaggable::Effect(EffectType::Reverb);
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        assert!(browser.accepts_device_click(&delay, at(0)));
+        assert!(!browser.accepts_device_click(&delay, at(150)));
+        assert!(browser.accepts_device_click(&reverb, at(200)));
+        assert!(browser.accepts_device_click(&delay, at(300)));
+        assert!(browser.accepts_device_click(&delay, at(900)));
     }
 }

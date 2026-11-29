@@ -18,7 +18,7 @@ use crate::widgets::device_layout::{stack, KNOB_ROW_H};
 
 pub const PAD: f32 = 10.0;
 const PLOT_MIN_H: f32 = 72.0;
-const KNOB: f32 = 40.0;
+const KNOB: f32 = crate::widgets::device_layout::ROW_KNOB;
 const LINE_ITEM_W: f32 = 124.0;
 const LINE_GAP: f32 = 12.0;
 const COL_W: f32 = 76.0;
@@ -27,10 +27,13 @@ const GAP: f32 = 8.0;
 pub const COMPACT_W: f32 = PAD * 2.0 + 2.0 * COL_W + GAP;
 pub const MAX_W: f32 = 460.0;
 
+/// Room for the header: the whole name, a preset's name and every action.
+const HEADER_W: f32 = 380.0;
+
 pub const WIDTHS: CardWidths = CardWidths {
-    compact: COMPACT_W.max(240.0),
-    medium: COMPACT_W.max(240.0),
-    expanded: 300.0,
+    compact: COMPACT_W.max(HEADER_W),
+    medium: COMPACT_W.max(HEADER_W),
+    expanded: HEADER_W,
     max: MAX_W,
 };
 

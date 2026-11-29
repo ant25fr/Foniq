@@ -32,7 +32,7 @@ fn click_messages(app: &App, x: f32, y: f32) -> Vec<Message> {
 fn find_x(app: &App, pred: impl Fn(&Message) -> bool) -> Option<f32> {
     let mut x = 0.0;
     while x < 1600.0 {
-        if click_messages(app, x, 20.0).iter().any(|m| pred(m)) {
+        if click_messages(app, x, 20.0).iter().any(&pred) {
             return Some(x);
         }
         x += 2.0;

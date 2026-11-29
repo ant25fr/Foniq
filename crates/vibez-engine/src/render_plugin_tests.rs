@@ -107,6 +107,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
                 velocity: 100,
                 start_beat,
                 duration_beats: 0.01,
+                play: Default::default(),
             })
             .collect(),
     };

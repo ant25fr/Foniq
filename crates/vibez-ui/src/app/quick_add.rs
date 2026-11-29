@@ -108,6 +108,7 @@ impl App {
                     Some(track_id) => BrowserImportTarget::ArrangementClipAt {
                         track_id,
                         position_samples,
+                        batch: None,
                     },
                     None => BrowserImportTarget::ArrangementNewTrackAt {
                         position_samples,
@@ -143,6 +144,6 @@ impl App {
         self.state
             .active_timeline_editor()
             .selected_track
-            .unwrap_or_else(TrackId::new)
+            .unwrap_or_default()
     }
 }

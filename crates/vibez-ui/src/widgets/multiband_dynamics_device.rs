@@ -138,8 +138,8 @@ mod tests {
 
     #[test]
     fn widths_grow_with_the_knob_rows() {
-        assert!(COMPACT_W < MEDIUM_W && MEDIUM_W < FULL_W && FULL_W < MAX_W);
-        assert!(SCOPE_MIN_H < SCOPE_MAX_H);
+        const { assert!(COMPACT_W < MEDIUM_W && MEDIUM_W < FULL_W && FULL_W < MAX_W) };
+        const { assert!(SCOPE_MIN_H < SCOPE_MAX_H) };
         assert!(SCOPE_SPAN <= crate::domains::multiband_dynamics::MULTIBAND_HISTORY);
     }
 }

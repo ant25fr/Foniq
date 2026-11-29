@@ -446,3 +446,66 @@ fn continuous_edits_begin_near_the_unedited_signal_and_settle_to_the_requested_r
         }
     }
 }
+
+#[test]
+fn each_side_of_a_stereo_frame_sounds_as_it_would_alone() {
+    let mut p = settings();
+    p[0] = 12.0;
+    p[9] = -9.0;
+    p[17] = 1.0;
+    p[19] = 1.0;
+    let sides = [
+        signal(80.0, 48_000.0, 2_000),
+        signal(5_000.0, 48_000.0, 2_000),
+    ];
+    let mut stereo: Vec<f32> = (0..2_000)
+        .flat_map(|n| [sides[0][n], sides[1][n], 0.25])
+        .collect();
+    let alone = sides.map(|mut side| {
+        let mut effect = EqEffect::from_params(48_000.0, &p);
+        effect.process(&mut side[..1_000], 1);
+        effect.set_param(16, 2.0);
+        effect.process(&mut side[1_000..], 1);
+        side
+    });
+    let mut effect = EqEffect::from_params(48_000.0, &p);
+    effect.process(&mut stereo[..3_000], 3);
+    effect.set_param(16, 2.0);
+    effect.process(&mut stereo[3_000..], 3);
+    for (n, frame) in stereo.chunks_exact(3).enumerate() {
+        assert_eq!(frame, [alone[0][n], alone[1][n], 0.25], "frame {n}");
+    }
+}
+
+#[test]
+fn an_eq_that_rested_answers_like_one_that_never_stopped() {
+    let mut p = settings();
+    p[0] = 12.0;
+    p[17] = 1.0;
+    let mut effect = EqEffect::from_params(48_000.0, &p);
+    let mut sound = signal(200.0, 48_000.0, 4_803);
+    effect.process(&mut sound, 1);
+    // The tail rings on, then dies away.
+    let mut tail = [0.0; 64];
+    effect.process(&mut tail, 1);
+    assert!(tail.iter().any(|&sample| sample != 0.0));
+    for _ in 0..2_000 {
+        let mut silence = [0.0; 97];
+        effect.process(&mut silence, 1);
+    }
+    let mut silence = [0.0; 97];
+    effect.process(&mut silence, 1);
+    assert_eq!(silence, [0.0; 97]);
+
+    let mut fresh = EqEffect::from_params(48_000.0, &p);
+    let mut before = vec![0.0; 4_803 + 64 + 2_001 * 97];
+    fresh.process(&mut before, 1);
+    for effect in [&mut effect, &mut fresh] {
+        effect.set_param(0, -6.0);
+    }
+    let mut again = signal(200.0, 48_000.0, 2_000);
+    let mut expected = again.clone();
+    effect.process(&mut again, 1);
+    fresh.process(&mut expected, 1);
+    assert_eq!(again, expected);
+}

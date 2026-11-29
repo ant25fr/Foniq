@@ -224,8 +224,10 @@ fn an_audio_clip_opens_on_its_whole_sample_from_before_its_offset() {
     );
 }
 
+/// Turns the wheel by `lines`, up being positive.
 fn wheel(
     widget: &AudioClipDetailWidget,
+    lines: f32,
     modifiers: Modifiers,
     pointer: Point,
     bounds: Rectangle,
@@ -241,7 +243,7 @@ fn wheel(
         .update(
             &mut state,
             canvas::Event::Mouse(mouse::Event::WheelScrolled {
-                delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: lines },
             }),
             bounds,
             mouse::Cursor::Available(pointer),
@@ -266,7 +268,7 @@ fn shift_wheel_zooms_the_audio_editor_around_the_pointer() {
     let pointer = Point::new(100.0, 100.0);
     let frame_under_pointer = widget.x_to_timeline_frame(pointer.x, &bounds);
 
-    widget.view = wheel(&widget, Modifiers::SHIFT, pointer, bounds);
+    widget.view = wheel(&widget, 1.0, Modifiers::SHIFT, pointer, bounds);
 
     assert!(matches!(widget.view, Some(StoredClipView::Viewport(view)) if view.zoom_level > 2.0));
     assert!((widget.x_to_timeline_frame(pointer.x, &bounds) - frame_under_pointer).abs() < 1e-3);
@@ -282,6 +284,7 @@ fn a_plain_wheel_scrolls_the_audio_editor_in_time() {
 
     widget.view = wheel(
         &widget,
+        -1.0,
         Modifiers::empty(),
         Point::new(200.0, 100.0),
         bounds,
@@ -298,6 +301,7 @@ fn the_audio_editor_scrolls_no_further_than_the_source() {
     for _ in 0..50 {
         widget.view = wheel(
             &widget,
+            -1.0,
             Modifiers::empty(),
             Point::new(200.0, 100.0),
             bounds,
@@ -317,6 +321,7 @@ fn a_looped_clip_longer_than_its_source_scrolls_only_to_the_source_end() {
     for _ in 0..50 {
         widget.view = wheel(
             &widget,
+            -1.0,
             Modifiers::empty(),
             Point::new(200.0, 100.0),
             bounds,
@@ -450,6 +455,69 @@ fn dragging_a_transient_handle_promotes_and_warps_in_one_gesture() {
         Some(ArrangementMsg::AddWarpMarker {
             source_frame: 300,
             timeline_frame: 400,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_warp_drag_whose_add_was_refused_retries_it_instead_of_dying() {
+    let mut widget = widget();
+    widget.grid.snap_enabled = false;
+    let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(800.0, 200.0));
+    let target = Point::new(500.0, AUDIO_RULER_HEIGHT + 3.0);
+    let mut state = AudioClipDetailState {
+        drag: Some(AudioMarkerDrag::Warp {
+            source_frame: 300,
+            current_timeline_frame: 400,
+            undo_gesture: UndoGestureId::new(),
+        }),
+        ..Default::default()
+    };
+
+    // The transient's promotion was refused (collision, window edge), so no
+    // marker exists at its source frame: moving on retries the add rather
+    // than moving a marker that was never created.
+    let retried = widget
+        .update(
+            &mut state,
+            canvas::Event::Mouse(mouse::Event::CursorMoved { position: target }),
+            bounds,
+            mouse::Cursor::Available(target),
+        )
+        .1;
+    assert!(matches!(
+        arrangement_message(retried),
+        Some(ArrangementMsg::AddWarpMarker {
+            source_frame: 300,
+            timeline_frame: 500,
+            ..
+        })
+    ));
+
+    // Once the marker exists, the same drag moves it.
+    assert!(widget.warp_markers.add(300, 200, 100, 900, 800));
+    let mut state = AudioClipDetailState {
+        drag: Some(AudioMarkerDrag::Warp {
+            source_frame: 300,
+            current_timeline_frame: 400,
+            undo_gesture: UndoGestureId::new(),
+        }),
+        ..Default::default()
+    };
+    let moved = widget
+        .update(
+            &mut state,
+            canvas::Event::Mouse(mouse::Event::CursorMoved { position: target }),
+            bounds,
+            mouse::Cursor::Available(target),
+        )
+        .1;
+    assert!(matches!(
+        arrangement_message(moved),
+        Some(ArrangementMsg::MoveWarpMarker {
+            source_frame: 300,
+            timeline_frame: 500,
             ..
         })
     ));
@@ -847,4 +915,38 @@ fn a_zoomed_audio_editor_holds_its_frames_when_a_first_warp_marker_moves_its_sta
     widget.editor_frames = (widget.source_offset, widget.loop_content_end);
 
     assert!((widget.x_to_timeline_frame(0.0, &bounds) - shown).abs() < 1e-3);
+}
+
+#[test]
+fn a_reversed_clip_turns_the_stretch_it_plays_round() {
+    let mut widget = widget();
+    assert_eq!(widget.mirrored(150.0), 150.0);
+
+    widget.playback_direction = ClipPlaybackDirection::Reverse;
+    // The loop runs from 100 to 500: its ends swap, the rest stays.
+    assert_eq!(widget.mirrored(100.0), 500.0);
+    assert_eq!(widget.mirrored(150.0), 450.0);
+    assert_eq!(widget.mirrored(700.0), 700.0);
+    // The playhead enters at the loop's left end and moves right.
+    let shown = |widget: &AudioClipDetailWidget| {
+        widget.mirrored(widget.playhead_timeline_frame().unwrap() as f64)
+    };
+    widget.playhead_frame = Some(0);
+    let first = shown(&widget);
+    widget.playhead_frame = Some(100);
+    assert!(shown(&widget) > first, "{first}");
+
+    widget.loop_enabled = false;
+    widget.playhead_frame = Some(0);
+    assert_eq!(shown(&widget), 101.0);
+}
+
+#[test]
+fn a_transient_of_a_reversed_clip_is_drawn_and_picked_where_it_sounds() {
+    let mut widget = widget();
+    widget.playback_direction = ClipPlaybackDirection::Reverse;
+    let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(800.0, 200.0));
+    let x = widget.source_to_x(150, &bounds);
+    assert_eq!(x, widget.timeline_to_x(450, &bounds));
+    assert_eq!(widget.transient_source_from_x(x, &bounds), 150);
 }

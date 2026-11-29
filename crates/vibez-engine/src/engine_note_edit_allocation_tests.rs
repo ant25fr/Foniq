@@ -68,18 +68,21 @@ fn removing_a_note_rebuilds_its_surviving_note_offs_without_callback_allocation(
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 2.5,
+            play: Default::default(),
         },
         MidiNote {
             pitch: 60,
             velocity: 100,
             start_beat: 1.0,
             duration_beats: 2.0,
+            play: Default::default(),
         },
         MidiNote {
             pitch: 60,
             velocity: 100,
             start_beat: 2.0,
             duration_beats: 1.0,
+            play: Default::default(),
         },
     ];
     let source = PreparedPlaybackSource::new(
@@ -154,6 +157,7 @@ fn editing_pitch_start_and_length_preserves_note_indices_and_allocation_free_not
         velocity: 100,
         start_beat,
         duration_beats,
+        play: Default::default(),
     };
     let source = PreparedPlaybackSource::new(
         vec![],
@@ -307,6 +311,7 @@ fn held_note(start_beat: f64, duration_beats: f64) -> MidiNote {
         velocity: 100,
         start_beat,
         duration_beats,
+        play: Default::default(),
     }
 }
 

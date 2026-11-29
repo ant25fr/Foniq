@@ -1,8 +1,6 @@
 //! Audio Clip Inspector panel and waveform controls.
 
-use iced::widget::{
-    button, canvas, column, container, horizontal_space, row, text, text_input, tooltip,
-};
+use iced::widget::{button, canvas, column, container, horizontal_space, row, text, text_input};
 use iced::{Color, Element, Length, Theme};
 
 use crate::domains::arrangement::ArrangementMsg;
@@ -41,6 +39,24 @@ fn audio_clip_value_input_style(
         placeholder: th::text_dim(),
         value: th::text(),
         selection: th::accent_dim(),
+    }
+}
+
+/// A clip switch such as Loop or Reverse, lit while on.
+fn switch_style(on: bool) -> button::Style {
+    button::Style {
+        background: Some(if on {
+            th::accent_dim().into()
+        } else {
+            th::bg_elevated().into()
+        }),
+        text_color: if on { th::accent() } else { th::text_dim() },
+        border: iced::Border {
+            color: if on { th::accent() } else { th::border() },
+            width: 1.0,
+            radius: 2.0.into(),
+        },
+        ..Default::default()
     }
 }
 
@@ -296,24 +312,7 @@ impl App {
             track_id, clip.id,
         )))
         .padding([3, 7])
-        .style(move |_theme: &Theme, _status| button::Style {
-            background: Some(if loop_enabled {
-                th::accent_dim().into()
-            } else {
-                th::bg_elevated().into()
-            }),
-            text_color: loop_color,
-            border: iced::Border {
-                color: if loop_enabled {
-                    th::accent()
-                } else {
-                    th::border()
-                },
-                width: 1.0,
-                radius: 2.0.into(),
-            },
-            ..Default::default()
-        });
+        .style(move |_theme: &Theme, _status| switch_style(loop_enabled));
 
         let divider = || {
             container(horizontal_space())
@@ -345,75 +344,6 @@ impl App {
             row![
                 text("SOURCE").size(8).color(th::text_dim()),
                 horizontal_space(),
-                {
-                    let reversed = clip.playback_direction
-                        == vibez_core::track::ClipPlaybackDirection::Reverse;
-                    let reverse_button = button(
-                        icons::icon(icons::FLIP_HORIZONTAL_2)
-                            .size(13)
-                            .color(if reversed {
-                                th::accent()
-                            } else {
-                                th::text_dim()
-                            }),
-                    )
-                    .on_press(Message::Arrangement(ArrangementMsg::ToggleClipReverse(
-                        track_id, clip.id,
-                    )))
-                    .padding([4, 7])
-                    .style(move |_theme: &Theme, status| button::Style {
-                        background: Some(
-                            if reversed {
-                                th::accent_dim()
-                            } else if matches!(
-                                status,
-                                button::Status::Hovered | button::Status::Pressed
-                            ) {
-                                th::bg_hover()
-                            } else {
-                                th::bg_surface()
-                            }
-                            .into(),
-                        ),
-                        text_color: if reversed {
-                            th::accent()
-                        } else {
-                            th::text_dim()
-                        },
-                        border: iced::Border {
-                            color: if reversed {
-                                th::accent()
-                            } else {
-                                th::divider()
-                            },
-                            width: 1.0,
-                            radius: 2.0.into(),
-                        },
-                        ..Default::default()
-                    });
-                    let hint = container(
-                        text(if reversed {
-                            "Reverse playback is on. Click for forward playback."
-                        } else {
-                            "Reverse audio playback"
-                        })
-                        .size(10)
-                        .color(th::text()),
-                    )
-                    .padding([5, 7])
-                    .style(|_theme: &Theme| container::Style {
-                        background: Some(th::bg_elevated().into()),
-                        border: iced::Border {
-                            color: th::border_light(),
-                            width: 1.0,
-                            radius: 3.0.into(),
-                        },
-                        ..Default::default()
-                    });
-                    tooltip(reverse_button, hint, tooltip::Position::Top)
-                        .gap(6)
-                        .padding(0)
-                },
             ]
             .align_y(iced::Alignment::Center),
             range_row(
@@ -426,9 +356,21 @@ impl App {
             ),
         ]
         .spacing(3);
+        let reversed = clip.playback_direction == vibez_core::track::ClipPlaybackDirection::Reverse;
+        let reverse_button = button(text("REVERSE").size(9).color(if reversed {
+            th::accent()
+        } else {
+            th::text_dim()
+        }))
+        .on_press(Message::Arrangement(ArrangementMsg::ToggleClipReverse(
+            track_id, clip.id,
+        )))
+        .padding([3, 7])
+        .style(move |_theme: &Theme, _status| switch_style(reversed));
         let loop_bounds = column![
             row![
                 loop_button,
+                reverse_button,
                 horizontal_space(),
                 range_field(
                     "START",
@@ -436,6 +378,7 @@ impl App {
                     format!("{start:.3}"),
                 ),
             ]
+            .spacing(4)
             .align_y(iced::Alignment::End),
             range_row(
                 "LOOP START",

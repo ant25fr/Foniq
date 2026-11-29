@@ -92,6 +92,8 @@ impl ArrangementFixture {
         ctx: ArrangementCtx,
     ) -> ArrangementAction {
         let mut project_tracks = ProjectTracksState {
+            cue_markers: Default::default(),
+            key: None,
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
             tracks: self

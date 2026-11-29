@@ -4,6 +4,7 @@ use super::*;
 
 impl AudioEngine {
     pub(super) fn command_stop(&mut self, allowance: &mut RetirementAllowance) {
+        self.pending_jump = None;
         let capture_needs_closure = self.capture_needs_closure();
         self.cancel_presentation();
         self.stop_section_record();
@@ -33,6 +34,7 @@ impl AudioEngine {
     }
 
     pub(super) fn command_play(&mut self, allowance: &mut RetirementAllowance) {
+        self.pending_jump = None;
         let capture_needs_closure = self.capture_needs_closure();
         self.cancel_presentation();
         if capture_needs_closure {
@@ -52,6 +54,9 @@ impl AudioEngine {
                     slot.effect.reset();
                 }
             }
+        }
+        if !self.transport.is_playing() {
+            self.loudness.reset();
         }
         self.routing.clear_history();
         let was_clip_performance = self.clip_performance;
@@ -86,7 +91,34 @@ impl AudioEngine {
         }
     }
 
+    pub(super) fn command_queue_jump(
+        &mut self,
+        at: u64,
+        to: u64,
+        allowance: &mut RetirementAllowance,
+    ) {
+        let arrange = self.transport.is_playing()
+            && self.clock_domain == ClockDomain::Arrange
+            && !self.clip_performance
+            && self.active_section.is_none()
+            && !self.capture_needs_closure();
+        // A loop that wraps first would keep the playhead from ever reaching
+        // `at`: its end is a boundary too.
+        let position = self.transport.position();
+        let at = self
+            .transport
+            .active_loop_region()
+            .filter(|&(_, end)| position < end)
+            .map_or(at, |(_, end)| at.min(end));
+        if arrange && at > position {
+            self.pending_jump = Some((at, to));
+        } else {
+            self.command_seek(to, allowance);
+        }
+    }
+
     pub(super) fn command_seek(&mut self, pos: u64, allowance: &mut RetirementAllowance) {
+        self.pending_jump = None;
         if self.clock_domain == ClockDomain::Arrange && self.capture_needs_closure() {
             self.stop_heard_capture(allowance);
         }

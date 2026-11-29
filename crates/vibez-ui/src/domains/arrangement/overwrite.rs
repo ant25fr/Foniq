@@ -111,6 +111,32 @@ impl TimelineEditorState {
         }
     }
 
+    /// Each of `placed` overwrites the other Clips under it on its lane,
+    /// except the `spared` ones.
+    pub(crate) fn overwrite_under_import(
+        &mut self,
+        engine: &mut impl EngineHandle,
+        placed: &[ArrangementSelection],
+        spared: &HashSet<ClipId>,
+        samples_per_beat: f64,
+    ) -> bool {
+        let ranges: Vec<_> = placed
+            .iter()
+            .filter_map(|selection| {
+                let track_id = selection.track_id();
+                let span = self.clip_span(*selection, samples_per_beat)?;
+                let kept = placed
+                    .iter()
+                    .filter(|other| other.track_id() == track_id)
+                    .map(|other| other.clip_id())
+                    .chain(spared.iter().copied())
+                    .collect();
+                Some((track_id, (span.start_beats, span.end_beats()), kept))
+            })
+            .collect();
+        self.overwrite_ranges(engine, ranges, samples_per_beat)
+    }
+
     /// Each of `placed` overwrites the other Clips under it on its lane.
     /// Returns whether any Clip was overwritten.
     pub(super) fn overwrite_under(

@@ -295,3 +295,159 @@ fn a_removed_effect_leaves_no_modulation_behind() {
     }
     assert!(!track.modulation.is_active());
 }
+
+/// The musical sample and tempo of every context a probe was handed.
+type ProbeLog = Arc<std::sync::Mutex<Vec<(u64, f64)>>>;
+
+struct EffectClockProbe(ProbeLog);
+
+impl vibez_dsp::effect::AudioEffect for EffectClockProbe {
+    fn set_audio_context(&mut self, context: vibez_core::audio_context::DeviceAudioContext) {
+        self.0
+            .lock()
+            .unwrap()
+            .push((context.musical_sample, context.bpm));
+    }
+    fn effect_type(&self) -> vibez_core::effect::EffectType {
+        vibez_core::effect::EffectType::Gain
+    }
+    fn param_descriptors(&self) -> &'static [vibez_core::effect::ParamDescriptor] {
+        &[]
+    }
+    fn set_param(&mut self, _: usize, _: f32) -> bool {
+        false
+    }
+    fn get_param(&self, _: usize) -> f32 {
+        0.0
+    }
+    fn process(&mut self, _: &mut [f32], _: usize) {}
+    fn reset(&mut self) {}
+}
+
+/// A playing track under a tempo of twice the project's 120, with a device
+/// `latency` frames late and a clock probe after it.
+fn engine_with_a_late_device(latency: u32) -> (AudioEngine, ProbeLog) {
+    use super::super::graph_test_support::{routing_channel, routing_effect};
+    use vibez_core::routing::{NodeStage, RoutingNode};
+    let (engine, mut commands, _events) = AudioEngine::new();
+    let track = TrackId::new();
+    let late = vibez_core::id::EffectId::new();
+    let probe = vibez_core::id::EffectId::new();
+    let heard = ProbeLog::default();
+    let mut channel = routing_channel(track);
+    channel.effects = vec![routing_effect(late), routing_effect(probe)];
+    let model = [channel, routing_channel(TrackId::MASTER)];
+    let reports = [(
+        RoutingNode {
+            channel: track,
+            stage: NodeStage::Effect(late),
+        },
+        latency,
+    )];
+    let effects: [(_, Box<dyn vibez_dsp::effect::AudioEffect>); 2] = [
+        (
+            late,
+            Box::new(crate::test_support::DelayProbe::with_report(
+                latency, latency,
+            )),
+        ),
+        (probe, Box::new(EffectClockProbe(Arc::clone(&heard)))),
+    ];
+    commands
+        .push(EngineCommand::SetSampleRate(48_000))
+        .ok()
+        .unwrap();
+    commands.push(EngineCommand::add_track(track)).ok().unwrap();
+    for (effect_id, effect) in effects {
+        commands
+            .push(EngineCommand::InsertEffect {
+                track_id: track,
+                effect_id,
+                effect,
+                position: None,
+            })
+            .ok()
+            .unwrap();
+    }
+    for command in [
+        EngineCommand::SetRouting(
+            crate::routing::PreparedRouting::prepare_compensated(&model, 512, &reports, &[], 1)
+                .unwrap(),
+        ),
+        EngineCommand::SetAutomationLane {
+            track_id: TrackId::MASTER,
+            insertion: crate::clip_insertion::PreparedAutomationLaneInsertion::new(tempo(&[(
+                0.0, 240.0,
+            )])),
+        },
+        EngineCommand::Play,
+    ] {
+        commands.push(command).ok().unwrap();
+    }
+    (engine, heard)
+}
+
+#[test]
+fn a_device_after_a_late_one_hears_the_position_its_audio_left_at() {
+    const LATENCY: u32 = 300;
+    let (mut engine, heard) = engine_with_a_late_device(LATENCY);
+    for callback in 0..12u64 {
+        heard.lock().unwrap().clear();
+        engine.process_block(AudioProcessBlock::new(&mut [0.0; 512 * 2], 2));
+        // Past the history's start.
+        if callback < 2 {
+            continue;
+        }
+        let (musical, bpm) = heard.lock().unwrap()[0];
+        assert!((bpm - 240.0).abs() < 1e-3);
+        // At the device's tempo, a sample count is one per output frame: the
+        // audio entering it left the late device `LATENCY` frames ago.
+        let expected = callback * 512 - u64::from(LATENCY);
+        assert!(
+            (musical as i64 - expected as i64).abs() <= 1,
+            "callback {callback}: heard {musical}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_queued_jump_leaves_on_its_own_sample() {
+    let (mut engine, mut commands, _events) = AudioEngine::new();
+    engine.sample_rate = 48_000;
+    commands.push(EngineCommand::Play).ok().unwrap();
+    commands
+        .push(EngineCommand::QueueJump {
+            at: 1_000,
+            to: 24_000,
+        })
+        .ok()
+        .unwrap();
+    render_callbacks(&mut engine, 1, 512);
+    assert_eq!(engine.transport().position(), 512);
+    // The second block holds the boundary: 488 frames up to it, then 24 from
+    // the target on.
+    render_callbacks(&mut engine, 1, 512);
+    assert_eq!(engine.transport().position(), 24_024);
+    assert!(engine.pending_jump.is_none());
+    render_callbacks(&mut engine, 1, 512);
+    assert_eq!(engine.transport().position(), 24_536);
+}
+
+#[test]
+fn a_jump_asked_for_while_stopped_or_too_late_is_immediate_and_stop_drops_one() {
+    let (mut engine, mut commands, _events) = AudioEngine::new();
+    engine.sample_rate = 48_000;
+    let mut send = |engine: &mut AudioEngine, command| {
+        commands.push(command).ok().unwrap();
+        render_callbacks(engine, 1, 64);
+    };
+    send(&mut engine, EngineCommand::QueueJump { at: 1_000, to: 99 });
+    assert_eq!(engine.transport().position(), 99);
+    send(&mut engine, EngineCommand::Play);
+    send(&mut engine, EngineCommand::QueueJump { at: 10, to: 3_000 });
+    assert_eq!(engine.transport().position(), 3_064);
+    send(&mut engine, EngineCommand::QueueJump { at: 9_000, to: 0 });
+    assert!(engine.pending_jump.is_some());
+    send(&mut engine, EngineCommand::Stop);
+    assert!(engine.pending_jump.is_none());
+}

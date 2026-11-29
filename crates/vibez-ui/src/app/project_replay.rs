@@ -166,6 +166,7 @@ impl App {
         self.plugin_load_requests.reset();
         self.sidechain_sync_inputs = None;
         self.track_meter_peaks.clear();
+        self.track_clip_at.clear();
         // Plugin devices cannot live inside snapshots; strip them
         // into reload requests first, capturing the live state of
         // instances that still exist so undo keeps their exact
@@ -274,8 +275,25 @@ impl App {
             .perform
             .sync_project_tracks(&self.state.project_tracks.tracks);
         let target_tracks = Arc::clone(&self.state.project_tracks);
+        // The Scale effects following the key hear it change.
+        if current_tracks.key != target_tracks.key {
+            for track in &target_tracks.tracks {
+                if track.midi_effects.follow_key {
+                    self.send_command(EngineCommand::SetMidiEffects(
+                        track.id,
+                        track.midi_effects.in_key(target_tracks.key),
+                    ));
+                }
+            }
+        }
         for (current, target) in current_tracks.channels().zip(target_tracks.channels()) {
-            crate::domains::arrangement::swap_changed_controls(&mut self.cmd_tx, current, target);
+            let key = target_tracks.key;
+            crate::domains::arrangement::swap_changed_controls(
+                &mut self.cmd_tx,
+                current,
+                target,
+                key,
+            );
         }
         let current = Arc::clone(&self.state.arrangement.timeline);
         self.restore_snapshot_state(snapshot);
@@ -343,6 +361,16 @@ impl App {
                 .transport
                 .beats_to_samples(self.state.transport.loop_end_beats);
             self.send_command(EngineCommand::SetArrangementLoopRegion { start, end });
+        }
+        // Undo or Redo swapped the Sections in behind the engine's back:
+        // what is playing must follow, or it keeps rendering the snapshot
+        // from before the undo until the next launch.
+        if let Some(playing) = self.state.perform.playing_section {
+            if self.state.perform.sections.by_id(playing).is_some() {
+                self.refresh_playing_section_after_edit(playing);
+            } else {
+                self.stop_deleted_section(Some(playing));
+            }
         }
     }
 
@@ -424,7 +452,8 @@ impl App {
                 InstrumentKind::SubtractiveSynth
                 | InstrumentKind::WavetableSynth
                 | InstrumentKind::FmSynth
-                | InstrumentKind::PluckedString => {}
+                | InstrumentKind::PluckedString
+                | InstrumentKind::AnalogDrums => {}
             }
         }
 
@@ -441,7 +470,8 @@ impl App {
         self.replay_modulators_to_engine(track);
 
         if !track.midi_effects.is_neutral() {
-            self.send_command(EngineCommand::SetMidiEffects(track.id, track.midi_effects));
+            let effects = track.midi_effects.in_key(self.state.project_tracks.key);
+            self.send_command(EngineCommand::SetMidiEffects(track.id, effects));
         }
         if track.frozen_clip.is_some() {
             self.send_command(EngineCommand::SetTrackFrozen(track.id, track.frozen_clip));

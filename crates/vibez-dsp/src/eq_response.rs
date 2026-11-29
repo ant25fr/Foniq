@@ -123,27 +123,55 @@ pub(super) fn pass(rate: f32, frequency: f32, q: f32, kind: Pass) -> Coefficient
     Coefficients::normalized(b, [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
 }
 
+/// A filter memory below this, 240 dB under full scale, has died away.
+const QUIET: f64 = 1e-12;
+
 #[derive(Clone, Copy)]
 pub(super) struct Biquad {
     pub coefficients: Coefficients,
-    state: [[f64; 4]; 2],
+    /// Last two inputs, then last two outputs, each holding both channels
+    /// side by side so one instruction can serve the pair.
+    state: [[f64; 2]; 4],
 }
 
 impl Biquad {
     pub const IDENTITY: Self = Self {
         coefficients: Coefficients::IDENTITY,
-        state: [[0.0; 4]; 2],
+        state: [[0.0; 2]; 4],
     };
 
-    pub fn process(&mut self, sample: f32, channel: usize) -> f32 {
-        let [x1, x2, y1, y2] = self.state[channel];
+    /// Filters one frame of the first `N` channels, `N` being one or two.
+    #[inline]
+    pub fn process<const N: usize>(&mut self, frame: [f32; N]) -> [f32; N] {
+        let [mut x1, mut x2, mut y1, mut y2] = self.state;
         let c = self.coefficients;
-        let y = c.b[0] * sample as f64 + c.b[1] * x1 + c.b[2] * x2 - c.a[0] * y1 - c.a[1] * y2;
-        self.state[channel] = [sample as f64, x1, y, y1];
-        y as f32
+        let mut output = [0.0; N];
+        for channel in 0..N {
+            let x = f64::from(frame[channel]);
+            let y = c.b[0] * x + c.b[1] * x1[channel] + c.b[2] * x2[channel]
+                - c.a[0] * y1[channel]
+                - c.a[1] * y2[channel];
+            x2[channel] = x1[channel];
+            x1[channel] = x;
+            y2[channel] = y1[channel];
+            y1[channel] = y;
+            output[channel] = y as f32;
+        }
+        self.state = [x1, x2, y1, y2];
+        output
     }
 
     pub fn reset(&mut self) {
-        self.state = [[0.0; 4]; 2];
+        self.state = [[0.0; 2]; 4];
+    }
+
+    /// Clears a memory that has died away and says whether it had. Silence
+    /// then leaves the filter silent.
+    pub fn settle(&mut self) -> bool {
+        let quiet = self.state.iter().flatten().all(|value| value.abs() < QUIET);
+        if quiet {
+            self.reset();
+        }
+        quiet
     }
 }

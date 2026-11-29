@@ -1,5 +1,5 @@
 //! Body of the simple built-in effects (Chorus, Flanger, Pitch Shifter,
-//! Ring Modulator, Frequency Shifter): the plots of what the effect does
+//! Ring Modulator, Frequency Shifter, Tape, Exciter, Microshift): the plots of what the effect does
 //! above one row of knobs, like the Phaser and Auto-Pan. Short cards drop
 //! the plots, then put the controls on a line.
 
@@ -11,6 +11,7 @@ use crate::domains::device_params::DeviceParams;
 use crate::domains::param_entry::ValueEntry;
 use crate::message::Message;
 use crate::theme as th;
+use crate::widgets::color_fx_display::{DriftPlot, HarmonicsPlot, TapeCurvePlot, VoicesPlot};
 use crate::widgets::device_chrome::CardWidths;
 use crate::widgets::device_controls::{heading, plot_band, rule, vertical_rule, Param};
 use crate::widgets::device_layout::{stack, Stack, KNOB_ROW_H};
@@ -19,7 +20,7 @@ use crate::widgets::simple_fx_display::{
 };
 
 pub const PAD: f32 = 10.0;
-const KNOB: f32 = 40.0;
+const KNOB: f32 = crate::widgets::device_layout::ROW_KNOB;
 const KNOB_COL_W: f32 = 68.0;
 const PLOT_MIN_H: f32 = 72.0;
 const LINE_ITEM_W: f32 = 124.0;
@@ -33,6 +34,9 @@ pub enum SimpleKind {
     PitchShifter,
     RingModulator,
     FrequencyShifter,
+    Tape,
+    Exciter,
+    Microshift,
 }
 
 impl SimpleKind {
@@ -147,6 +151,22 @@ impl<'a> SimpleFxView<'a> {
                 )
                 .into()
             }
+            SimpleKind::Tape => row![
+                self.scope("Saturation", TapeCurvePlot { params, accent }),
+                vertical_rule(),
+                self.scope("Pitch drift (ct)", DriftPlot { params, accent }),
+            ]
+            .spacing(8)
+            .into(),
+            SimpleKind::Exciter => self
+                .scope(
+                    "Harmonics added to a tone above the split",
+                    HarmonicsPlot { params, accent },
+                )
+                .into(),
+            SimpleKind::Microshift => self
+                .scope("Voices: delay and tuning", VoicesPlot { params, accent })
+                .into(),
         };
         plot_band(content, height, PAD)
     }

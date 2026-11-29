@@ -161,6 +161,8 @@ pub enum Message {
     Project(crate::domains::project::ProjectMsg),
     Modulation(crate::domains::modulation::ModulationMsg),
     Rack(crate::domains::rack::RackMsg),
+    CueMarker(crate::domains::cue_markers::CueMarkerMsg),
+    SetProjectKey(Option<vibez_core::scale::Scale>),
     Automation(crate::domains::automation::AutomationMsg),
     TrackHeight(crate::domains::track_heights::TrackHeightMsg),
     Perform(crate::domains::perform::PerformMsg),
@@ -202,6 +204,8 @@ pub enum Message {
         /// The target there and its left edge.
         under: Option<(crate::domains::desktop_pointer::PointerTarget, f32)>,
     },
+    /// Starts the master's loudness measure again.
+    ResetLoudness,
     EngineMetering {
         peak_l: f32,
         peak_r: f32,
@@ -324,6 +328,7 @@ pub enum Message {
     SetWarpConfidenceThreshold(f32),
     /// Settings: ask before deleting a Project Track everywhere.
     ToggleProjectTrackDeleteConfirmation,
+    SetMarkerJump(crate::domains::cue_markers::MarkerJump),
     /// Settings: save named projects shortly after editing stops.
     ToggleAutoSave,
     SetReducedLatencyMonitoring(bool),
@@ -535,6 +540,7 @@ pub enum Message {
     ResetShortcut(crate::shortcuts::ShortcutAction),
     SelectAudioBackend(vibez_audio_io::audio_host::AudioBackend),
     SetBufferSize(u32),
+    SetOutputPeriods(u32),
     SetAudioSampleRate(AudioSampleRate),
     SelectAudioInput(AudioDeviceChoice),
     SelectAudioOutput(AudioDeviceChoice),
@@ -664,6 +670,9 @@ pub enum Message {
 
     // Export
     ExportProject,
+    SetExportBitDepth(vibez_core::wav_depth::WavBitDepth),
+    SetExportDither(vibez_core::wav_depth::Dither),
+    SetExportFormat(vibez_core::wav_depth::ExportFormat),
     ExportDawProject,
     /// Write one WAV per track and return into a folder.
     /// Freeze a track, or unfreeze it when it is frozen.
@@ -679,6 +688,11 @@ pub enum Message {
     ),
     /// Start renaming the selected track, group or return.
     RenameSelectedTrack,
+    /// A press on a channel's name: it selects the channel, and a second one
+    /// in quick succession renames it.
+    ChannelNamePressed(TrackId),
+    /// Whether the name being edited still has the keyboard after a click.
+    RenameFocusChecked(bool),
     /// Show or hide the selected track's take lanes.
     ToggleSelectedTrackTakeLanes,
     /// A track or group header was pressed in Arrange: select it, and it

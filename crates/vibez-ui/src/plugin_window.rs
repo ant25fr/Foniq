@@ -14,6 +14,10 @@ pub use macos::PluginWindowManager;
 pub use win32::PluginWindowManager;
 #[cfg(not(any(target_os = "macos", windows)))]
 pub use x11::PluginWindowManager;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod x_errors;
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) use x_errors::outlive_editor_errors;
 
 /// Events emitted by the plugin window manager during poll_events().
 #[derive(Debug, Clone)]

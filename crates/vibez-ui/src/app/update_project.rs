@@ -244,6 +244,11 @@ impl App {
                 // A failed write must not take the project down with it; the
                 // error stays on screen with the edits intact.
                 self.state.project.exit_after_save = false;
+                self.save_runtime.save_failed(
+                    self.state.auto_save_enabled,
+                    self.state.project.current_path.is_some(),
+                    std::time::Instant::now(),
+                );
             }
         }
 

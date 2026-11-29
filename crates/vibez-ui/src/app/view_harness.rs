@@ -76,6 +76,35 @@ pub(super) fn release_at(app: &App, point: Point) -> Vec<Message> {
     )
 }
 
+/// The bounds the view lays the container named `id` out at.
+pub(super) fn container_bounds(app: &App, id: &'static str) -> Option<Rectangle> {
+    struct Find {
+        id: iced::widget::container::Id,
+        found: Option<Rectangle>,
+    }
+    impl Operation for Find {
+        fn container(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            operate_on_children: &mut dyn FnMut(&mut dyn Operation),
+        ) {
+            if id == Some(&Id::from(self.id.clone())) {
+                self.found = Some(bounds);
+            }
+            operate_on_children(self);
+        }
+    }
+    with_view(app, |ui, renderer| {
+        let mut find = Find {
+            id: iced::widget::container::Id::new(id),
+            found: None,
+        };
+        ui.operate(renderer, &mut operation::black_box(&mut find));
+        find.found
+    })
+}
+
 /// The tagged drop target a polled pointer at `point` finds, and the left
 /// edge it reports.
 pub(super) fn pointer_target_at(app: &App, point: Point) -> Option<(PointerTarget, f32)> {

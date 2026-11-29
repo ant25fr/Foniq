@@ -5,6 +5,7 @@ use iced::mouse;
 use iced::widget::canvas;
 use iced::{Point, Rectangle, Renderer, Theme};
 
+use crate::state::NoteLane;
 use crate::state::UndoGestureId;
 use crate::theme;
 use crate::widgets::local_drag::LocalDrag;
@@ -13,6 +14,9 @@ use super::*;
 
 const TOP_PADDING: f32 = 6.0;
 const BOTTOM_PADDING: f32 = 10.0;
+/// The height of a lane's name at the left, and the strip they stand in.
+const LANE_ROW: f32 = 18.0;
+const LANE_LABEL_WIDTH: f32 = 30.0;
 const BAR_MIN_WIDTH: f32 = 3.0;
 const BAR_MAX_WIDTH: f32 = 7.0;
 const BAR_HEAD_HEIGHT: f32 = 3.0;
@@ -27,6 +31,8 @@ pub struct VelocityLaneWidget {
     grid: GridConfig,
     /// See `PianoRollWidget::view`; both must share one view to line up.
     pub view: Option<StoredClipView>,
+    /// The value the bars stand for.
+    pub lane: NoteLane,
 }
 
 impl VelocityLaneWidget {
@@ -54,6 +60,7 @@ impl VelocityLaneWidget {
             track_color,
             grid,
             view: None,
+            lane: NoteLane::default(),
         }
     }
 
@@ -65,6 +72,7 @@ impl VelocityLaneWidget {
             track_color,
             grid: GridConfig::new(SnapGrid::EIGHTH, true, false, 0),
             view: None,
+            lane: NoteLane::default(),
         }
     }
 
@@ -83,8 +91,9 @@ impl VelocityLaneWidget {
         (Self::baseline(bounds) - TOP_PADDING).max(1.0)
     }
 
-    fn velocity_y(velocity: u8, bounds: &Rectangle) -> f32 {
-        let normalized = f32::from(velocity.clamp(1, 127) - 1) / 126.0;
+    fn value_y(&self, value: u8, bounds: &Rectangle) -> f32 {
+        let (low, high) = self.lane.range();
+        let normalized = f32::from(value.clamp(low, high) - low) / f32::from(high - low);
         Self::baseline(bounds) - normalized * Self::usable_height(bounds)
     }
 
@@ -107,7 +116,7 @@ impl VelocityLaneWidget {
             .rev()
             .find_map(|(index, note)| {
                 let x = geometry.beat_to_x(note.start_beat);
-                let top = Self::velocity_y(note.velocity, bounds) - HIT_SLOP;
+                let top = self.value_y(self.lane.value(note), bounds) - HIT_SLOP;
                 let width = self.bar_width(note, bounds);
                 (position.x >= x - HIT_SLOP
                     && position.x <= x + width + HIT_SLOP
@@ -134,24 +143,34 @@ impl VelocityLaneWidget {
             theme::bg_elevated(),
         );
 
-        frame.fill_text(canvas::Text {
-            content: "VEL".into(),
-            position: Point::new(5.0, 13.0),
-            color: theme::text_dim(),
-            size: iced::Pixels(9.0),
-            ..Default::default()
-        });
-        for (velocity, label) in [(127_u8, "127"), (64, "64"), (1, "1")] {
-            let y = Self::velocity_y(velocity, &bounds);
+        // The lanes, stacked at the left: a click shows one.
+        for (index, lane) in NoteLane::ALL.into_iter().enumerate() {
+            frame.fill_text(canvas::Text {
+                content: lane.label().into(),
+                position: Point::new(5.0, 13.0 + index as f32 * LANE_ROW),
+                color: if lane == self.lane {
+                    theme::accent()
+                } else {
+                    theme::text_dim()
+                },
+                size: iced::Pixels(9.0),
+                ..Default::default()
+            });
+        }
+        let (low, high) = self.lane.range();
+        let middle = (low + high).div_ceil(2);
+        for value in [high, middle, low] {
+            let label = value.to_string();
+            let y = self.value_y(value, &bounds);
             let line = canvas::Path::line(Point::new(KEY_WIDTH, y), Point::new(bounds.width, y));
             frame.stroke(
                 &line,
                 canvas::Stroke::default()
                     .with_color(theme::grid_sub())
-                    .with_width(if velocity == 64 { 1.0 } else { 0.5 }),
+                    .with_width(if value == middle { 1.0 } else { 0.5 }),
             );
             frame.fill_text(canvas::Text {
-                content: label.into(),
+                content: label,
                 position: Point::new(34.0, (y + 3.0).min(bounds.height - 2.0)),
                 color: theme::text_dim(),
                 size: iced::Pixels(8.0),
@@ -197,7 +216,7 @@ impl VelocityLaneWidget {
                 if x < KEY_WIDTH || x > bounds.width {
                     continue;
                 }
-                let y = Self::velocity_y(note.velocity, &bounds);
+                let y = self.value_y(self.lane.value(note), &bounds);
                 let width = self.bar_width(note, &bounds);
                 let selected = clip.selected_notes.contains(&index);
                 let color = if selected {
@@ -308,6 +327,15 @@ impl canvas::Program<Message> for VelocityLaneWidget {
                 let Some(position) = cursor.position_in(bounds) else {
                     return (canvas::event::Status::Ignored, None);
                 };
+                if position.x < LANE_LABEL_WIDTH {
+                    let row = ((position.y - 4.0) / LANE_ROW).floor().max(0.0) as usize;
+                    if let Some(&lane) = NoteLane::ALL.get(row) {
+                        return (
+                            canvas::event::Status::Captured,
+                            Some(Message::PianoRoll(PianoRollMsg::ShowLane(lane))),
+                        );
+                    }
+                }
                 let Some(clip) = &self.clip else {
                     return (canvas::event::Status::Ignored, None);
                 };
@@ -349,7 +377,7 @@ impl canvas::Program<Message> for VelocityLaneWidget {
                     .filter_map(|index| {
                         clip.notes
                             .get(index)
-                            .map(|note| (index, note.velocity.clamp(1, 127)))
+                            .map(|note| (index, self.lane.value(note)))
                     })
                     .collect();
                 original_velocities.sort_unstable_by_key(|(index, _)| *index);
@@ -379,11 +407,12 @@ impl canvas::Program<Message> for VelocityLaneWidget {
                 let Some(position) = LocalDrag::unclamped().position(cursor, bounds) else {
                     return (canvas::event::Status::Captured, None);
                 };
-                let velocities = velocities_after_drag(
+                let velocities = values_after_drag(
                     &drag.original_velocities,
                     drag.start_y,
                     position.y,
                     VelocityLaneWidget::usable_height(&bounds),
+                    self.lane.range(),
                 );
                 if velocities == drag.last_sent_velocities {
                     return (canvas::event::Status::Captured, None);
@@ -395,10 +424,19 @@ impl canvas::Program<Message> for VelocityLaneWidget {
                 return (
                     canvas::event::Status::Captured,
                     Some(
-                        Message::PianoRoll(PianoRollMsg::SetNoteVelocities {
-                            track_id: self.track_id,
-                            clip_id: clip.clip_id,
-                            velocities,
+                        Message::PianoRoll(if self.lane == NoteLane::Velocity {
+                            PianoRollMsg::SetNoteVelocities {
+                                track_id: self.track_id,
+                                clip_id: clip.clip_id,
+                                velocities,
+                            }
+                        } else {
+                            PianoRollMsg::SetNoteLaneValues {
+                                track_id: self.track_id,
+                                clip_id: clip.clip_id,
+                                lane: self.lane,
+                                values: velocities,
+                            }
                         })
                         .in_undo_gesture(drag.undo_gesture),
                     ),
@@ -416,27 +454,34 @@ impl canvas::Program<Message> for VelocityLaneWidget {
     }
 }
 
-fn velocities_after_drag(
+/// The dragged notes' values, moved together by the pointer's travel and
+/// stopped where the first of them meets an end of the range.
+fn values_after_drag(
     originals: &[(usize, u8)],
     start_y: f32,
     current_y: f32,
     usable_height: f32,
+    (low, high): (u8, u8),
 ) -> Vec<(usize, u8)> {
     if originals.is_empty() {
         return Vec::new();
     }
-    let requested_delta = (((start_y - current_y) / usable_height.max(1.0)) * 126.0).round() as i16;
+    let span = f32::from(high - low);
+    let requested_delta = (((start_y - current_y) / usable_height.max(1.0)) * span).round() as i16;
     let min_velocity = originals
         .iter()
         .map(|(_, velocity)| i16::from(*velocity))
         .min()
-        .unwrap_or(1);
+        .unwrap_or_else(|| i16::from(low));
     let max_velocity = originals
         .iter()
         .map(|(_, velocity)| i16::from(*velocity))
         .max()
-        .unwrap_or(127);
-    let delta = requested_delta.clamp(1 - min_velocity, 127 - max_velocity);
+        .unwrap_or_else(|| i16::from(high));
+    let delta = requested_delta.clamp(
+        i16::from(low) - min_velocity,
+        i16::from(high) - max_velocity,
+    );
 
     originals
         .iter()
@@ -447,11 +492,26 @@ fn velocities_after_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where the velocity lane draws a velocity.
+    fn velocity_y(velocity: u8, bounds: &Rectangle) -> f32 {
+        VelocityLaneWidget::empty(TrackId::new(), Color::BLACK).value_y(velocity, bounds)
+    }
+
+    fn velocity_drag(
+        originals: &[(usize, u8)],
+        from: f32,
+        to: f32,
+        height: f32,
+    ) -> Vec<(usize, u8)> {
+        values_after_drag(originals, from, to, height, NoteLane::Velocity.range())
+    }
     use iced::widget::canvas::Program;
     use iced::Size;
 
     fn note(start_beat: f64, velocity: u8) -> MidiNote {
         MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity,
             start_beat,
@@ -496,15 +556,15 @@ mod tests {
     fn relative_drag_preserves_differences_and_clamps_the_group_together() {
         let originals = vec![(0, 40), (1, 72), (2, 100)];
         assert_eq!(
-            velocities_after_drag(&originals, 80.0, 70.0, 126.0),
+            velocity_drag(&originals, 80.0, 70.0, 126.0),
             vec![(0, 50), (1, 82), (2, 110)]
         );
         assert_eq!(
-            velocities_after_drag(&originals, 80.0, -80.0, 126.0),
+            velocity_drag(&originals, 80.0, -80.0, 126.0),
             vec![(0, 67), (1, 99), (2, 127)]
         );
         assert_eq!(
-            velocities_after_drag(&originals, 80.0, 300.0, 126.0),
+            velocity_drag(&originals, 80.0, 300.0, 126.0),
             vec![(0, 1), (1, 33), (2, 61)]
         );
     }
@@ -522,7 +582,7 @@ mod tests {
         );
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(452.0, VelocityLaneWidget::HEIGHT));
         let x = widget.geometry(&bounds).beat_to_x(0.0) + 2.0;
-        let start_y = VelocityLaneWidget::velocity_y(50, &bounds) + 2.0;
+        let start_y = velocity_y(50, &bounds) + 2.0;
         let mut state = VelocityLaneState::default();
         let at = |y| mouse::Cursor::Available(Point::new(x, y));
 
@@ -606,7 +666,7 @@ mod tests {
         );
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(452.0, VelocityLaneWidget::HEIGHT));
         let x = widget.geometry(&bounds).beat_to_x(0.0) + 2.0;
-        let start_y = VelocityLaneWidget::velocity_y(50, &bounds) + 2.0;
+        let start_y = velocity_y(50, &bounds) + 2.0;
         let mut state = VelocityLaneState::default();
         let at = |y| mouse::Cursor::Available(Point::new(x, y));
 
@@ -665,7 +725,7 @@ mod tests {
         );
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(452.0, VelocityLaneWidget::HEIGHT));
         let x = widget.geometry(&bounds).beat_to_x(0.0) + 2.0;
-        let start_y = VelocityLaneWidget::velocity_y(1, &bounds);
+        let start_y = velocity_y(1, &bounds);
         let mut state = VelocityLaneState::default();
 
         widget.update(
@@ -705,7 +765,7 @@ mod tests {
         );
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(452.0, VelocityLaneWidget::HEIGHT));
         let x = widget.geometry(&bounds).beat_to_x(1.0) + 2.0;
-        let y = VelocityLaneWidget::velocity_y(80, &bounds) + 2.0;
+        let y = velocity_y(80, &bounds) + 2.0;
         let mut state = VelocityLaneState::default();
 
         let message = widget
@@ -724,6 +784,25 @@ mod tests {
         assert_eq!(
             state.drag.as_ref().unwrap().original_velocities,
             vec![(1, 80)]
+        );
+    }
+
+    #[test]
+    fn the_chance_and_repeats_lanes_drag_within_their_own_ranges() {
+        let originals = [(0, 4), (1, 6)];
+        let repeats = NoteLane::Repeats.range();
+        assert_eq!(
+            values_after_drag(&originals, 50.0, 0.0, 50.0, repeats),
+            [(0, 6), (1, 8)]
+        );
+        assert_eq!(
+            values_after_drag(&originals, 0.0, 50.0, 50.0, repeats),
+            [(0, 1), (1, 3)]
+        );
+        let chance = NoteLane::Chance.range();
+        assert_eq!(
+            values_after_drag(&[(0, 100)], 0.0, 25.0, 50.0, chance),
+            [(0, 50)]
         );
     }
 }

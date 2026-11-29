@@ -210,8 +210,8 @@ fn plain_wheel_pans_instead_of_zooming() {
         150.0,
     );
     assert!(
-        matches!(message, Some(Message::View(ViewMsg::ScrollArrangement(_)))),
-        "expected a pan, got {message:?}"
+        matches!(message, Some(Message::View(ViewMsg::ScrollArrangement(delta))) if delta < 0.0),
+        "wheel up pans earlier, got {message:?}"
     );
     // Shift+Ctrl is not the binding either.
     let message = wheel(

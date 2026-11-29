@@ -4,6 +4,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const FREQUENCY: usize = 0;
@@ -28,10 +29,14 @@ pub static RING_MODULATOR_PARAMS: &[ParamDescriptor] = &[
     },
 ];
 
+/// It holds no audio: silence soon lets it rest.
+const REST_SECONDS: f32 = 1.0;
+
 pub struct RingModulatorEffect {
     params: [f32; param::COUNT],
     phase: f32,
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl RingModulatorEffect {
@@ -42,6 +47,7 @@ impl RingModulatorEffect {
             48_000.0
         };
         Self {
+            quiet: Quiet::default(),
             params: std::array::from_fn(|index| RING_MODULATOR_PARAMS[index].default),
             phase: 0.0,
             sample_rate,
@@ -73,6 +79,9 @@ impl AudioEffect for RingModulatorEffect {
         if !value.is_finite() {
             return false;
         }
+        if self.params[index] != value.clamp(descriptor.min, descriptor.max) {
+            self.quiet.wake();
+        }
         self.params[index] = value.clamp(descriptor.min, descriptor.max);
         true
     }
@@ -88,6 +97,20 @@ impl AudioEffect for RingModulatorEffect {
         let frequency = self.params[param::FREQUENCY];
         let mix = self.params[param::MIX];
         let inc = std::f32::consts::TAU * frequency / self.sample_rate;
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            // The carrier runs on, as if the frames had been worked.
+            for _ in buffer.chunks_exact(channels) {
+                self.phase += inc;
+                if self.phase >= std::f32::consts::TAU {
+                    self.phase -= std::f32::consts::TAU;
+                }
+            }
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels) {
             // One carrier value per frame, shared by every channel, so the
             // carrier's frequency does not depend on the channel count.
@@ -104,9 +127,11 @@ impl AudioEffect for RingModulatorEffect {
                 self.phase -= std::f32::consts::TAU;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.phase = 0.0;
     }
 }

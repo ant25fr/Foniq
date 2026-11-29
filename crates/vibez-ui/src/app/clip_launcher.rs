@@ -112,20 +112,23 @@ impl App {
             .perform
             .due_follow_actions(position, samples_per_beat)
         {
-            self.queue_clip_launch(due.request, Some(due.boundary));
+            if !self.queue_clip_launch(due.request, Some((due.boundary, due.at))) {
+                self.state.perform.retry_follow_action(due.track);
+            }
         }
     }
 
-    /// Queue `request` on `boundary`, or on each Clip's own quantization.
+    /// Queue `request` on each Clip's own quantization, or at the end of a
+    /// follow action's time. False when nothing could be handed to the engine.
     fn queue_clip_launch(
         &mut self,
         request: crate::domains::perform::ClipLaunchRequest,
-        boundary: Option<MusicalBoundary>,
-    ) {
+        follow: Option<(MusicalBoundary, u64)>,
+    ) -> bool {
         use crate::domains::perform::ClipLaunchRequest;
         use vibez_engine::{commands::EngineCommand, playback_source::PreparedClipPlayback};
         if self.state.perform.layout != PerformLayout::Clips {
-            return;
+            return false;
         }
         let targets: Vec<_> = match request {
             ClipLaunchRequest::Clip(id) => self
@@ -170,15 +173,14 @@ impl App {
         {
             if self.state.perform.clip_record.pending_audio_arm.is_some() {
                 self.cancel_clip_record();
-                self.queue_clip_launch(request, boundary);
-                return;
+                return self.queue_clip_launch(request, follow);
             }
             self.state.perform.clip_record.notes.request_stop();
             self.send_command(EngineCommand::StopClipRecord { immediate: false });
         }
         if !self.state.perform.clip_editor.running && targets.iter().all(|(_, clip)| clip.is_none())
         {
-            return;
+            return false;
         }
         if targets
             .iter()
@@ -193,12 +195,12 @@ impl App {
             })
         {
             self.state.status_text = "Clip media is not ready".into();
-            return;
+            return false;
         }
         let samples_per_beat = self.state.transport.samples_per_beat();
         let mut batches: Vec<(MusicalBoundary, Vec<_>)> = Vec::new();
         for (track_id, clip) in targets {
-            let quantization = boundary.unwrap_or_else(|| match &clip {
+            let quantization = follow.map(|(grid, _)| grid).unwrap_or_else(|| match &clip {
                 Some(clip) => self.state.perform.clips.clip_launch_quantization(clip),
                 None => self.state.perform.stop_quantization(track_id),
             });
@@ -234,15 +236,24 @@ impl App {
                 prepared.push(PreparedClipPlayback::stop(track_id, request_id));
             }
         }
-        if !batches.is_empty() {
+        let queued = !batches.is_empty();
+        if queued {
             self.state.perform.clip_editor.running = true;
         }
         for (quantization, clips) in batches {
-            self.send_command(EngineCommand::QueueClips {
-                clips,
-                quantization,
+            self.send_command(match follow {
+                Some((_, at)) => EngineCommand::QueueClipsAt {
+                    clips,
+                    at,
+                    otherwise: quantization,
+                },
+                None => EngineCommand::QueueClips {
+                    clips,
+                    quantization,
+                },
             });
         }
+        queued
     }
 }
 
@@ -370,6 +381,122 @@ mod live_edit_tests {
                 assert_eq!(state.clip_editor.next_request, 0);
             }
         }
+    }
+
+    #[test]
+    fn undoing_an_edit_of_a_playing_clip_reaches_the_engine() {
+        let mut app = super::super::test_support::app();
+        let (commands, mut sent) = rtrb::RingBuffer::new(64);
+        app.cmd_tx = crate::domains::EngineCommandQueue::new(
+            commands,
+            vibez_engine::transport_ring::transport_ring().0,
+        );
+        app.state.view.workspace = crate::state::Workspace::Perform;
+        app.state.perform.layout = PerformLayout::Clips;
+        let track = TrackId::new();
+        std::sync::Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(crate::state::ProjectTrack::new(track, "Keys".into(), 0));
+        let clip = crate::domains::perform::clip_record::empty_midi_clip(
+            ClipId::new(),
+            track,
+            0,
+            "Take".into(),
+            4.0,
+        );
+        let id = clip.id;
+        Arc::make_mut(&mut app.state.perform.clips)
+            .clips
+            .push(clip.clone());
+        app.state.perform.clip_editor.running = true;
+        app.state.perform.clip_editor.playing.insert(track, clip);
+
+        let _ = app
+            .update_and_refresh_clips(Message::Perform(PerformMsg::Clips(ClipMsg::Duplicate(id))));
+        let snapshot = app.state.project_snapshot();
+        Arc::make_mut(&mut Arc::make_mut(&mut app.state.perform.clips).clips[0].timeline)
+            .ensure(track)
+            .note_clips[0]
+            .name = "Edited".into();
+        app.state.project.history.push_edit(snapshot, None);
+        while sent.pop().is_ok() {}
+
+        let _ = app
+            .update_and_refresh_clips(Message::Project(crate::domains::project::ProjectMsg::Undo));
+
+        let commands: Vec<_> = std::iter::from_fn(|| sent.pop().ok()).collect();
+        assert!(
+            commands
+                .iter()
+                .any(|command| matches!(command, EngineCommand::EditClip { .. })),
+            "{} commands",
+            commands.len()
+        );
+    }
+
+    #[test]
+    fn a_follow_action_whose_media_is_not_ready_is_tried_again() {
+        use vibez_core::follow_action::{FollowAction, FollowKind};
+
+        let mut app = super::super::test_support::app();
+        app.state.view.workspace = crate::state::Workspace::Perform;
+        app.state.perform.layout = PerformLayout::Clips;
+        let track = TrackId::new();
+        let clip = |row| {
+            crate::domains::perform::clip_record::empty_midi_clip(
+                ClipId::new(),
+                track,
+                row,
+                "Part".into(),
+                4.0,
+            )
+        };
+        let mut first = clip(0);
+        first.launch.follow = Some(FollowAction {
+            a: FollowKind::Next,
+            ..Default::default()
+        });
+        // The next Clip's audio has not arrived yet.
+        let mut next = clip(1);
+        let mut waiting = crate::state::UiClip::test_clip(0, 64);
+        waiting.audio = Arc::new(vibez_core::audio_buffer::DecodedAudio {
+            channels: Vec::new(),
+            sample_rate: 48_000,
+        });
+        Arc::make_mut(&mut next.timeline)
+            .ensure(track)
+            .clips
+            .push(waiting);
+        let next_id = next.id;
+        Arc::make_mut(&mut app.state.perform.clips)
+            .clips
+            .extend([first.clone(), next]);
+        app.state.perform.clip_editor.running = true;
+        app.state.perform.clip_editor.playing.insert(track, first);
+        app.state.perform.clip_editor.started_at.insert(track, 0);
+        let period = (4.0 * app.state.transport.samples_per_beat()) as u64;
+        app.state.perform.performance_position_samples = period - 1;
+
+        app.run_follow_actions();
+        assert_eq!(app.state.status_text, "Clip media is not ready");
+        assert!(app.state.perform.clip_editor.queued.is_empty());
+
+        Arc::make_mut(&mut app.state.perform.clips)
+            .clips
+            .iter_mut()
+            .find(|clip| clip.id == next_id)
+            .map(|clip| {
+                Arc::make_mut(&mut clip.timeline)
+                    .ensure(track)
+                    .clips
+                    .clear()
+            })
+            .unwrap();
+        app.run_follow_actions();
+        assert_eq!(
+            app.state.perform.clip_editor.queued.get(&track),
+            Some(&Some(next_id))
+        );
     }
 
     #[test]

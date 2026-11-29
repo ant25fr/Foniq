@@ -227,12 +227,31 @@ impl FmSynth {
     /// Adds the synth's output to every channel of `buffer`; notes arrive
     /// through `note_on` and `note_off` beforehand.
     pub fn render(&mut self, buffer: &mut [f32], channels: usize) {
+        if !self.voices.iter().any(Voice::active) {
+            self.rest(buffer.len() / channels.max(1));
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels.max(1)) {
             let sample = self.sample();
             for channel in frame {
                 *channel += sample;
             }
         }
+    }
+
+    /// `frames` with no voice sounding add nothing: the LFO keeps time and
+    /// the smoothed controls arrive, without working out any sample.
+    fn rest(&mut self, frames: usize) {
+        if frames == 0 {
+            return;
+        }
+        self.started = true;
+        self.current = self.params;
+        self.bend.snap();
+        self.lfo_phase = (self.lfo_phase
+            + frames as f64 * f64::from(self.params[param::LFO_RATE])
+                / f64::from(self.sample_rate))
+        .fract();
     }
 
     pub fn reset(&mut self) {

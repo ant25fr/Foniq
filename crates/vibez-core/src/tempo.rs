@@ -50,6 +50,29 @@ pub fn seconds_at(lanes: &[AutomationLane], beat: f64, project_bpm: f64) -> f64 
     seconds + (beat - drawn) * 60.0 / bpm_at(lanes, beat, project_bpm)
 }
 
+/// The beat reached `seconds` after the song start: [`seconds_at`] reversed.
+pub fn beat_at(lanes: &[AutomationLane], seconds: f64, project_bpm: f64) -> f64 {
+    let seconds = seconds.max(0.0);
+    let Some(lane) = tempo_lane(lanes) else {
+        return seconds * project_bpm / 60.0;
+    };
+    let drawn = lane.points.last().map_or(0.0, |point| point.beat);
+    let steps = (drawn * 4.0).ceil() as usize;
+    let mut elapsed = 0.0;
+    for step in 0..steps {
+        let from = step as f64 * 0.25;
+        let to = (from + 0.25).min(drawn);
+        let bpm = bpm_at(lanes, (from + to) * 0.5, project_bpm);
+        let span = (to - from) * 60.0 / bpm;
+        if elapsed + span >= seconds {
+            return from + (seconds - elapsed) * bpm / 60.0;
+        }
+        elapsed += span;
+    }
+    let drawn = drawn.max(0.0);
+    drawn + (seconds - elapsed) * bpm_at(lanes, drawn, project_bpm) / 60.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +104,25 @@ mod tests {
         });
         assert!((seconds_at(std::slice::from_ref(&lane), 8.0, 120.0) - 8.0).abs() < 1e-3);
         assert_eq!(seconds_at(&[], 8.0, 120.0), 4.0);
+    }
+
+    #[test]
+    fn a_time_finds_the_beat_that_reaches_it() {
+        let mut lane = AutomationLane::new(AutomationTarget::Tempo);
+        for (beat, bpm) in [(0.0, 60.0), (16.0, 180.0)] {
+            lane.insert_point(AutomationPoint {
+                beat,
+                value: normalized_from_bpm(bpm),
+                curve: 0.0,
+            });
+        }
+        let lanes = [lane];
+        for beat in [0.0, 3.1, 15.9, 16.0, 40.0] {
+            let seconds = seconds_at(&lanes, beat, 120.0);
+            // Within the quarter-beat steps both walk by.
+            assert!((beat_at(&lanes, seconds, 120.0) - beat).abs() < 1e-3);
+        }
+        assert_eq!(beat_at(&[], 4.0, 120.0), 8.0);
     }
 
     #[test]

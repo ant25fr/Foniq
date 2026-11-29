@@ -241,3 +241,86 @@ fn audio_for_a_section_deleted_while_it_was_prepared_adds_no_track() {
         .iter()
         .all(|track| track.id == existing));
 }
+
+/// Delivers `message` and everything its Tasks produce depth-first: each
+/// produced message runs to completion before the next awaited one, the way
+/// the runtime does when a preparation outraces the remaining decodes.
+async fn run_depth_first(app: &mut App, message: Message) {
+    use iced_runtime::futures::futures::StreamExt;
+
+    let mut pending = std::collections::VecDeque::from([message]);
+    while let Some(message) = pending.pop_front() {
+        let mut produced = Vec::new();
+        if let Some(mut actions) = iced_runtime::task::into_stream(app.update(message)) {
+            while let Some(action) = actions.next().await {
+                if let iced_runtime::Action::Output(next) = action {
+                    produced.push(next);
+                }
+            }
+        }
+        for message in produced.into_iter().rev() {
+            pending.push_front(message);
+        }
+    }
+}
+
+/// A multi-file drop on a Section lane sequences the clips like the Arrange
+/// lane does, instead of stacking them all at the drop point.
+#[tokio::test]
+async fn files_dropped_together_on_a_section_lane_follow_one_another() {
+    let directory = tempfile::tempdir().unwrap();
+    let kick_path = kick(directory.path());
+    let snare_path = directory.path().join("snare.wav");
+    vibez_audio_io::file_io::write_wav_file(
+        &snare_path,
+        &DecodedAudio {
+            channels: vec![vec![0.5; 2_205]],
+            sample_rate: 44_100,
+        },
+    )
+    .unwrap();
+    let (mut app, track_id, section_id) = sections();
+    // The catalog knows each file's length, like a real browser scan.
+    for (path, seconds, frames) in [(&kick_path, 0.1, 4_410), (&snare_path, 0.05, 2_205)] {
+        app.state
+            .browser
+            .entries
+            .push(crate::state::SampleBrowserEntry {
+                source: MediaSourceRef::LocalFile { path: path.clone() },
+                name: path.file_name().unwrap().to_string_lossy().into_owned(),
+                root_path: directory.path().to_path_buf(),
+                relative_path: path.file_name().unwrap().into(),
+                format: "wav".into(),
+                duration_seconds: Some(seconds),
+                channels: Some(1),
+                sample_rate: Some(44_100),
+                file_size: Some(frames as u64),
+                modified: None,
+                search_text: String::new(),
+            });
+    }
+    browser_drag(&mut app, kick_path.clone());
+    app.state
+        .browser
+        .drag_extra
+        .push(MediaSourceRef::LocalFile {
+            path: snare_path.clone(),
+        });
+
+    let position_samples = app.state.transport.beats_to_samples(2.0);
+    run_depth_first(
+        &mut app,
+        Message::DropSampleOnArrangement {
+            track_id,
+            position_samples,
+        },
+    )
+    .await;
+
+    let section = app.state.perform.sections.by_id(section_id).unwrap();
+    let clips = &section.timeline.get(track_id).expect("section track").clips;
+    let mut starts: Vec<u64> = clips.iter().map(|clip| clip.position).collect();
+    starts.sort_unstable();
+    // The snare lands where the kick ends, not on top of it.
+    assert_eq!(starts, vec![position_samples, position_samples + 4_410]);
+}

@@ -7,13 +7,17 @@
 //! [`PianoRollAction`] for app.rs to route.
 
 mod clip_markers;
+mod step_input;
+pub use step_input::StepInput;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use vibez_core::id::{ClipId, TrackId};
 use vibez_core::midi::MidiNote;
+use vibez_core::note_play::NotePlay;
 use vibez_core::perform::GrooveGrid;
+use vibez_core::scale::Scale;
 use vibez_engine::commands::EngineCommand;
 
 use super::EngineHandle;
@@ -43,6 +47,39 @@ pub enum PianoRollMsg {
     ToggleScaleSnap,
     SetChord(vibez_core::scale::ChordKind),
     SelectNoteClip(TrackId, ClipId),
+    /// Set the chance or the repeats of the selected notes.
+    SetSelectedNotePlay {
+        track_id: TrackId,
+        clip_id: ClipId,
+        chance: Option<u8>,
+        repeats: Option<u8>,
+    },
+    /// Choose what the lane under the piano roll draws.
+    ShowLane(crate::state::NoteLane),
+    /// The chance or repeats drawn in the lane, note by note.
+    SetNoteLaneValues {
+        track_id: TrackId,
+        clip_id: ClipId,
+        lane: crate::state::NoteLane,
+        values: Vec<(usize, u8)>,
+    },
+    ToggleStepInput(TrackId, ClipId),
+    /// A key pressed in step input. `audition` plays it, for keys that do
+    /// not reach the instrument otherwise.
+    StepNoteOn {
+        pitch: u8,
+        velocity: u8,
+        audition: bool,
+    },
+    StepNoteOff {
+        pitch: u8,
+        audition: bool,
+    },
+    /// Move the step cursor, leaving a rest when going forward.
+    StepMove {
+        forward: bool,
+    },
+    StepDelete,
     AddNote {
         track_id: TrackId,
         clip_id: ClipId,
@@ -136,9 +173,53 @@ impl PianoRollMsg {
                 | PianoRollMsg::ScrollY(_)
                 | PianoRollMsg::ToggleEditMode
                 | PianoRollMsg::ToggleScaleSnap
+                | PianoRollMsg::ShowLane(_)
                 | PianoRollMsg::SetChord(_)
+                | PianoRollMsg::ToggleStepInput(..)
+                | PianoRollMsg::StepNoteOff { .. }
+                | PianoRollMsg::StepMove { .. }
         )
     }
+
+    /// Whether a message that could edit the project leaves it as it is.
+    pub fn changes_nothing(
+        &self,
+        state: &PianoRollState,
+        timeline: &TimelineContent,
+        grid: SnapGrid,
+    ) -> bool {
+        let clip = |track_id: TrackId, clip_id: ClipId| {
+            timeline
+                .get(track_id)
+                .and_then(|track| track.note_clips.iter().find(|c| c.id == clip_id))
+        };
+        match self {
+            PianoRollMsg::SetSelectedNotePlay {
+                track_id,
+                clip_id,
+                chance,
+                repeats,
+            } => clip(*track_id, *clip_id).is_none_or(|clip| {
+                clip.selected_notes
+                    .iter()
+                    .filter_map(|&index| clip.notes.get(index))
+                    .all(|note| changed_play(note.play, *chance, *repeats) == note.play)
+            }),
+            PianoRollMsg::StepNoteOn { .. } => state
+                .step
+                .as_ref()
+                .is_none_or(|step| clip(step.track_id, step.clip_id).is_none()),
+            PianoRollMsg::StepDelete => state.step.as_ref().is_none_or(|step| {
+                step_input::notes_behind(timeline, step, grid.beat_size()).is_empty()
+            }),
+            _ => false,
+        }
+    }
+}
+
+fn changed_play(play: NotePlay, chance: Option<u8>, repeats: Option<u8>) -> NotePlay {
+    let play = chance.map_or(play, |chance| play.with_chance(chance));
+    repeats.map_or(play, |repeats| play.with_repeats(repeats))
 }
 
 /// Read-only cross-domain facts for piano roll updates.
@@ -146,12 +227,15 @@ impl PianoRollMsg {
 pub struct PianoRollCtx {
     /// Current snap grid (quantize target).
     pub snap_grid: SnapGrid,
+    /// The key a Clip without a scale of its own follows.
+    pub project_key: Option<Scale>,
 }
 
 impl Default for PianoRollCtx {
     fn default() -> Self {
         Self {
             snap_grid: SnapGrid::EIGHTH,
+            project_key: None,
         }
     }
 }
@@ -257,6 +341,54 @@ fn quantize_note_clip(
 }
 
 impl PianoRollState {
+    /// Adds the note, or the chord it stands for, kept to the scale.
+    fn add_notes(
+        &self,
+        tracks: &mut TimelineContent,
+        engine: &mut impl EngineHandle,
+        (track_id, clip_id): (TrackId, ClipId),
+        (pitch, velocity): (u8, u8),
+        (start_beat, duration_beats): (f64, f64),
+        project_key: Option<Scale>,
+    ) {
+        let scale = find_track(tracks, track_id)
+            .and_then(|track| track.note_clips.iter().find(|c| c.id == clip_id))
+            .and_then(|clip| clip.scale)
+            .or(project_key);
+        let pitch = match scale {
+            Some(scale) if self.snap_to_scale => scale.snap(pitch),
+            _ => pitch,
+        };
+        // The drawn note comes first: the draw gesture goes on to size the
+        // first note added.
+        let (pitches, count) = self.chord.notes(pitch, scale);
+        for (index, &pitch) in pitches[..count].iter().enumerate() {
+            let note = MidiNote {
+                pitch,
+                velocity,
+                start_beat,
+                duration_beats,
+                play: Default::default(),
+            };
+            if let Some(clip) = find_note_clip_mut(tracks, track_id, clip_id) {
+                // A chord note already there is not doubled.
+                let there = clip
+                    .notes
+                    .iter()
+                    .any(|n| n.pitch == pitch && n.start_beat == start_beat);
+                if index > 0 && there {
+                    continue;
+                }
+                clip.notes.push(note);
+            }
+            engine.send(EngineCommand::AddNote {
+                track_id,
+                clip_id,
+                insertion: vibez_engine::clip_insertion::PreparedNoteInsertion::new(note),
+            });
+        }
+    }
+
     pub fn update(
         &mut self,
         msg: PianoRollMsg,
@@ -356,44 +488,41 @@ impl PianoRollState {
                 pitch,
                 start_beat,
                 duration_beats,
+            } => self.add_notes(
+                tracks,
+                engine,
+                (track_id, clip_id),
+                (pitch, 100),
+                (start_beat, duration_beats),
+                ctx.project_key,
+            ),
+            PianoRollMsg::SetSelectedNotePlay {
+                track_id,
+                clip_id,
+                chance,
+                repeats,
             } => {
-                let scale = find_track(tracks, track_id)
-                    .and_then(|track| track.note_clips.iter().find(|c| c.id == clip_id))
-                    .and_then(|clip| clip.scale);
-                let pitch = match scale {
-                    Some(scale) if self.snap_to_scale => scale.snap(pitch),
-                    _ => pitch,
-                };
-                // The drawn note comes first: the draw gesture goes on to
-                // size the first note added.
-                let (pitches, count) = self.chord.notes(pitch, scale);
-                for (index, &pitch) in pitches[..count].iter().enumerate() {
-                    let note = MidiNote {
-                        pitch,
-                        velocity: 100,
-                        start_beat,
-                        duration_beats,
-                    };
-                    if let Some(track) = find_track_mut(tracks, track_id) {
-                        if let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) {
-                            // A chord note already there is not doubled.
-                            let there = clip
-                                .notes
-                                .iter()
-                                .any(|n| n.pitch == pitch && n.start_beat == start_beat);
-                            if index > 0 && there {
-                                continue;
-                            }
-                            clip.notes.push(note);
-                        }
-                    }
-                    engine.send(EngineCommand::AddNote {
-                        track_id,
-                        clip_id,
-                        insertion: vibez_engine::clip_insertion::PreparedNoteInsertion::new(note),
-                    });
-                }
+                let selected: Vec<(usize, ())> = find_note_clip_mut(tracks, track_id, clip_id)
+                    .map(|clip| clip.selected_notes.iter().map(|&i| (i, ())).collect())
+                    .unwrap_or_default();
+                edit_notes(tracks, engine, track_id, clip_id, selected, |note, ()| {
+                    note.play = changed_play(note.play, chance, repeats);
+                });
             }
+            PianoRollMsg::ToggleStepInput(track_id, clip_id) => {
+                self.toggle_step_input(track_id, clip_id);
+                action.status = Some(if self.step.is_some() {
+                    "Step input: play notes, arrows move, Backspace deletes".to_string()
+                } else {
+                    "Step input off".to_string()
+                });
+            }
+            PianoRollMsg::StepNoteOn {
+                pitch, velocity, ..
+            } => self.step_note_on(tracks, engine, pitch, velocity, ctx),
+            PianoRollMsg::StepNoteOff { pitch, .. } => self.step_note_off(tracks, pitch, ctx),
+            PianoRollMsg::StepMove { forward } => self.step_move(tracks, forward, ctx),
+            PianoRollMsg::StepDelete => self.step_delete(tracks, engine, ctx),
             PianoRollMsg::SetScale(track_id, clip_id, scale) => {
                 if let Some(clip) = find_track_mut(tracks, track_id)
                     .and_then(|track| track.note_clips.iter_mut().find(|c| c.id == clip_id))
@@ -433,7 +562,8 @@ impl PianoRollState {
                         .notes
                         .get(note_index)
                         .is_some_and(|note| note.pitch != new_note.pitch);
-                    if let Some(scale) = clip.scale.filter(|_| self.snap_to_scale && moved) {
+                    let scale = clip.scale.or(ctx.project_key);
+                    if let Some(scale) = scale.filter(|_| self.snap_to_scale && moved) {
                         new_note.pitch = scale.snap(new_note.pitch);
                     }
                 }
@@ -451,6 +581,15 @@ impl PianoRollState {
                     note: new_note,
                 });
             }
+            PianoRollMsg::ShowLane(lane) => self.lane = lane,
+            PianoRollMsg::SetNoteLaneValues {
+                track_id,
+                clip_id,
+                lane,
+                values,
+            } => edit_notes(tracks, engine, track_id, clip_id, values, |note, value| {
+                note.play = lane.with_value(note.play, value)
+            }),
             PianoRollMsg::SetNoteVelocities {
                 track_id,
                 clip_id,
@@ -593,7 +732,7 @@ impl PianoRollState {
                             .collect();
                         // In scale mode the arrows step through the scale's
                         // degrees; octaves stay octaves.
-                        let scale = clip.scale.filter(|_| {
+                        let scale = clip.scale.or(ctx.project_key).filter(|_| {
                             self.snap_to_scale && delta_semitones.unsigned_abs() % 12 != 0
                         });
                         for &idx in &indices {
@@ -626,7 +765,10 @@ impl PianoRollState {
                 let mut updates: Vec<(usize, MidiNote)> = Vec::new();
                 if let Some(track) = find_track_mut(tracks, track_id) {
                     if let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) {
-                        let scale = clip.scale.filter(|_| self.snap_to_scale);
+                        let scale = clip
+                            .scale
+                            .or(ctx.project_key)
+                            .filter(|_| self.snap_to_scale);
                         for &(idx, new_beat, new_pitch) in &moves {
                             if idx < clip.notes.len() {
                                 let new_pitch = match scale {

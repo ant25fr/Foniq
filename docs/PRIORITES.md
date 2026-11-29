@@ -1,4 +1,4 @@
-# Priorités (comparaison avec Ableton Live et Bitwig)
+# Priorités (comparaisons avec Ableton Live, Bitwig et Sandyne)
 
 À réaliser dans l'ordre. Les efforts sont des estimations.
 
@@ -24,26 +24,43 @@
 | 18 | 3 | MPE et expression par note | Moyen à élevé | À faire |
 | 19 | Ajout | Séparateur de stems (voix, batterie, basse, autres) | Élevé | À faire | https://github.com/stemdeckapp/stemdeck
 | 20 | Ajout | Prise en charge d'ARA (ARA 2, type Melodyne) pour les plugins | Élevé | À faire |
-| 21 | Bitwig | Probabilité et répétitions par note | Moyen | À faire |
-| 22 | Bitwig | Repères d'arrangement | Faible à moyen | À faire |
-| 23 | Bitwig | Export 24 bits et 32 bits flottant | Faible | À faire |
-| 24 | Bitwig | Tonalité du projet | Faible à moyen | À faire |
-| 25 | Bitwig | Saisie des notes pas à pas | Faible à moyen | À faire |
+| 21 | Bitwig | Probabilité et répétitions par note | Moyen | Fait : probabilité (0 à 100 %) et 1 à 8 répétitions par note (voir BUGS.md) |
+| 22 | Bitwig | Repères d'arrangement | Faible à moyen | Fait : rangée de repères dans Arrange, Set/précédent/suivant, renommage |
+| 23 | Bitwig | Export 24 bits et 32 bits flottant | Faible | Fait : Export to WAV et Export Stems (sans dithering) |
+| 24 | Bitwig | Tonalité du projet | Faible à moyen | Fait : champ KEY, suivi par le piano roll et l'effet Scale |
+| 25 | Bitwig | Saisie des notes pas à pas | Faible à moyen | Fait : bouton Step du piano roll, au contrôleur MIDI ou aux touches du clavier affiché |
 | 26 | Bitwig | Sauvegardes versionnées du projet | Faible | À faire |
-| 27 | Bitwig | Mesure LUFS sur le master | Moyen | À faire |
+| 27 | Bitwig | Mesure LUFS sur le master | Moyen | Fait : momentané, court terme et intégré sur la tranche du master (sans crête vraie ni plage de dynamique) |
 | 28 | Bitwig | Clips liés | Moyen à élevé | À faire |
 | 29 | Bitwig | Clips d'automation | Élevé | À faire |
 | 30 | Bitwig | Sampler multi-échantillons | Élevé | À faire |
 | 31 | Bitwig | Environnement modulaire | Très élevé | À faire |
+| 32 | Sandyne | Accordeur (effet Tuner) | Faible | À faire |
+| 33 | Sandyne | Export MP3 et FLAC | Faible à moyen | Fait : mixage et stems en FLAC 16/24 bits ou MP3 320 kbit/s (sans étiquettes) |
+| 34 | Sandyne | Écran d’accueil : projets récents et modèles de projet | Faible à moyen | À faire |
+| 35 | Sandyne | Appareils suivants : Vocoder, cabinet par réponse impulsionnelle, Vinyl, Humanizer et courbe de vélocité (MIDI) | Moyen | À faire |
+| 36 | Sandyne | Écriture d’automation en jouant les contrôles (modes Touch, Latch, Write) | Moyen | À faire |
+| 37 | Sandyne | Rendu en ligne de commande, sans interface | Faible à moyen | À faire |
+| 38 | Sandyne | Génération de parties (batterie, basse, accords) suivant la tonalité du projet | Moyen à élevé | À faire |
+| 39 | Sandyne | Conversion audio vers MIDI (rythme, mélodie) | Élevé | À faire |
+| 40 | Sandyne | Mixeur visuel : pistes placées sur un plan panoramique et niveau | Moyen | À faire |
+| 41 | Sandyne | Import de projets Reaper (.rpp) | Moyen à élevé | À faire |
+| 42 | Sandyne | Télécommande du transport et du mixeur depuis un navigateur | Moyen à élevé | À faire |
 
 ## Notes
 
 - **21 à 31** : issus de la comparaison avec Bitwig Studio 6, détaillée dans
-  `COMPARAISON_BITWIG.md`. Ordre conseillé : 23, 22, 21.
-- **19, séparateur de stems** : demande un modèle d'apprentissage (par exemple
-  Demucs ou un modèle ONNX). Le choix du modèle, sa licence, sa taille et son
-  téléchargement sont à valider avant de commencer.
+  `COMPARAISON_BITWIG.md`. Les 21, 22, 24 et 25 sont faites.
+- **19, séparateur de stems** : faisable en Rust avec ONNX Runtime (étude dans
+  `SEPARATEUR_STEMS.md`). À décider avant de commencer : le modèle, car les
+  poids de Demucs sont réservés à un usage scientifique.
 - **20, ARA** : non pris en charge aujourd'hui (aucune trace dans le code,
   vérifié le 26/11/2026). Demande le SDK ARA, son intégration à l'hébergement
   VST3 et CLAP, y compris dans le pont isolé, et l'accès aux clips audio. La
   licence du SDK est à vérifier.
+- **32 à 42** : idées relevées le 27/11/2026 sur la page publique
+  <https://sandyne.com/#features>, non essayées dans le logiciel. Reprendre les
+  fonctions, jamais les textes, presets, sons ni visuels. L'encodeur MP3 est
+  LAME, sous LGPL, compatible avec la GPL du projet. Les effets Tape, Exciter,
+  Microshift et l'instrument Analog Drums, inspirés de la même liste, sont faits.
+

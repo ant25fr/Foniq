@@ -500,6 +500,7 @@ mod tests {
                 position_beats: 0.0,
                 duration_beats: 16.0,
                 notes: vec![MidiNote {
+                    play: Default::default(),
                     pitch: 36,
                     velocity: 100,
                     start_beat: 0.0,

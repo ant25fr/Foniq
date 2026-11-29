@@ -300,6 +300,7 @@ fn pressing_a_loop_handle_pins_the_framing_so_the_drag_does_not_reframe() {
 fn zoomed_in_a_resized_note_ends_on_the_finer_grid_the_zoom_shows() {
     let mut clip = long_clip(false);
     clip.notes = vec![MidiNote {
+        play: Default::default(),
         pitch: 60,
         start_beat: 0.0,
         duration_beats: 1.0,

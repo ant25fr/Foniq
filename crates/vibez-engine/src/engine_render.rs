@@ -98,7 +98,9 @@ impl AudioEngine {
             return;
         }
 
-        if self.arrange_tempo_is_automated() || self.has_modulators() {
+        // A jump due in this block cuts it, which the slices do anywhere.
+        if self.arrange_tempo_is_automated() || self.has_modulators() || self.pending_jump.is_some()
+        {
             self.process_arrange_slices(output, frames, channels, live_input, track_output_capture);
             return;
         }

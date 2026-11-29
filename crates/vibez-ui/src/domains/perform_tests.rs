@@ -996,3 +996,124 @@ fn full_first_section_bank_can_open_an_empty_bank_and_create_section_seventeen()
     assert_eq!(state.banks.sections, 0);
     assert!(engine.0.is_empty(), "bank changes never touch playback");
 }
+
+/// The record session freezes the Section's length; resizing it mid-take
+/// would desynchronize the loop, so the length edit is refused.
+#[test]
+fn section_record_locks_the_recorded_sections_length() {
+    let track = playable_midi_track("Keys");
+    let track_id = track.id;
+    let tracks = vec![track];
+    let mut state = PerformState::default();
+    let mut engine = RecordingEngine::default();
+    let ctx = PerformCtx {
+        workspace_visible: true,
+        project_tracks: &tracks,
+        selected_project_track: None,
+    };
+
+    state.update(PerformMsg::CreateSectionAt(0), &mut engine, ctx);
+    let section_id = state
+        .selected_section
+        .expect("creating selects the section");
+    state.update(
+        PerformMsg::SelectInstrumentTarget(track_id),
+        &mut engine,
+        ctx,
+    );
+    assert_eq!(state.instrument_target(), Some(track_id));
+
+    let action = state.update(
+        PerformMsg::SectionRecord(SectionRecordMsg::Toggle),
+        &mut engine,
+        ctx,
+    );
+    assert!(matches!(
+        action.section_record,
+        Some(SectionRecordAction::Start(_))
+    ));
+    assert_eq!(
+        state.section_record.target(),
+        Some((section_id, track_id)),
+        "the record session should be running against the section"
+    );
+
+    let action = state.update(
+        PerformMsg::SetSectionLengthBeats(section_id, 8.0),
+        &mut engine,
+        ctx,
+    );
+    assert_eq!(
+        action.section_content_changed, None,
+        "the refused edit must not invalidate the section"
+    );
+    assert!(
+        action.status.is_some(),
+        "the refusal explains itself in the status line"
+    );
+    assert_eq!(
+        state.sections.by_id(section_id).unwrap().length_beats,
+        sections::DEFAULT_SECTION_LENGTH_BEATS,
+        "the section keeps its recorded length"
+    );
+
+    // Ending the record releases the lock again.
+    state.section_record.cancel();
+    let action = state.update(
+        PerformMsg::SetSectionLengthBeats(section_id, 8.0),
+        &mut engine,
+        ctx,
+    );
+    assert_eq!(action.section_content_changed, Some(section_id));
+    assert_eq!(state.sections.by_id(section_id).unwrap().length_beats, 8.0);
+}
+
+/// Deleting the section a record session targets stops the recording instead
+/// of losing the take silently at completion.
+#[test]
+fn deleting_the_recorded_section_stops_the_section_record() {
+    let track = playable_midi_track("Keys");
+    let track_id = track.id;
+    let tracks = vec![track];
+    let mut state = PerformState::default();
+    let mut engine = RecordingEngine::default();
+    let ctx = PerformCtx {
+        workspace_visible: true,
+        project_tracks: &tracks,
+        selected_project_track: None,
+    };
+
+    state.update(PerformMsg::CreateSectionAt(0), &mut engine, ctx);
+    state.update(PerformMsg::CreateSectionAt(1), &mut engine, ctx);
+    let recorded = state.sections.at_slot(0).unwrap().id;
+    let other = state.sections.at_slot(1).unwrap().id;
+    state.update(PerformMsg::SelectSection(recorded), &mut engine, ctx);
+    state.update(
+        PerformMsg::SelectInstrumentTarget(track_id),
+        &mut engine,
+        ctx,
+    );
+    let action = state.update(
+        PerformMsg::SectionRecord(SectionRecordMsg::Toggle),
+        &mut engine,
+        ctx,
+    );
+    assert!(matches!(
+        action.section_record,
+        Some(SectionRecordAction::Start(_))
+    ));
+    assert_eq!(state.section_record.target(), Some((recorded, track_id)));
+
+    // Deleting an unrelated section leaves the recording alone.
+    let action = state.update(PerformMsg::DeleteSection(other), &mut engine, ctx);
+    assert!(action.section_record.is_none());
+    assert!(state.section_record.is_active());
+
+    // The recorded section cannot go while its take runs, which stopping and
+    // deleting at once would lose: the deletion is refused.
+    let action = state.update(PerformMsg::DeleteSection(recorded), &mut engine, ctx);
+    assert!(action.section_record.is_none());
+    assert!(action.status.is_some());
+    assert!(state.sections.by_id(recorded).is_some());
+    assert!(state.section_record.is_active());
+}

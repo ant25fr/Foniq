@@ -12,6 +12,7 @@ fn note_clip(position_beats: f64) -> UiNoteClip {
     UiNoteClip {
         name: "Pattern".into(),
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,

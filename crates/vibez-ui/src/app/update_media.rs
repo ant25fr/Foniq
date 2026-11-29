@@ -360,6 +360,7 @@ impl App {
             self.state.status_text = "Drag cancelled".into();
             return Task::none();
         }
+        self.state.browser.selected_extra.clear();
         if DragMedia::of(&source) == DragMedia::Midi {
             return self.select_midi_file(source);
         }
@@ -474,12 +475,23 @@ impl App {
         }
         if ctrl {
             if browser.selected_source.as_ref() == Some(&source) {
-                // Removing the primary promotes the first extra, if any.
-                browser.selected_source = None;
-                if let Some(next) = browser.selected_extra.iter().next().cloned() {
-                    browser.selected_extra.remove(&next);
-                    browser.selected_source = Some(next);
-                }
+                // Removing the primary promotes the first extra listed.
+                let next = visible
+                    .iter()
+                    .find(|item| browser.selected_extra.contains(item))
+                    .or_else(|| browser.selected_extra.iter().next())
+                    .cloned();
+                let Some(next) = next else {
+                    browser.clear_selection();
+                    return Task::none();
+                };
+                browser.selected_extra.remove(&next);
+                browser.select_source(next.clone());
+                let audio = DragMedia::of(&next) == DragMedia::Audio;
+                return self.apply_browser_action(crate::domains::browser::BrowserAction {
+                    load_waveform: audio.then_some(next),
+                    ..Default::default()
+                });
             } else if browser.selected_extra.contains(&source) {
                 browser.selected_extra.remove(&source);
             } else if browser.selected_source.is_none() {
@@ -757,16 +769,27 @@ impl App {
         );
         if self.state.view.workspace == crate::state::Workspace::Perform {
             if let Some(section_id) = self.state.perform.selected_section {
+                let batch = (sources.len() > 1).then(|| self.state.browser.begin_drop_batch());
+                let sample_rate = self.state.transport.sample_rate;
                 let mut tasks = Vec::with_capacity(sources.len());
-                for source in sources {
+                // Like the Arrange lane: each clip lands where the previous
+                // one ends, so a multi-file drop does not stack them.
+                let mut offset = 0u64;
+                for source in &sources {
                     tasks.push(self.dispatch_drop_for_target(
-                        source,
+                        source.clone(),
                         BrowserImportTarget::SectionClipAt {
                             section_id,
                             track_id,
-                            position_samples,
+                            position_samples: position_samples.saturating_add(offset),
+                            batch,
                         },
                     ));
+                    offset = offset.saturating_add(
+                        self.state
+                            .browser
+                            .entry_duration_samples(source, sample_rate),
+                    );
                 }
                 return Task::batch(tasks);
             }
@@ -789,6 +812,7 @@ impl App {
             }
         } else {
             // One after another on the lane, each where the previous ends.
+            let batch = (sources.len() > 1).then(|| self.state.browser.begin_drop_batch());
             let mut offset = 0u64;
             for source in &sources {
                 let duration = self
@@ -800,6 +824,7 @@ impl App {
                     BrowserImportTarget::ArrangementClipAt {
                         track_id,
                         position_samples: position_samples.saturating_add(offset),
+                        batch,
                     },
                 ));
                 offset = offset.saturating_add(duration);
@@ -1075,7 +1100,7 @@ impl App {
         generation: u64,
         payload: crate::message::PreparedBrowserImport,
     ) -> Task<Message> {
-        if !self.browser_import_request.finish(generation) {
+        if !self.browser_import_request.is_current(generation) {
             return Task::none();
         }
         self.apply_browser_import_prepared(target, payload)

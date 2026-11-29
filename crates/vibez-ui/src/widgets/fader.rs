@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Rectangle, Renderer, Theme};
@@ -5,8 +7,12 @@ use iced::{Color, Rectangle, Renderer, Theme};
 use crate::message::Message;
 use crate::state::UndoGestureId;
 use crate::theme;
+use crate::widgets::double_click::DoubleClick;
 use crate::widgets::drag::ValueDrag;
 use vibez_core::id::TrackId;
+
+/// Double-click window in milliseconds.
+const DOUBLE_CLICK_MS: u64 = 300;
 use vibez_core::level::{amplitude_to_db, db_to_amplitude};
 
 /// A console fader law as (position along the travel, dB) points, bottom to
@@ -85,6 +91,7 @@ impl HorizontalFaderWidget {
 pub struct HorizontalFaderState {
     drag: ValueDrag,
     undo_gesture: Option<UndoGestureId>,
+    double_click: DoubleClick,
 }
 
 impl canvas::Program<Message> for HorizontalFaderWidget {
@@ -173,6 +180,21 @@ impl canvas::Program<Message> for HorizontalFaderWidget {
     ) -> (canvas::event::Status, Option<Message>) {
         match event {
             canvas::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                // Double-click resets the fader to unity, as Live does.
+                if let Some(position) = cursor.position_in(bounds) {
+                    if state.double_click.press(
+                        Instant::now(),
+                        position,
+                        Duration::from_millis(DOUBLE_CLICK_MS),
+                        None,
+                    ) {
+                        state.double_click.clear();
+                        return (
+                            canvas::event::Status::Captured,
+                            Some(Message::set_track_gain(self.track_id, 1.0)),
+                        );
+                    }
+                }
                 if state.drag.grab(cursor, bounds, fader_position(self.value)) {
                     state.undo_gesture = Some(UndoGestureId::new());
                     return (canvas::event::Status::Captured, None);
@@ -187,6 +209,8 @@ impl canvas::Program<Message> for HorizontalFaderWidget {
             canvas::Event::Mouse(iced::mouse::Event::CursorMoved { .. }) => {
                 let track_w = (bounds.width - 8.0).max(1.0);
                 if let Some(position) = state.drag.drag_to(cursor, 1.0 / track_w, 0.0, 0.0..=1.0) {
+                    // A drag is not a click: it ends double-click tracking.
+                    state.double_click.clear();
                     let gain = fader_gain(position);
                     return (
                         canvas::event::Status::Captured,
@@ -301,6 +325,26 @@ mod tests {
         assert!(
             (second - expected).abs() < 1e-4,
             "second move must include the first delta: got {second}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn double_click_resets_a_fader_to_unity() {
+        let widget = FaderWidget::new(TrackId::MASTER, 0.25, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+        let at = Point::new(112.0, 150.0);
+
+        let (event, cursor) = press(at);
+        let (_, first) = widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = press(at);
+        let (_, second) = widget.update(&mut state, event, bounds, cursor);
+
+        assert!(first.is_none(), "the first click starts a drag");
+        assert_eq!(
+            gain_of(second),
+            Some(1.0),
+            "the second click of a double-click returns the fader to 0 dB"
         );
     }
 
@@ -432,6 +476,7 @@ fn groove_colour(cap: Color) -> Color {
 pub struct FaderState {
     drag: ValueDrag,
     undo_gesture: Option<UndoGestureId>,
+    double_click: DoubleClick,
 }
 
 impl canvas::Program<Message> for FaderWidget {
@@ -554,6 +599,21 @@ impl canvas::Program<Message> for FaderWidget {
     ) -> (canvas::event::Status, Option<Message>) {
         match event {
             canvas::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                // Double-click resets the fader to unity, as Live does.
+                if let Some(position) = cursor.position_in(bounds) {
+                    if state.double_click.press(
+                        Instant::now(),
+                        position,
+                        Duration::from_millis(DOUBLE_CLICK_MS),
+                        None,
+                    ) {
+                        state.double_click.clear();
+                        return (
+                            canvas::event::Status::Captured,
+                            Some(Message::set_track_gain(self.track_id, 1.0)),
+                        );
+                    }
+                }
                 if state.drag.grab(cursor, bounds, fader_position(self.value)) {
                     state.undo_gesture = Some(UndoGestureId::new());
                     return (canvas::event::Status::Captured, None);
@@ -568,6 +628,8 @@ impl canvas::Program<Message> for FaderWidget {
             canvas::Event::Mouse(iced::mouse::Event::CursorMoved { .. }) => {
                 let track_h = (bounds.height - CAP_H).max(1.0);
                 if let Some(position) = state.drag.drag_to(cursor, 0.0, -1.0 / track_h, 0.0..=1.0) {
+                    // A drag is not a click: it ends double-click tracking.
+                    state.double_click.clear();
                     let gain = fader_gain(position);
                     return (
                         canvas::event::Status::Captured,

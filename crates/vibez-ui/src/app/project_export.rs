@@ -1,5 +1,6 @@
 use super::*;
 use vibez_core::id::{EffectId, TrackId};
+use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
 
 pub(super) enum ExportPluginLoadEvent {
     Effect(crate::services::plugin_loader::PluginLoadResult),
@@ -16,6 +17,10 @@ pub(super) struct ExportJob {
     request: Option<vibez_engine::render::BounceRequest>,
     path: PathBuf,
     bounce: Option<(String, u64)>,
+    /// Sample format of the files an export writes. A bounce ignores it.
+    samples: (WavBitDepth, Dither),
+    /// File type of a stem export; a mix takes its own from its name.
+    format: ExportFormat,
     /// A stem export: each channel with its file name; `path` is the folder.
     pub(super) stems: Option<Vec<(TrackId, String)>>,
     receiver: std::sync::mpsc::Receiver<ExportPluginLoadEvent>,
@@ -34,8 +39,13 @@ impl App {
         let Some(mut path) = path else {
             return Task::none();
         };
-        if path.extension().is_none() {
-            path.set_extension("wav");
+        // A name ending in a format's extension asks for that format; any
+        // other gets the chosen one's added.
+        if vibez_core::wav_depth::ExportFormat::from_path(&path).is_none() {
+            let mut name = path.into_os_string();
+            name.push(".");
+            name.push(self.state.export_format.extension());
+            path = name.into();
         }
         let total = self.state.total_duration_samples();
         if total == 0 {
@@ -78,6 +88,8 @@ impl App {
         self.export_job = Some(ExportJob {
             request: Some(request),
             path,
+            samples: (self.state.export_bit_depth, self.state.export_dither),
+            format: self.state.export_format,
             bounce,
             stems: None,
             receiver,
@@ -171,7 +183,7 @@ impl App {
         if let Some(error) = failure {
             self.state.export_progress = None;
             self.state.status_text =
-                format!("Render failed: {error}. No destination WAV was written.");
+                format!("Render failed: {error}. No destination file was written.");
             return Task::none();
         }
 
@@ -206,6 +218,8 @@ impl App {
                     job.plugins,
                     path,
                     stems,
+                    job.format,
+                    job.samples,
                     progress,
                     plugin_return,
                 ),
@@ -226,7 +240,14 @@ impl App {
             )
         } else {
             Task::perform(
-                export_async(request, job.plugins, path, progress, plugin_return),
+                export_async(
+                    request,
+                    job.plugins,
+                    path,
+                    job.samples,
+                    progress,
+                    plugin_return,
+                ),
                 Message::ExportComplete,
             )
         }
@@ -311,6 +332,10 @@ fn spawn_export_plugin_preflight(
                     state,
                     sandbox,
                 )?;
+                // A render has no deadline: it waits for the plugin.
+                if let Some(remote) = &loaded.remote {
+                    remote.set_offline(true);
+                }
                 loaded.track_id = track_id;
                 loaded.effect_id = effect_id;
                 Ok::<_, String>(loaded)
@@ -346,6 +371,10 @@ fn spawn_export_plugin_preflight(
                     state,
                     sandbox,
                 )?;
+                // A render has no deadline: it waits for the plugin.
+                if let Some(remote) = &loaded.remote {
+                    remote.set_offline(true);
+                }
                 loaded.track_id = track_id;
                 Ok::<_, String>(loaded)
             })();

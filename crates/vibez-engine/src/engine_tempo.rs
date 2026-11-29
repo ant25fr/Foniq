@@ -115,6 +115,7 @@ impl AudioEngine {
         let project_bpm = self.transport.bpm();
         let mut position = self.transport.position();
         let mut advanced = 0u64;
+        let mut jumped = false;
         let mut done = 0;
         while done < frames {
             let mut plan = SlicePlan::at(
@@ -134,6 +135,12 @@ impl AudioEngine {
             });
             if let Some((_, end)) = wrap {
                 plan.end_on(position, end, project_bpm);
+            }
+            let jump = self.pending_jump.filter(|&(at, _)| {
+                position < at && position.saturating_add(plan.grid_frames) >= at
+            });
+            if let Some((at, _)) = jump {
+                plan.end_on(position, at, project_bpm);
             }
             self.tempo_carry = plan.carry;
             let (start, end) = (done * channels, (done + plan.frames) * channels);
@@ -174,8 +181,25 @@ impl AudioEngine {
                 position = loop_start;
                 self.split_wrap_handled = true;
             }
+            if let Some((at, to)) = jump {
+                self.pending_jump = None;
+                self.apply_track_mutes_due(at);
+                for track in &mut self.tracks {
+                    track.flush_notes();
+                }
+                let anchor = self.playing_note_repeat_anchor();
+                self.reanchor_note_repeats(anchor, to);
+                position = to;
+                jumped = true;
+                self.split_wrap_handled = true;
+            }
         }
         self.hold_meters = false;
+        if jumped {
+            // The transport is placed where the slices ended, not moved on.
+            self.transport.seek(position);
+            advanced = 0;
+        }
         self.tempo_advance = Some(advanced);
     }
 

@@ -246,6 +246,10 @@ impl WavetableSynth {
     /// and `note_off` beforehand. A mono buffer gets both sides' average.
     pub fn render(&mut self, buffer: &mut [f32], channels: usize) {
         let channels = channels.max(1);
+        if !self.voices.iter().any(Voice::active) {
+            self.rest(buffer.len() / channels);
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels) {
             let [left, right] = self.frame();
             if channels == 1 {
@@ -255,6 +259,21 @@ impl WavetableSynth {
                 frame[1] += right;
             }
         }
+    }
+
+    /// `frames` with no voice sounding add nothing: the LFO keeps time and
+    /// the smoothed controls arrive, without working out any sample.
+    fn rest(&mut self, frames: usize) {
+        if frames == 0 {
+            return;
+        }
+        self.started = true;
+        self.current = self.params;
+        self.bend.snap();
+        self.lfo_phase = (self.lfo_phase
+            + frames as f64 * f64::from(self.params[param::LFO_RATE])
+                / f64::from(self.sample_rate))
+        .fract();
     }
 
     pub fn reset(&mut self) {

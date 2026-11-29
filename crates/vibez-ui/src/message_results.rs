@@ -168,6 +168,44 @@ pub struct ClipWarpSuccess {
     pub new_loop_end: u64,
     pub detected_bpm: f64,
     pub warped_to_bpm: f64,
+    /// The clip as it was when this render was asked for; the result only
+    /// applies to that clip. None applies to whatever the clip has become.
+    pub expected: Option<WarpExpectation>,
+}
+
+/// What a background warp read from its clip.
+#[derive(Debug, Clone)]
+pub struct WarpExpectation {
+    audio: Arc<DecodedAudio>,
+    /// Length, source offset, start marker and loop ends.
+    geometry: [u64; 5],
+    transpose: i8,
+}
+
+impl WarpExpectation {
+    pub fn of(clip: &crate::state::UiClip) -> Self {
+        Self {
+            audio: Arc::clone(&clip.audio),
+            geometry: Self::geometry_of(clip),
+            transpose: clip.transpose.semitones(),
+        }
+    }
+
+    pub fn matches(&self, clip: &crate::state::UiClip) -> bool {
+        Arc::ptr_eq(&self.audio, &clip.audio)
+            && self.geometry == Self::geometry_of(clip)
+            && self.transpose == clip.transpose.semitones()
+    }
+
+    fn geometry_of(clip: &crate::state::UiClip) -> [u64; 5] {
+        [
+            clip.duration,
+            clip.source_offset,
+            clip.start_marker,
+            clip.loop_start,
+            clip.loop_end,
+        ]
+    }
 }
 
 /// Outcome of an auto-warp-on-import pass.
@@ -197,11 +235,16 @@ pub enum BrowserImportTarget {
     ArrangementClipAt {
         track_id: TrackId,
         position_samples: u64,
+        /// Shared by the sources of one multi-row drop on a lane, whose
+        /// Clips do not overwrite one another.
+        batch: Option<u64>,
     },
     SectionClipAt {
         section_id: SectionId,
         track_id: TrackId,
         position_samples: u64,
+        /// See [`Self::ArrangementClipAt`].
+        batch: Option<u64>,
     },
     ArrangementNewTrackAt {
         position_samples: u64,

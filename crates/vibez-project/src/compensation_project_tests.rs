@@ -25,6 +25,8 @@ fn legacy_json_and_current_container_roundtrip_monitoring_mode_and_host_bypass()
         let mut project = Project {
             reduced_latency_monitoring: enabled,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             ..Default::default()
         };
         let mut track = TrackInfo::new("Bass");
@@ -69,6 +71,8 @@ fn switching_back_to_a_legacy_project_does_not_inherit_the_previous_mode() {
         serde_json::to_value(Project {
             reduced_latency_monitoring: true,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             ..Default::default()
         })
         .unwrap(),

@@ -24,6 +24,7 @@ use vibez_core::effect::{DynamicsMeter, EffectType, ParamDescriptor};
 use crate::delay::ramp::ScalarRamp;
 use crate::effect::AudioEffect;
 use crate::oversampled::{quality, rates, Delay, Fade, Path, LATENCY, RAMP_FRAMES};
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const INPUT_DB: usize = 0;
@@ -309,6 +310,7 @@ pub struct LimiterEffect {
     clip_paths: [Path; 2],
     clip_x1: Delay<LATENCY>,
     meter: DynamicsMeter,
+    quiet: Quiet,
 }
 
 impl LimiterEffect {
@@ -355,6 +357,7 @@ impl LimiterEffect {
             clip_paths: [Path::new(), Path::new()],
             clip_x1: Delay::EMPTY,
             meter: DynamicsMeter::default(),
+            quiet: Quiet::default(),
         };
         limiter.retime();
         limiter
@@ -420,6 +423,7 @@ impl LimiterEffect {
             return true;
         }
         self.params[index] = value;
+        self.quiet.wake();
         let frames = RAMP_FRAMES as usize;
         match index {
             param::INPUT_DB => self.input.edit(db_to_gain(value), automated, frames),
@@ -491,6 +495,12 @@ impl LimiterEffect {
         } else {
             waited
         }
+    }
+
+    /// Silence after which the delays are empty and the gain has recovered,
+    /// sixteen times its slowest release.
+    pub(crate) fn rest_seconds(&self) -> f32 {
+        1.0 + 0.016 * self.params[param::RELEASE_MS].max(AUTO_SLOW_MS)
     }
 
     fn processed(&mut self, frame: [f32; 2], ch: usize) -> [f32; 2] {
@@ -642,6 +652,11 @@ impl AudioEffect for LimiterEffect {
         if channels == 0 {
             return;
         }
+        let heard_nothing = Quiet::silence(buffer);
+        let hold = self.rest_seconds();
+        if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
+            return;
+        }
         let ch = channels.min(2);
         for frame in buffer.chunks_exact_mut(channels) {
             let mut input = [0.0; 2];
@@ -653,9 +668,11 @@ impl AudioEffect for LimiterEffect {
                 frame[c] = finite(out[c]);
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         let (lookahead_max, audio_delay) = (self.lookahead_max, self.lookahead_max - 1);
         for channel in &mut self.channels {
             channel.taps = [0.0; TP_TAPS];

@@ -16,6 +16,7 @@ fn note_clip(position_beats: f64) -> UiNoteClip {
         name: "Groove".into(),
         notes: (0..8)
             .map(|step| MidiNote {
+                play: Default::default(),
                 pitch: 36,
                 velocity: 100,
                 start_beat: f64::from(step) * 0.5,

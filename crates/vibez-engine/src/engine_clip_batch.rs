@@ -18,6 +18,8 @@ enum BatchPhase {
 pub(super) struct PendingClipBatch {
     pub(super) clips: Vec<Box<PreparedClipPlayback>>,
     quantization: MusicalBoundary,
+    /// The exact position asked for, ahead of the grid while it lies ahead.
+    at: Option<u64>,
     boundary: u64,
     starting: bool,
     /// Frames the boundary keeps ahead of the moment it is chosen, so a
@@ -31,11 +33,15 @@ impl AudioEngine {
         &self,
         now: u64,
         quantization: MusicalBoundary,
+        at: Option<u64>,
         starting: bool,
         swap_lead: u64,
     ) -> u64 {
         if starting {
             return now;
+        }
+        if let Some(at) = at.filter(|at| *at >= now + swap_lead) {
+            return at;
         }
         quantization
             .beats()
@@ -84,6 +90,7 @@ impl AudioEngine {
         &mut self,
         clips: Vec<Box<PreparedClipPlayback>>,
         quantization: MusicalBoundary,
+        at: Option<u64>,
         allowance: &mut RetirementAllowance,
     ) {
         if let Some(batch) = self.pending_clip_batch.take() {
@@ -108,10 +115,11 @@ impl AudioEngine {
         } else {
             0
         };
-        let boundary = self.clip_batch_boundary(now, quantization, starting, swap_lead);
+        let boundary = self.clip_batch_boundary(now, quantization, at, starting, swap_lead);
         self.pending_clip_batch = Some(PendingClipBatch {
             clips,
             quantization,
+            at,
             boundary,
             starting,
             swap_lead,
@@ -264,6 +272,7 @@ impl AudioEngine {
                 batch.boundary = self.clip_batch_boundary(
                     now,
                     batch.quantization,
+                    batch.at,
                     batch.starting,
                     batch.swap_lead,
                 );

@@ -14,6 +14,7 @@ use vibez_core::effect::{DynamicsMeter, EffectType, ParamDescriptor};
 
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const XOVER_LOW_MID: usize = 0;
@@ -155,6 +156,10 @@ struct BandState {
     gain_db: [f32; 2],
 }
 
+/// Silence after which the bands have let go: sixteen times the slowest
+/// release and more.
+const REST_SECONDS: f32 = 10.0;
+
 pub struct MultibandDynamicsEffect {
     params: [f32; param::COUNT],
     sample_rate: f32,
@@ -167,6 +172,7 @@ pub struct MultibandDynamicsEffect {
     release_coefficient: f32,
     output_gain: f32,
     meter: DynamicsMeter,
+    quiet: Quiet,
 }
 
 impl MultibandDynamicsEffect {
@@ -178,6 +184,7 @@ impl MultibandDynamicsEffect {
         };
         let params = std::array::from_fn(|index| MULTIBAND_DYNAMICS_PARAMS[index].default);
         let mut effect = Self {
+            quiet: Quiet::default(),
             params,
             sample_rate,
             lp1: ButterworthFilter::EMPTY,
@@ -294,6 +301,9 @@ impl AudioEffect for MultibandDynamicsEffect {
         if self.params[index] == value {
             return true;
         }
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
         self.params[index] = value;
         self.reconfigure();
         true
@@ -307,10 +317,17 @@ impl AudioEffect for MultibandDynamicsEffect {
         if channels == 0 {
             return;
         }
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            return;
+        }
         let ch = channels.min(2);
         for frame in buffer.chunks_exact_mut(channels) {
-            for channel in 0..ch {
-                let input = frame[channel];
+            for (channel, sample) in frame.iter_mut().take(ch).enumerate() {
+                let input = *sample;
                 let low = self.lp1.process(input, channel);
                 let rest = self.hp1.process(input, channel);
                 let mid = self.lp2.process(rest, channel);
@@ -318,12 +335,14 @@ impl AudioEffect for MultibandDynamicsEffect {
                 let low = self.compress(low, BAND_LOW, channel);
                 let mid = self.compress(mid, BAND_MID, channel);
                 let high = self.compress(high, BAND_HIGH, channel);
-                frame[channel] = (low + mid + high) * self.output_gain;
+                *sample = (low + mid + high) * self.output_gain;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.lp1.reset();
         self.hp1.reset();
         self.lp2.reset();

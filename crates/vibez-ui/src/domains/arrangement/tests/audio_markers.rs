@@ -584,6 +584,110 @@ fn warp_marker_edits_keep_fixed_boundaries_and_sync_the_engine() {
 }
 
 #[test]
+fn adding_the_first_warp_marker_pulls_the_loop_back_into_the_clip_window() {
+    let mut arrangement = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 4_000);
+    let original = &mut arrangement.tracks[0].clips[0];
+    original.source_offset = 1_000;
+    original.duration = 1_000;
+    original.start_marker = 1_000;
+    original.loop_enabled = true;
+    // Without Warp Markers the loop may begin before the clip's window;
+    // the first marker anchors it to the window.
+    original.loop_start = 500;
+    original.loop_end = 1_500;
+    let mut engine = RecordingEngine::default();
+
+    let added = arrangement.update(
+        ArrangementMsg::AddWarpMarker {
+            track_id,
+            clip_id,
+            source_frame: 1_500,
+            timeline_frame: 500,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    assert!(added.mark_dirty);
+    let clip = &arrangement.tracks[0].clips[0];
+    assert_eq!(
+        (clip.loop_start, clip.loop_end),
+        (1_000, 1_500),
+        "the loop must start at the clip's window, as a resize would clamp it"
+    );
+    assert_eq!(clip.loop_content_start(), 1_000);
+}
+
+#[test]
+fn adding_the_first_warp_marker_resets_a_loop_left_wholly_before_the_window() {
+    let mut arrangement = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 4_000);
+    let original = &mut arrangement.tracks[0].clips[0];
+    original.source_offset = 1_000;
+    original.duration = 1_000;
+    original.start_marker = 1_000;
+    original.loop_enabled = true;
+    original.loop_start = 500;
+    original.loop_end = 900;
+    let mut engine = RecordingEngine::default();
+
+    arrangement.update(
+        ArrangementMsg::AddWarpMarker {
+            track_id,
+            clip_id,
+            source_frame: 1_500,
+            timeline_frame: 500,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    let clip = &arrangement.tracks[0].clips[0];
+    assert_eq!(
+        (clip.loop_start, clip.loop_end),
+        (1_000, 2_000),
+        "a loop that no longer fits becomes the clip's window"
+    );
+}
+
+#[test]
+fn adding_a_warp_marker_where_one_sits_reports_it_instead_of_staying_silent() {
+    let mut arrangement = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 1_000);
+    let mut engine = RecordingEngine::default();
+    arrangement.update(
+        ArrangementMsg::AddWarpMarker {
+            track_id,
+            clip_id,
+            source_frame: 250,
+            timeline_frame: 250,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+    engine.0.clear();
+
+    let refused = arrangement.update(
+        ArrangementMsg::AddWarpMarker {
+            track_id,
+            clip_id,
+            source_frame: 250,
+            timeline_frame: 250,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    assert!(!refused.mark_dirty);
+    assert_eq!(
+        refused.status.as_deref(),
+        Some("This Transient already carries a Warp Marker")
+    );
+    assert!(engine.0.is_empty());
+}
+
+#[test]
 fn reverse_changes_marker_display_order_without_changing_source_positions() {
     let mut a = arrangement_with_tracks(1);
     let (track_id, clip_id) = add_audio_clip(&mut a, 0, 0, 1000);
@@ -945,6 +1049,49 @@ fn slicing_a_reversed_loop_creates_one_shots_without_changing_playback() {
     let actual: Vec<_> = slices
         .iter()
         .flat_map(|clip| (0..clip.duration).map(|frame| clip.source_frame_at(frame)))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn slicing_a_reversed_loop_ignores_markers_landing_on_wraps() {
+    let mut arrangement = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 300);
+    let original = &mut arrangement.tracks[0].clips[0];
+    original.playback_direction = ClipPlaybackDirection::Reverse;
+    original.loop_enabled = true;
+    original.loop_start = 25;
+    original.loop_end = 125;
+    // The loop's start source occurs at the wrap positions too.
+    original.transient_markers.replace_suggestions([25]);
+    let expected: Vec<_> = (0..original.duration)
+        .map(|frame| original.source_frame_at(frame))
+        .collect();
+    let mut engine = RecordingEngine::default();
+
+    arrangement.update(
+        ArrangementMsg::SliceAudioClipAtMarkers {
+            track_id,
+            clip_id,
+            markers: AudioSliceMarkers::Transients,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    let mut slices: Vec<_> = arrangement.tracks[0].clips.iter().collect();
+    slices.sort_by_key(|clip| clip.position);
+    assert!(
+        slices.iter().all(|slice| slice.duration > 1),
+        "a marker landing on a loop wrap must not leave a one-frame slice, got {:?}",
+        slices
+            .iter()
+            .map(|slice| slice.duration)
+            .collect::<Vec<_>>()
+    );
+    let actual: Vec<_> = slices
+        .iter()
+        .flat_map(|slice| (0..slice.duration).map(|frame| slice.source_frame_at(frame)))
         .collect();
     assert_eq!(actual, expected);
 }

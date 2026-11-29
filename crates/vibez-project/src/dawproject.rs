@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use vibez_core::automation::AutomationLane;
 use vibez_core::id::{ClipId, TrackId};
 use vibez_core::midi::{MidiNote, NoteClipInfo, TrackKind};
 use vibez_core::track::{ClipInfo, MediaSourceRef, TrackInfo};
@@ -81,6 +82,26 @@ fn beats_per_sample(bpm: f64, sample_rate: u32) -> f64 {
 }
 
 /// A WAV file's rate, channel count and frame count, when `bytes` is one.
+/// The tempo lane as straight segments: its points, and each curved segment
+/// followed every quarter beat.
+fn tempo_points(lane: &AutomationLane, project_bpm: f64) -> Vec<(f64, f64)> {
+    let lanes = std::slice::from_ref(lane);
+    let at = |beat: f64| (beat, vibez_core::tempo::bpm_at(lanes, beat, project_bpm));
+    let mut points = Vec::new();
+    for pair in lane.points.windows(2) {
+        points.push(at(pair[0].beat));
+        if pair[0].curve != 0.0 {
+            let mut beat = pair[0].beat + 0.25;
+            while beat < pair[1].beat - 1e-6 {
+                points.push(at(beat));
+                beat += 0.25;
+            }
+        }
+    }
+    points.extend(lane.points.last().map(|point| at(point.beat)));
+    points
+}
+
 fn wav_format(bytes: &[u8]) -> Option<(u32, u16, u64)> {
     if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return None;
@@ -283,6 +304,12 @@ pub fn export(
             .iter()
             .filter(|c| c.track_id == track.id)
         {
+            // A loop cannot say which pass a chance note sounds in: such a
+            // Clip is written pass by pass, as it plays.
+            let drawn = clip
+                .notes
+                .iter()
+                .any(|note| note.play.chance() < vibez_core::note_play::MAX_CHANCE);
             let _ = write!(
                 clips,
                 "<Clip time=\"{}\" duration=\"{}\" name=\"{}\"",
@@ -290,7 +317,7 @@ pub fn export(
                 clip.duration_beats,
                 escape(&clip.name)
             );
-            if clip.loop_enabled {
+            if clip.loop_enabled && !drawn {
                 let _ = write!(
                     clips,
                     " loopStart=\"{}\" loopEnd=\"{}\"",
@@ -298,7 +325,19 @@ pub fn export(
                 );
             }
             clips.push_str("><Notes>");
-            for note in &clip.notes {
+            // The format has no repeats: each hit is written as a note.
+            let written: Vec<_> = if drawn {
+                vibez_core::midi_file::timeline_notes(clip)
+                    .into_iter()
+                    .map(|mut note| {
+                        note.start_beat -= clip.position_beats;
+                        note
+                    })
+                    .collect()
+            } else {
+                clip.notes.iter().flat_map(|note| note.hits()).collect()
+            };
+            for note in written {
                 let vel = f64::from(note.velocity) / 127.0;
                 let _ = write!(
                     clips,
@@ -376,16 +415,70 @@ pub fn export(
         }
     }
 
+    let tempo_id = ids.next();
+    let signature_id = ids.next();
+    // Markers, then the tempo and signature changes the transport cannot hold.
+    let mut song = String::new();
+    if !project.cue_markers.is_empty() {
+        let _ = write!(song, "<Markers id=\"{}\">", ids.next());
+        for marker in project.cue_markers.as_slice() {
+            let _ = write!(
+                song,
+                "<Marker time=\"{}\" name=\"{}\"/>",
+                marker.beat,
+                escape(&marker.name)
+            );
+        }
+        song.push_str("</Markers>");
+    }
+    let master_lanes = project
+        .arrange
+        .automation
+        .iter()
+        .find(|automation| automation.track_id == TrackId::MASTER)
+        .map_or(&[][..], |automation| &automation.lanes[..]);
+    if let Some(lane) = vibez_core::tempo::tempo_lane(master_lanes) {
+        let _ = write!(
+            song,
+            "<TempoAutomation unit=\"bpm\" id=\"{}\"><Target parameter=\"{tempo_id}\"/>",
+            ids.next()
+        );
+        for (beat, bpm) in tempo_points(lane, project.bpm) {
+            let _ = write!(
+                song,
+                "<RealPoint time=\"{beat}\" value=\"{bpm}\" interpolation=\"linear\"/>"
+            );
+        }
+        song.push_str("</TempoAutomation>");
+    }
+    let changes = project.time_signatures.changes();
+    if changes.len() > 1 {
+        let _ = write!(
+            song,
+            "<TimeSignatureAutomation id=\"{}\"><Target parameter=\"{signature_id}\"/>",
+            ids.next()
+        );
+        for change in changes {
+            let _ = write!(
+                song,
+                "<TimeSignaturePoint time=\"{}\" numerator=\"{}\" denominator=\"{}\"/>",
+                project.time_signatures.bar_start(change.bar),
+                change.signature.numerator(),
+                change.signature.denominator()
+            );
+        }
+        song.push_str("</TimeSignatureAutomation>");
+    }
     let xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
          <Project version=\"1.0\"><Application name=\"Vibez\" version=\"{}\"/>\
-         <Transport><Tempo max=\"999\" min=\"20\" unit=\"bpm\" value=\"{}\"/>\
-         <TimeSignature denominator=\"{}\" numerator=\"{}\"/></Transport>\
+         <Transport><Tempo max=\"999\" min=\"20\" unit=\"bpm\" value=\"{}\" id=\"{tempo_id}\"/>\
+         <TimeSignature denominator=\"{}\" numerator=\"{}\" id=\"{signature_id}\"/></Transport>\
          <Structure>{structure}</Structure>\
-         <Arrangement><Lanes timeUnit=\"beats\">{arrangement}</Lanes></Arrangement></Project>",
+         <Arrangement><Lanes timeUnit=\"beats\">{arrangement}</Lanes>{song}</Arrangement></Project>",
         env!("CARGO_PKG_VERSION"),
         project.bpm,
-        // The format's transport holds one signature: the first.
+        // The transport holds the first signature; changes follow below.
         project.time_signatures.signature_at_bar(0).denominator(),
         project.time_signatures.signature_at_bar(0).numerator(),
     );
@@ -508,7 +601,7 @@ fn parse_xml(text: &str) -> Result<XmlNode, DawProjectError> {
             _ => {}
         }
     }
-    let mut root = stack.pop().ok_or(DawProjectError::Xml("empty".into()))?;
+    let root = stack.pop().ok_or(DawProjectError::Xml("empty".into()))?;
     if !stack.is_empty() {
         return Err(DawProjectError::Xml("unclosed tag".into()));
     }
@@ -766,6 +859,7 @@ pub fn import(
                                 .clamp(1.0, 127.0) as u8,
                             start_beat: n.num("time")?,
                             duration_beats: n.num("duration")?.max(0.0),
+                            play: Default::default(),
                         })
                     })
                     .collect();
@@ -948,6 +1042,7 @@ mod tests {
                 velocity: 100,
                 start_beat: 0.5,
                 duration_beats: 1.0,
+                play: Default::default(),
             }],
             start_marker_beats: None,
             loop_enabled: false,
@@ -1140,6 +1235,78 @@ mod tests {
         assert_eq!(back.buses[2].output, Some(back.buses[0].id));
         assert_eq!(back.tracks[0].output, Some(back.buses[0].id));
         assert_eq!(back.tracks[1].output, None);
+    }
+
+    #[test]
+    fn markers_tempo_signatures_and_chance_notes_are_written() {
+        let mut project = Project {
+            bpm: 120.0,
+            ..Project::default()
+        };
+        let mut track = TrackInfo::new("Dice");
+        track.kind = TrackKind::Midi;
+        let id = track.id;
+        project.tracks.push(track);
+        let note = MidiNote {
+            pitch: 60,
+            velocity: 100,
+            start_beat: 0.0,
+            duration_beats: 1.0,
+            play: vibez_core::note_play::NotePlay::new(50, 1),
+        };
+        let clip = NoteClipInfo {
+            id: ClipId::new(),
+            track_id: id,
+            name: "Dice".into(),
+            position_beats: 4.0,
+            duration_beats: 32.0,
+            notes: vec![note],
+            start_marker_beats: None,
+            loop_enabled: true,
+            loop_start_beats: 0.0,
+            loop_end_beats: 1.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        };
+        let sounding = vibez_core::midi_file::timeline_notes(&clip).len();
+        project.arrange.note_clips.push(clip);
+        project.cue_markers.add(8.0).unwrap();
+        project
+            .time_signatures
+            .set_change(2, vibez_core::meter::TimeSignature::new(7, 8).unwrap());
+        let mut lane = AutomationLane::new(vibez_core::automation::AutomationTarget::Tempo);
+        for (beat, value) in [(0.0, 0.25), (16.0, 0.75)] {
+            lane.insert_point(vibez_core::automation::AutomationPoint {
+                beat,
+                value,
+                curve: 0.0,
+            });
+        }
+        project
+            .arrange
+            .automation
+            .push(crate::TimelineAutomationInfo {
+                track_id: TrackId::MASTER,
+                lanes: vec![lane],
+            });
+
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("song.dawproject");
+        export(&project, None, &out).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("project.xml").unwrap(), &mut xml).unwrap();
+        assert!(xml.contains("<Marker time=\"8\" name=\"1\"/>"), "{xml}");
+        assert!(xml.contains("<RealPoint time=\"0\" value=\"90\""), "{xml}");
+        assert!(xml.contains("<RealPoint time=\"16\" value=\"190\""));
+        assert!(xml.contains("<TimeSignaturePoint time=\"8\" numerator=\"7\" denominator=\"8\"/>"));
+        // The chance clip is written pass by pass, without a loop.
+        assert_eq!(xml.matches("<Note ").count(), sounding);
+        assert!(sounding > 4 && sounding < 28);
+        assert!(!xml.contains("loopStart"));
+        // The file still reads back.
+        assert!(import(&out, 48_000, |_, _| None).is_ok());
     }
 
     #[test]

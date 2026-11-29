@@ -1,4 +1,4 @@
-//! Exporting the project's parts: stems (one WAV per track and return) and
+//! Exporting the project's parts: stems (one file per track and return) and
 //! the Arrangement's notes as a Standard MIDI File.
 
 use std::collections::HashSet;
@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use vibez_core::id::TrackId;
 use vibez_core::midi::InstrumentKind;
 use vibez_core::midi_file::{timeline_notes, MidiExportTrack};
+use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
 use vibez_engine::render::{BounceMode, BounceRequest, OfflinePlugins};
 
 use super::*;
@@ -43,12 +44,13 @@ fn file_stem(name: &str) -> String {
     }
 }
 
-/// A path in `folder` for `name`.wav that overwrites nothing.
-fn free_path(folder: &std::path::Path, name: &str) -> PathBuf {
-    let mut path = folder.join(format!("{name}.wav"));
+/// A path in `folder` for `name` as a `format` file that overwrites nothing.
+fn free_path(folder: &std::path::Path, name: &str, format: ExportFormat) -> PathBuf {
+    let extension = format.extension();
+    let mut path = folder.join(format!("{name}.{extension}"));
     let mut copy = 2;
     while path.exists() {
-        path = folder.join(format!("{name} ({copy}).wav"));
+        path = folder.join(format!("{name} ({copy}).{extension}"));
         copy += 1;
     }
     path
@@ -72,11 +74,14 @@ fn stem_list(request: &BounceRequest) -> Vec<(TrackId, String)> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn stems_async(
     request: BounceRequest,
     mut plugins: OfflinePlugins,
     folder: PathBuf,
     stems: Vec<(TrackId, String)>,
+    format: ExportFormat,
+    samples: (WavBitDepth, Dither),
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<OfflinePlugins>,
 ) -> Result<PathBuf, String> {
@@ -101,8 +106,14 @@ pub(super) async fn stems_async(
                 let Some((_, name)) = stems.iter().find(|(stem, _)| *stem == id) else {
                     continue;
                 };
-                vibez_audio_io::file_io::write_wav_file(&free_path(&folder, name), &audio)
-                    .map_err(|error| format!("could not write stem {name}: {error}"))?;
+                vibez_audio_io::file_io::write_audio_file_dithered(
+                    &free_path(&folder, name, format),
+                    &audio,
+                    format,
+                    samples,
+                    name,
+                )
+                .map_err(|error| format!("could not write stem {name}: {error}"))?;
             }
             progress.store(100, Ordering::Relaxed);
             Ok(folder)
@@ -165,7 +176,10 @@ impl App {
                 (!notes.is_empty()).then(|| MidiExportTrack {
                     name: track.name.clone(),
                     notes,
-                    drums: track.instrument == Some(InstrumentKind::DrumRack),
+                    drums: matches!(
+                        track.instrument,
+                        Some(InstrumentKind::DrumRack | InstrumentKind::AnalogDrums)
+                    ),
                 })
             })
             .collect()
@@ -228,11 +242,15 @@ mod tests {
         assert_eq!(file_stem("  .. "), "Track");
         let folder = std::env::temp_dir().join(format!("vibez-stems-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let first = free_path(&folder, "01 Bass");
+        let first = free_path(&folder, "01 Bass", ExportFormat::Wav);
         std::fs::write(&first, b"x").unwrap();
         assert_eq!(
-            free_path(&folder, "01 Bass"),
+            free_path(&folder, "01 Bass", ExportFormat::Wav),
             folder.join("01 Bass (2).wav")
+        );
+        assert_eq!(
+            free_path(&folder, "01 Bass", ExportFormat::Flac),
+            folder.join("01 Bass.flac")
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }

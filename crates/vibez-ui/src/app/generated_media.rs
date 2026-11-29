@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use vibez_core::audio_buffer::DecodedAudio;
 use vibez_core::track::MediaSourceRef;
+use vibez_core::wav_depth::WavBitDepth;
 
 /// Rendered audio encoded for saving, and the samples those bytes decode to.
 pub(super) struct SavedWav {
@@ -12,10 +13,10 @@ pub(super) struct SavedWav {
     pub(super) audio: Arc<DecodedAudio>,
 }
 
-/// WAV encoding rounds samples, and a later Warp or Transpose amplifies the
-/// rounding, so rendered audio must play what reopening will decode.
+/// Saved in 32-bit float, which neither rounds nor clips. Rendered audio
+/// plays what reopening will decode.
 pub(super) fn saved_wav(audio: &DecodedAudio) -> Result<SavedWav, String> {
-    let bytes = vibez_audio_io::file_io::encode_wav(audio);
+    let bytes = vibez_audio_io::file_io::encode_wav_as(audio, WavBitDepth::Float32);
     let decoded = vibez_audio_io::file_io::decode_audio_cursor(
         std::io::Cursor::new(bytes.clone()),
         Some("wav"),
@@ -52,4 +53,20 @@ pub(super) fn stage_generated_audio(
         source,
         audio: saved.audio,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rendered_audio_is_saved_without_rounding_or_clipping() {
+        let samples = vec![1.5, -2.0, 0.000_001, 0.0];
+        let saved = saved_wav(&DecodedAudio {
+            sample_rate: 48_000,
+            channels: vec![samples.clone()],
+        })
+        .unwrap();
+        assert_eq!(saved.audio.channels, vec![samples]);
+    }
 }

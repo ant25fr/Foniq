@@ -3,6 +3,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 /// Parameter indices. Gain stays linear amplitude at index 0 so saved projects
 /// and automation keep their meaning.
@@ -167,6 +168,10 @@ impl AudioEffect for GainEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         self.started = true;
+        // Silence times any gain is silence; only a ramp has to keep running.
+        if self.ramp_remaining == 0 && Quiet::silence(buffer) {
+            return;
+        }
         for frame in buffer.chunks_mut(channels.max(1)) {
             if self.ramp_remaining > 0 {
                 self.ramp_remaining -= 1;

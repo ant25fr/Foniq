@@ -106,6 +106,8 @@ pub struct AudioSettingsState {
     pub active_output_name: Option<String>,
     pub sample_rate: u32,
     pub buffer_size: u32,
+    /// Periods of the buffer size an ALSA output holds.
+    pub output_periods: u32,
     pub catalog_error: Option<String>,
 }
 
@@ -121,6 +123,7 @@ impl Default for AudioSettingsState {
             active_output_name: None,
             sample_rate: 44_100,
             buffer_size: 512,
+            output_periods: vibez_audio_io::DEFAULT_OUTPUT_PERIODS,
             catalog_error: None,
         }
     }

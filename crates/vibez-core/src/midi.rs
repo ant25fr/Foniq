@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clip_timeline::BeatClipTimeline;
 use crate::id::{ClipId, TrackId};
+use crate::note_play::NotePlay;
 use crate::perform::GrooveGrid;
 
 /// A pitch's name and octave, middle C (60) being "C4": "C4", "D#3".
@@ -22,6 +23,8 @@ pub struct MidiNote {
     pub velocity: u8,
     pub start_beat: f64,
     pub duration_beats: f64,
+    #[serde(default, skip_serializing_if = "NotePlay::is_default")]
+    pub play: NotePlay,
 }
 
 impl MidiNote {
@@ -31,6 +34,19 @@ impl MidiNote {
 
     pub fn end_beat(&self) -> f64 {
         self.start_beat + self.duration_beats
+    }
+
+    /// The hits the note plays: its length divided equally by its repeats,
+    /// each one a plain note with the same chance.
+    pub fn hits(self) -> impl Iterator<Item = MidiNote> {
+        let repeats = self.play.repeats();
+        let length = self.duration_beats / f64::from(repeats);
+        (0..repeats).map(move |hit| MidiNote {
+            start_beat: self.start_beat + length * f64::from(hit),
+            duration_beats: length,
+            play: self.play.with_repeats(1),
+            ..self
+        })
     }
 
     /// Orders notes by start, then pitch, as Clips store them.
@@ -99,6 +115,7 @@ pub enum InstrumentKind {
     WavetableSynth,
     FmSynth,
     PluckedString,
+    AnalogDrums,
 }
 
 impl InstrumentKind {
@@ -110,6 +127,7 @@ impl InstrumentKind {
             InstrumentKind::WavetableSynth => "Wavetable Synth",
             InstrumentKind::FmSynth => "FM Synth",
             InstrumentKind::PluckedString => "Plucked String",
+            InstrumentKind::AnalogDrums => "Analog Drums",
         }
     }
 
@@ -121,6 +139,7 @@ impl InstrumentKind {
             InstrumentKind::Sampler,
             InstrumentKind::DrumRack,
             InstrumentKind::PluckedString,
+            InstrumentKind::AnalogDrums,
         ]
     }
 }
@@ -171,6 +190,7 @@ mod tests {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 1.0,
+            play: Default::default(),
         };
         assert!((note.frequency() - 440.0).abs() < 0.01);
     }
@@ -182,6 +202,7 @@ mod tests {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 1.0,
+            play: Default::default(),
         };
         assert!((note.frequency() - 261.63).abs() < 0.1);
     }
@@ -193,6 +214,7 @@ mod tests {
             velocity: 100,
             start_beat: 2.0,
             duration_beats: 1.5,
+            play: Default::default(),
         };
         assert!((note.end_beat() - 3.5).abs() < f64::EPSILON);
     }
@@ -223,12 +245,14 @@ mod tests {
                     velocity: 100,
                     start_beat: 0.0,
                     duration_beats: 1.0,
+                    play: Default::default(),
                 },
                 MidiNote {
                     pitch: 64,
                     velocity: 80,
                     start_beat: 1.0,
                     duration_beats: 0.5,
+                    play: Default::default(),
                 },
             ],
         };
@@ -339,13 +363,14 @@ mod tests {
     #[test]
     fn instrument_kind_all() {
         let all = InstrumentKind::all();
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 7);
         assert_eq!(all[0], InstrumentKind::SubtractiveSynth);
         assert_eq!(all[1], InstrumentKind::WavetableSynth);
         assert_eq!(all[2], InstrumentKind::FmSynth);
         assert_eq!(all[3], InstrumentKind::Sampler);
         assert_eq!(all[4], InstrumentKind::DrumRack);
         assert_eq!(all[5], InstrumentKind::PluckedString);
+        assert_eq!(all[6], InstrumentKind::AnalogDrums);
     }
 }
 

@@ -2,6 +2,7 @@
 //! engine's continuous processing clock.
 
 use crate::compensation::MAX_PATH_LATENCY;
+use crate::compensation_controls::position_in_block;
 use crate::guarded_history::GuardedHistory;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -77,18 +78,30 @@ impl PresentationHistory {
         arrange_advances: bool,
         perform_advances: bool,
     ) {
+        let positions = |advances| if advances { frames } else { 0 };
+        self.record_span(
+            first,
+            frames,
+            positions(arrange_advances),
+            positions(perform_advances),
+        );
+    }
+
+    /// Records `frames` output frames over which Arrange covers
+    /// `arrange_positions` and Perform `perform_positions`; they differ from
+    /// the frame count under an automated tempo.
+    pub fn record_span(
+        &mut self,
+        first: PresentationPosition,
+        frames: usize,
+        arrange_positions: usize,
+        perform_positions: usize,
+    ) {
         for offset in 0..frames {
+            let at = |start, positions| position_in_block(start, offset, positions, frames);
             self.positions.push(PresentationPosition {
-                arrange: first.arrange.saturating_add(if arrange_advances {
-                    offset as u64
-                } else {
-                    0
-                }),
-                perform: first.perform.saturating_add(if perform_advances {
-                    offset as u64
-                } else {
-                    0
-                }),
+                arrange: at(first.arrange, arrange_positions),
+                perform: at(first.perform, perform_positions),
                 section: first
                     .section
                     .map(|local| local.saturating_add(offset as u64)),

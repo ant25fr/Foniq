@@ -185,9 +185,8 @@ fn film_base() -> Color {
     th::darken(th::bg_dark(), 0.47)
 }
 
-/// The film tinted toward its track colour. Opaque on purpose: the renderer
-/// blends alpha in linear light, which makes a faint alpha tint read about
-/// twice as strong as the same tint mixed here.
+/// The film tinted toward its track colour. Opaque on purpose, so it reads
+/// the same over any lane.
 fn tint(ink: Color, amount: f32) -> Color {
     th::blend(film_base(), ink, amount)
 }

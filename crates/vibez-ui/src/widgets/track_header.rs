@@ -16,6 +16,7 @@ use crate::state::ProjectTrack;
 use crate::theme as th;
 use crate::widgets::control_style;
 use crate::widgets::fader::HorizontalFaderWidget;
+use crate::widgets::group_frame::GROUP_BAND_WIDTH;
 use crate::widgets::vu_meter::HorizontalVuMeterWidget;
 use vibez_core::id::TrackId;
 use vibez_core::midi::TrackKind;
@@ -51,6 +52,11 @@ pub struct TrackHeaderFlags {
     pub editing_name: bool,
     pub automation_open: bool,
     pub hovered: bool,
+    /// Room the bands of the groups around the channel take on its left.
+    pub indent: f32,
+    /// The gain the fader shows when a lane drives it, in place of the
+    /// channel's own setting.
+    pub heard_gain: Option<f32>,
 }
 
 /// An open pick list menu hides the pointer from the header beneath it, so
@@ -86,21 +92,26 @@ pub struct TrackHeaderRecordingView<'a> {
     pub armed: bool,
     pub input_peaks: Option<(f32, f32)>,
     pub output_peaks: (f32, f32),
+    /// The meter shown, input or output, reached full scale recently.
+    pub clipped: bool,
     pub source_tracks: &'a [ProjectTrack],
 }
 
 type AudioInputChoice = crate::domains::labelled_choice::LabelledChoice<AudioInputRoute>;
 
+/// The narrowest a source picker gets under deeply nested groups.
+const MIN_INPUT_PICKER_WIDTH: f32 = 46.0;
 /// A source picker widens when it names a track, so the track name fits.
 const INPUT_PICKER_WIDTH: f32 = 78.0;
 const ROUTED_INPUT_PICKER_WIDTH: f32 = 119.0;
 
-fn input_picker_width(routed: bool) -> f32 {
-    if routed {
+fn input_picker_width(routed: bool, indent: f32) -> f32 {
+    let width = if routed {
         ROUTED_INPUT_PICKER_WIDTH
     } else {
         INPUT_PICKER_WIDTH
-    }
+    };
+    (width - indent).max(MIN_INPUT_PICKER_WIDTH)
 }
 
 /// The controls row of a header with input pickers beside Mute and Solo.
@@ -201,24 +212,14 @@ pub fn view_editable_channel_name<'a>(
             .width(Length::Fill)
             .into()
     } else {
-        button(
+        mouse_area(
             text(&track.name)
                 .shaping(crate::typography::USER_TEXT_SHAPING)
                 .size(size)
                 .font(font)
                 .color(color),
         )
-        .on_press(Message::View(ViewMsg::StartEditingTrackName {
-            track_id: track.id,
-            name: track.name.clone(),
-        }))
-        .padding(0)
-        .style(|_theme: &Theme, _status| button::Style {
-            background: None,
-            text_color: th::text(),
-            border: iced::Border::default(),
-            ..Default::default()
-        })
+        .on_press(Message::ChannelNamePressed(track.id))
         .into()
     }
 }
@@ -246,6 +247,7 @@ pub fn view_track_header<'a>(
         selected,
         editing_name,
         automation_open,
+        indent,
         ..
     } = flags;
     let TrackHeaderRecordingView {
@@ -253,6 +255,7 @@ pub fn view_track_header<'a>(
         armed,
         input_peaks,
         output_peaks,
+        clipped,
         source_tracks,
     } = recording;
     let track_color = th::track_color(track.color_index);
@@ -387,7 +390,7 @@ pub fn view_track_header<'a>(
             routes,
             selected_route,
             move |choice| Message::SetAudioTrackInputRoute(track_id, choice.value),
-            input_picker_width(is_resample),
+            input_picker_width(is_resample, indent),
             is_resample,
         );
         if is_resample {
@@ -422,7 +425,7 @@ pub fn view_track_header<'a>(
             entries,
             chosen,
             move |choice| Message::SetMidiFrom(track_id, choice.value),
-            input_picker_width(routed),
+            input_picker_width(routed, indent),
             routed,
         );
         input_controls_row(vec![mute_btn.into(), solo_btn.into(), picker])
@@ -431,7 +434,11 @@ pub fn view_track_header<'a>(
     };
 
     // Row 3: Horizontal gain fader (spans width)
-    let fader = HorizontalFaderWidget::new(track.id, track.gain, track_color);
+    let fader = HorizontalFaderWidget::new(
+        track.id,
+        flags.heard_gain.unwrap_or(track.gain),
+        track_color,
+    );
     let fader_canvas: Element<'_, Message> = canvas(fader)
         .width(Length::Fill)
         .height(Length::Fixed(FADER_HEIGHT))
@@ -446,7 +453,7 @@ pub fn view_track_header<'a>(
     } else {
         track_color
     };
-    let meter = HorizontalVuMeterWidget::new(meter_l, meter_r, meter_color);
+    let meter = HorizontalVuMeterWidget::new(meter_l, meter_r, meter_color).clipped(clipped);
     let meter_canvas: Element<'_, Message> = canvas(meter)
         .width(Length::Fill)
         .height(Length::Fixed(6.0))
@@ -459,7 +466,7 @@ pub fn view_track_header<'a>(
     let header = column![name_row, track_controls, fader_canvas, meter_canvas]
         .spacing(ROW_SPACING)
         .padding(HEADER_PADDING)
-        .width(Length::Fixed(TRACK_HEADER_WIDTH));
+        .width(Length::Fixed(TRACK_HEADER_WIDTH - indent));
 
     let header_with_bar = row![color_bar(track_color), header].height(Length::Fill);
 
@@ -494,8 +501,7 @@ pub fn view_track_header<'a>(
 pub struct GroupHeaderView {
     pub flags: TrackHeaderFlags,
     pub peaks: (f32, f32),
-    /// How many groups hold this one.
-    pub depth: usize,
+    pub clipped: bool,
 }
 
 /// A group's header: laid out as a track's, with a fold switch beside the
@@ -509,7 +515,7 @@ pub fn view_group_header<'a>(
     let GroupHeaderView {
         flags,
         peaks,
-        depth,
+        clipped,
     } = view;
     let color = th::track_color(group.color_index);
     let group_id = group.id;
@@ -563,7 +569,6 @@ pub fn view_group_header<'a>(
     .padding([1, 4])
     .style(quiet_action_style);
     let name_row = row![
-        iced::widget::Space::with_width(depth as f32 * 8.0),
         fold,
         name,
         text("Group").size(10).color(th::text_dim()),
@@ -586,23 +591,31 @@ pub fn view_group_header<'a>(
         .height(Length::Fixed(CONTROLS_ROW_HEIGHT))
         .align_y(iced::alignment::Vertical::Center);
 
-    let fader = canvas(HorizontalFaderWidget::new(group_id, group.gain, color))
-        .width(Length::Fill)
-        .height(Length::Fixed(FADER_HEIGHT));
-    let meter = canvas(HorizontalVuMeterWidget::new(peaks.0, peaks.1, color))
+    let fader = canvas(HorizontalFaderWidget::new(
+        group_id,
+        flags.heard_gain.unwrap_or(group.gain),
+        color,
+    ))
+    .width(Length::Fill)
+    .height(Length::Fixed(FADER_HEIGHT));
+    let meter = canvas(HorizontalVuMeterWidget::new(peaks.0, peaks.1, color).clipped(clipped))
         .width(Length::Fill)
         .height(Length::Fixed(6.0));
 
+    // The group's own band is where its tracks' bands continue below.
     let body = column![name_row, controls, fader, meter]
         .spacing(ROW_SPACING)
         .padding(HEADER_PADDING)
-        .width(Length::Fixed(TRACK_HEADER_WIDTH));
+        .width(Length::Fixed(
+            TRACK_HEADER_TOTAL_WIDTH - GROUP_BAND_WIDTH - flags.indent,
+        ));
     let (selected, hovered) = (flags.selected, flags.hovered);
-    let card = container(row![color_bar(color), body].height(Length::Fill))
+    let card = container(row![bar(color, GROUP_BAND_WIDTH), body].height(Length::Fill))
         .height(Length::Fill)
         .clip(true)
         .style(move |_theme: &Theme| container::Style {
-            background: Some(header_shade(selected, hovered).into()),
+            // Tinted, to head the tracks it holds.
+            background: Some(th::blend(header_shade(selected, hovered), color, 0.16).into()),
             ..Default::default()
         });
 
@@ -633,8 +646,12 @@ pub fn header_shade(selected: bool, hovered: bool) -> iced::Color {
 
 /// The track colour down a timeline track header's left edge.
 pub fn color_bar<'a>(color: iced::Color) -> Element<'a, Message> {
+    bar(color, COLOR_BAR_WIDTH)
+}
+
+fn bar<'a>(color: iced::Color, width: f32) -> Element<'a, Message> {
     container(text(""))
-        .width(Length::Fixed(COLOR_BAR_WIDTH))
+        .width(Length::Fixed(width))
         .height(Length::Fill)
         .style(move |_theme: &Theme| container::Style {
             background: Some(color.into()),

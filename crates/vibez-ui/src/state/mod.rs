@@ -220,6 +220,8 @@ pub struct ViewState {
     pub window_width: f32, // last known size for responsive view clamping
     pub window_height: f32,
     pub editing_track_name: Option<TrackId>,
+    /// The last press on a channel name, which a quick second one completes.
+    pub name_press: Option<(TrackId, std::time::Instant)>,
     pub editing_clip_name: Option<(TrackId, ClipId)>,
     pub edit_name_text: String,
     /// The Arrange track header under the pointer, which shows its quieter
@@ -265,6 +267,7 @@ impl Default for ViewState {
             window_width: 1400.0,
             window_height: 900.0,
             editing_track_name: None,
+            name_press: None,
             editing_clip_name: None,
             edit_name_text: String::new(),
             hovered_track_header: None,
@@ -510,24 +513,95 @@ pub enum PianoRollEditMode {
     Draw,
 }
 
+/// A value of each note drawn as bars under the piano roll.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NoteLane {
+    #[default]
+    Velocity,
+    Chance,
+    Repeats,
+}
+
+impl NoteLane {
+    pub const ALL: [Self; 3] = [Self::Velocity, Self::Chance, Self::Repeats];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Velocity => "VEL",
+            Self::Chance => "CHA",
+            Self::Repeats => "REP",
+        }
+    }
+
+    /// The lowest and highest value a note can hold.
+    pub const fn range(self) -> (u8, u8) {
+        match self {
+            Self::Velocity => (1, 127),
+            Self::Chance => (0, vibez_core::note_play::MAX_CHANCE),
+            Self::Repeats => (1, vibez_core::note_play::MAX_REPEATS),
+        }
+    }
+
+    pub fn value(self, note: &vibez_core::midi::MidiNote) -> u8 {
+        let (low, high) = self.range();
+        match self {
+            Self::Velocity => note.velocity,
+            Self::Chance => note.play.chance(),
+            Self::Repeats => note.play.repeats(),
+        }
+        .clamp(low, high)
+    }
+
+    /// `play` with this lane's value set; velocity is not part of it.
+    pub fn with_value(
+        self,
+        play: vibez_core::note_play::NotePlay,
+        value: u8,
+    ) -> vibez_core::note_play::NotePlay {
+        match self {
+            Self::Velocity => play,
+            Self::Chance => play.with_chance(value),
+            Self::Repeats => play.with_repeats(value),
+        }
+    }
+}
+
 /// Piano roll domain slice: view scroll and the edit-mode toggle.
 #[derive(Debug)]
 pub struct PianoRollState {
     pub scroll_y: f32,
+    /// The note clip the scroll was last set for.
+    pub framed_clip: Option<vibez_core::id::ClipId>,
     pub edit_mode: PianoRollEditMode,
     /// Drawn and moved notes keep to the clip's scale.
     pub snap_to_scale: bool,
+    /// What the lane under the notes draws.
+    pub lane: NoteLane,
+    /// How hard step input writes the computer keyboard and clicked keys.
+    pub step_velocity: u8,
+    /// The note of the computer keyboard's first key in step input.
+    pub step_base: u8,
+    /// Computer keys held in step input, with the note each one wrote.
+    pub step_keys: Vec<(String, u8)>,
     /// The chord each drawn note stands for.
     pub chord: vibez_core::scale::ChordKind,
+    /// Step input, while it is on.
+    pub step: Option<crate::domains::piano_roll::StepInput>,
 }
 
 impl Default for PianoRollState {
     fn default() -> Self {
         Self {
             scroll_y: crate::widgets::piano_roll::default_scroll_y(200.0),
+            framed_clip: None,
             edit_mode: PianoRollEditMode::default(),
             snap_to_scale: true,
+            lane: NoteLane::default(),
+            step_velocity: 100,
+            step_base: 60,
+            step_keys: Vec::new(),
             chord: Default::default(),
+            step: None,
         }
     }
 }
@@ -833,10 +907,14 @@ pub struct AppState {
     pub transport: TransportState,
 
     // Metering (master)
+    pub loudness: vibez_dsp::loudness::Loudness,
     pub peak_l: f32,
     pub peak_r: f32,
     /// Smoothed audio callback work as a percentage of its buffer deadline.
     pub audio_cpu_load_percent: f32,
+    /// Times the output ran dry, and when it last did.
+    pub audio_dropouts: u32,
+    pub audio_dropout_at: Option<std::time::Instant>,
 
     pub status_text: String,
     /// Active project-export completion percentage.
@@ -872,8 +950,13 @@ pub struct AppState {
     /// Runtime Audio Input arm, meter, and take buffer; never persisted or undone.
     pub audio_recording: crate::domains::audio_recording::AudioRecordingState,
     pub confirm_project_track_deletion: bool,
+    /// When a jump to a cue marker leaves, during playback.
+    pub marker_jump: crate::domains::cue_markers::MarkerJump,
     /// Global autosave preference mirrored from [`crate::ui_settings::UiSettings`].
     pub auto_save_enabled: bool,
+    pub export_format: vibez_core::wav_depth::ExportFormat,
+    pub export_bit_depth: vibez_core::wav_depth::WavBitDepth,
+    pub export_dither: vibez_core::wav_depth::Dither,
     /// Startup release check: preference, throttle, and pending notice.
     pub update_check: crate::update_check::UpdateCheckState,
     // Project domain slice: file menu, path, dirty flag, undo.
@@ -885,6 +968,10 @@ pub struct AppState {
     /// from `UiSettings::warp_confidence_threshold`.
     pub warp_confidence_threshold: f32,
     pub automation_ui: crate::domains::automation::AutomationState,
+    /// The cue marker whose name is shown in the marker lane.
+    pub cue_marker_selected: Option<u32>,
+    /// A marker name typed but not entered.
+    pub cue_marker_name: Option<String>,
     pub modulation_ui: crate::domains::modulation::ModulationState,
     pub rack_ui: crate::domains::rack::RackUiState,
     /// Arrange lane heights, saved with the project but outside undo.
@@ -913,9 +1000,12 @@ impl Default for AppState {
                 signature_text: None,
                 ..TransportState::default()
             },
+            loudness: Default::default(),
             peak_l: 0.0,
             peak_r: 0.0,
             audio_cpu_load_percent: 0.0,
+            audio_dropouts: 0,
+            audio_dropout_at: None,
             status_text: "Ready — Add a track to get started".to_string(),
             export_progress: None,
             audio_stream_health: AudioStreamHealth::default(),
@@ -936,12 +1026,18 @@ impl Default for AppState {
             audio_settings: crate::domains::audio_settings::AudioSettingsState::default(),
             audio_recording: crate::domains::audio_recording::AudioRecordingState::default(),
             confirm_project_track_deletion: false,
+            marker_jump: Default::default(),
             auto_save_enabled: true,
+            export_format: Default::default(),
+            export_dither: Default::default(),
+            export_bit_depth: Default::default(),
             update_check: crate::update_check::UpdateCheckState::default(),
             project: ProjectState::default(),
             auto_warp_on_import: false,
             warp_confidence_threshold: 0.6,
             automation_ui: crate::domains::automation::AutomationState::default(),
+            cue_marker_selected: None,
+            cue_marker_name: None,
             modulation_ui: Default::default(),
             rack_ui: Default::default(),
             track_heights: Default::default(),
@@ -1018,6 +1114,24 @@ impl AppState {
         }
     }
 
+    /// Takes the stream's dropout count, saying so when it has grown.
+    pub fn observe_audio_dropouts(&mut self, count: u32, now: std::time::Instant) {
+        if count > self.audio_dropouts {
+            self.audio_dropout_at = Some(now);
+            self.status_text = format!(
+                "Audio dropout ({count} so far) · a larger buffer in Settings gives more room"
+            );
+        }
+        self.audio_dropouts = count;
+    }
+
+    /// Whether the load indicator still shows a recent dropout at `now`.
+    pub fn audio_dropped_out(&self, now: std::time::Instant) -> bool {
+        self.audio_dropout_at.is_some_and(|at| {
+            now.saturating_duration_since(at) < crate::widgets::level_meter::CLIP_HOLD
+        })
+    }
+
     pub fn update_audio_cpu_load(&mut self, measured_percent: Option<f32>) {
         self.audio_cpu_load_percent =
             if matches!(self.audio_stream_health, AudioStreamHealth::Running) {
@@ -1086,6 +1200,19 @@ impl AppState {
             self.duration_seconds() * self.transport.bpm / 60.0
         } else {
             0.0
+        }
+    }
+
+    /// How long the song lasts as heard, under the tempo lane when there is
+    /// one.
+    pub fn song_seconds(&self) -> f64 {
+        match self.tempo_lane() {
+            Some(lane) => vibez_core::tempo::seconds_at(
+                std::slice::from_ref(lane),
+                self.song_beats(),
+                self.transport.bpm,
+            ),
+            None => self.duration_seconds(),
         }
     }
 

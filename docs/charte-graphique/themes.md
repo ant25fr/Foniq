@@ -25,7 +25,7 @@ Vingt thèmes intégrés (`crates/vibez-ui/src/themes.rs`) : 18 sombres et 2 cla
 | Rose Pine | sombre | `#13101e` | `#1b1827` | `#23202f` | `#2b2938` | `#353343` | `#3e3c4c` | `#ebe9f6` | `#b1afbf` | `#ebbcba` |
 | High Contrast | sombre | `#010101` | `#030303` | `#080808` | `#0f0f0f` | `#181818` | `#202020` | `#ffffff` | `#d1d1d1` | `#ffd700` |
 | Solarized Light | clair | `#e7e1d1` | `#eee7d8` | `#faf3e3` | `#fffbeb` | `#e9e2d3` | `#e1dacb` | `#2a2005` | `#5f5439` | `#268bd2` |
-| Porcelain | clair | `#e2e1de` | `#e9e8e5` | `#f5f3f0` | `#fdfcf9` | `#e4e3e0` | `#dcdad8` | `#23211d` | `#575550` | `#e16c10` |
+| Porcelain | clair | `#e2e1de` | `#e9e8e5` | `#f5f3f0` | `#fdfcf9` | `#e4e3e0` | `#dcdad8` | `#13110e` | `#302e29` | `#ab4400` |
 
 ## Couleurs de piste
 
@@ -104,7 +104,7 @@ Rapports calculés selon WCAG 2. « Allumé » = libellé `bg_dark` sur un aplat
 | Rose Pine | 11,86 | 5,72 | 10,31 | 7,12 |
 | High Contrast | 19,17 | 11,63 | 14,70 | 10,28 |
 | Solarized Light | 15,49 | 5,79 | **2,99** | **2,04** |
-| Porcelain | 15,66 | 5,80 | **2,70** | **1,82** |
+| Porcelain | 18,28 | 10,60 | 4,77 | **1,82** |
 
 ## Thèmes personnels (`.vzt`)
 

@@ -8,6 +8,8 @@ use vibez_core::level::amplitude_to_db;
 use crate::message::Message;
 use crate::theme as th;
 
+/// Height of the clip witness over a strip's meter.
+const CLIP_H: f32 = 5.0;
 const LED_RED: Color = Color::from_rgb(1.0, 0.290, 0.239);
 const LED_YELLOW: Color = Color::from_rgb(1.0, 0.824, 0.239);
 const LED_GREEN: Color = Color::from_rgb(0.298, 1.0, 0.416);
@@ -35,6 +37,10 @@ pub fn lit_leds(peak: f32) -> usize {
 pub struct LedMeter {
     pub peak_l: f32,
     pub peak_r: f32,
+    /// The channel clipped at digital full scale recently: a red witness
+    /// stays lit above the ladder for a moment, so a clip is seen even
+    /// after the meters fell back.
+    pub clipped: bool,
 }
 
 impl canvas::Program<Message> for LedMeter {
@@ -52,7 +58,9 @@ impl canvas::Program<Message> for LedMeter {
         let gap = 2.0;
         let column = ((bounds.width - gap) / 2.0).max(2.0);
         let count = LED_DB.len() as f32;
-        let led = ((bounds.height - gap * (count - 1.0)) / count).max(1.0);
+        // The witness has its own place above the ladder.
+        let ladder = bounds.height - CLIP_H - gap;
+        let led = ((ladder - gap * (count - 1.0)) / count).max(1.0);
         for (side, peak) in [self.peak_l, self.peak_r].into_iter().enumerate() {
             let lit = lit_leds(peak);
             let x = side as f32 * (column + gap);
@@ -71,6 +79,12 @@ impl canvas::Program<Message> for LedMeter {
                 frame.fill_rectangle(Point::new(x, y), Size::new(column, led), colour);
             }
         }
+        let witness = if self.clipped {
+            LED_RED
+        } else {
+            th::blend(th::bg_dark(), LED_RED, 0.14)
+        };
+        frame.fill_rectangle(Point::ORIGIN, Size::new(bounds.width, CLIP_H), witness);
         vec![frame.into_geometry()]
     }
 }

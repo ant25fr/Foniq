@@ -626,6 +626,9 @@ as a visibly warned take. Input route and monitoring mode are project state;
 audio backend, soundcard selection, sample rate, and buffer size remain global
 application settings. The same selected backend opens input and output:
 CoreAudio on macOS, ALSA on Linux, and selectable WASAPI or ASIO on Windows.
+On ALSA the chosen buffer size is one period of a two-period ring
+(`output_ring_frames`): cpal takes the whole ring's size, and a sound server
+pulling its own period out of a single one left the callback too little time.
 WASAPI and ASIO keep separate remembered device targets, so trying another
 driver type does not overwrite a producer's established routing.
 ASIO presents one driver choice for both directions rather than allowing an
@@ -813,6 +816,36 @@ are handled in three stages:
    and refused to the plugin. A hosted instrument exposes the last
    render's notes, with frame offsets, through `Instrument::note_output`.
 
+A sandboxed plugin runs in its own `vibez-plugin-bridge` process. Control
+requests (loading, state, editor, lifecycle) cross its pipes from the
+interface's threads. Everything the audio thread sends crosses memory both
+processes map:
+
+- notes, parameter changes, resets and stops go through a single-producer
+  ring, applied by the bridge in order, ahead of the block they precede;
+- a block (audio, external inputs, song clock) is written in place, numbered,
+  and answered with the processed audio, the latency and the notes played.
+
+The audio thread takes no lock and allocates nothing, adds no latency, and
+waits at most for the duration of the block (never under 2 ms). A block
+answered late is silent, and nothing more is sent until it comes back. After
+five seconds without an answer, with no control request under way, the bridge
+is given up and a watch thread kills it. A render instead waits for the plugin
+(`BridgeChild::set_offline`). Linux waits on a futex; Windows and macOS poll
+with short naps. In the live callback the wait is what remains of the block's
+deadline (`vibez-core/src/audio_deadline.rs`), so late plugins share it.
+
+A reply also says whether the plugin asked to be restarted (a new latency, for
+instance). `RemotePluginInstance` then asks for the same handoff as a plugin in
+process, and its restart is one `Reconfigure` request. A bridge told to quit
+destroys the editor then the plugin on its main thread; its parent gives it two
+seconds before killing it. On Linux the bridge replaces Xlib's fatal error
+handler, so an editor's protocol error is reported instead of ending the sound,
+and a fixed-size CLAP editor is never asked to resize.
+
+Hosts activate a plugin when loading it. A further activation restarts it:
+CLAP forbids activating twice.
+
 Plugin editor windows use a platform backend: AppKit on macOS and the existing
 X11 backend elsewhere. The macOS backend owns an `NSWindow` and its content
 `NSView`, negotiates `cocoa` for CLAP or `NSView` for VST3, and uses logical
@@ -831,6 +864,15 @@ factory access and pairs it with `bundleExit` before unloading. CLAP scanning
 recognizes `.clap` directories as bundles and passes the bundle path to entry
 initialization, while loading the declared executable.
 
+### Mixer changes
+
+A fader, pan or send changed by hand glides to its setting over 5 ms
+(`mixer/glide.rs`), and the edges into a sum fade the same way when solo takes
+or gives them back. A lane's value is taken as it is, a render's first block
+starts on its settings, and a changed routing plan settles every glide since the
+output already blends it. Moving an automated mixer control suspends its lane
+(`app/automation_takeover.rs`).
+
 ### Tempo automation, signatures and modulators
 
 Timeline positions stay counted at the project tempo, so one beat is always the
@@ -842,6 +884,13 @@ output frames, and audio is resampled, so it re-pitches with the tempo. Perform
 ignores the lane. Audio recording, Freeze and track bounce are refused while it
 draws anything, since their audio could not be placed back on the timeline.
 
+Latency stays counted in output frames. Each channel clock records the position
+every output frame played, so a delayed device, its compensated automation and
+the tempo it is given are those of the audio reaching it. Each recorded slice,
+start, seek and loop wrap is marked in that history: devices split their block
+there, and take the tempo of each slice they hear. A delayed frozen clip is read
+run by run from the same history, and is silent where nothing was playing.
+
 A `MeterMap` of time signatures groups quarter-note beats into bars. It is
 fixed-size and `Copy`, so it reaches the metronome without allocating; Arrange
 rulers and grids read it, while Perform counts 4/4.
@@ -851,6 +900,19 @@ parameters around their set values. The engine keeps them in fixed storage, and
 a value written by anyone else becomes the new centre, so manual edits and
 automation need no separate path. Any active modulator also splits Arrange
 rendering into slices.
+
+### Loudness and export
+
+`vibez-dsp/src/loudness.rs` measures momentary, short-term and gated integrated
+loudness after ITU-R BS.1770-4 in fixed storage; the integrated figure keeps a
+histogram, so its cost does not grow. The engine feeds it the master before the
+audition bus and the metronome, counts towards the whole only while the
+transport plays, starts again at Play from stopped, and reports each 100 ms.
+
+Exports render once, to floating point, then `vibez-audio-io/src/export_encode.rs`
+writes WAV, FLAC (16 or 24 bits) or MP3 (320 kbit/s). Integer WAV and FLAC
+are dithered; exact digital silence is left alone. Bounce and Freeze stay in
+32-bit float WAV, since their audio plays again inside the project.
 
 ### Effect Rack and follow actions
 

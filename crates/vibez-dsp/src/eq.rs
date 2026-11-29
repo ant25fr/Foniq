@@ -3,6 +3,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 #[path = "eq_response.rs"]
 mod response;
@@ -418,39 +419,68 @@ impl EqEffect {
         (20.0 * output.magnitude().max(1e-12).log10()) as f32 + self.applied[param::OUTPUT]
     }
 
-    fn process_channel(&mut self, input: f32, channel: usize) -> f32 {
+    /// One frame of the first `N` channels, which share every setting.
+    fn process_frame<const N: usize>(&mut self, input: [f32; N]) -> [f32; N] {
         let mut normal = input;
         for band in 0..4 {
-            let bell = self.bells[band].process(normal, channel);
-            let wet = if band == 0 || band == 3 {
-                let shelf = self.shelves[usize::from(band == 3)].process(normal, channel);
-                shelf + (bell - shelf) * self.applied[param::SHAPE[band]]
-            } else {
-                bell
-            };
-            normal += (wet - normal) * self.applied[param::ENABLE[band]];
+            let mut wet = self.bells[band].process(normal);
+            if band == 0 || band == 3 {
+                let shelf = self.shelves[usize::from(band == 3)].process(normal);
+                let shape = self.applied[param::SHAPE[band]];
+                wet = std::array::from_fn(|c| shelf[c] + (wet[c] - shelf[c]) * shape);
+            }
+            let enabled = self.applied[param::ENABLE[band]];
+            normal = std::array::from_fn(|c| normal[c] + (wet[c] - normal[c]) * enabled);
         }
         for (cut, enabled) in [param::HP_ENABLED, param::LP_ENABLED]
             .into_iter()
             .enumerate()
         {
-            let wet = self.cuts[cut].process(normal, channel);
-            normal += (wet - normal) * self.applied[enabled];
+            let wet = self.cuts[cut].process(normal);
+            let enabled = self.applied[enabled];
+            normal = std::array::from_fn(|c| normal[c] + (wet[c] - normal[c]) * enabled);
         }
-        let mut output = normal * self.audition[0];
+        let mut output: [f32; N] = std::array::from_fn(|c| normal[c] * self.audition[0]);
         // Inactive paths keep their history warm so enabling or auditioning
         // starts from the actual signal rather than an empty filter state.
         for band in 0..4 {
-            let bell = self.audition_bells[band].process(input, channel);
-            let wet = if band == 0 || band == 3 {
-                let shelf = self.audition_shelves[usize::from(band == 3)].process(input, channel);
-                shelf + (bell - shelf) * self.applied[param::SHAPE[band]]
-            } else {
-                bell
-            };
-            output += wet * self.audition[band + 1];
+            let mut wet = self.audition_bells[band].process(input);
+            if band == 0 || band == 3 {
+                let shelf = self.audition_shelves[usize::from(band == 3)].process(input);
+                let shape = self.applied[param::SHAPE[band]];
+                wet = std::array::from_fn(|c| shelf[c] + (wet[c] - shelf[c]) * shape);
+            }
+            let level = self.audition[band + 1];
+            output = std::array::from_fn(|c| output[c] + wet[c] * level);
         }
-        output * self.output_gain
+        output.map(|sample| sample * self.output_gain)
+    }
+
+    /// Whether processing `buffer` could only give it back: it is silent,
+    /// nothing is ramping and every filter has died away.
+    fn at_rest(&mut self, buffer: &[f32]) -> bool {
+        // Sound answers at the first sample, so a playing channel pays little.
+        Quiet::silence(buffer)
+            && self.remaining.iter().all(|&frames| frames == 0)
+            && self.audition_remaining == 0
+            && self
+                .bells
+                .iter_mut()
+                .chain(&mut self.shelves)
+                .chain(&mut self.audition_bells)
+                .chain(&mut self.audition_shelves)
+                .chain(&mut self.cuts)
+                .all(Biquad::settle)
+    }
+
+    /// Processes the first `N` channels of every frame.
+    fn process_frames<const N: usize>(&mut self, buffer: &mut [f32], channels: usize) {
+        for frame in buffer.chunks_exact_mut(channels) {
+            self.started = true;
+            self.advance();
+            let input: [f32; N] = std::array::from_fn(|c| frame[c]);
+            frame[..N].copy_from_slice(&self.process_frame(input));
+        }
     }
 }
 
@@ -478,15 +508,17 @@ impl AudioEffect for EqEffect {
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
-        if channels == 0 {
+        if channels > 0 && self.at_rest(buffer) {
+            let frames = buffer.len() / channels;
+            self.started |= frames > 0;
+            // The coefficient clock keeps time, as if the frames had run.
+            self.coefficient_clock = (self.coefficient_clock + (frames % 8) as u32) % 8;
             return;
         }
-        for frame in buffer.chunks_exact_mut(channels) {
-            self.started = true;
-            self.advance();
-            for (channel, sample) in frame.iter_mut().take(2).enumerate() {
-                *sample = self.process_channel(*sample, channel);
-            }
+        match channels {
+            0 => {}
+            1 => self.process_frames::<1>(buffer, channels),
+            _ => self.process_frames::<2>(buffer, channels),
         }
     }
 

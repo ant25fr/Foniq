@@ -5,6 +5,7 @@
 //! Massberg and Reiss, "Digital Dynamic Range Compressor Design: A Tutorial
 //! and Analysis", JAES 60(6), 2012.
 
+use crate::quiet::Quiet;
 use vibez_core::effect::{DynamicsMeter, EffectType, GateMeter, GatePhase, ParamDescriptor};
 
 use crate::{butterworth_filter::ButterworthFilter as DetectorFilter, effect::AudioEffect};
@@ -138,6 +139,9 @@ pub static GATE_PARAMS: &[ParamDescriptor] = &[
     },
 ];
 
+/// Silence after which the detector, the hold and the release have run out.
+const REST_SECONDS: f32 = 20.0;
+
 /// Simple noise gate with attack / release / hold.
 pub struct GateEffect {
     params: [f32; param::COUNT],
@@ -157,6 +161,7 @@ pub struct GateEffect {
     hold_counter: u32,
     meter: DynamicsMeter,
     window_started: bool,
+    quiet: Quiet,
 }
 
 impl GateEffect {
@@ -168,6 +173,7 @@ impl GateEffect {
         };
         let params = std::array::from_fn(|index| GATE_PARAMS[index].default);
         let mut effect = Self {
+            quiet: Quiet::default(),
             params,
             applied: params,
             steps: [0.0; param::COUNT],
@@ -227,6 +233,9 @@ impl GateEffect {
         let value = value.clamp(descriptor.min, descriptor.max);
         if self.params[index] == value && !automated {
             return true;
+        }
+        if self.params[index] != value {
+            self.quiet.wake();
         }
         self.params[index] = value;
         let target = self.target(index);
@@ -366,6 +375,16 @@ impl AudioEffect for GateEffect {
         if channels == 0 {
             return;
         }
+        let heard_nothing = Quiet::silence(buffer)
+            && inputs
+                .iter()
+                .all(|input| !input.connected || Quiet::silence(input.samples));
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            return;
+        }
         let detector = inputs.iter().find(|input| {
             input.id == vibez_core::routing::ExternalInputId(0)
                 && input.connected
@@ -490,9 +509,11 @@ impl AudioEffect for GateEffect {
                 *sample = normal + (detected[c] - normal) * self.applied[param::DETECTOR_LISTEN];
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.env_db = -120.0;
         self.open = false;
         self.gain = 0.0;

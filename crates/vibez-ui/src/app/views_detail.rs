@@ -150,6 +150,22 @@ fn single_selected_audio_clip_for_track(
     }
 }
 
+/// Analog Drums' key names in pad order from the first drum note; keys that
+/// play nothing keep their pitch name.
+fn analog_drum_labels() -> Vec<String> {
+    use vibez_core::track::{DRUM_RACK_BASE_NOTE, DRUM_RACK_PAD_COUNT};
+    use vibez_instruments::analog_drums::Drum;
+    (DRUM_RACK_BASE_NOTE..)
+        .take(DRUM_RACK_PAD_COUNT)
+        .map(|pitch| {
+            Drum::ALL
+                .into_iter()
+                .find(|drum| drum.note() == pitch)
+                .map_or_else(String::new, |drum| drum.name().to_string())
+        })
+        .collect()
+}
+
 impl App {
     // ── Detail panel (Ableton-style device chain) ──
 
@@ -278,7 +294,8 @@ impl App {
         )
         .width(Length::Fixed(90.0))
         .padding([3, 8])
-        .text_size(11);
+        .text_size(11)
+        .style(crate::widgets::control_style::list(th::accent()));
         let snap_label = text("Snap:").size(10).color(th::text_dim());
         row![snap_label, snap_picker]
             .spacing(4)
@@ -434,16 +451,38 @@ impl App {
     /// The least height the workspace card keeps: one visible track in
     /// Arrange, the pad surface's room in Perform.
     fn workspace_card_min_height(&self) -> f32 {
-        if self.state.view.workspace == crate::state::Workspace::Arrange {
-            super::views_arrangement::ARRANGE_ONE_TRACK_VISIBLE_HEIGHT
-        } else {
-            WORKSPACE_MIN_HEIGHT
+        if self.state.view.workspace != crate::state::Workspace::Arrange {
+            return WORKSPACE_MIN_HEIGHT;
         }
+        // A second control bar row takes its height from the same window.
+        let second_row =
+            match super::views_control_bar::control_bar_rows(self.state.view.window_width) {
+                super::views_control_bar::ControlBarRows::One => 0.0,
+                super::views_control_bar::ControlBarRows::Two => {
+                    super::views_control_bar_style::BAR_HEIGHT
+                }
+            };
+        super::views_arrangement::ARRANGE_ONE_TRACK_VISIBLE_HEIGHT + second_row
+    }
+
+    /// Whether the detail card shows a channel's devices, whose height is
+    /// fixed.
+    pub(super) fn device_panel_shown(&self) -> bool {
+        self.state.view.detail_panel_tab == DetailPanelTab::Devices
+            && self
+                .state
+                .active_timeline_editor()
+                .selected_track
+                .is_some_and(|id| self.state.find_track(id).is_some())
     }
 
     pub(super) fn effective_detail_height(&self) -> f32 {
         let window_height = self.state.view.window_height;
         let workspace_min = self.workspace_card_min_height();
+        if self.device_panel_shown() {
+            return crate::shell_layout::DEVICE_PANEL_HEIGHT
+                .min(detail_panel_maximum_height(window_height, workspace_min));
+        }
         let height = effective_detail_panel_height(
             self.state.view.detail_panel_height,
             window_height,
@@ -482,13 +521,16 @@ impl App {
             .into()
     }
 
-    /// The names of a Drum Rack track's pads for the piano roll's keys: the
-    /// pad's own name, else its sample's file name, else its pad number.
-    /// Empty for any other track.
+    /// The names of a drum track's keys for the piano roll: a Drum Rack pad's
+    /// own name, else its sample's file name, else its pad number; the drums
+    /// of Analog Drums. Empty for any other track.
     fn drum_pad_labels(&self, track_id: TrackId) -> Vec<String> {
         let Some(track) = self.state.find_track(track_id) else {
             return Vec::new();
         };
+        if crate::domains::analog_drums::is_native_analog_drums(track) {
+            return analog_drum_labels();
+        }
         if !crate::domains::sampler::is_native_drum_rack(track) {
             return Vec::new();
         }
@@ -569,9 +611,21 @@ impl App {
         let clip_view = visible_clip.and_then(|clip| self.state.view.clip_editor_view(clip.id));
         piano_widget.view = clip_view;
         piano_widget.pad_labels = self.drum_pad_labels(track_id);
-        piano_widget.scale = self.edited_note_clip().and_then(|(_, _, scale)| scale);
+        piano_widget.scale = self
+            .edited_note_clip()
+            .and_then(|(_, _, scale)| scale)
+            .or(self.state.project_tracks.key);
+        piano_widget.step_cursor = self
+            .state
+            .piano_roll
+            .step
+            .as_ref()
+            .filter(|step| visible_clip.is_some_and(|clip| clip.id == step.clip_id))
+            .map(|step| step.cursor_beats);
         piano_widget.wheel_zoom = self.wheel_zoom();
         velocity_widget.view = clip_view;
+        velocity_widget.lane = self.state.piano_roll.lane;
+        piano_widget.step_velocity = self.state.piano_roll.step_velocity;
         piano_widget.reserve_arrow_keys = self.state.view.workspace
             == crate::state::Workspace::Perform
             && self.state.perform.layout == vibez_project::PerformLayout::Clips
@@ -773,6 +827,7 @@ impl App {
             label,
             mode_row,
             self.piano_roll_scale_controls(),
+            self.piano_roll_note_controls(),
             horizontal_space(),
             self.clip_grid_snap_list()
         ]
@@ -782,7 +837,7 @@ impl App {
         content_col = content_col
             .push(header_row)
             .push(piano_canvas)
-            .push(velocity_canvas);
+            .push_maybe(self.velocity_lane_shown().then_some(velocity_canvas));
 
         container(content_col.height(Length::Fill))
             .width(Length::FillPortion(1))
@@ -850,14 +905,14 @@ mod tests {
     #[test]
     fn in_arrange_the_rack_grows_until_one_track_stays_visible() {
         // The Arrange workspace only needs its overview, ruler, one
-        // minimum lane, the master row and the time ruler: 34 + 36 + 62 +
-        // 26 + 20 = 178 px. A 900 px window then leaves 900 - 94 - 178 =
-        // 628 px for the rack.
+        // marker row, one minimum lane, the master row and the time ruler:
+        // 34 + 36 + 20 + 62 + 26 + 20 = 198 px. A 900 px window then leaves
+        // 900 - 94 - 198 = 608 px for the rack.
         let one_track = super::super::views_arrangement::ARRANGE_ONE_TRACK_VISIBLE_HEIGHT;
-        assert_eq!(one_track, 178.0);
+        assert_eq!(one_track, 198.0);
         assert_eq!(
             effective_detail_panel_height(Some(800.0), 900.0, one_track, 180.0),
-            628.0
+            608.0
         );
         // The resting height still keeps the 35% composition: the 280 px
         // default fits under the 315 px cap.
@@ -1079,13 +1134,49 @@ mod clip_editor_zoom_tests {
     }
 }
 
-/// A root of the scale menu; `None` turns scale mode off.
+/// A root of the scale menu. `None` gives the Clip no scale of its own, so
+/// it follows the project's key when there is one; `free` keeps it out of
+/// that key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RootChoice(Option<u8>);
+struct RootChoice {
+    root: Option<u8>,
+    has_key: bool,
+    free: bool,
+}
+
+/// A chance menu entry, in percent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Chance(u8);
+
+impl std::fmt::Display for Chance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Chance {}%", self.0)
+    }
+}
+
+/// A repeats menu entry: how many hits divide a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Repeats(u8);
+
+impl std::fmt::Display for Repeats {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Repeat x{}", self.0)
+    }
+}
+
+const CHANCES: [u8; 7] = [100, 90, 75, 50, 25, 10, 0];
 
 impl std::fmt::Display for RootChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0.map_or("Scale off", |root| {
+        if self.free {
+            return f.write_str("No scale");
+        }
+        let none = if self.has_key {
+            "Project key"
+        } else {
+            "Scale off"
+        };
+        f.write_str(self.root.map_or(none, |root| {
             vibez_core::scale::ROOT_NAMES[usize::from(root % 12)]
         }))
     }
@@ -1116,34 +1207,145 @@ impl App {
         Some((track_id, clip_id, clip.scale))
     }
 
+    /// Step input, then the chance and repeats of the selected notes.
+    fn piano_roll_note_controls(&self) -> Element<'_, Message> {
+        let mut controls = row![].spacing(4).align_y(iced::Alignment::Center);
+        let Some((track_id, clip_id)) = self.visible_piano_roll_clip() else {
+            return controls.into();
+        };
+        let stepping = self
+            .state
+            .piano_roll
+            .step
+            .as_ref()
+            .is_some_and(|step| step.clip_id == clip_id);
+        controls = controls.push(
+            button(text("Step").size(10))
+                .on_press(Message::PianoRoll(PianoRollMsg::ToggleStepInput(
+                    track_id, clip_id,
+                )))
+                .padding([2, 6])
+                .style(crate::widgets::control_style::style(
+                    stepping.then(th::accent),
+                )),
+        );
+        let selected: Vec<_> = self
+            .state
+            .active_timeline_content(track_id)
+            .and_then(|content| content.note_clips.iter().find(|clip| clip.id == clip_id))
+            .map(|clip| {
+                clip.selected_notes
+                    .iter()
+                    .filter_map(|&index| clip.notes.get(index).map(|note| note.play))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(first) = selected.first().copied() else {
+            return controls.into();
+        };
+        // A menu shows a value only when the selected notes share it.
+        let chance = selected
+            .iter()
+            .all(|play| play.chance() == first.chance())
+            .then(|| Chance(first.chance()));
+        let repeats = selected
+            .iter()
+            .all(|play| play.repeats() == first.repeats())
+            .then(|| Repeats(first.repeats()));
+        let set = move |chance: Option<u8>, repeats: Option<u8>| {
+            Message::PianoRoll(PianoRollMsg::SetSelectedNotePlay {
+                track_id,
+                clip_id,
+                chance,
+                repeats,
+            })
+        };
+        controls
+            .push(
+                pick_list(CHANCES.map(Chance), chance, move |Chance(value)| {
+                    set(Some(value), None)
+                })
+                .placeholder("Chance")
+                .text_size(10)
+                .style(crate::widgets::control_style::list(th::accent()))
+                .padding([2, 6]),
+            )
+            .push(
+                pick_list(
+                    (1..=vibez_core::note_play::MAX_REPEATS)
+                        .map(Repeats)
+                        .collect::<Vec<_>>(),
+                    repeats,
+                    move |Repeats(value)| set(None, Some(value)),
+                )
+                .placeholder("Repeat")
+                .text_size(10)
+                .style(crate::widgets::control_style::list(th::accent()))
+                .padding([2, 6]),
+            )
+            .into()
+    }
+
     /// Scale root and kind, snapping, and the chord drawn notes make.
     fn piano_roll_scale_controls(&self) -> Element<'_, Message> {
         use vibez_core::scale::{ChordKind, Scale, ScaleKind};
         let state = &self.state.piano_roll;
         let edited = self.edited_note_clip();
         let scale = edited.and_then(|(_, _, scale)| scale);
+        let key = self.state.project_tracks.key;
+        let has_key = key.is_some();
         let kind = scale.map(|scale| scale.kind).unwrap_or_default();
-        let roots: Vec<RootChoice> = std::iter::once(RootChoice(None))
-            .chain((0..12).map(|root| RootChoice(Some(root))))
+        let choice = move |root| RootChoice {
+            root,
+            has_key,
+            free: false,
+        };
+        let free = RootChoice {
+            root: None,
+            has_key,
+            free: true,
+        };
+        let freed = has_key && scale.is_some_and(|scale| scale.kind == ScaleKind::Chromatic);
+        // Without a project key, "Scale off" already leaves the Clip free.
+        let roots: Vec<RootChoice> = std::iter::once(choice(None))
+            .chain(has_key.then_some(free))
+            .chain((0..12).map(Some).map(choice))
             .collect();
         let mut controls = row![pick_list(
             roots,
-            Some(RootChoice(scale.map(|scale| scale.root))),
+            Some(if freed {
+                free
+            } else {
+                choice(scale.map(|scale| scale.root))
+            }),
             move |choice: RootChoice| match edited {
-                Some((track, clip, _)) => Message::PianoRoll(PianoRollMsg::SetScale(
-                    track,
-                    clip,
-                    choice.0.map(|root| Scale { root, kind }),
-                )),
+                Some((track, clip, _)) => {
+                    let chosen = if choice.free {
+                        Some(Scale {
+                            root: 0,
+                            kind: ScaleKind::Chromatic,
+                        })
+                    } else {
+                        // A root picked after "No scale" starts on a scale.
+                        let kind = if kind == ScaleKind::Chromatic && freed {
+                            ScaleKind::default()
+                        } else {
+                            kind
+                        };
+                        choice.root.map(|root| Scale { root, kind })
+                    };
+                    Message::PianoRoll(PianoRollMsg::SetScale(track, clip, chosen))
+                }
                 // No clip to give a scale to: the choice changes nothing.
                 None => Message::PianoRoll(PianoRollMsg::SetChord(state.chord)),
             },
         )
         .text_size(10)
+        .style(crate::widgets::control_style::list(th::accent()))
         .padding([2, 6])]
         .spacing(4)
         .align_y(iced::Alignment::Center);
-        if let (Some((track, clip, _)), Some(scale)) = (edited, scale) {
+        if let (Some((track, clip, _)), Some(scale)) = (edited, scale.filter(|_| !freed)) {
             controls = controls.push(
                 pick_list(ScaleKind::ALL, Some(scale.kind), move |kind| {
                     Message::PianoRoll(PianoRollMsg::SetScale(
@@ -1153,8 +1355,11 @@ impl App {
                     ))
                 })
                 .text_size(10)
+                .style(crate::widgets::control_style::list(th::accent()))
                 .padding([2, 6]),
             );
+        }
+        if scale.or(key).is_some() {
             controls = controls.push(
                 button(text("In scale").size(10))
                     .on_press(Message::PianoRoll(PianoRollMsg::ToggleScaleSnap))
@@ -1170,8 +1375,80 @@ impl App {
                     Message::PianoRoll(PianoRollMsg::SetChord(chord))
                 })
                 .text_size(10)
+                .style(crate::widgets::control_style::list(th::accent()))
                 .padding([2, 6]),
             )
             .into()
+    }
+}
+
+#[cfg(test)]
+mod device_panel_height_tests {
+    use std::sync::Arc;
+
+    use vibez_core::id::TrackId;
+
+    use crate::shell_layout::DEVICE_PANEL_HEIGHT;
+    use crate::state::{DetailPanelTab, ProjectTrack, Workspace};
+
+    #[test]
+    fn the_devices_keep_one_height_whatever_the_workspace_or_the_drag() {
+        let mut app = crate::app::test_support::app();
+        app.state.view.window_width = 1600.0;
+        app.state.view.window_height = 1000.0;
+        let track = ProjectTrack::new(TrackId::new(), "Keys".into(), 0);
+        let id = track.id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        app.state.arrangement.selected_track = Some(id);
+        app.state.view.detail_panel_height = Some(450.0);
+        app.state.view.mix_detail_panel_height = Some(210.0);
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        for workspace in [Workspace::Arrange, Workspace::Mix] {
+            app.state.view.workspace = workspace;
+            let shown = if workspace == Workspace::Mix {
+                app.mix_column_height() - crate::shell_layout::PANE_GAP - app.mix_workspace_height()
+            } else {
+                app.effective_detail_height()
+            };
+            assert_eq!(shown, DEVICE_PANEL_HEIGHT, "{workspace:?}");
+        }
+        // The clip editor keeps the height dragged for it.
+        app.state.view.workspace = Workspace::Arrange;
+        app.state.view.detail_panel_tab = DetailPanelTab::Clip;
+        assert_eq!(app.effective_detail_height(), 450.0);
+    }
+}
+
+#[cfg(test)]
+mod control_bar_rows_tests {
+    use crate::state::Workspace;
+
+    #[test]
+    fn a_two_row_control_bar_leaves_arrange_its_visible_track() {
+        let mut app = crate::app::test_support::app();
+        app.state.view.workspace = Workspace::Arrange;
+        app.state.view.window_height = 800.0;
+        app.state.view.detail_panel_height = Some(800.0);
+        app.state.view.window_width = 1600.0;
+        let one_row = app.effective_detail_height();
+        app.state.view.window_width = 1280.0;
+        assert_eq!(
+            one_row - app.effective_detail_height(),
+            crate::app::views_control_bar_style::BAR_HEIGHT
+        );
+    }
+}
+
+#[cfg(test)]
+mod analog_drum_label_tests {
+    #[test]
+    fn each_drum_names_its_own_key() {
+        let labels = super::analog_drum_labels();
+        assert_eq!(labels[0], "Kick");
+        assert_eq!(labels[1], "");
+        assert_eq!(labels[6], "Closed Hat");
+        assert_eq!(labels.iter().filter(|label| !label.is_empty()).count(), 8);
     }
 }

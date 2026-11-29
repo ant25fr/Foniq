@@ -8,6 +8,7 @@ use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
 use crate::widgets::automation_lane::AutomationLaneWidget;
+use crate::widgets::group_frame::GroupFrame;
 
 use super::*;
 
@@ -108,7 +109,8 @@ impl App {
             .align_y(iced::Alignment::Center);
             if overridden {
                 header_row = header_row.push(
-                    button(text("RE-ENABLE").size(8).color(th::accent()))
+                    button(text("RE-ENABLE").size(8))
+                        .style(crate::widgets::control_style::style(Some(th::accent())))
                         .on_press(Message::Automation(AutomationMsg::ReenableAutomation {
                             track_id: track.id,
                             target: lane.target,
@@ -411,6 +413,7 @@ impl App {
                 vibez_core::midi::InstrumentKind::WavetableSynth => "Wavetable",
                 vibez_core::midi::InstrumentKind::FmSynth => "FM",
                 vibez_core::midi::InstrumentKind::PluckedString => "Plucked",
+                vibez_core::midi::InstrumentKind::AnalogDrums => "Drums",
                 vibez_core::midi::InstrumentKind::Sampler => "Sampler",
                 vibez_core::midi::InstrumentKind::DrumRack => "Drum Rack",
             };
@@ -500,6 +503,7 @@ impl App {
         timeline: &'a crate::state::TimelineEditorState,
         track: &'a crate::state::ProjectTrack,
         track_color: iced::Color,
+        frame: &GroupFrame,
     ) -> iced::widget::Column<'a, Message> {
         let automation = timeline
             .timeline
@@ -507,13 +511,22 @@ impl App {
             .map(|content| content.automation.as_slice())
             .unwrap_or(&[]);
         let layout = AutomationLaneLayout {
-            header_width: crate::widgets::track_header::TRACK_HEADER_TOTAL_WIDTH,
+            header_width: crate::widgets::track_header::TRACK_HEADER_TOTAL_WIDTH - frame.indent(),
             body_width: None,
             zoom_level: self.state.view.viewport.zoom_level,
             scroll_offset_beats: self.state.view.viewport.scroll_offset_beats,
         };
-        for part in self.automation_lane_parts(track, automation, track_color, layout) {
-            rows = rows.push(row![part.header, part.body].height(Length::Fixed(part.height)));
+        let parts = self.automation_lane_parts(track, automation, track_color, layout);
+        let count = parts.len();
+        for (index, part) in parts.into_iter().enumerate() {
+            let frame = if index + 1 == count {
+                frame.clone()
+            } else {
+                frame.open()
+            };
+            rows = rows.push(
+                row![frame.around(part.header), part.body].height(Length::Fixed(part.height)),
+            );
         }
         rows
     }

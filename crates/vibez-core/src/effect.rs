@@ -27,6 +27,13 @@ pub enum EffectType {
     PitchShifter,
     RingModulator,
     FrequencyShifter,
+    Tape,
+    Exciter,
+    Microshift,
+    Duck,
+    Maximizer,
+    /// An analyser: measures the signal and leaves it as it is.
+    Spyglass,
     /// Parallel chains of other effects: see [`crate::rack`].
     Rack,
 }
@@ -55,6 +62,12 @@ impl EffectType {
             EffectType::PitchShifter => "Pitch Shifter",
             EffectType::RingModulator => "Ring Modulator",
             EffectType::FrequencyShifter => "Frequency Shifter",
+            EffectType::Tape => "Tape",
+            EffectType::Exciter => "Exciter",
+            EffectType::Microshift => "Microshift",
+            EffectType::Duck => "Duck",
+            EffectType::Maximizer => "Maximizer",
+            EffectType::Spyglass => "Spyglass",
             EffectType::Rack => "Effect Rack",
         }
     }
@@ -66,6 +79,7 @@ impl EffectType {
             EffectType::Eq,
             EffectType::Compressor,
             EffectType::Limiter,
+            EffectType::Maximizer,
             EffectType::Gate,
             EffectType::Drive,
             EffectType::Saturator,
@@ -82,6 +96,11 @@ impl EffectType {
             EffectType::PitchShifter,
             EffectType::RingModulator,
             EffectType::FrequencyShifter,
+            EffectType::Tape,
+            EffectType::Exciter,
+            EffectType::Microshift,
+            EffectType::Duck,
+            EffectType::Spyglass,
             EffectType::Rack,
         ]
     }
@@ -121,6 +140,27 @@ impl Default for GateMeter {
             phases_seen: 0,
         }
     }
+}
+
+/// Third-octave bands an analyser reports, 20 Hz to 20 kHz.
+pub const ANALYZER_BANDS: usize = 31;
+/// The lowest level an analyser reports.
+pub const ANALYZER_FLOOR_DB: f32 = -120.0;
+
+/// What an analyser measured of the signal passing through it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AnalyzerMeter {
+    pub momentary_lufs: f32,
+    pub short_term_lufs: f32,
+    pub integrated_lufs: f32,
+    /// Largest sample since the measures started, in dBFS.
+    pub peak_db: f32,
+    /// How much louder the right side is than the left.
+    pub balance_db: f32,
+    /// From -1, the sides in opposition, to 1, the same signal.
+    pub correlation: f32,
+    /// The level of each band, a full-scale sine reading 0 dB.
+    pub bands_db: [f32; ANALYZER_BANDS],
 }
 
 /// Attenuation is positive dB from the wet gain computer before makeup/mix.
@@ -194,7 +234,7 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 22);
+        assert_eq!(all.len(), 28);
     }
 
     #[test]

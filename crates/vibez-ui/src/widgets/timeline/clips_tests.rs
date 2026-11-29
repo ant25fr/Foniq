@@ -76,6 +76,7 @@ fn note_clip(position_beats: f64) -> crate::state::UiNoteClip {
         duration_beats: 32.0,
         notes: (0..64)
             .map(|index| MidiNote {
+                play: Default::default(),
                 pitch: 36 + (index % 12) as u8,
                 velocity: 100,
                 start_beat: index as f64 * 0.25,
@@ -170,6 +171,7 @@ fn looped_note_previews_repeat_their_notes_on_every_pass() {
     let mut clip = note_clip(0.0);
     clip.duration_beats = 8.0;
     clip.notes = vec![MidiNote {
+        play: Default::default(),
         pitch: 60,
         velocity: 100,
         start_beat: 2.0,
@@ -256,7 +258,7 @@ fn section_lane_keeps_edit_cursor_and_playback_playhead_distinct() {
 
 #[test]
 fn one_pixel_shift_wheel_event_requests_continuous_cursor_anchored_zoom() {
-    let canvas = empty_track_canvas().with_vertical_track_scrolling();
+    let canvas = empty_track_canvas().with_shift_wheel_zoom();
     let mut state = ClipInteractionState {
         shift_held: true,
         ..ClipInteractionState::default()
@@ -282,7 +284,7 @@ fn one_pixel_shift_wheel_event_requests_continuous_cursor_anchored_zoom() {
 
 #[test]
 fn section_lane_bubbles_plain_vertical_wheel_to_its_track_scroller() {
-    let canvas = empty_track_canvas().with_vertical_track_scrolling();
+    let canvas = empty_track_canvas().with_shift_wheel_zoom();
     let mut state = ClipInteractionState::default();
     let bounds = Rectangle::new(Point::ORIGIN, Size::new(800.0, 80.0));
     let (status, message) = <TrackClipCanvas as canvas::Program<Message>>::update(
@@ -299,25 +301,45 @@ fn section_lane_bubbles_plain_vertical_wheel_to_its_track_scroller() {
     assert!(message.is_none());
 }
 
-#[test]
-fn arrangement_lane_keeps_plain_vertical_wheel_timeline_panning() {
-    let canvas = empty_track_canvas();
-    let mut state = ClipInteractionState::default();
-    let bounds = Rectangle::new(Point::ORIGIN, Size::new(800.0, 80.0));
-    let (status, message) = <TrackClipCanvas as canvas::Program<Message>>::update(
-        &canvas,
+/// What an Arrange lane does with a wheel turn of `y`, Shift as given.
+fn arrange_wheel(shift_held: bool, y: f32) -> (canvas::event::Status, Option<Message>) {
+    let mut state = ClipInteractionState {
+        shift_held,
+        ..ClipInteractionState::default()
+    };
+    <TrackClipCanvas as canvas::Program<Message>>::update(
+        &empty_track_canvas(),
         &mut state,
         canvas::Event::Mouse(iced::mouse::Event::WheelScrolled {
-            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -12.0 },
+            delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y },
         }),
-        bounds,
+        Rectangle::new(Point::ORIGIN, Size::new(800.0, 80.0)),
         mouse::Cursor::Available(Point::new(320.0, 20.0)),
-    );
+    )
+}
 
+#[test]
+fn arrangement_lane_leaves_the_plain_wheel_to_the_track_list() {
+    for y in [-12.0, 12.0] {
+        let (status, message) = arrange_wheel(false, y);
+        assert_eq!(status, canvas::event::Status::Ignored);
+        assert!(message.is_none());
+    }
+}
+
+/// Down goes later and up earlier, as in Live.
+#[test]
+fn arrangement_lane_pans_along_the_timeline_with_shift() {
+    let (_, up) = arrange_wheel(true, 12.0);
+    assert!(matches!(
+        up,
+        Some(Message::View(ViewMsg::ScrollArrangement(delta))) if delta < 0.0
+    ));
+    let (status, message) = arrange_wheel(true, -12.0);
     assert_eq!(status, canvas::event::Status::Captured);
     assert!(matches!(
         message,
-        Some(Message::View(ViewMsg::ScrollArrangement(delta))) if delta < 0.0
+        Some(Message::View(ViewMsg::ScrollArrangement(delta))) if delta > 0.0
     ));
 }
 
@@ -1973,4 +1995,19 @@ fn a_lanes_cached_layer_is_redrawn_when_a_resting_clip_or_the_view_changes() {
         assert_ne!(changed, resting);
     }
     assert_ne!(loop_moved, looped);
+}
+
+#[test]
+fn an_unselected_clip_s_title_bar_keeps_its_clicks_over_the_gain_handle() {
+    let (mut canvas, clip_id) = canvas_with_selected_audio_clip();
+    let width = canvas.geometry().width_for_beats(4.0);
+    let handle = fade_drag::gain_handle(0.0, width).expect("a wide clip has a gain handle");
+    // Just above the body, then just inside it.
+    let on_title = Point::new(handle.x, CLIP_Y + CLIP_TITLE_HEIGHT - 1.0);
+    let in_body = Point::new(handle.x, handle.y);
+    assert!(canvas.gain_handle_hit(on_title).is_some());
+    assert!(canvas.gain_handle_hit(in_body).is_some());
+    canvas.selected_clips.remove(&clip_id);
+    assert!(canvas.gain_handle_hit(on_title).is_none());
+    assert!(canvas.gain_handle_hit(in_body).is_some());
 }

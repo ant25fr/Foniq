@@ -70,6 +70,10 @@ pub struct PianoRollWidget {
     pub pad_labels: Vec<String>,
     /// The scale whose rows are lit, in scale mode.
     pub scale: Option<vibez_core::scale::Scale>,
+    /// Where step input writes next, while it is on.
+    pub step_cursor: Option<f64>,
+    /// How hard a key clicked in step input writes.
+    pub step_velocity: u8,
 }
 
 /// Owned data for drawing a note clip in the piano roll.
@@ -118,6 +122,8 @@ impl PianoRollWidget {
             wheel_zoom: Default::default(),
             pad_labels: Vec::new(),
             scale: None,
+            step_cursor: None,
+            step_velocity: 100,
         }
     }
 
@@ -136,6 +142,8 @@ impl PianoRollWidget {
             wheel_zoom: Default::default(),
             pad_labels: Vec::new(),
             scale: None,
+            step_cursor: None,
+            step_velocity: 100,
         }
     }
 
@@ -175,11 +183,14 @@ impl PianoRollWidget {
             .snap_beat_floor(beat, self.pixels_per_beat(bounds))
     }
 
-    /// The pad name for `pitch` when this roll edits a Drum Rack and the
-    /// pitch is one of its pads.
+    /// The drum name for `pitch` when this roll edits a drum instrument and
+    /// the pitch plays one of its drums.
     fn pad_label(&self, pitch: u8) -> Option<&str> {
         let index = vibez_core::track::drum_rack_pad_index(pitch)?;
-        self.pad_labels.get(index).map(String::as_str)
+        self.pad_labels
+            .get(index)
+            .map(String::as_str)
+            .filter(|label| !label.is_empty())
     }
 
     fn pitch_to_y(&self, pitch: u8) -> f32 {
@@ -297,6 +308,16 @@ pub fn default_scroll_y(canvas_height: f32) -> f32 {
     let content_height = NUM_ROWS as f32 * KEY_HEIGHT;
     let visible = canvas_height - RULER_HEIGHT;
     (c4_row * KEY_HEIGHT - visible / 2.0).clamp(0.0, (content_height - visible).max(0.0))
+}
+
+/// The scroll that puts the pitches from `low` to `high` in the middle of the
+/// grid.
+pub fn framing_scroll_y(low: u8, high: u8, canvas_height: f32) -> f32 {
+    // Rows count down from the highest pitch.
+    let middle = (f32::from(low) + f32::from(high)) / 2.0;
+    let row = f32::from(HIGH_NOTE) - 1.0 - middle;
+    let visible = canvas_height - RULER_HEIGHT;
+    clamp_scroll_y((row + 0.5) * KEY_HEIGHT - visible / 2.0, canvas_height)
 }
 
 /// Clamp scroll_y to valid range.
@@ -617,10 +638,16 @@ impl canvas::Program<Message> for PianoRollWidget {
                         let pitch = self.y_to_pitch(pos.y);
                         if (LOW_NOTE..HIGH_NOTE).contains(&pitch) {
                             state.audition_pitch = Some(pitch);
-                            return (
-                                canvas::event::Status::Captured,
-                                Some(Message::audition_note(self.track_id, pitch, true)),
-                            );
+                            let message = if self.step_cursor.is_some() {
+                                Message::PianoRoll(PianoRollMsg::StepNoteOn {
+                                    pitch,
+                                    velocity: self.step_velocity,
+                                    audition: true,
+                                })
+                            } else {
+                                Message::audition_note(self.track_id, pitch, true)
+                            };
+                            return (canvas::event::Status::Captured, Some(message));
                         }
                         return (canvas::event::Status::Ignored, None);
                     }
@@ -1101,10 +1128,15 @@ impl canvas::Program<Message> for PianoRollWidget {
                 // Release an auditioned key first: it never coexists
                 // with a note drag.
                 if let Some(pitch) = state.audition_pitch.take() {
-                    return (
-                        canvas::event::Status::Captured,
-                        Some(Message::audition_note(self.track_id, pitch, false)),
-                    );
+                    let message = if self.step_cursor.is_some() {
+                        Message::PianoRoll(PianoRollMsg::StepNoteOff {
+                            pitch,
+                            audition: true,
+                        })
+                    } else {
+                        Message::audition_note(self.track_id, pitch, false)
+                    };
+                    return (canvas::event::Status::Captured, Some(message));
                 }
                 if let Some(drag) = state.drag.take() {
                     if let DragAction::MarqueeNotes {

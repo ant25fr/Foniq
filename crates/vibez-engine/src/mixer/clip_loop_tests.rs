@@ -17,6 +17,7 @@ fn note(pitch: u8, start_beat: f64) -> MidiNote {
         velocity: 100,
         start_beat,
         duration_beats: 0.5,
+        play: Default::default(),
     }
 }
 

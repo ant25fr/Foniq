@@ -62,6 +62,7 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
             velocity: 93,
             start_beat: 1.0,
             duration_beats: 0.5,
+            play: Default::default(),
         };
         let insertion = PreparedNoteInsertion::new(note);
         let operation = insertion.id();

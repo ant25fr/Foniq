@@ -145,3 +145,27 @@ fn an_envelope_follows_the_notes() {
     state.advance(clock(0.0), 0, 1);
     assert_eq!(state.slots[0].value, 0.0);
 }
+
+#[test]
+fn decay_and_release_last_the_time_that_is_set() {
+    // Each block of the clock lasts 10 ms.
+    let mut state = ModulationState::default();
+    state.set_modulator(
+        0,
+        Some(ModulatorSettings {
+            attack_ms: 10.0,
+            decay_ms: 20.0,
+            sustain: 0.5,
+            release_ms: 20.0,
+            ..ModulatorSettings::of(ModulatorKind::Envelope)
+        }),
+    );
+    let mut level = |gate| {
+        state.advance(clock(0.0), gate, 1);
+        state.slots[0].value
+    };
+    level(0);
+    assert_eq!(level(1), 1.0);
+    assert_eq!([level(1), level(1), level(1)], [0.75, 0.5, 0.5]);
+    assert_eq!([level(0), level(0)], [0.25, 0.0]);
+}

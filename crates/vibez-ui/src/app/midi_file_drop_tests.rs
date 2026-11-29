@@ -429,6 +429,7 @@ async fn a_section_deleted_while_its_file_is_read_takes_nothing() {
             tracks: vec![vibez_core::midi_file::MidiFileTrack {
                 name: None,
                 notes: vec![vibez_core::midi::MidiNote {
+                    play: Default::default(),
                     pitch: 36,
                     velocity: 100,
                     start_beat: 0.0,
@@ -446,6 +447,7 @@ async fn a_section_deleted_while_its_file_is_read_takes_nothing() {
             section_id: vibez_core::id::SectionId::new(),
             track_id,
             position_samples: 0,
+            batch: None,
         },
         generation,
         result: Ok(import),
@@ -469,6 +471,7 @@ async fn a_read_no_drop_waits_for_any_more_lands_nothing() {
         target: BrowserImportTarget::ArrangementClipAt {
             track_id,
             position_samples: 0,
+            batch: None,
         },
         generation: stale,
         result: Ok(crate::domains::midi_file_import::MidiFileImport {

@@ -46,6 +46,12 @@ enum Flexible {
     PitchShifter,
     RingModulator,
     FrequencyShifter,
+    Tape,
+    Exciter,
+    Microshift,
+    Duck,
+    Maximizer,
+    Spyglass,
     Rack,
 }
 
@@ -59,6 +65,7 @@ enum NativeInstrument {
     Wavetable,
     Fm,
     Plucked,
+    AnalogDrums,
 }
 
 impl NativeInstrument {
@@ -75,6 +82,8 @@ impl NativeInstrument {
             Some(Self::Fm)
         } else if crate::domains::plucked::is_native_plucked(track) {
             Some(Self::Plucked)
+        } else if crate::domains::analog_drums::is_native_analog_drums(track) {
+            Some(Self::AnalogDrums)
         } else {
             None
         }
@@ -89,6 +98,7 @@ impl NativeInstrument {
             Self::DrumRack => drum_rack_device::WIDTHS,
             Self::Wavetable | Self::Fm => instrument_bands::WIDTHS,
             Self::Plucked => plucked_device::WIDTHS,
+            Self::AnalogDrums => analog_drums_device::WIDTHS,
         }
         .chain_width(share, available)
     }
@@ -103,6 +113,8 @@ impl Flexible {
             Self::Eq => eq_device::WIDTHS,
             Self::Compressor => compressor_device::WIDTHS,
             Self::Limiter => limiter_device::WIDTHS,
+            Self::Maximizer => crate::widgets::maximizer_device::WIDTHS,
+            Self::Spyglass => crate::widgets::spyglass_device::WIDTHS,
             Self::Filter => filter_device::WIDTHS,
             Self::Gate => gate_device::WIDTHS,
             Self::Drive => drive_device::WIDTHS,
@@ -113,12 +125,16 @@ impl Flexible {
             Self::Reverb => reverb_device::WIDTHS,
             Self::Phaser => phaser_device::WIDTHS,
             Self::AutoPan => auto_pan_device::WIDTHS,
+            Self::Duck => duck_device::WIDTHS,
             Self::MultibandDynamics => multiband_dynamics_device::WIDTHS,
             Self::Chorus
             | Self::Flanger
             | Self::PitchShifter
             | Self::RingModulator
-            | Self::FrequencyShifter => {
+            | Self::FrequencyShifter
+            | Self::Tape
+            | Self::Exciter
+            | Self::Microshift => {
                 let count = self.simple_descriptors().map_or(0, <[_]>::len);
                 simple_fx_device::SimpleKind::widths(count)
             }
@@ -137,13 +153,19 @@ impl Flexible {
 impl Flexible {
     /// The parameter descriptors of the simple effects this kind renders.
     fn simple_descriptors(self) -> Option<&'static [vibez_core::effect::ParamDescriptor]> {
-        use vibez_dsp::{chorus, flanger, frequency_shifter, pitch_shifter, ring_modulator};
+        use vibez_dsp::{
+            chorus, exciter, flanger, frequency_shifter, microshift, pitch_shifter, ring_modulator,
+            tape,
+        };
         match self {
             Self::Chorus => Some(chorus::CHORUS_PARAMS),
             Self::Flanger => Some(flanger::FLANGER_PARAMS),
             Self::PitchShifter => Some(pitch_shifter::PITCH_SHIFTER_PARAMS),
             Self::RingModulator => Some(ring_modulator::RING_MODULATOR_PARAMS),
             Self::FrequencyShifter => Some(frequency_shifter::FREQUENCY_SHIFTER_PARAMS),
+            Self::Tape => Some(tape::TAPE_PARAMS),
+            Self::Exciter => Some(exciter::EXCITER_PARAMS),
+            Self::Microshift => Some(microshift::MICROSHIFT_PARAMS),
             _ => None,
         }
     }
@@ -156,13 +178,16 @@ impl Flexible {
             Self::PitchShifter => Some(SimpleKind::PitchShifter),
             Self::RingModulator => Some(SimpleKind::RingModulator),
             Self::FrequencyShifter => Some(SimpleKind::FrequencyShifter),
+            Self::Tape => Some(SimpleKind::Tape),
+            Self::Exciter => Some(SimpleKind::Exciter),
+            Self::Microshift => Some(SimpleKind::Microshift),
             _ => None,
         }
     }
 }
 
 /// A built-in effect with no plugin behind it, matched by type alone.
-fn is_native_type(
+pub(super) fn is_native_type(
     effect: &crate::state::UiEffect,
     effect_type: vibez_core::effect::EffectType,
 ) -> bool {
@@ -238,6 +263,11 @@ impl App {
             }
         }
         let _guard = LiveGuard;
+        crate::widgets::device_chrome::set_late_plugins(
+            self.silent_blocks_said
+                .iter()
+                .map(|(key, count)| (*key, *count)),
+        );
         // The chain keeps the room under its cards itself, for its scrollbar.
         let content = iced::widget::responsive(move |size| {
             self.device_chain_row(track_id, track, track_color, size.width)
@@ -364,6 +394,18 @@ impl App {
                 Some(Flexible::RingModulator)
             } else if is_native_type(effect, vibez_core::effect::EffectType::FrequencyShifter) {
                 Some(Flexible::FrequencyShifter)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Tape) {
+                Some(Flexible::Tape)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Exciter) {
+                Some(Flexible::Exciter)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Microshift) {
+                Some(Flexible::Microshift)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Duck) {
+                Some(Flexible::Duck)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Maximizer) {
+                Some(Flexible::Maximizer)
+            } else if is_native_type(effect, vibez_core::effect::EffectType::Spyglass) {
+                Some(Flexible::Spyglass)
             } else if is_native_type(effect, vibez_core::effect::EffectType::Rack) {
                 Some(Flexible::Rack)
             } else {
@@ -415,6 +457,9 @@ impl App {
                         self.wavetable_card(track_id, track, track_color, width)
                     }
                     NativeInstrument::Fm => self.fm_card(track_id, track, track_color, width),
+                    NativeInstrument::AnalogDrums => {
+                        self.analog_drums_card(track_id, track, track_color, width)
+                    }
                     NativeInstrument::Plucked => {
                         self.plucked_card(track_id, track, track_color, width)
                     }
@@ -450,6 +495,13 @@ impl App {
                     }
                     Flexible::Phaser => {
                         self.phaser_device_body(track_id, effect, track_color, width)
+                    }
+                    Flexible::Duck => self.duck_device_body(track_id, effect, track_color, width),
+                    Flexible::Spyglass => {
+                        self.spyglass_device_body(track_id, effect, track_color, width)
+                    }
+                    Flexible::Maximizer => {
+                        self.maximizer_device_body(track_id, effect, track_color, width)
                     }
                     Flexible::AutoPan => {
                         self.auto_pan_device_body(track_id, effect, track_color, width)
@@ -769,6 +821,31 @@ impl App {
         )
     }
 
+    fn duck_device_body<'a>(
+        &'a self,
+        track_id: TrackId,
+        effect: &'a crate::state::UiEffect,
+        accent: Color,
+        width: f32,
+    ) -> DeviceBody<'a> {
+        let view = move || crate::widgets::duck_device::DuckView {
+            track_id,
+            effect,
+            accent,
+            panel: self.card_panels.panel(effect.id),
+            entry: self.param_entry.as_ref(),
+            bpm: self.state.transport.bpm,
+        };
+        self.native_device_body(
+            track_id,
+            effect,
+            accent,
+            width,
+            view().advanced_switch(),
+            move |size| view().view(size),
+        )
+    }
+
     fn delay_device_body<'a>(
         &'a self,
         track_id: TrackId,
@@ -818,6 +895,59 @@ impl App {
             view().advanced_switch(),
             move |size| view().view(size),
         )
+    }
+
+    fn maximizer_device_body<'a>(
+        &'a self,
+        track_id: TrackId,
+        effect: &'a crate::state::UiEffect,
+        accent: Color,
+        width: f32,
+    ) -> DeviceBody<'a> {
+        let now = std::time::Instant::now();
+        let view = move || crate::widgets::maximizer_device::MaximizerView {
+            track_id,
+            effect,
+            accent,
+            panel: self.card_panels.panel(effect.id),
+            entry: self.param_entry.as_ref(),
+            now,
+        };
+        self.native_device_body(
+            track_id,
+            effect,
+            accent,
+            width,
+            view().advanced_switch(),
+            move |size| view().view(size),
+        )
+    }
+
+    fn spyglass_device_body<'a>(
+        &'a self,
+        track_id: TrackId,
+        effect: &'a crate::state::UiEffect,
+        accent: Color,
+        width: f32,
+    ) -> DeviceBody<'a> {
+        let now = std::time::Instant::now();
+        let view = move || crate::widgets::spyglass_device::SpyglassView {
+            now,
+            track_id,
+            effect,
+            accent,
+            panel: self.card_panels.panel(effect.id),
+            entry: self.param_entry.as_ref(),
+        };
+        DeviceBody {
+            content: iced::widget::responsive(move |size| view().view(size)).into(),
+            width,
+            padding: iced::Padding::ZERO,
+            preset: Some(Box::new(move |selector_w| {
+                self.view_device_preset_bar(track_id, effect, accent, selector_w)
+            })),
+            advanced: None,
+        }
     }
 
     fn multiband_dynamics_device_body<'a>(
@@ -1081,7 +1211,7 @@ mod width_tests {
     };
     use crate::widgets::device_chrome::CardWidths;
 
-    const EFFECTS: [(Flexible, CardWidths); 14] = [
+    const EFFECTS: [(Flexible, CardWidths); 16] = [
         (Flexible::Gain, crate::widgets::gain_device::WIDTHS),
         (Flexible::Eq, crate::widgets::eq_device::WIDTHS),
         (
@@ -1089,6 +1219,11 @@ mod width_tests {
             crate::widgets::compressor_device::WIDTHS,
         ),
         (Flexible::Limiter, crate::widgets::limiter_device::WIDTHS),
+        (
+            Flexible::Maximizer,
+            crate::widgets::maximizer_device::WIDTHS,
+        ),
+        (Flexible::Spyglass, crate::widgets::spyglass_device::WIDTHS),
         (Flexible::Filter, crate::widgets::filter_device::WIDTHS),
         (Flexible::Gate, crate::widgets::gate_device::WIDTHS),
         (Flexible::Drive, crate::widgets::drive_device::WIDTHS),

@@ -36,9 +36,29 @@ impl App {
         range_samples: (u64, u64),
     ) -> vibez_engine::render::BounceRequest {
         let assets = self.collect_bounce_assets();
-        let project = self.project_for_offline_render();
+        let mut project = self.project_for_offline_render();
+        // A lane taken back by hand does not play, so it is not rendered
+        // either: its channel keeps the manual setting.
+        for channel in project
+            .tracks
+            .iter_mut()
+            .chain(project.buses.iter_mut())
+            .chain(project.master.iter_mut())
+        {
+            let id = channel.id;
+            channel
+                .automation
+                .retain(|lane| !self.state.automation_ui.is_overridden(id, lane.target));
+        }
         vibez_engine::render::BounceRequest {
-            tracks: project.tracks,
+            tracks: project
+                .tracks
+                .into_iter()
+                .map(|mut track| {
+                    track.midi_effects = track.midi_effects.in_key(project.key);
+                    track
+                })
+                .collect(),
             master: project.master,
             buses: project.buses,
             audio_clips: project.arrange.clips,

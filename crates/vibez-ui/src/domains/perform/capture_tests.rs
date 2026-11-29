@@ -53,6 +53,7 @@ fn midi_section(name: &str, track_id: TrackId, pitch: u8) -> Section {
             position_beats: 0.0,
             duration_beats: 4.0,
             notes: vec![MidiNote {
+                play: Default::default(),
                 pitch,
                 velocity: 100,
                 start_beat: 0.0,

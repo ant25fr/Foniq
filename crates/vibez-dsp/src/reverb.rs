@@ -9,6 +9,7 @@ use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const ROOM_SIZE: usize = 0;
@@ -243,6 +244,12 @@ impl Ramp {
 }
 
 /// Freeverb-inspired stereo reverb.
+/// Silence after which nothing is left in the predelay and the filters,
+/// whose longest paths are far shorter.
+const REST_SECONDS: f32 = 10.0;
+/// A mix from which a tail still ringing shows in the output.
+const AUDIBLE_MIX: f32 = 0.01;
+
 pub struct ReverbEffect {
     sample_rate: f32,
     params: [f32; param::COUNT],
@@ -261,6 +268,7 @@ pub struct ReverbEffect {
     predelay_pos: usize,
     low_cut: ButterworthFilter,
     high_cut: ButterworthFilter,
+    quiet: Quiet,
 }
 
 impl ReverbEffect {
@@ -285,6 +293,7 @@ impl ReverbEffect {
         };
         let params = std::array::from_fn(|index| REVERB_PARAMS[index].default);
         let mut reverb = Self {
+            quiet: Quiet::default(),
             sample_rate,
             params,
             started: false,
@@ -363,6 +372,9 @@ impl ReverbEffect {
         }
         .clamp(descriptor.min, descriptor.max);
         let was = self.params[index];
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
         self.params[index] = value;
         let immediate = automated || !self.started;
         match index {
@@ -417,6 +429,7 @@ impl AudioEffect for ReverbEffect {
     }
 
     fn set_audio_context(&mut self, context: DeviceAudioContext) {
+        self.quiet.tempo(context.bpm);
         if context.bpm.is_finite() && context.bpm > 0.0 && context.bpm != self.bpm {
             self.bpm = context.bpm;
             let immediate = !self.started;
@@ -450,6 +463,14 @@ impl AudioEffect for ReverbEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
+            return;
+        }
+        // At no mix the output says nothing of the tail: keep working then.
+        let heard_nothing = Quiet::silence(buffer) && self.value(param::MIX) >= AUDIBLE_MIX;
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
             return;
         }
         let ch = channels.min(2);
@@ -515,9 +536,11 @@ impl AudioEffect for ReverbEffect {
                 frame[1] = dry_r * dry + wet_r * wet1 + wet_l * wet2;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         for comb in self.combs_l.iter_mut().chain(self.combs_r.iter_mut()) {
             comb.reset();
         }

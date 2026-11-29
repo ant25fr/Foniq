@@ -98,10 +98,23 @@ impl App {
                 location,
                 track_id,
                 clip_id,
-                record_undo: _,
+                record_undo,
                 result,
             } => match result {
                 Ok(success) => {
+                    match self.warp_target(location, track_id, clip_id, &success) {
+                        super::media_import::WarpTarget::Current => {}
+                        // Render again from the clip as it is now.
+                        super::media_import::WarpTarget::Changed => {
+                            return self.dispatch_warp_clip_to_project(
+                                location,
+                                track_id,
+                                clip_id,
+                                record_undo,
+                            );
+                        }
+                        super::media_import::WarpTarget::Gone => return Task::none(),
+                    }
                     let action =
                         self.apply_clip_warp_success_at(location, track_id, clip_id, success);
                     return self.apply_arrangement_action_at(action, location);

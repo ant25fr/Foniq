@@ -137,21 +137,14 @@ impl App {
         let mut buffers = row![].spacing(2);
         for size in settings.buffer_size_choices() {
             let chosen = settings.buffer_size == size;
-            buffers = buffers.push(
-                button(text(size.to_string()).size(11))
-                    .on_press(Message::SetBufferSize(size))
-                    .padding([4, 8])
-                    .style(move |_theme: &Theme, status| button::Style {
-                        border: iced::Border {
-                            radius: 6.0.into(),
-                            ..Default::default()
-                        },
-                        ..control_style::styled(chosen.then(th::accent), status)
-                    }),
-            );
+            buffers = buffers.push(choice(
+                size.to_string(),
+                chosen,
+                Message::SetBufferSize(size),
+            ));
         }
         let buffer_latency_ms = settings.buffer_size as f64 / settings.sample_rate as f64 * 1_000.0;
-        let engine = group([
+        let mut engine_rows = vec![
             setting_row(
                 "Sample rate",
                 None,
@@ -174,7 +167,32 @@ impl App {
                 ),
                 buffers,
             ),
-        ]);
+        ];
+        // ALSA, hence every Linux host here, is told how many periods to hold.
+        if cfg!(target_os = "linux") {
+            let mut periods = row![].spacing(2);
+            for count in 1..=vibez_audio_io::MAX_OUTPUT_PERIODS {
+                let chosen = settings.output_periods == count;
+                periods = periods.push(choice(
+                    count.to_string(),
+                    chosen,
+                    Message::SetOutputPeriods(count),
+                ));
+            }
+            let held_ms = buffer_latency_ms * f64::from(settings.output_periods);
+            engine_rows.push(setting_row(
+                "Output periods",
+                Some(
+                    hint(format!(
+                        "The output holds {held_ms:.1} ms. 1 answers soonest with no margin; \
+                         each more adds a buffer of both."
+                    ))
+                    .into(),
+                ),
+                periods,
+            ));
+        }
+        let engine = group(engine_rows);
 
         let volume = self.state.transport.metronome_volume;
         let on_macos = cfg!(target_os = "macos");
@@ -320,4 +338,19 @@ impl App {
             .push(group(midi))
             .into()
     }
+}
+
+/// One of a row of numbers, lit when it is the one in use.
+fn choice<'a>(label: String, chosen: bool, press: Message) -> Element<'a, Message> {
+    button(text(label).size(11))
+        .on_press(press)
+        .padding([4, 8])
+        .style(move |_theme: &Theme, status| button::Style {
+            border: iced::Border {
+                radius: 6.0.into(),
+                ..Default::default()
+            },
+            ..control_style::styled(chosen.then(th::accent), status)
+        })
+        .into()
 }

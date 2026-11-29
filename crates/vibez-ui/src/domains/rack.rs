@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use vibez_core::automation::AutomationTarget;
 use vibez_core::effect::{EffectInfo, EffectType, ParamDescriptor};
 use vibez_core::id::{EffectId, TrackId};
 use vibez_core::rack::{
@@ -76,6 +77,33 @@ pub fn descriptors(effect_type: EffectType) -> &'static [ParamDescriptor] {
         .iter()
         .find(|(kind, _)| *kind == effect_type)
         .map_or(&[], |(_, table)| table)
+}
+
+/// Where `target` points once `removed` has left the rack `effect_id`: the
+/// later chains' volumes and switches move down, the removed chain's go.
+pub fn target_after_chain_removal(
+    target: AutomationTarget,
+    effect_id: EffectId,
+    removed: usize,
+) -> Option<AutomationTarget> {
+    let AutomationTarget::EffectParam {
+        effect_id: of,
+        param_index,
+    } = target
+    else {
+        return Some(target);
+    };
+    let chain = [CHAIN_VOLUME, CHAIN_ON]
+        .into_iter()
+        .find_map(|start| param_index.checked_sub(start).filter(|c| *c < MAX_CHAINS));
+    match chain {
+        Some(chain) if of == effect_id && chain == removed => None,
+        Some(chain) if of == effect_id && chain > removed => Some(AutomationTarget::EffectParam {
+            effect_id,
+            param_index: param_index - 1,
+        }),
+        _ => Some(target),
+    }
 }
 
 /// The rack of a saved effect, within the limits the card and engine expect.

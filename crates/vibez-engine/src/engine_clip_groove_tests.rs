@@ -153,6 +153,7 @@ fn midpoint_note(start_beat: f64) -> MidiNote {
         velocity: 100,
         start_beat,
         duration_beats: 0.05,
+        play: Default::default(),
     }
 }
 
@@ -199,6 +200,7 @@ fn midi_start_plays_once_then_returns_to_loop_start() {
                     velocity: 100,
                     start_beat,
                     duration_beats: 0.1,
+                    play: Default::default(),
                 }),
             })
             .unwrap();
@@ -257,6 +259,7 @@ fn dense_recorded_groove_schedules_each_note_once_per_audio_block() {
                     velocity: 100,
                     start_beat: index as f64 * 0.25,
                     duration_beats: 0.2,
+                    play: Default::default(),
                 }),
             })
             .unwrap();
@@ -361,12 +364,14 @@ fn mapped_note_off_is_clamped_to_the_next_same_pitch_onset() {
                 velocity: 100,
                 start_beat: 0.25,
                 duration_beats: 0.4,
+                play: Default::default(),
             },
             MidiNote {
                 pitch: 42,
                 velocity: 100,
                 start_beat: 0.5,
                 duration_beats: 0.25,
+                play: Default::default(),
             },
         ],
         96,

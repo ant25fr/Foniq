@@ -69,9 +69,11 @@ fn recent_is_newest_first_deduplicated_and_capped() {
 
 #[test]
 fn special_place_selection_clears_folder_and_category_and_back() {
-    let mut browser = BrowserState::default();
-    browser.current_folder = Some(PathBuf::from("/library"));
-    browser.category = Some(crate::state::BrowserCategory::Fx);
+    let mut browser = BrowserState {
+        current_folder: Some(PathBuf::from("/library")),
+        category: Some(crate::state::BrowserCategory::Fx),
+        ..Default::default()
+    };
     let action = browser.update(BrowserMsg::SelectSpecialPlace(Some(SpecialPlace::Pinned)));
     assert_eq!(browser.special_place, Some(SpecialPlace::Pinned));
     assert!(browser.current_folder.is_none());

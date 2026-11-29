@@ -70,8 +70,8 @@ impl canvas::Program<Message> for GroupLaneWidget {
             {
                 return (Status::Captured, Some(Message::select_track(self.group)));
             }
-            // Pans and zooms as the track lanes do; a plain vertical wheel
-            // goes on to scroll the track list.
+            // Pans and zooms as Arrange's track lanes do; a plain vertical
+            // wheel goes on to scroll the track list.
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let Some(position) = cursor.position_in(bounds) else {
                     return (Status::Ignored, None);
@@ -86,13 +86,21 @@ impl canvas::Program<Message> for GroupLaneWidget {
                     );
                 }
                 let zoom_bound = self.wheel_zoom.matches(dy > 0.0, cfg!(target_os = "macos"));
-                if dy.abs() > 0.0 && (state.shift_held || zoom_bound) {
+                if dy.abs() > 0.0 && zoom_bound {
                     return (
                         Status::Captured,
                         Some(Message::View(ViewMsg::ZoomAround {
                             factor: crate::timeline_geometry::zoom_factor_from_pixels(dy),
                             anchor_x: position.x,
                         })),
+                    );
+                }
+                if dy.abs() > 0.0 && state.shift_held {
+                    return (
+                        Status::Captured,
+                        Some(Message::View(ViewMsg::ScrollArrangement(
+                            -self.geometry.beats_for_width(dy),
+                        ))),
                     );
                 }
             }

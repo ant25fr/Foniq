@@ -1,6 +1,7 @@
 //! The message router: one exhaustive match, bodies delegated to
 //! domain updates and topic-module handlers.
 
+use crate::domains::piano_roll::PianoRollMsg;
 use iced::Task;
 
 use crate::domains::arrangement::ArrangementMsg;
@@ -81,7 +82,13 @@ impl App {
             .session
             .as_ref()
             .map(|s| s.working.id);
-        let task = self.update(message);
+        let released_while_renaming = matches!(message, Message::View(ViewMsg::MouseReleased))
+            && self.state.view.editing_track_name.is_some();
+        let mut task = self.update(message);
+        if released_while_renaming {
+            task = Task::batch([task, self.check_rename_focus()]);
+        }
+        self.frame_opened_note_clip();
         self.sync_sidechain_routing();
         let spb = self.state.transport.samples_per_beat();
         super::clip_launcher::refresh_edited_clips(
@@ -273,9 +280,17 @@ impl App {
             self.state.status_text = "Drag cancelled".into();
             return Task::none();
         }
+        // Cue markers belong to Arrange: their shortcuts must not move its
+        // transport from Perform.
+        if matches!(message, Message::CueMarker(_))
+            && self.state.view.workspace == crate::state::Workspace::Perform
+        {
+            return Task::none();
+        }
         if self.refuse_frozen_edit(&message) {
             return Task::none();
         }
+        self.take_over_automation(&message);
         let owns_project_transaction = self.begin_project_track_deletion_transaction(&message);
         self.invalidate_device_preset_load(&message);
         let deferred_arrangement_project_edit = matches!(
@@ -293,7 +308,6 @@ impl App {
                 &message,
                 Message::Transport(TransportMsg::BpmSubmit)
                     | Message::Arrangement(ArrangementMsg::AddTrack)
-                    | Message::ClipAudioDecoded(..)
                     | Message::Arrangement(ArrangementMsg::AddInstrumentTrack)
                     | Message::SamplerSampleDecoded(..)
                     | Message::DrumRackPadSampleDecoded(..)
@@ -308,34 +322,90 @@ impl App {
                     | Message::Arrangement(ArrangementMsg::AddMidiTrack)
                     | Message::AudioQuantizeReady { result: Ok(_), .. }
                     | Message::ClipBpmDetected { bpm: Some(_), .. }
-                    | Message::ClipWarpReady {
-                        record_undo: true,
-                        ..
-                    }
-                    | Message::ClipAutoWarpReady { .. }
                     | Message::MidiMap(
                         super::midi_mapping::MidiMapMsg::Bind(_)
                             | super::midi_mapping::MidiMapMsg::Remove(_)
                     )
             ) || (matches!(&message, Message::Transport(TransportMsg::SignatureSubmit))
                 && self.state.transport.signature_edit().is_some())
+                || matches!(&message, Message::ClipAutoWarpReady { track_id, clip_id, outcome }
+                if !matches!(outcome, crate::message::AutoWarpOutcome::NotDetected)
+                    && self.state.arrange_content(*track_id).is_some_and(|content| {
+                        content.clips.iter().any(|clip| clip.id == *clip_id
+                            && !matches!(outcome,
+                                crate::message::AutoWarpOutcome::Warped { success, .. }
+                                    if success.expected.as_ref()
+                                        .is_some_and(|expected| !expected.matches(clip))))
+                    }))
+                || matches!(&message, Message::ClipAudioDecoded(track_id, ..)
+                if self.state.find_track(*track_id).is_some())
+                || matches!(&message, Message::ClipWarpReady {
+                    location, track_id, clip_id, record_undo: true, result: Ok(success),
+                } if self.warp_target(*location, *track_id, *clip_id, success)
+                    == super::media_import::WarpTarget::Current)
                 || matches!(&message, Message::Modulation(m)
                 if m.edit(&self.state.project_tracks).is_some())
                 || matches!(&message, Message::Rack(m)
                 if m.edited(&self.state.project_tracks)
                     .is_some())
+                || matches!(&message, Message::CueMarker(m)
+                if m.edited(
+                    &self.state.project_tracks.cue_markers,
+                    self.state.cue_marker_selected,
+                    self.state.cue_marker_name.as_deref(),
+                    self.cue_marker_ctx(),
+                )
+                .is_some())
+                || matches!(&message, Message::SetProjectKey(key)
+                if *key != self.state.project_tracks.key)
                 || matches!(&message, Message::Devices(m) if m.marks_dirty())
                 || matches!(&message, Message::Arrangement(m) if m.marks_dirty())
-                || matches!(&message, Message::PianoRoll(m) if m.marks_dirty())
+                || matches!(&message, Message::PianoRoll(m)
+                if m.marks_dirty() && !m.changes_nothing(
+                    &self.state.piano_roll,
+                    &self.state.active_timeline_editor().timeline,
+                    self.clip_editor_grid(),
+                ))
                 || matches!(&message, Message::Automation(m) if m.marks_dirty())
                 || matches!(&message, Message::Perform(m) if m.marks_dirty());
+        // The notes entered on one step are undone together.
+        let undo_gesture = undo_gesture.or_else(|| match &message {
+            Message::PianoRoll(PianoRollMsg::StepNoteOn { .. }) => {
+                self.state.piano_roll.step.as_ref().map(|step| step.gesture)
+            }
+            _ => None,
+        });
         if should_mark_dirty && !deferred_arrangement_project_edit {
             self.push_undo_step_before(&message, undo_gesture);
             self.mark_project_dirty();
         }
 
         match message {
+            Message::CueMarker(message) => {
+                let ctx = self.cue_marker_ctx();
+                let jump = crate::domains::cue_markers::update(
+                    message,
+                    &mut self.state.project_tracks,
+                    crate::domains::cue_markers::CueMarkerSelection {
+                        selected: &mut self.state.cue_marker_selected,
+                        typed: &mut self.state.cue_marker_name,
+                    },
+                    ctx,
+                );
+                if let Some(beat) = jump {
+                    return self.update(Message::Transport(self.marker_jump_to(beat)));
+                }
+            }
+            Message::SetProjectKey(key) => crate::domains::project_key::set_project_key(
+                key,
+                &mut self.state.project_tracks,
+                &mut crate::domains::EngineTx(&mut self.cmd_tx),
+            ),
             Message::Rack(message) => {
+                let removed_chain = match message.edit {
+                    crate::domains::rack::RackEdit::RemoveChain(chain) => Some(chain),
+                    _ => None,
+                };
                 let rebuilt = self.state.rack_ui.update(
                     message,
                     &mut crate::domains::EngineTx(&mut self.cmd_tx),
@@ -345,6 +415,9 @@ impl App {
                 // The engine waits for a routing plan after a chain edit.
                 if rebuilt {
                     self.state.devices.last_routing = None;
+                }
+                if let (true, Some(chain)) = (rebuilt, removed_chain) {
+                    self.retarget_rack_chains(message.track_id, message.effect_id, chain);
                 }
             }
             Message::Modulation(message) => self.state.modulation_ui.update(
@@ -726,7 +799,9 @@ impl App {
             Message::PianoRoll(msg) => {
                 let ctx = crate::domains::piano_roll::PianoRollCtx {
                     snap_grid: self.clip_editor_grid(),
+                    project_key: self.state.project_tracks.key,
                 };
+                self.audition_step_key(&msg);
                 let action = self.route_piano_roll_editor_message(msg, ctx);
                 self.apply_piano_roll_action(action);
             }
@@ -747,8 +822,25 @@ impl App {
                 self.route_track_height_message(msg, self.state.view.cursor_y)
             }
             Message::Perform(msg) => {
+                // A deleted Section must not fire from the engine's queue.
+                let cancels_queue = matches!(
+                    &msg,
+                    crate::domains::perform::PerformMsg::DeleteSection(id)
+                        if self.state.perform.queued_section == Some(*id)
+                );
+                let stops_playing = match &msg {
+                    crate::domains::perform::PerformMsg::DeleteSection(id) => {
+                        (self.state.perform.playing_section == Some(*id)).then_some(*id)
+                    }
+                    _ => None,
+                };
                 if !msg.defers_project_edit() {
-                    return self.route_perform_message(msg);
+                    let task = self.route_perform_message(msg);
+                    if cancels_queue {
+                        self.send_command(EngineCommand::CancelQueuedSection);
+                    }
+                    self.stop_deleted_section(stops_playing);
+                    return task;
                 }
                 let (snapshot, clips) =
                     (self.take_snapshot(), Arc::clone(&self.state.perform.clips));
@@ -757,6 +849,10 @@ impl App {
                     self.state.project.history.push_edit(snapshot, undo_gesture);
                     self.mark_project_dirty();
                 }
+                if cancels_queue {
+                    self.send_command(EngineCommand::CancelQueuedSection);
+                }
+                self.stop_deleted_section(stops_playing);
                 return task;
             }
             Message::SectionResidencyReady {
@@ -766,12 +862,20 @@ impl App {
                 resident,
             } => {
                 if self.section_residency_request.finish(request_id) {
+                    // The Section can be gone by the time its resident
+                    // source arrives: a deleted Section must not fire.
+                    if self.state.perform.sections.by_id(section_id).is_none() {
+                        drop(resident);
+                        self.state.status_text = "Section deleted · launch cancelled".into();
+                        return Task::none();
+                    }
                     if let Some(prepared) = resident.take() {
                         debug_assert_eq!(prepared.section_id, section_id);
                         self.send_command(EngineCommand::QueueSection {
                             prepared,
                             quantization,
                         });
+                        self.state.perform.sent_section = Some(section_id);
                         self.state.status_text =
                             format!("Section ready · {}", quantization.label());
                     }
@@ -785,6 +889,12 @@ impl App {
                 self.finish_section_record_residency(request_id, request, resident);
             }
             Message::View(msg) => {
+                // Only Arrange shows which take is heard.
+                if matches!(&msg, ViewMsg::SwitchWorkspace(to)
+                    if *to != crate::state::Workspace::Arrange)
+                {
+                    self.stop_take_audition();
+                }
                 return self.route_view_message(msg);
             }
             Message::Project(msg) => {
@@ -888,6 +998,7 @@ impl App {
             | Message::SelectSettingsTab(..)
             | Message::SelectAudioBackend(..)
             | Message::SetBufferSize(..)
+            | Message::SetOutputPeriods(..)
             | Message::SetAudioSampleRate(..)
             | Message::SelectAudioInput(..)
             | Message::SelectAudioOutput(..)
@@ -1032,21 +1143,35 @@ impl App {
             | Message::CommitAudioClipTransposeAfterDelay { .. }) => {
                 return self.update_audio_edits(message, undo_gesture)
             }
+            Message::SetExportDither(dither) => {
+                self.state.export_dither = dither;
+                self.persist_ui_settings();
+            }
+            Message::SetExportBitDepth(depth) => {
+                self.state.export_bit_depth = depth;
+                self.persist_ui_settings();
+            }
+            Message::SetExportFormat(format) => {
+                self.state.export_format = format;
+                self.persist_ui_settings();
+            }
             Message::ExportProject => {
+                let format = self.state.export_format;
+                let extension = format.extension();
                 let default_name = self
                     .state
                     .project
                     .current_path
                     .as_ref()
                     .and_then(|p| p.file_stem())
-                    .map(|n| format!("{}.wav", n.to_string_lossy()))
-                    .unwrap_or_else(|| "vibez-export.wav".to_string());
+                    .map(|n| format!("{}.{extension}", n.to_string_lossy()))
+                    .unwrap_or_else(|| format!("vibez-export.{extension}"));
                 return Task::perform(
                     async move {
                         let handle = rfd::AsyncFileDialog::new()
-                            .set_title("Export to WAV")
+                            .set_title("Export Audio")
                             .set_file_name(&default_name)
-                            .add_filter("WAV", &["wav"])
+                            .add_filter(format.label(), &[extension])
                             .save_file()
                             .await;
                         handle.map(|file| file.path().to_path_buf())
@@ -1076,6 +1201,12 @@ impl App {
                     )));
                 }
                 self.state.status_text = "Select a track to show its takes".into();
+            }
+            Message::RenameFocusChecked(focused) => {
+                return self.on_rename_focus_checked(focused);
+            }
+            Message::ChannelNamePressed(track_id) => {
+                return self.on_channel_name_pressed(track_id, std::time::Instant::now());
             }
             Message::RenameSelectedTrack => {
                 let channel = self
@@ -1193,6 +1324,10 @@ impl App {
             Message::DesktopPointerProbed { x, under } => {
                 return self.on_desktop_pointer_probed(x, under);
             }
+            Message::ResetLoudness => {
+                self.state.loudness = Default::default();
+                self.send_command(EngineCommand::ResetLoudness);
+            }
             Message::EngineMetering { peak_l, peak_r } => {
                 self.state.peak_l = peak_l;
                 self.state.peak_r = peak_r;
@@ -1291,6 +1426,10 @@ impl App {
             }
             Message::SetColourStrength(strength) => {
                 crate::theme::set_colour_strength(strength);
+                self.persist_ui_settings();
+            }
+            Message::SetMarkerJump(jump) => {
+                self.state.marker_jump = jump;
                 self.persist_ui_settings();
             }
             Message::ToggleProjectTrackDeleteConfirmation => {

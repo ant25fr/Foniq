@@ -66,8 +66,9 @@ pub struct MidiExportTrack {
 }
 
 /// The notes an Arrangement note clip plays, timed on the timeline: loops
-/// unrolled over the clip's length and notes cut where the clip or loop
-/// stops them.
+/// unrolled over the clip's length, repeats written out and notes cut where
+/// the clip or loop stops them. Each pass draws its note's chance as the
+/// engine does, so what is written is what was heard.
 pub fn timeline_notes(clip: &crate::midi::NoteClipInfo) -> Vec<MidiNote> {
     let timeline = crate::clip_timeline::BeatClipTimeline::new(
         clip.resolved_start_marker_beats(),
@@ -79,16 +80,29 @@ pub fn timeline_notes(clip: &crate::midi::NoteClipInfo) -> Vec<MidiNote> {
     let mut notes = Vec::new();
     for note in &clip.notes {
         for at in timeline.occurrences_of(note.start_beat) {
-            let mut length = note.duration_beats.min(clip.duration_beats - at);
-            if timeline.is_looping() {
-                length = length.min(clip.loop_end_beats - note.start_beat);
+            if !crate::note_play::sounds(
+                clip.id.raw(),
+                note.pitch,
+                note.start_beat,
+                at - note.start_beat,
+                note.play.chance(),
+            ) {
+                continue;
             }
-            if length > 0.0 {
-                notes.push(MidiNote {
-                    start_beat: clip.position_beats + at,
-                    duration_beats: length,
-                    ..*note
-                });
+            let mut room = clip.duration_beats - at;
+            if timeline.is_looping() {
+                room = room.min(clip.loop_end_beats - note.start_beat);
+            }
+            for hit in note.hits() {
+                let from = hit.start_beat - note.start_beat;
+                let length = hit.duration_beats.min(room - from);
+                if length > 0.0 {
+                    notes.push(MidiNote {
+                        start_beat: clip.position_beats + at + from,
+                        duration_beats: length,
+                        ..hit
+                    });
+                }
             }
         }
     }
@@ -225,6 +239,7 @@ impl MidiFile {
                     start_beat: beats(note.start),
                     // A note ended on its own tick still sounds for one.
                     duration_beats: beats((note.end - note.start).max(1)),
+                    play: Default::default(),
                 })
                 .collect();
             MidiNote::sort(&mut notes);
@@ -355,7 +370,40 @@ mod export_tests {
             velocity: 90,
             start_beat,
             duration_beats,
+            play: Default::default(),
         }
+    }
+
+    #[test]
+    fn repeated_notes_are_written_out_hit_by_hit() {
+        let note = MidiNote {
+            pitch: 60,
+            velocity: 100,
+            start_beat: 1.0,
+            duration_beats: 2.0,
+            play: crate::note_play::NotePlay::new(50, 4),
+        };
+        let hits: Vec<_> = note.hits().collect();
+        let starts: Vec<_> = hits.iter().map(|hit| hit.start_beat).collect();
+        assert_eq!(starts, [1.0, 1.5, 2.0, 2.5]);
+        assert!(hits.iter().all(|hit| hit.duration_beats == 0.5
+            && hit.play.repeats() == 1
+            && hit.play.chance() == 50));
+        // A clip ending inside the note keeps the hits it reaches.
+        let clip: crate::midi::NoteClipInfo = serde_json::from_value(serde_json::json!({
+            "id": crate::id::ClipId::new(),
+            "track_id": crate::id::TrackId::new(),
+            "name": "Roll",
+            "position_beats": 8.0,
+            "duration_beats": 2.25,
+            "notes": [MidiNote { play: crate::note_play::NotePlay::new(100, 4), ..note }],
+        }))
+        .unwrap();
+        let played: Vec<_> = timeline_notes(&clip)
+            .iter()
+            .map(|hit| (hit.start_beat, hit.duration_beats))
+            .collect();
+        assert_eq!(played, [(9.0, 0.5), (9.5, 0.5), (10.0, 0.25)]);
     }
 
     #[test]
@@ -408,5 +456,38 @@ mod export_tests {
     #[test]
     fn nothing_to_play_is_an_error() {
         assert_eq!(write(&[], 120.0), Err(MidiFileError::NoNotes));
+    }
+
+    #[test]
+    fn a_pass_that_loses_its_draw_is_not_written() {
+        let clip = NoteClipInfo {
+            id: ClipId::new(),
+            track_id: TrackId::new(),
+            name: "Dice".into(),
+            position_beats: 0.0,
+            duration_beats: 200.0,
+            notes: vec![MidiNote {
+                play: crate::note_play::NotePlay::new(50, 2),
+                ..note(60, 0.0, 1.0)
+            }],
+            start_marker_beats: None,
+            loop_enabled: true,
+            loop_start_beats: 0.0,
+            loop_end_beats: 1.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        };
+        let written: Vec<f64> = timeline_notes(&clip)
+            .iter()
+            .map(|hit| hit.start_beat)
+            .collect();
+        // Exactly the passes the engine's draw lets through, with both hits.
+        let heard: Vec<f64> = (0..200)
+            .filter(|&pass| crate::note_play::sounds(clip.id.raw(), 60, 0.0, f64::from(pass), 50))
+            .flat_map(|pass| [f64::from(pass), f64::from(pass) + 0.5])
+            .collect();
+        assert_eq!(written, heard);
+        assert!(heard.len() > 100 && heard.len() < 300);
     }
 }

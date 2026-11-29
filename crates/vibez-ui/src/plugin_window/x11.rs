@@ -1,8 +1,9 @@
-use super::{gui_handle, requested_resize, PluginRawPtr, PluginWindowEvent};
+use super::{gui_handle, requested_resize, x_errors, PluginRawPtr, PluginWindowEvent};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use vibez_plugin_host::gui::{GuiParent, PluginGuiKey};
+use vibez_plugin_host::repaint::{self, Repaints};
 use vibez_plugin_host::PluginGuiHandle;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{self, ConnectionExt as _};
@@ -21,6 +22,8 @@ struct OpenPluginWindow {
     /// Whether the plugin GUI resizes; locked windows carry min==max
     /// WM hints that must move with plugin-initiated resizes.
     can_resize: bool,
+    /// The editor is asked to paint again once the window has settled.
+    repaints: Repaints,
 }
 
 /// Synchronous plugin window manager that runs on the UI thread.
@@ -78,6 +81,8 @@ impl PluginWindowManager {
         let Some(mut handle) = (unsafe { gui_handle(raw_ptr) }) else {
             return false;
         };
+        // From here on the plugin's X errors reach this process.
+        x_errors::editor_hosted();
 
         // Create the plugin GUI.
         // Log a warning if it takes more than 2s (JUCE plugins may hang here
@@ -142,9 +147,11 @@ impl PluginWindowManager {
             );
         }
 
-        // Map the window and flush BEFORE plugin attachment
+        // Map the window and wait for the server before plugin attachment:
+        // the plugin parents its editor from its own connection, so the
+        // window must exist there, which a flush alone does not promise.
         let _ = self.conn.map_window(window_id);
-        let _ = self.conn.flush();
+        let _ = self.conn.sync();
 
         if !unsafe { handle.open_embedded(GuiParent::X11(window_id)) } {
             eprintln!("vibez: open_window - plugin rejected its parent window");
@@ -203,6 +210,9 @@ impl PluginWindowManager {
             PluginGuiHandle::Vst3(h) => h.open = true,
         }
 
+        let mut repaints = Repaints::default();
+        repaints.schedule(Instant::now());
+
         self.windows.insert(
             key,
             OpenPluginWindow {
@@ -211,6 +221,7 @@ impl PluginWindowManager {
                 title,
                 size: (width as u16, height as u16),
                 can_resize,
+                repaints,
             },
         );
 
@@ -277,6 +288,7 @@ impl PluginWindowManager {
                 let new_size = (w as u16, h as u16);
                 if new_size != window.size && w > 0 && h > 0 {
                     window.size = new_size;
+                    window.repaints.schedule(Instant::now());
                     apply.push((
                         window.x11_window_id,
                         new_size.0,
@@ -319,6 +331,12 @@ impl PluginWindowManager {
             }
         }
 
+        for window in self.windows.values_mut() {
+            if window.repaints.due(Instant::now()) {
+                repaint::expose_children(&self.conn, window.x11_window_id);
+            }
+        }
+
         let mut events = Vec::new();
         loop {
             match self.conn.poll_for_event() {
@@ -329,8 +347,19 @@ impl PluginWindowManager {
                             .values_mut()
                             .find(|w| w.x11_window_id == cfg.window)
                         {
-                            let new_size = (cfg.width, cfg.height);
+                            // Several resizes may be queued, among them the
+                            // provisional size the window was created at:
+                            // only the size it has now says anything.
+                            let new_size = self
+                                .conn
+                                .get_geometry(cfg.window)
+                                .ok()
+                                .and_then(|cookie| cookie.reply().ok())
+                                .map_or((cfg.width, cfg.height), |geometry| {
+                                    (geometry.width, geometry.height)
+                                });
                             if new_size != win.size && new_size.0 > 0 && new_size.1 > 0 {
+                                win.repaints.schedule(Instant::now());
                                 if let Some((w, h)) = win
                                     .gui_handle
                                     .resize_from_host(new_size.0 as u32, new_size.1 as u32)

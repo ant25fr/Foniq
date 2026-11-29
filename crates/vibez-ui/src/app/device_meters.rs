@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use vibez_core::effect::DynamicsMeter;
+use vibez_core::effect::{AnalyzerMeter, DynamicsMeter};
 use vibez_core::id::{EffectId, TrackId};
 use vibez_engine::metering::MeterValues;
 
@@ -38,6 +38,14 @@ enum Metered {
     Card,
 }
 
+fn is_maximizer(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, vibez_core::effect::EffectType::Maximizer)
+}
+
+fn is_spyglass(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, vibez_core::effect::EffectType::Spyglass)
+}
+
 #[derive(Default)]
 pub(super) struct DeviceMeters {
     pub channel: Option<TrackId>,
@@ -49,6 +57,8 @@ fn is_metered(effect: &UiEffect) -> bool {
         || is_native_eq(effect)
         || is_native_compressor(effect)
         || is_native_limiter(effect)
+        || is_maximizer(effect)
+        || is_spyglass(effect)
         || is_native_filter(effect)
         || is_native_gate(effect)
         || is_native_drive(effect)
@@ -181,6 +191,8 @@ impl App {
             Some(Metered::Multiband)
         } else if is_native_drive(effect)
             || is_native_limiter(effect)
+            || is_maximizer(effect)
+            || is_spyglass(effect)
             || is_native_saturator(effect)
             || is_native_bitcrush(effect)
             || is_native_delay(effect)
@@ -237,6 +249,20 @@ impl App {
                 .entry(effect_id)
                 .accept_levels(input, output, now),
             None => {}
+        }
+    }
+
+    pub(super) fn accept_device_analysis(
+        &mut self,
+        track_id: TrackId,
+        effect_id: EffectId,
+        generation: u64,
+        meter: AnalyzerMeter,
+    ) {
+        if self.metered(track_id, effect_id, generation) == Some(Metered::Card) {
+            self.card_panels
+                .entry(effect_id)
+                .accept_analysis(meter, Instant::now());
         }
     }
 

@@ -87,6 +87,36 @@ pub(crate) fn buffer_size_supported(size: Option<u32>, range: &cpal::SupportedBu
     }
 }
 
+/// The periods of the chosen size an ALSA output holds unless told
+/// otherwise: one playing and one being filled, as JACK counts it.
+pub const DEFAULT_OUTPUT_PERIODS: u32 = 2;
+/// One period is the least latency and the least margin; each more adds both.
+pub const MAX_OUTPUT_PERIODS: u32 = 3;
+
+/// The whole buffer to ask the device for when the user chose `frames`.
+///
+/// cpal's ALSA backend takes one figure, the size of the whole ring, and fills
+/// it a quarter at a time. A sound server pulling its own period out of that
+/// ring leaves little besides: at 512 frames under PipeWire, about 6 ms, and
+/// the output ran dry whenever a block took three quarters of its time. The
+/// chosen size is therefore one period of `periods`, two by default. Other
+/// platforms count it their own way and get it unchanged.
+pub(crate) fn output_ring_frames(
+    frames: u32,
+    range: &cpal::SupportedBufferSize,
+    alsa: bool,
+    periods: u32,
+) -> u32 {
+    if !alsa {
+        return frames;
+    }
+    let ring = frames.saturating_mul(periods.clamp(1, MAX_OUTPUT_PERIODS));
+    match range {
+        cpal::SupportedBufferSize::Range { max, .. } => ring.min((*max).max(frames)),
+        cpal::SupportedBufferSize::Unknown => ring,
+    }
+}
+
 pub(crate) fn select_stream_config(
     device: &cpal::Device,
     direction: StreamDirection,

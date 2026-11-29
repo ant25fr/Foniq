@@ -311,31 +311,6 @@ impl PluckedStrings {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn strings() -> PluckedStrings {
-        PluckedStrings {
-            track_id: TrackId::new(),
-            accent: Color::WHITE,
-        }
-    }
-
-    #[test]
-    fn x_along_a_string_spans_an_octave_from_its_open_pitch() {
-        let s = strings();
-        let bounds = Rectangle::new(Point::ORIGIN, Size::new(408.0, 60.0));
-        // First string (E2 = 40), left edge = open note, right edge = +12.
-        let y = 5.0;
-        assert_eq!(s.pitch_at(Point::new(8.0, y), bounds), Some(40));
-        assert_eq!(s.pitch_at(Point::new(400.0, y), bounds), Some(52));
-        // Middle of the top string (E4 = 64) is +6.
-        let y_top = 55.0;
-        assert_eq!(s.pitch_at(Point::new(204.0, y_top), bounds), Some(70));
-    }
-}
-
 impl canvas::Program<Message> for PluckedStrings {
     type State = StringsState;
 
@@ -487,5 +462,30 @@ impl canvas::Program<Message> for PluckedStrings {
             );
         }
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings() -> PluckedStrings {
+        PluckedStrings {
+            track_id: TrackId::new(),
+            accent: Color::WHITE,
+        }
+    }
+
+    #[test]
+    fn x_along_a_string_spans_an_octave_from_its_open_pitch() {
+        let s = strings();
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(408.0, 60.0));
+        // First string (E2 = 40), left edge = open note, right edge = +12.
+        let y = 5.0;
+        assert_eq!(s.pitch_at(Point::new(8.0, y), bounds), Some(40));
+        assert_eq!(s.pitch_at(Point::new(400.0, y), bounds), Some(52));
+        // Middle of the top string (E4 = 64) is +6.
+        let y_top = 55.0;
+        assert_eq!(s.pitch_at(Point::new(204.0, y_top), bounds), Some(70));
     }
 }

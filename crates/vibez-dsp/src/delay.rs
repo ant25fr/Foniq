@@ -7,6 +7,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 #[path = "delay_duck.rs"]
 pub(crate) mod duck;
@@ -204,6 +205,12 @@ pub fn line_times_ms(params: &[f32], bpm: f64) -> [f64; 2] {
 }
 
 /// Stereo delay effect with feedback.
+/// Silence after which the longest synced echo has come round and been heard
+/// as silent.
+const REST_SECONDS: f32 = 20.0;
+/// A mix from which a tail still ringing shows in the output.
+const AUDIBLE_MIX: f32 = 0.01;
+
 pub struct DelayEffect {
     targets: [f32; param::COUNT],
     history: DelayHistory,
@@ -213,6 +220,7 @@ pub struct DelayEffect {
     routing: ScalarRamp,
     filters: FeedbackFilters,
     duck: Duck,
+    quiet: Quiet,
 }
 
 impl DelayEffect {
@@ -233,6 +241,7 @@ impl DelayEffect {
             Duck::default()
         };
         Self {
+            quiet: Quiet::default(),
             targets: std::array::from_fn(|index| DELAY_PARAMS[index].default),
             history,
             timing: DelayTime::new(),
@@ -280,6 +289,9 @@ impl DelayEffect {
         };
         if !automated && self.targets[index].to_bits() == target.to_bits() {
             return true;
+        }
+        if self.targets[index] != value {
+            self.quiet.wake();
         }
         self.targets[index] = target;
         if index == param::MIX {
@@ -336,6 +348,7 @@ impl AudioEffect for DelayEffect {
     }
 
     fn set_audio_context(&mut self, context: vibez_core::audio_context::DeviceAudioContext) {
+        self.quiet.tempo(context.bpm);
         self.timing
             .set_bpm(context.bpm, &self.targets, self.history.sample_rate());
     }
@@ -390,6 +403,11 @@ impl AudioEffect for DelayEffect {
         }
         let sample_rate = self.history.sample_rate();
         self.timing.begin_audio(&self.targets, sample_rate);
+        // At no mix the output says nothing of the echoes: keep working then.
+        let heard_nothing = Quiet::silence(buffer) && self.targets[param::MIX] >= AUDIBLE_MIX;
+        if self.quiet.rests(heard_nothing, REST_SECONDS, sample_rate) {
+            return;
+        }
         let fade_frames = (sample_rate as usize).div_ceil(50);
         let use_glide = self.targets[param::TIME_CHANGE] >= 0.5;
 
@@ -431,9 +449,11 @@ impl AudioEffect for DelayEffect {
 
             self.history.write_and_advance(write_l, write_r);
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.history.reset();
         self.timing.reset(&self.targets, self.history.sample_rate());
         self.mix.reset(self.targets[param::MIX]);

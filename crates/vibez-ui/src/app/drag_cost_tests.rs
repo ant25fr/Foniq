@@ -45,6 +45,7 @@ fn note_clip(position_beats: f64, duration_beats: f64, notes: usize) -> UiNoteCl
         name: "Pattern".into(),
         notes: (0..notes)
             .map(|step| MidiNote {
+                play: Default::default(),
                 pitch: 36 + (step % 24) as u8,
                 velocity: 100,
                 start_beat: step as f64 * duration_beats / notes as f64,

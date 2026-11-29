@@ -1,5 +1,8 @@
 //! Stereo dBFS level meter shared by native devices that display signal level.
 
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Point, Rectangle, Renderer, Size, Theme};
@@ -40,6 +43,21 @@ pub fn scale_position(db: f32) -> f32 {
     (segment as f32 + (upper - db) / (upper - lower)) / last as f32
 }
 
+/// How far up a meter `peak`, a linear amplitude, reaches on the decibel
+/// scale, from 0 at its floor to 1 at full scale.
+pub fn meter_share(peak: f32) -> f32 {
+    1.0 - scale_position(amplitude_to_db(peak))
+}
+
+/// The colour of a meter whose signal reaches `peak`, `quiet` below -12 dB.
+pub fn meter_colour(peak: f32, quiet: iced::Color) -> iced::Color {
+    match amplitude_to_db(peak) {
+        db if db > RED_FROM_DB => th::meter_red(),
+        db if db > YELLOW_FROM_DB => th::meter_yellow(),
+        _ => quiet,
+    }
+}
+
 pub fn scale_marks(height: f32) -> &'static [f32] {
     if height < 72.0 {
         &SHORT_SCALE_DB
@@ -68,16 +86,33 @@ pub fn draw_scale_label(frame: &mut canvas::Frame, db: f32, anchor: Point) {
     });
 }
 
+/// How long a meter's clip witness stays lit after digital full scale.
+pub const CLIP_HOLD: Duration = Duration::from_secs(3);
+
+const WITNESS_H: f32 = 4.0;
+
+/// Whether the witness of a meter reading `peak` at `now` is lit, noting in
+/// `clipped_at` when the signal last reached full scale.
+fn witness(clipped_at: &Cell<Option<Instant>>, peak: f32, now: Instant) -> bool {
+    if peak >= 1.0 {
+        clipped_at.set(Some(now));
+    }
+    clipped_at
+        .get()
+        .is_some_and(|at| now.saturating_duration_since(at) < CLIP_HOLD)
+}
+
 pub struct LevelMeter {
     pub levels: MeterValues,
 }
 
 impl canvas::Program<Message> for LevelMeter {
-    type State = ();
+    /// When the meter last saw full scale.
+    type State = Cell<Option<Instant>>;
 
     fn draw(
         &self,
-        _: &(),
+        clipped_at: &Self::State,
         renderer: &Renderer,
         _: &Theme,
         bounds: Rectangle,
@@ -127,6 +162,14 @@ impl canvas::Program<Message> for LevelMeter {
                 );
             }
         }
+        let peak = self.levels.peak_l.max(self.levels.peak_r);
+        if witness(clipped_at, peak, Instant::now()) {
+            frame.fill_rectangle(
+                Point::ORIGIN,
+                Size::new(BAR_W * 2.0 + BAR_GAP, WITNESS_H),
+                th::meter_red(),
+            );
+        }
         for &db in scale_marks(height) {
             draw_scale_label(&mut frame, db, Point::new(bounds.width, y_of(db)));
         }
@@ -137,6 +180,24 @@ impl canvas::Program<Message> for LevelMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_witness_holds_after_a_clip_then_lets_go() {
+        let clipped_at = Cell::new(None);
+        let start = Instant::now();
+        assert!(!witness(&clipped_at, 0.99, start));
+        assert!(witness(&clipped_at, 1.0, start));
+        assert!(witness(&clipped_at, 0.0, start + Duration::from_secs(2)));
+        assert!(!witness(&clipped_at, 0.0, start + CLIP_HOLD));
+    }
+
+    #[test]
+    fn a_meter_s_reach_is_in_decibels() {
+        assert_eq!(meter_share(1.0), 1.0);
+        assert_eq!(meter_share(0.0), 0.0);
+        // -12 dB stands well past a quarter of the way.
+        assert!((meter_share(vibez_core::level::db_to_amplitude(-12.0)) - 0.6).abs() < 1e-3);
+    }
 
     #[test]
     fn scale_marks_are_evenly_spaced_and_monotonic() {

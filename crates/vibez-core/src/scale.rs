@@ -22,10 +22,13 @@ pub enum ScaleKind {
     MajorPentatonic,
     MinorPentatonic,
     Blues,
+    /// All twelve notes: a Clip that keeps to no scale, whatever the
+    /// project's key.
+    Chromatic,
 }
 
 impl ScaleKind {
-    pub const ALL: [ScaleKind; 12] = [
+    pub const ALL: [ScaleKind; 13] = [
         ScaleKind::Major,
         ScaleKind::Minor,
         ScaleKind::HarmonicMinor,
@@ -38,6 +41,7 @@ impl ScaleKind {
         ScaleKind::MajorPentatonic,
         ScaleKind::MinorPentatonic,
         ScaleKind::Blues,
+        ScaleKind::Chromatic,
     ];
 
     /// Semitones above the root of each degree, rising.
@@ -55,6 +59,7 @@ impl ScaleKind {
             Self::MajorPentatonic => &[0, 2, 4, 7, 9],
             Self::MinorPentatonic => &[0, 3, 5, 7, 10],
             Self::Blues => &[0, 3, 5, 6, 7, 10],
+            Self::Chromatic => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
         }
     }
 }
@@ -74,6 +79,7 @@ impl std::fmt::Display for ScaleKind {
             Self::MajorPentatonic => "Major pentatonic",
             Self::MinorPentatonic => "Minor pentatonic",
             Self::Blues => "Blues",
+            Self::Chromatic => "Chromatic",
         })
     }
 }

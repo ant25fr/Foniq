@@ -221,6 +221,7 @@ pub fn apply_midi_take(
         }
     }
     target.notes.extend(take.notes.iter().map(|note| MidiNote {
+        play: Default::default(),
         pitch: note.pitch,
         velocity: note.velocity,
         start_beat: note.start_beat,
@@ -313,12 +314,14 @@ mod tests {
         target.loop_enabled = false;
         target.notes = vec![
             MidiNote {
+                play: Default::default(),
                 pitch: 40,
                 velocity: 100,
                 start_beat: 0.5,
                 duration_beats: 0.1,
             },
             MidiNote {
+                play: Default::default(),
                 pitch: 41,
                 velocity: 100,
                 start_beat: 3.0,

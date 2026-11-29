@@ -85,7 +85,7 @@ jobs:
           PKG="vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/vibez target/release/vibez-plugin-scan target/release/vibez-plugin-bridge "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.vibez assets/linux/vibez.desktop "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez assets/linux/vibez.desktop "stage/${PKG}/"
           cp assets/icon/vibez.svg assets/icon/vibez-*.png assets/icon/vibez.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
@@ -122,7 +122,7 @@ jobs:
           APP="stage/vibez.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
           cp target/release/vibez target/release/vibez-plugin-scan target/release/vibez-plugin-bridge "${APP}/Contents/MacOS/"
-          cp assets/demo.vibez "${APP}/Contents/Resources/"
+          cp assets/demo.vibez assets/demo-dnb.vibez "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
@@ -159,7 +159,7 @@ jobs:
           PKG="vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/vibez.exe target/release/vibez-plugin-scan.exe target/release/vibez-plugin-bridge.exe "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.vibez "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez "stage/${PKG}/"
           cp assets/icon/vibez.ico assets/icon/vibez-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 

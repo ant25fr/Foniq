@@ -14,6 +14,24 @@ use super::*;
 
 pub(super) const MIDI_CARD_W: f32 = 200.0;
 
+/// Where the Scale effect takes its scale from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ScaleSource {
+    Off,
+    ProjectKey,
+    Root(u8),
+}
+
+impl std::fmt::Display for ScaleSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Off => "Off",
+            Self::ProjectKey => "Project key",
+            Self::Root(root) => ROOT_NAMES[usize::from(root % 12)],
+        })
+    }
+}
+
 /// A menu entry that may be "Off".
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Optional<T>(Option<T>);
@@ -24,15 +42,6 @@ impl std::fmt::Display for Optional<ArpRate> {
             Some(rate) => rate.fmt(f),
             None => f.write_str("Off"),
         }
-    }
-}
-
-impl std::fmt::Display for Optional<u8> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(
-            self.0
-                .map_or("Off", |root| ROOT_NAMES[usize::from(root % 12)]),
-        )
     }
 }
 
@@ -51,26 +60,36 @@ impl App {
             set(MidiEffects { chord, ..effects })
         })
         .text_size(10)
+        .style(crate::widgets::control_style::list(th::accent()))
         .padding([2, 6]);
 
         let kind = effects.scale.map(|scale| scale.kind).unwrap_or_default();
-        let roots: Vec<Optional<u8>> = std::iter::once(Optional(None))
-            .chain((0..12).map(|root| Optional(Some(root))))
+        let sources: Vec<ScaleSource> = [ScaleSource::Off, ScaleSource::ProjectKey]
+            .into_iter()
+            .chain((0..12).map(ScaleSource::Root))
             .collect();
-        let mut scale_row = row![pick_list(
-            roots,
-            Some(Optional(effects.scale.map(|scale| scale.root))),
-            move |choice: Optional<u8>| {
-                set(MidiEffects {
-                    scale: choice.0.map(|root| Scale { root, kind }),
-                    ..effects
-                })
-            },
-        )
+        let source = match effects.scale {
+            _ if effects.follow_key => ScaleSource::ProjectKey,
+            Some(scale) => ScaleSource::Root(scale.root),
+            None => ScaleSource::Off,
+        };
+        let mut scale_row = row![pick_list(sources, Some(source), move |choice| {
+            let (scale, follow_key) = match choice {
+                ScaleSource::Off => (None, false),
+                ScaleSource::ProjectKey => (effects.scale, true),
+                ScaleSource::Root(root) => (Some(Scale { root, kind }), false),
+            };
+            set(MidiEffects {
+                scale,
+                follow_key,
+                ..effects
+            })
+        })
         .text_size(10)
+        .style(crate::widgets::control_style::list(th::accent()))
         .padding([2, 6])]
         .spacing(4);
-        if let Some(scale) = effects.scale {
+        if let Some(scale) = effects.scale.filter(|_| !effects.follow_key) {
             scale_row = scale_row.push(
                 pick_list(ScaleKind::ALL, Some(scale.kind), move |kind| {
                     set(MidiEffects {
@@ -79,6 +98,7 @@ impl App {
                     })
                 })
                 .text_size(10)
+                .style(crate::widgets::control_style::list(th::accent()))
                 .padding([2, 6]),
             );
         }
@@ -101,6 +121,7 @@ impl App {
             },
         )
         .text_size(10)
+        .style(crate::widgets::control_style::list(th::accent()))
         .padding([2, 6])]
         .spacing(4);
         if let Some(arp) = arp {
@@ -114,11 +135,13 @@ impl App {
                 with(Arpeggiator { pattern, ..arp })
             })
             .text_size(10)
+            .style(crate::widgets::control_style::list(th::accent()))
             .padding([2, 6]);
             let octaves = pick_list([1u8, 2, 3, 4], Some(arp.octaves), move |octaves| {
                 with(Arpeggiator { octaves, ..arp })
             })
             .text_size(10)
+            .style(crate::widgets::control_style::list(th::accent()))
             .padding([2, 6]);
             let mut gates = row![].spacing(2);
             for gate in [25u8, 50, 75, 100] {

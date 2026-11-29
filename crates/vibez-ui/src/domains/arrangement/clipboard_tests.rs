@@ -15,6 +15,8 @@ use crate::state::{
 
 fn project_tracks(kinds: &[TrackKind]) -> ProjectTracksState {
     ProjectTracksState {
+        cue_markers: Default::default(),
+        key: None,
         reduced_latency_monitoring: false,
         midi_mappings: Vec::new(),
         tracks: kinds
@@ -77,6 +79,7 @@ fn note_clip(position_beats: f64) -> UiNoteClip {
         position_beats,
         duration_beats: 2.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.25,
@@ -123,6 +126,53 @@ fn paste(
         ctx,
     );
     (action, engine)
+}
+
+#[test]
+fn copy_and_paste_pass_over_the_tracks_of_a_folded_group() {
+    let mut project = project_tracks(&[TrackKind::Audio; 5]);
+    let [a, b, c, hidden, d] = [0, 1, 2, 3, 4].map(|index| project.tracks[index].id);
+    let mut group = ProjectTrack::new(TrackId::new(), "Group".into(), 4);
+    group.is_group = true;
+    group.folded = true;
+    project.tracks[3].output = Some(group.id);
+    project.buses.push(group);
+    assert!(project.is_folded_away(hidden));
+
+    let mut editor = TimelineEditorState::default();
+    for track_id in [a, b] {
+        let clip = audio_clip(600);
+        editor
+            .selected_clips
+            .insert(ArrangementSelection::AudioClip {
+                track_id,
+                clip_id: clip.id,
+            });
+        Arc::make_mut(&mut editor.timeline)
+            .ensure(track_id)
+            .clips
+            .push(clip);
+    }
+    let mut clipboard = ClipClipboard::default();
+    let ctx = ArrangementCtx {
+        samples_per_beat: 100.0,
+        playhead_samples: 9_000,
+        playhead_beats: 90.0,
+    };
+    copy(&mut editor, &project, &mut clipboard, ctx);
+    // Pasted from C, the second clip lands on D, the next track shown.
+    editor.selected_track = Some(c);
+    let (action, _) = paste(&mut editor, &project, &mut clipboard, ctx);
+
+    assert!(action.mark_dirty);
+    let clips_on = |id| {
+        editor
+            .timeline
+            .by_track
+            .get(&id)
+            .map_or(0, |c| c.clips.len())
+    };
+    assert_eq!([a, b, c, hidden, d].map(clips_on), [1, 1, 1, 0, 1]);
 }
 
 #[test]

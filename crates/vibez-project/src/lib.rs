@@ -74,6 +74,15 @@ pub struct Project {
     /// Hardware controllers bound to parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi_mappings: Vec<vibez_core::midi_map::MidiMapping>,
+    /// Arrange's cue markers.
+    #[serde(
+        default,
+        skip_serializing_if = "vibez_core::cue_marker::CueMarkers::is_empty"
+    )]
+    pub cue_markers: vibez_core::cue_marker::CueMarkers,
+    /// The project's key, which the piano roll and Scale effects follow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<vibez_core::scale::Scale>,
     pub name: String,
     pub bpm: f64,
     /// Arrange's time signatures; older projects are 4/4 throughout.
@@ -119,6 +128,8 @@ impl Default for Project {
         Self {
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             name: "Untitled".to_string(),
             bpm: vibez_core::constants::DEFAULT_BPM,
             time_signatures: Default::default(),
@@ -477,6 +488,8 @@ mod tests {
         let project = Project {
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             perform_layout: PerformLayout::Clips,
             ..Default::default()
         };
@@ -491,6 +504,8 @@ mod tests {
         let mut project = Project {
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             groove_profile: GrooveProfile::Mpc2000XlV1,
             swing: SwingAmount::new(0.56),
             ..Project::default()
@@ -632,6 +647,8 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             master: None,
             buses: Vec::new(),
             name: "Test Project".into(),
@@ -719,6 +736,8 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             name: "Legacy Layout".into(),
             bpm: 123.0,
             groove_profile: GrooveProfile::default(),
@@ -832,6 +851,8 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             master: None,
             buses: Vec::new(),
             name: "Note Test".into(),
@@ -860,12 +881,14 @@ mod tests {
                             velocity: 100,
                             start_beat: 0.0,
                             duration_beats: 1.0,
+                            play: Default::default(),
                         },
                         MidiNote {
                             pitch: 64,
                             velocity: 80,
                             start_beat: 1.0,
                             duration_beats: 0.5,
+                            play: Default::default(),
                         },
                     ],
                 }],
@@ -919,6 +942,8 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             master: None,
             buses: Vec::new(),
             name: "FX Test".into(),
@@ -974,6 +999,8 @@ mod automation_persistence_tests {
         let project = Project {
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             master: None,
             buses: Vec::new(),
             name: "roundtrip".to_string(),

@@ -1593,6 +1593,7 @@ fn note_clip_loop_renders() {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 1.0,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -1659,6 +1660,7 @@ fn note_clip_reports_triggered_pitches_for_device_feedback() {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 0.25,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -1719,6 +1721,7 @@ fn synth_note_clip_does_not_report_drum_pad_activity() {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 0.25,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -1778,6 +1781,7 @@ fn drum_pad_activity_dropped_by_a_full_event_ring_is_not_replayed_late() {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 0.25,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -1928,6 +1932,8 @@ fn track_output_capture_excludes_sends_returns_master_and_inaudible_sources() {
     cmd_tx
         .push(EngineCommand::SetTrackGain(TrackId::MASTER, 0.25))
         .unwrap();
+    // Past the master fader's glide.
+    engine.process(&mut vec![0.0; 512], 2);
     let mut output = vec![0.0; 256];
     let mut capture = vec![0.0; output.len()];
     engine.process_block(
@@ -2550,6 +2556,9 @@ fn bus_gain_and_mute_shape_the_return() {
     let (mut engine, mut cmd_tx, _tid, bus) = engine_with_send(1.0);
     cmd_tx.push(EngineCommand::SetTrackGain(bus, 0.5)).unwrap();
     let mut buf = vec![0.0f32; 512];
+    // The first block carries the fader's glide to its new place.
+    engine.process(&mut buf, 2);
+    buf.fill(0.0);
     engine.process(&mut buf, 2);
     let dry = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
     assert!(
@@ -2583,6 +2592,9 @@ fn soloed_bus_keeps_its_send_input_and_suppresses_the_dry_path() {
         .unwrap();
 
     let mut buf = vec![0.0f32; 512];
+    // The fader and the solo fade take the first block to arrive.
+    engine.process(&mut buf, 2);
+    buf.fill(0.0);
     engine.process(&mut buf, 2);
 
     let dry = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
@@ -2809,4 +2821,50 @@ fn seek_audition_moves_the_playing_voice() {
         (position as i64 - 2_048 - 512).abs() <= 512,
         "position {position} should be just past the seek target"
     );
+}
+
+/// The largest step between two neighbouring frames of the left channel.
+fn largest_step(buffer: &[f32]) -> f32 {
+    buffer
+        .chunks_exact(2)
+        .map(|frame| frame[0])
+        .collect::<Vec<_>>()
+        .windows(2)
+        .fold(0.0, |step, pair| step.max((pair[1] - pair[0]).abs()))
+}
+
+#[test]
+fn faders_pans_sends_and_solo_move_without_a_step() {
+    let dry = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+    for case in ["gain", "pan", "send", "solo"] {
+        let (mut engine, mut cmd_tx, track, bus) = engine_with_send(1.0);
+        let mut buf = vec![0.0f32; 1_024];
+        engine.process(&mut buf, 2);
+        let before = buf[1_022];
+        let command = match case {
+            "gain" => EngineCommand::SetTrackGain(track, 0.0),
+            "pan" => EngineCommand::SetTrackPan(track, 1.0),
+            "send" => EngineCommand::SetSend {
+                track_id: track,
+                bus_id: bus,
+                amount: 0.0,
+            },
+            _ => EngineCommand::SetTrackSolo(bus, true),
+        };
+        cmd_tx.push(command).unwrap();
+        buf.fill(0.0);
+        engine.process(&mut buf, 2);
+        let after = buf[1_022];
+        assert!(
+            (before - after).abs() > dry * 0.5,
+            "{case} changes the level"
+        );
+        // Five milliseconds spread the change: no frame carries much of it.
+        assert!(
+            (buf[0] - before).abs() < dry * 0.05 && largest_step(&buf) < dry * 0.05,
+            "{case}: from {before}, first {}, step {}",
+            buf[0],
+            largest_step(&buf)
+        );
+    }
 }

@@ -326,6 +326,7 @@ fn delayed_loadable_one_shot_notes_release_at_an_exact_callback_boundary_and_dra
                     velocity: 100,
                     start_beat: 0.0,
                     duration_beats: length,
+                    play: Default::default(),
                 }],
                 0.0,
                 false,

@@ -297,12 +297,12 @@ impl canvas::Program<Message> for RulerWidget {
                             })),
                         );
                     }
-                    // Plain scroll for horizontal panning
+                    // The plain wheel pans, down going later as in Live
                     if dy.abs() > 0.0 {
                         return (
                             canvas::event::Status::Captured,
                             Some(Message::View(ViewMsg::ScrollArrangement(
-                                self.geometry().beats_for_width(dy),
+                                -self.geometry().beats_for_width(dy),
                             ))),
                         );
                     }

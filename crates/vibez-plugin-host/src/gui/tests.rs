@@ -133,6 +133,20 @@ fn host_resize_negotiates_plugin_constraints_before_setting_size() {
 }
 
 #[test]
+fn a_fixed_size_clap_editor_is_never_asked_to_resize() {
+    let state = State::new(GuiApi::X11);
+    state.resizable.set(false);
+    let plugin = Clap::new(&state);
+    let mut handle = PluginGuiHandle::Clap(
+        unsafe { ClapGuiHandle::new_for_api(plugin.ptr(), GuiApi::X11) }.unwrap(),
+    );
+    assert!(handle.create_gui());
+    assert!(!handle.set_size(640, 480));
+    assert_eq!(handle.resize_from_host(640, 480), None);
+    assert!(state.resize_calls.borrow().is_empty());
+}
+
+#[test]
 fn gui_keys_resolve_their_owning_track() {
     let track_id = TrackId::new();
     assert_eq!(PluginGuiKey::Instrument { track_id }.track_id(), track_id);

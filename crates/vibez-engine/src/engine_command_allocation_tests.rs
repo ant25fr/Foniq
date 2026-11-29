@@ -41,13 +41,19 @@ fn coverage(command: &EngineCommand) -> Coverage {
         C::QueueClips { .. } => Coverage::Elsewhere(
             "clip_batch_tests::partial_packet_releases_tracks_atomically_at_one_source_timestamp_and_keeps_other_clips_running",
         ),
+        C::QueueClipsAt { .. } => Coverage::Elsewhere(
+            "clip_batch_tests::a_launch_asked_for_one_position_takes_over_there",
+        ),
+        C::CancelQueuedSection => Coverage::Table,
         C::RejectRoutingUpdate { .. }
         | C::Play
         | C::Stop
         | C::Seek(_)
+        | C::QueueJump { .. }
         | C::SetBpm(_)
         | C::SetMetronome(_)
         | C::SetMetronomeVolume(_)
+        | C::ResetLoudness
         | C::SetMeterMap(_)
         | C::SetModulator { .. }
         | C::SetModulationLink { .. }
@@ -176,6 +182,7 @@ fn note() -> MidiNote {
         velocity: 100,
         start_beat: 0.0,
         duration_beats: 1.0,
+        play: Default::default(),
     }
 }
 
@@ -487,9 +494,11 @@ fn cases() -> Vec<Case> {
         case!("Play", false, |_| C::Play),
         case!("Stop", false, |_| C::Stop),
         case!("Seek", false, |_| C::Seek(64)),
+        case!("QueueJump", false, |_| C::QueueJump { at: 128, to: 64 }),
         case!("SetBpm", false, |_| C::SetBpm(128.0)),
         case!("SetMetronome", false, |_| C::SetMetronome(true)),
         case!("SetMetronomeVolume", false, |_| C::SetMetronomeVolume(0.5)),
+        case!("ResetLoudness", false, |_| C::ResetLoudness),
         case!("SetMeterMap", false, |_| C::SetMeterMap(Default::default())),
         case!("SetModulator", false, |_| C::SetModulator {
             track_id: TrackId::MASTER,
@@ -534,6 +543,7 @@ fn cases() -> Vec<Case> {
             prepared: section(f),
             quantization: SectionLaunchQuantization::OneBar,
         }),
+        case!("CancelQueuedSection", false, |_| C::CancelQueuedSection),
         case!("RefreshSection", false, populate_refresh_section, |f| {
             C::RefreshSection(refresh_section_source(f, 0.75))
         }),
@@ -897,6 +907,7 @@ fn cases() -> Vec<Case> {
                     velocity: 100,
                     start_beat: 0.0,
                     duration_beats: 1.0,
+                    play: Default::default()
                 }],
                 4.0,
             )),

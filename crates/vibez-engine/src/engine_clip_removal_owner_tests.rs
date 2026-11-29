@@ -18,6 +18,7 @@ fn note_clip(id: ClipId) -> EngineNoteClip {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 3.0,
+            play: Default::default(),
         }],
         0.0,
         false,
@@ -331,6 +332,7 @@ fn public_audio_and_note_insertion_growth_keeps_later_removal_allocation_free() 
                         velocity: 100,
                         start_beat: 0.0,
                         duration_beats: 3.0,
+                        play: Default::default(),
                     }),
                 })
                 .unwrap();

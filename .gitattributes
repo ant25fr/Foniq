@@ -1,0 +1,2 @@
+# Bash refuses CRLF line endings.
+*.sh text eol=lf

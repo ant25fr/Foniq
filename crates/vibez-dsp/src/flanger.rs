@@ -6,6 +6,7 @@ use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::chorus::DelayLine;
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const RATE: usize = 0;
@@ -59,11 +60,15 @@ pub static FLANGER_PARAMS: &[ParamDescriptor] = &[
     },
 ];
 
+/// Silence after which what the delay lines fed back has died away.
+const REST_SECONDS: f32 = 5.0;
+
 pub struct FlangerEffect {
     params: [f32; param::COUNT],
     lines: Vec<DelayLine>,
     lfo: [f32; 2],
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl FlangerEffect {
@@ -75,6 +80,7 @@ impl FlangerEffect {
         };
         let capacity = ((MAX_DELAY_MS + MAX_SWEEP_MS) / 1000.0 * sample_rate) as usize + 8;
         Self {
+            quiet: Quiet::default(),
             params: std::array::from_fn(|index| FLANGER_PARAMS[index].default),
             lines: vec![DelayLine::new(capacity), DelayLine::new(capacity)],
             lfo: [0.0, 0.9],
@@ -107,7 +113,11 @@ impl AudioEffect for FlangerEffect {
         if !value.is_finite() {
             return false;
         }
-        self.params[index] = value.clamp(descriptor.min, descriptor.max);
+        let value = value.clamp(descriptor.min, descriptor.max);
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
+        self.params[index] = value;
         true
     }
 
@@ -126,6 +136,22 @@ impl AudioEffect for FlangerEffect {
         let feedback = self.params[param::FEEDBACK];
         let mix = self.params[param::MIX];
         let inc = std::f32::consts::TAU * rate / self.sample_rate;
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            // The sweep runs on, as if the frames had been worked.
+            for _ in buffer.chunks_exact(channels) {
+                for phase in &mut self.lfo[..channels.min(2)] {
+                    *phase += inc;
+                    if *phase >= std::f32::consts::TAU {
+                        *phase -= std::f32::consts::TAU;
+                    }
+                }
+            }
+            return;
+        }
         let lines = &mut self.lines;
         let lfo = &mut self.lfo;
         for frame in buffer.chunks_exact_mut(channels) {
@@ -148,9 +174,11 @@ impl AudioEffect for FlangerEffect {
                 }
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         for line in &mut self.lines {
             line.clear();
         }

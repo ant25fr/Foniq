@@ -8,6 +8,7 @@
 
 use std::collections::VecDeque;
 
+pub mod analog_drums;
 pub mod arrangement;
 pub mod audio_recording;
 pub mod audio_settings;
@@ -18,6 +19,7 @@ pub mod browser;
 mod clip_commands;
 pub mod compensation;
 pub mod compressor;
+pub mod cue_markers;
 pub mod delay;
 pub mod desktop_pointer;
 pub mod device_card;
@@ -31,6 +33,7 @@ pub mod drive;
 pub mod drop_ghost;
 pub mod drop_zone;
 pub mod drum_kits;
+pub mod duck;
 pub mod echo;
 pub mod eq;
 pub mod filter;
@@ -41,6 +44,7 @@ pub mod hardware_keys;
 pub mod instrument_card;
 pub mod labelled_choice;
 pub mod limiter;
+pub mod maximizer;
 pub mod midi_audition;
 pub mod midi_file_import;
 pub mod midi_file_landing;
@@ -53,6 +57,7 @@ pub mod phaser;
 pub mod piano_roll;
 pub mod plucked;
 pub mod project;
+pub mod project_key;
 pub mod rack;
 pub mod reverb;
 pub mod sampler;
@@ -383,6 +388,7 @@ mod engine_command_queue_tests {
                 clip_id,
                 insertion: vibez_engine::clip_insertion::PreparedNoteInsertion::new(
                     vibez_core::midi::MidiNote {
+                        play: Default::default(),
                         pitch: 60,
                         velocity: 100,
                         start_beat: 0.0,

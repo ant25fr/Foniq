@@ -65,20 +65,6 @@ fn arcs_within_panel(radius: f32) -> Vec<Vec<Point>> {
     arcs
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rings_are_cut_where_they_leave_the_panel() {
-        // The smallest ring is whole, the largest loses its top and bottom.
-        assert_eq!(arcs_within_panel(RINGS[0]).len(), 1);
-        let outer = arcs_within_panel(RINGS[5]);
-        assert!(outer.len() > 1);
-        assert!(outer.iter().flatten().all(|p| p.y >= TOP && p.y <= BAR_Y));
-    }
-}
-
 pub struct AboutBanner;
 
 impl canvas::Program<Message> for AboutBanner {
@@ -194,5 +180,19 @@ impl canvas::Program<Message> for AboutBanner {
             SUBTITLE,
         );
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rings_are_cut_where_they_leave_the_panel() {
+        // The smallest ring is whole, the largest loses its top and bottom.
+        assert_eq!(arcs_within_panel(RINGS[0]).len(), 1);
+        let outer = arcs_within_panel(RINGS[5]);
+        assert!(outer.len() > 1);
+        assert!(outer.iter().flatten().all(|p| p.y >= TOP && p.y <= BAR_Y));
     }
 }

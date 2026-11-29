@@ -9,6 +9,7 @@ use vibez_core::audio_context::DeviceAudioContext;
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const RATE: usize = 0;
@@ -178,6 +179,9 @@ fn flush(value: f32) -> f32 {
 }
 
 /// All-pass phaser with an LFO and feedback.
+/// Silence after which the all-pass stages and their feedback have died away.
+const REST_SECONDS: f32 = 5.0;
+
 pub struct PhaserEffect {
     params: [f32; param::COUNT],
     sample_rate: f32,
@@ -188,6 +192,7 @@ pub struct PhaserEffect {
     z: [[f32; MAX_STAGES]; 2],
     /// Previous wet output per channel (for feedback).
     fb: [f32; 2],
+    quiet: Quiet,
 }
 
 impl PhaserEffect {
@@ -198,6 +203,7 @@ impl PhaserEffect {
             48_000.0
         };
         Self {
+            quiet: Quiet::default(),
             params: std::array::from_fn(|index| PHASER_PARAMS[index].default),
             sample_rate,
             bpm: vibez_core::constants::DEFAULT_BPM,
@@ -220,6 +226,7 @@ impl PhaserEffect {
 impl AudioEffect for PhaserEffect {
     fn set_audio_context(&mut self, context: DeviceAudioContext) {
         if context.bpm.is_finite() && context.bpm > 0.0 {
+            self.quiet.tempo(context.bpm);
             self.bpm = context.bpm;
         }
     }
@@ -253,6 +260,9 @@ impl AudioEffect for PhaserEffect {
             // Stages coming into use start from silence.
             self.z = [[0.0; MAX_STAGES]; 2];
         }
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
         self.params[index] = value;
         true
     }
@@ -277,6 +287,21 @@ impl AudioEffect for PhaserEffect {
                 1.0
             };
         let mix = self.params[param::MIX];
+
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            // The sweep runs on, as if the frames had been worked.
+            for _ in buffer.chunks_exact(channels) {
+                self.phase += phase_inc;
+                if self.phase > std::f32::consts::TAU {
+                    self.phase -= std::f32::consts::TAU;
+                }
+            }
+            return;
+        }
 
         for frame in buffer.chunks_exact_mut(channels) {
             let coefficient_at = |phase: f32| {
@@ -314,9 +339,11 @@ impl AudioEffect for PhaserEffect {
                 self.phase -= std::f32::consts::TAU;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.z = [[0.0; MAX_STAGES]; 2];
         self.fb = [0.0; 2];
         self.phase = 0.0;

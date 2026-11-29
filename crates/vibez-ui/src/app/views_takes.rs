@@ -8,6 +8,7 @@ use crate::message::Message;
 use crate::state::{ProjectTrack, TimelineEditorState};
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
+use crate::widgets::group_frame::GroupFrame;
 use crate::widgets::timeline::{TakeClip, TakeLaneWidget};
 use crate::widgets::track_header::TRACK_HEADER_TOTAL_WIDTH;
 
@@ -38,6 +39,7 @@ impl App {
         timeline: &'a TimelineEditorState,
         track: &'a ProjectTrack,
         geometry: TimelineGeometry,
+        frame: &GroupFrame,
     ) -> iced::widget::Column<'a, Message> {
         if !timeline.open_take_lanes.contains(&track.id) {
             return rows;
@@ -46,7 +48,12 @@ impl App {
             return rows;
         };
         let color = th::track_color(track.color_index);
-        for lane in &content.take_lanes {
+        for (index, lane) in content.take_lanes.iter().enumerate() {
+            let frame = if index + 1 == content.take_lanes.len() {
+                frame.clone()
+            } else {
+                frame.open()
+            };
             let comped = lane
                 .clips
                 .iter()
@@ -112,7 +119,7 @@ impl App {
                 .align_y(iced::Alignment::Center),
             )
             .padding([0, 6])
-            .width(Length::Fixed(TRACK_HEADER_TOTAL_WIDTH))
+            .width(Length::Fixed(TRACK_HEADER_TOTAL_WIDTH - frame.indent()))
             .center_y(Length::Fixed(TAKE_ROW_H))
             .style(|_theme: &Theme| container::Style {
                 background: Some(th::bg_surface().into()),
@@ -144,7 +151,9 @@ impl App {
             })
             .width(Length::Fill)
             .height(Length::Fixed(TAKE_ROW_H));
-            rows = rows.push(column![row![header, body]].height(Length::Fixed(TAKE_ROW_H)));
+            rows = rows.push(
+                column![row![frame.around(header.into()), body]].height(Length::Fixed(TAKE_ROW_H)),
+            );
         }
         rows
     }

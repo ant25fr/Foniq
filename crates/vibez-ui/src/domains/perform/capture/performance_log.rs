@@ -262,6 +262,7 @@ impl CompletedPerformanceLog {
                 .entry((note.track_id, note.groove_grid))
                 .or_default()
                 .push(MidiNote {
+                    play: Default::default(),
                     pitch: note.pitch,
                     velocity: note.velocity,
                     start_beat: start.saturating_sub(engine_start_samples) as f64 / spb,

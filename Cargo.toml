@@ -29,6 +29,10 @@ opt-level = 3
 [profile.dev.package.vibez-project]
 opt-level = 3
 
+# Hosted plugins are driven from the audio thread.
+[profile.dev.package.vibez-plugin-host]
+opt-level = 3
+
 
 [profile.dev.package.rustfft]
 opt-level = 3
@@ -54,7 +58,7 @@ resolver = "2"
 version = "0.8.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/vibez-daw/vibez"
+repository = "https://github.com/ant25fr/Vybe"
 
 [workspace.dependencies]
 vibez-core = { path = "crates/vibez-core" }
@@ -70,6 +74,9 @@ vibez-ui = { path = "crates/vibez-ui" }
 # Host upgrades change ALSA, CoreAudio and WASAPI behaviour together. Keep them
 # in a dedicated hardware-regression PR; CPAL 0.16 already provides ASIO.
 cpal = "0.16"
+# FLAC and MP3 export. LAME (LGPL) is built from the sources its crate ships.
+flacenc = { version = "0.5", default-features = false }
+mp3lame-encoder = "0.3"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "ogg", "vorbis", "wav", "aiff", "isomp4", "aac", "pcm"] }
 rubato = "0.16"
 rtrb = "0.3"
@@ -80,7 +87,9 @@ rustfft = "6.4"
 midly = { version = "0.5", default-features = false, features = ["std"] }
 
 # GUI
-iced = { version = "0.13", features = ["advanced", "canvas", "lazy", "tokio"] }
+# web-colors blends in sRGB: in linear light, thin dark text washes out on
+# light themes.
+iced = { version = "0.13", features = ["advanced", "canvas", "lazy", "tokio", "web-colors"] }
 iced_runtime = "0.13"
 iced_tiny_skia = { version = "0.13", default-features = false }
 
@@ -129,4 +138,9 @@ assets = [
     ["assets/icon/vibez-256.png", "usr/share/icons/hicolor/256x256/apps/vibez.png", "644"],
     ["assets/icon/vibez-512.png", "usr/share/icons/hicolor/512x512/apps/vibez.png", "644"],
     ["assets/demo.vibez", "usr/share/vibez/demo.vibez", "644"],
+    ["assets/demo-dnb.vibez", "usr/share/vibez/demo-dnb.vibez", "644"],
 ]
+
+# CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.
+[patch.crates-io]
+cpal = { path = "third_party/cpal-alsa" }

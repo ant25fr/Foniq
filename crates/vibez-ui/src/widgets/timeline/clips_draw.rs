@@ -120,6 +120,7 @@ impl PeakScale {
 
 /// `peaks` across a Clip's `body`, `clip_w` wide before its gap, under its
 /// title, on a lane `w` wide.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_waveform(
     frame: &mut canvas::Frame,
     peaks: &[(f32, f32)],
@@ -714,6 +715,57 @@ impl TrackClipCanvas {
     }
 }
 
+/// The fade handles at both ends and the gain handle between them.
+fn draw_clip_handles(frame: &mut canvas::Frame, clip: &TimelineClip, clip_x: f32, clip_w: f32) {
+    let outline = canvas::Stroke::default()
+        .with_color(theme::bg_dark())
+        .with_width(1.0);
+    let mut mark = |center: iced::Point, half_width: f32, half_height: f32| {
+        let path = canvas::Path::new(|builder| {
+            builder.rounded_rectangle(
+                iced::Point::new(center.x - half_width, center.y - half_height),
+                iced::Size::new(half_width * 2.0, half_height * 2.0),
+                HANDLE_RADIUS.into(),
+            );
+        });
+        frame.fill(&path, theme::accent());
+        frame.stroke(&path, outline);
+    };
+    let (fade_in_x, fade_out_x) = fade_handle_xs(clip_x, clip_w, clip);
+    for x in [fade_in_x, fade_out_x] {
+        mark(
+            iced::Point::new(x, FADE_HANDLE_Y),
+            FADE_HANDLE_HALF_SIZE,
+            FADE_HANDLE_HALF_SIZE,
+        );
+    }
+    if let Some(center) = gain_handle(clip_x, clip_w) {
+        mark(center, GAIN_HANDLE_HALF_WIDTH, GAIN_HANDLE_HALF_HEIGHT);
+    }
+}
+
+/// The gain of a Clip that is not at 0 dB, under its gain handle.
+fn draw_gain_readout(
+    frame: &mut canvas::Frame,
+    gain_db: f32,
+    clip_x: f32,
+    clip_w: f32,
+    ink: iced::Color,
+) {
+    let Some(handle) = gain_handle(clip_x, clip_w).filter(|_| gain_db != 0.0) else {
+        return;
+    };
+    frame.fill_text(canvas::Text {
+        content: format!("{gain_db:+.1} dB"),
+        position: iced::Point::new(handle.x, handle.y + GAIN_HANDLE_HALF_HEIGHT + 1.0),
+        color: ink,
+        size: 9.0.into(),
+        font: crate::typography::PERFORM_TECH,
+        horizontal_alignment: iced::alignment::Horizontal::Center,
+        ..canvas::Text::default()
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -795,55 +847,4 @@ mod tests {
         assert_eq!(visible_pixel_columns(200.0, 400.0, 1_000.0), 0..400);
         assert_eq!(visible_pixel_columns(1_200.0, 400.0, 1_000.0), 0..0);
     }
-}
-
-/// The fade handles at both ends and the gain handle between them.
-fn draw_clip_handles(frame: &mut canvas::Frame, clip: &TimelineClip, clip_x: f32, clip_w: f32) {
-    let outline = canvas::Stroke::default()
-        .with_color(theme::bg_dark())
-        .with_width(1.0);
-    let mut mark = |center: iced::Point, half_width: f32, half_height: f32| {
-        let path = canvas::Path::new(|builder| {
-            builder.rounded_rectangle(
-                iced::Point::new(center.x - half_width, center.y - half_height),
-                iced::Size::new(half_width * 2.0, half_height * 2.0),
-                HANDLE_RADIUS.into(),
-            );
-        });
-        frame.fill(&path, theme::accent());
-        frame.stroke(&path, outline.clone());
-    };
-    let (fade_in_x, fade_out_x) = fade_handle_xs(clip_x, clip_w, clip);
-    for x in [fade_in_x, fade_out_x] {
-        mark(
-            iced::Point::new(x, FADE_HANDLE_Y),
-            FADE_HANDLE_HALF_SIZE,
-            FADE_HANDLE_HALF_SIZE,
-        );
-    }
-    if let Some(center) = gain_handle(clip_x, clip_w) {
-        mark(center, GAIN_HANDLE_HALF_WIDTH, GAIN_HANDLE_HALF_HEIGHT);
-    }
-}
-
-/// The gain of a Clip that is not at 0 dB, under its gain handle.
-fn draw_gain_readout(
-    frame: &mut canvas::Frame,
-    gain_db: f32,
-    clip_x: f32,
-    clip_w: f32,
-    ink: iced::Color,
-) {
-    let Some(handle) = gain_handle(clip_x, clip_w).filter(|_| gain_db != 0.0) else {
-        return;
-    };
-    frame.fill_text(canvas::Text {
-        content: format!("{gain_db:+.1} dB"),
-        position: iced::Point::new(handle.x, handle.y + GAIN_HANDLE_HALF_HEIGHT + 1.0),
-        color: ink,
-        size: 9.0.into(),
-        font: crate::typography::PERFORM_TECH,
-        horizontal_alignment: iced::alignment::Horizontal::Center,
-        ..canvas::Text::default()
-    });
 }

@@ -109,6 +109,7 @@ fn pending() -> Pending {
     let audio = Arc::downgrade(&audio_clip.audio);
     let mut resident = note_clip("Resident notes", 0.0);
     resident.notes.push(MidiNote {
+        play: Default::default(),
         pitch: 60,
         velocity: 100,
         start_beat: 0.0,

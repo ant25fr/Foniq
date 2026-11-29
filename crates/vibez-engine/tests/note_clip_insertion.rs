@@ -79,6 +79,7 @@ fn native_note_consumer_fulfills_stale_hints_and_preserves_first_duplicate_note_
         velocity: 32,
         start_beat: 0.0,
         duration_beats: 4.0,
+        play: Default::default(),
     };
     let source = PreparedPlaybackSource::new(
         Vec::new(),
@@ -152,6 +153,7 @@ fn native_note_consumer_fulfills_stale_hints_and_preserves_first_duplicate_note_
             velocity: 1 + (index % 127) as u8,
             start_beat: if index == 0 { 2.0 } else { 0.0 },
             duration_beats: 1.0,
+            play: Default::default(),
         };
         // The separate existing AddNote command must stay behind its own empty
         // insertion; duplicate IDs continue resolving to the first resident clip.

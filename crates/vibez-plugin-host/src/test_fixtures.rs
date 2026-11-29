@@ -22,6 +22,8 @@ pub struct State {
     pub size: Cell<(u32, u32)>,
     /// Result of `gui.show()`; nih-plug editors return false when embedded.
     pub show_result: Cell<bool>,
+    /// Result of CLAP `gui.can_resize()`.
+    pub resizable: Cell<bool>,
 }
 
 impl State {
@@ -40,6 +42,7 @@ impl State {
             parent_alive_at_destroy: Cell::new(false),
             size: Cell::new((320, 240)),
             show_result: Cell::new(true),
+            resizable: Cell::new(true),
         }
     }
 
@@ -117,8 +120,8 @@ unsafe extern "C" fn size(plugin: *const clap_plugin, w: *mut u32, h: *mut u32) 
     (*w, *h) = state(plugin).size.get();
     true
 }
-unsafe extern "C" fn can_resize(_: *const clap_plugin) -> bool {
-    true
+unsafe extern "C" fn can_resize(plugin: *const clap_plugin) -> bool {
+    state(plugin).resizable.get()
 }
 unsafe extern "C" fn set_size(plugin: *const clap_plugin, w: u32, h: u32) -> bool {
     state(plugin).accept_size((w, h))

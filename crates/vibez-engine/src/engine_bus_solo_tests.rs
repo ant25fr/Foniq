@@ -266,6 +266,10 @@ fn send_levels_cross_zero_without_replacing_the_prepared_graph() {
         );
         assert_eq!(std::ptr::from_ref(engine.routing.as_ref()), identity);
         assert_eq!(engine.routing.as_ref().graph.edges, edges);
+        // The send glides over a few blocks; the level then holds.
+        for _ in 0..4 {
+            engine.process(&mut output, 2);
+        }
         let expected = (1.0 + amount) * std::f32::consts::FRAC_1_SQRT_2;
         assert!(output
             .iter()
@@ -424,6 +428,25 @@ fn a_pre_fader_send_ignores_fader_and_pan_but_not_mute() {
             pre_fader: true,
         })
         .unwrap();
+    // The tap moves over 5 ms rather than at once.
+    let mut moving = [0.0; 512];
+    engine.process(&mut moving, 2);
+    while events.pop().is_ok() {}
+    let heard: Vec<f32> = moving.iter().step_by(2).copied().collect();
+    assert!(heard[0] > 0.0 && heard[0] < 0.01, "{}", heard[0]);
+    assert!(
+        heard.windows(2).all(|pair| pair[1] - pair[0] < 0.01),
+        "the send steps up"
+    );
+    assert!((heard[255] - 0.5).abs() < 1e-6, "{}", heard[255]);
+
+    let mut settle = |engine: &mut AudioEngine| {
+        for _ in 0..4 {
+            engine.process(&mut output, 2);
+            while events.pop().is_ok() {}
+        }
+        (output[510], output[511])
+    };
     let (left, right) = settle(&mut engine);
     assert!((left - 0.5).abs() < 1e-6, "{left}");
     assert!((right - 0.5).abs() < 1e-6, "{right}");
@@ -613,6 +636,73 @@ fn a_frozen_track_plays_only_its_frozen_clip_until_unfrozen() {
         assert!(
             (output[126] - expected).abs() < 1e-6,
             "{state:?}: {}",
+            output[126]
+        );
+    }
+}
+
+#[test]
+fn a_send_taken_back_from_its_automation_follows_the_knob() {
+    use vibez_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let track = TrackId::new();
+    let bus = TrackId::new();
+    commands.push(EngineCommand::add_track(track)).unwrap();
+    commands.push(EngineCommand::add_bus(bus)).unwrap();
+    commands.push(clip(track, 0.25)).unwrap();
+    let target = AutomationTarget::Send { bus_id: bus };
+    let mut lane = AutomationLane::new(target);
+    // The lane keeps the send shut.
+    lane.insert_point(AutomationPoint {
+        beat: 0.0,
+        value: 0.0,
+        curve: 0.0,
+    });
+    commands
+        .push(EngineCommand::SetAutomationLane {
+            track_id: track,
+            insertion: crate::clip_insertion::PreparedAutomationLaneInsertion::new(lane),
+        })
+        .unwrap();
+    commands
+        .push(EngineCommand::SetSend {
+            track_id: track,
+            bus_id: bus,
+            amount: 1.0,
+        })
+        .unwrap();
+    let mut model = channel(track);
+    model.sends = vec![bus];
+    let mut bus_model = channel(bus);
+    bus_model.is_bus = true;
+    commands
+        .push(EngineCommand::SetRouting(
+            crate::routing::PreparedRouting::prepare(
+                &[model, bus_model, channel(TrackId::MASTER)],
+                64,
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+    engine.process(&mut [], 2);
+    commands.push(EngineCommand::Play).unwrap();
+    let dry = 0.25 * std::f32::consts::FRAC_1_SQRT_2;
+    let mut output = [0.0; 128];
+    for (overridden, expected) in [(false, dry), (true, dry * 2.0), (false, dry)] {
+        commands
+            .push(EngineCommand::SetAutomationOverride {
+                track_id: track,
+                target,
+                overridden,
+            })
+            .unwrap();
+        for _ in 0..4 {
+            engine.process(&mut output, 2);
+            while events.pop().is_ok() {}
+        }
+        assert!(
+            (output[126] - expected).abs() < 1e-5,
+            "overridden {overridden}: {} != {expected}",
             output[126]
         );
     }

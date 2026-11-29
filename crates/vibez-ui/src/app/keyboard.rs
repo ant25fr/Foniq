@@ -155,6 +155,23 @@ impl super::App {
         if let iced::keyboard::Event::ModifiersChanged(modifiers) = event {
             self.state.view.held_modifiers = modifiers;
         }
+        // A focused text field keeps the Escape press, so the release is
+        // what discards a signature typed but not entered.
+        if matches!(
+            event,
+            iced::keyboard::Event::KeyReleased {
+                key: iced::keyboard::Key::Named(Named::Escape),
+                ..
+            }
+        ) {
+            self.state.transport.signature_text = None;
+            self.state.cue_marker_name = None;
+            if self.state.view.editing_track_name.is_some()
+                || self.state.view.editing_clip_name.is_some()
+            {
+                return self.cancel_rename();
+            }
+        }
         // While a shortcut is being rebound in Settings → Shortcuts, the next
         // key press becomes the action's new binding; Escape cancels.
         if let Some(action) = self.state.view.shortcut_capture {
@@ -220,6 +237,17 @@ impl super::App {
                 };
             }
             return iced::Task::none();
+        }
+        if let iced::keyboard::Event::KeyPressed {
+            ref key, modifiers, ..
+        } = event
+        {
+            if let Some(message) = self.step_input_key(key, modifiers) {
+                return self.update(message);
+            }
+        }
+        if let Some(typed) = self.step_input_typing(&event) {
+            return typed.map_or_else(iced::Task::none, |message| self.update(message));
         }
         if self.state.view.workspace == crate::state::Workspace::Perform
             && self.state.perform.layout == vibez_project::PerformLayout::Clips

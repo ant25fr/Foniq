@@ -287,6 +287,37 @@ pub fn param_format(
                 _ => ParamFormat::for_descriptor(descriptor),
             }
         }
+        (DevicePresetKind::Effect(vibez_core::effect::EffectType::Spyglass), index)
+            if index == vibez_dsp::spyglass::param::VIEW =>
+        {
+            ParamFormat::Names(&vibez_dsp::spyglass::VIEW_NAMES)
+        }
+        (DevicePresetKind::Effect(vibez_core::effect::EffectType::Maximizer), index) => {
+            use vibez_dsp::maximizer::param;
+            match index {
+                param::RELEASE_MS => ParamFormat::AutoMilliseconds {
+                    auto_below: vibez_dsp::limiter::AUTO_RELEASE_BELOW_MS,
+                },
+                param::CHARACTER => ParamFormat::Names(&crate::domains::limiter::STYLE_NAMES),
+                param::TRUE_PEAK | param::GAIN_MATCH => {
+                    ParamFormat::Names(&crate::domains::maximizer::SWITCH_NAMES)
+                }
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
+        (DevicePresetKind::Effect(vibez_core::effect::EffectType::Duck), index) => {
+            use crate::domains::duck::{BAND_NAMES, TRIGGER_NAMES};
+            use vibez_dsp::duck::{param, CURVE_NAMES, RATE_NAMES};
+            match index {
+                param::TRIGGER => ParamFormat::Names(&TRIGGER_NAMES),
+                param::RATE => ParamFormat::Names(&RATE_NAMES),
+                param::CURVE => ParamFormat::Names(&CURVE_NAMES),
+                param::BAND => ParamFormat::Names(&BAND_NAMES),
+                // A share of the cycle, though it never reaches zero.
+                param::LENGTH => ParamFormat::Percent,
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
         (DevicePresetKind::Instrument(InstrumentKind::FmSynth), index) => {
             use crate::domains::fm::{ALGORITHM_NAMES, DEST_NAMES, LFO_SHAPE_NAMES};
             use vibez_instruments::fm::{op, param};

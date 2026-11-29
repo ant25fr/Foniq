@@ -35,6 +35,11 @@ struct App {
     state: AppState,
     sidechain_sync_inputs: Option<sidechain_sync::RoutingInputs>,
     track_meter_peaks: std::collections::HashMap<vibez_core::id::TrackId, (f32, f32)>,
+    /// When each channel last clipped at digital full scale, for the meters'
+    /// clip witness.
+    track_clip_at: std::collections::HashMap<vibez_core::id::TrackId, std::time::Instant>,
+    /// When the meters last fell.
+    meters_fell_at: Option<std::time::Instant>,
     /// Follows the pointer during another app's drag.
     pointer_poll: desktop_pointer::PointerPoll,
     edge_shortcuts: EdgeShortcutState,
@@ -84,6 +89,10 @@ struct App {
         PluginGuiKey,
         std::sync::Arc<vibez_plugin_host::bridge::BridgeChild>,
     >,
+    /// The silent blocks of each sandboxed plugin already said, and when the
+    /// last message was.
+    silent_blocks_said: std::collections::HashMap<PluginGuiKey, u64>,
+    late_plugins_said_at: Option<std::time::Instant>,
     /// Plugin preflight and render progress for the one active project export.
     export_job: Option<project_export::ExportJob>,
     export_render_progress: Option<Arc<std::sync::atomic::AtomicU8>>,
@@ -93,7 +102,7 @@ struct App {
     /// Generation for the whole Browser import pipeline. Bumped on
     /// cancellation and project reset so an in-flight WARP preparation
     /// cannot land a clip afterwards.
-    browser_import_request: tracked_request::TrackedRequest,
+    browser_import_request: tracked_request::RequestBatch,
     /// Cancellable preparation for the next resident Section launch.
     section_residency_request: tracked_request::TrackedRequest,
 
@@ -132,6 +141,8 @@ pub fn run() -> iced::Result {
     )
     .ok();
     crate::typography::load_bundled_fonts();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    crate::plugin_window::outlive_editor_errors();
     iced::application(App::title, App::update_and_refresh_clips, App::view)
         .theme(App::theme)
         .scale_factor(App::scale_factor)
@@ -167,10 +178,12 @@ mod audio_settings;
 mod audio_take_finalization;
 mod audio_tasks;
 mod auto_pan_devices;
+mod automation_takeover;
 mod bitcrush_devices;
 mod bounce;
 mod capture;
 mod card_devices;
+mod channel_name_press;
 mod compensation;
 mod compressor_devices;
 mod delay_devices;
@@ -190,6 +203,7 @@ mod gate_devices;
 mod generated_media;
 mod instrument_devices;
 mod keyboard;
+mod late_plugins;
 mod local_watcher;
 mod menu_lifecycle;
 mod midi_from;
@@ -197,7 +211,9 @@ mod midi_from;
 mod midi_from_tests;
 mod param_entry;
 mod phaser_devices;
+mod piano_roll_framing;
 mod plucked_devices;
+mod rename_focus;
 mod reverb_devices;
 mod sampler_devices;
 mod synth_devices;
@@ -281,6 +297,7 @@ mod window_policy;
 mod sample_retirement;
 
 mod desktop_drop;
+mod drop_batch_placement;
 
 mod desktop_pointer;
 pub(crate) use desktop_pointer::PointerWindow;
@@ -295,7 +312,13 @@ mod desktop_pointer_x11;
 mod drop_target_probe;
 
 #[cfg(test)]
+mod arrange_fixes_tests;
+#[cfg(test)]
+mod demo_project_tests;
+#[cfg(test)]
 mod desktop_pointer_tests;
+#[cfg(test)]
+mod interface_fixes_tests;
 
 mod drag_ghost;
 
@@ -398,6 +421,9 @@ impl App {
             .clone();
         let requested_sample_rate = ui_settings.audio_sample_rate;
         let requested_buffer_size = ui_settings.audio_buffer_size;
+        let output_periods = ui_settings
+            .audio_output_periods
+            .clamp(1, vibez_audio_io::MAX_OUTPUT_PERIODS);
         let audio_settings::InitialAudioOutput {
             stream: output_stream,
             sample_rate,
@@ -411,6 +437,7 @@ impl App {
             preferred_audio_output.clone(),
             requested_sample_rate,
             requested_buffer_size,
+            output_periods,
         );
         // If a saved backend cannot open any output, startup deliberately
         // falls back to the native host. Keep Settings and on-demand input on
@@ -454,12 +481,17 @@ impl App {
                 active_output_name,
                 sample_rate,
                 buffer_size: requested_buffer_size,
+                output_periods,
                 catalog_error,
             },
             auto_warp_on_import: ui_settings.auto_warp_on_import,
             warp_confidence_threshold: ui_settings.warp_confidence_threshold,
             confirm_project_track_deletion: ui_settings.confirm_project_track_deletion,
+            marker_jump: ui_settings.marker_jump,
             auto_save_enabled: ui_settings.auto_save_enabled,
+            export_format: ui_settings.export_format,
+            export_bit_depth: ui_settings.export_bit_depth,
+            export_dither: ui_settings.export_dither,
             update_check: crate::update_check::UpdateCheckState {
                 enabled: ui_settings.check_for_updates,
                 last_check_unix: ui_settings.last_update_check_unix,
@@ -603,6 +635,8 @@ impl App {
             device_presets: Default::default(),
             sidechain_sync_inputs: None,
             track_meter_peaks: Default::default(),
+            track_clip_at: Default::default(),
+            meters_fell_at: None,
             pointer_poll: Default::default(),
             plugin_instrument_rx,
             plugin_instrument_tx,
@@ -610,6 +644,8 @@ impl App {
             plugin_gui_raw_ptrs: std::collections::HashMap::new(),
             plugin_state_ptrs: std::collections::HashMap::new(),
             plugin_remote_handles: std::collections::HashMap::new(),
+            silent_blocks_said: Default::default(),
+            late_plugins_said_at: None,
             export_job: None,
             export_render_progress: None,
             export_plugin_return_rx: None,
@@ -945,6 +981,8 @@ mod clip_record;
 #[cfg(test)]
 mod quick_add_tests;
 #[cfg(test)]
+mod section_launch_tests;
+#[cfg(test)]
 mod ui_tick_tests;
 mod views_clip_launcher;
 mod views_clip_launcher_new_track;
@@ -1015,6 +1053,7 @@ mod undo_content_swap_tests;
 #[cfg(test)]
 mod drag_cost_tests;
 
+mod cue_marker_views;
 mod frozen_guard;
 mod header_drag;
 mod midi_effect_devices;
@@ -1022,11 +1061,25 @@ mod midi_input;
 pub(crate) mod midi_mapping;
 mod midi_ports;
 mod modulator_devices;
+mod rack_chains;
 mod stem_export;
+mod step_input;
 mod track_freeze;
 
 #[cfg(test)]
 mod clip_insertion_tests;
 
+#[cfg(test)]
+mod auto_warp_undo_tests;
+#[cfg(test)]
+mod browser_regression_tests;
+#[cfg(test)]
+mod import_overwrite_tests;
+#[cfg(test)]
+mod musical_tools_tests;
+#[cfg(test)]
+mod signature_escape_tests;
+#[cfg(test)]
+mod take_audition_tests;
 #[cfg(test)]
 mod tempo_modulation_tests;

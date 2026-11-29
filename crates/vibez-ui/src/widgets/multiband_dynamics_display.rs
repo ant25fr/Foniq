@@ -50,6 +50,25 @@ fn grid() -> Color {
     th::with_alpha(th::border(), 0.35)
 }
 
+/// Where the three threshold labels are written: on their lines, moved apart
+/// to at least `gap` when the lines run closer than that, inside `limits`.
+fn spread_labels(lines: [f32; 3], gap: f32, limits: (f32, f32)) -> [f32; 3] {
+    let mut order = [0, 1, 2];
+    order.sort_by(|&a, &b| lines[a].total_cmp(&lines[b]));
+    let mut rows = lines;
+    for pair in 1..order.len() {
+        let (above, below) = (order[pair - 1], order[pair]);
+        rows[below] = rows[below].max(rows[above] + gap);
+    }
+    // Labels pushed past the bottom move back up together.
+    let mut floor = limits.1;
+    for &band in order.iter().rev() {
+        rows[band] = rows[band].min(floor).max(limits.0);
+        floor = rows[band] - gap;
+    }
+    rows
+}
+
 fn label(frame: &mut canvas::Frame, text: String, at: Point, align: Horizontal, color: Color) {
     frame.fill_text(canvas::Text {
         content: text,
@@ -216,6 +235,11 @@ impl canvas::Program<Message> for BandScope<'_> {
         }
         // One reduction trace per band, hanging down from 0 dB at the top,
         // and one dashed threshold line per band the user can drag.
+        let label_rows = spread_labels(
+            std::array::from_fn(|band| y(self.threshold(band))),
+            LABEL_SIZE + 2.0,
+            (plot.y, plot.y + plot.height),
+        );
         for band in 0..3 {
             let color = if dim {
                 th::text_muted()
@@ -263,7 +287,7 @@ impl canvas::Program<Message> for BandScope<'_> {
                 label(
                     &mut frame,
                     format!("{}: {:.0}", BAND_LABELS[band], self.threshold(band)),
-                    Point::new(plot.x + plot.width - 4.0, threshold_y),
+                    Point::new(plot.x + plot.width - 4.0, label_rows[band]),
                     Horizontal::Right,
                     if engaged {
                         color
@@ -357,6 +381,17 @@ mod tests {
         assert_eq!(band_color(1), th::eq_hmf());
         assert_eq!(band_color(2), th::eq_hf());
         assert_eq!(BAND_LABELS.len(), 3);
+        let apart = spread_labels([20.0, 50.0, 80.0], 12.0, (0.0, 100.0));
+        assert_eq!(apart, [20.0, 50.0, 80.0]);
+        let close = spread_labels([50.0, 52.0, 50.0], 12.0, (0.0, 100.0));
+        let mut sorted = close;
+        sorted.sort_by(f32::total_cmp);
+        assert!(
+            sorted.windows(2).all(|w| w[1] - w[0] >= 12.0 - 1e-3),
+            "{close:?}"
+        );
+        let low = spread_labels([99.0, 100.0, 100.0], 12.0, (0.0, 100.0));
+        assert!(low.iter().all(|row| *row <= 100.0), "{low:?}");
         assert_eq!(BAND_THRESHOLD_PARAM.len(), 3);
     }
 

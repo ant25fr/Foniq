@@ -24,6 +24,7 @@ fn setup() -> Fixture {
         velocity: 100,
         start_beat: 0.0,
         duration_beats: 4.0,
+        play: Default::default(),
     }])
 }
 
@@ -259,7 +260,8 @@ fn assert_resident(fixture: &Fixture) {
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,
-            duration_beats: 4.0
+            duration_beats: 4.0,
+            play: Default::default()
         }]
     );
     assert_eq!(

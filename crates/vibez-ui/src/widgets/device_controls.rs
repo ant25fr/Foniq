@@ -36,13 +36,15 @@ pub fn entry_id() -> text_input::Id {
     text_input::Id::new("device-value-entry")
 }
 
+/// A track's live automation, as (slot, param index) -> normalized value.
+type LiveAutomation = (TrackId, HashMap<(DeviceSlot, usize), f32>);
+
 thread_local! {
     /// The automation values at the playhead for the device panel being
     /// built, as (track, (slot, param index) -> normalized value). Set for
     /// the duration of one panel build so every knob in it can follow its
     /// lane's curve; cleared by the guard when the build ends.
-    static AUTOMATION_LIVE: RefCell<Option<(TrackId, HashMap<(DeviceSlot, usize), f32>)>> =
-        RefCell::new(None);
+    static AUTOMATION_LIVE: RefCell<Option<LiveAutomation>> = const { RefCell::new(None) };
 }
 
 /// Publish the live automation values for the device panel about to be built.

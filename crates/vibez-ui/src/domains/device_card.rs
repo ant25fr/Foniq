@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use vibez_core::effect::DynamicsMeter;
+use vibez_core::effect::{AnalyzerMeter, DynamicsMeter, ANALYZER_BANDS, ANALYZER_FLOOR_DB};
 use vibez_core::id::EffectId;
 use vibez_engine::metering::MeterValues;
 
@@ -13,6 +13,12 @@ use super::device_levels::ReadingHistory;
 
 /// How far back a dynamics device's readings reach.
 pub const DYNAMICS_HISTORY: Duration = Duration::from_secs(12);
+
+/// How far back an analyser's spectra reach.
+pub const SPECTRUM_HISTORY: Duration = Duration::from_secs(6);
+
+/// The level of each of an analyser's bands at one moment.
+pub type Spectrum = [f32; ANALYZER_BANDS];
 
 /// One reading from a dynamics device, in decibels: the loudest input since
 /// the last, and the deepest reduction.
@@ -49,6 +55,10 @@ pub struct CardPanelState {
     /// The deepest reduction in the latest reading, of either channel.
     pub reduction_db: f32,
     pub dynamics: ReadingHistory<DynamicsReading>,
+    /// An analyser's latest measures.
+    pub analysis: Option<AnalyzerMeter>,
+    /// Its spectra over the last seconds, for the views that show time.
+    pub spectra: ReadingHistory<Spectrum>,
     pub last_meter_at: Option<Instant>,
 }
 
@@ -59,6 +69,17 @@ impl CardPanelState {
             CardMsg::ShowAdvancedPage(_, page) => self.advanced_page = page,
             CardMsg::ShowPlot(_, plot) => self.plot = plot,
         }
+    }
+
+    pub fn accept_analysis(&mut self, meter: AnalyzerMeter, now: Instant) {
+        self.analysis = Some(meter);
+        // A reset empties the bands: what was heard before it goes too.
+        if meter.bands_db == [ANALYZER_FLOOR_DB; ANALYZER_BANDS] {
+            self.spectra.clear();
+        } else {
+            self.spectra.push(now, meter.bands_db, SPECTRUM_HISTORY);
+        }
+        self.last_meter_at = Some(now);
     }
 
     pub fn accept_dynamics(&mut self, meter: DynamicsMeter, now: Instant) {
@@ -100,6 +121,8 @@ impl super::device_levels::MeteredPanel for CardPanelState {
         self.output = MeterValues::SILENT;
         self.reduction_db = 0.0;
         self.dynamics.clear();
+        self.analysis = None;
+        self.spectra.clear();
         self.last_meter_at = None;
     }
 }
@@ -108,6 +131,30 @@ impl super::device_levels::MeteredPanel for CardPanelState {
 mod tests {
     use super::*;
     use crate::domains::device_levels::MeteredPanel;
+
+    #[test]
+    fn an_analyser_remembers_its_spectra_until_a_reset() {
+        let now = Instant::now();
+        let mut panel = CardPanelState::default();
+        let heard = AnalyzerMeter {
+            momentary_lufs: -9.0,
+            short_term_lufs: -9.0,
+            integrated_lufs: -9.0,
+            peak_db: -1.0,
+            balance_db: 0.0,
+            correlation: 1.0,
+            bands_db: [-20.0; ANALYZER_BANDS],
+        };
+        panel.accept_analysis(heard, now);
+        panel.accept_analysis(heard, now + Duration::from_millis(20));
+        assert_eq!(panel.spectra.len(), 2);
+        let reset = AnalyzerMeter {
+            bands_db: [ANALYZER_FLOOR_DB; ANALYZER_BANDS],
+            ..heard
+        };
+        panel.accept_analysis(reset, now + Duration::from_millis(40));
+        assert!(panel.spectra.is_empty() && panel.analysis == Some(reset));
+    }
 
     #[test]
     fn stale_levels_clear_and_advanced_stays_open() {

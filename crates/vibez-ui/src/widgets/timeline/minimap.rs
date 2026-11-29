@@ -340,11 +340,11 @@ impl canvas::Program<Message> for ArrangementMinimap {
                                 })),
                             );
                         }
-                        // Plain wheel pans, as in the lanes.
+                        // Plain wheel pans, down going later as in Live.
                         return (
                             canvas::event::Status::Captured,
                             Some(Message::View(ViewMsg::ScrollArrangement(
-                                overview.beats_for_width(dy),
+                                -overview.beats_for_width(dy),
                             ))),
                         );
                     }

@@ -25,11 +25,6 @@ Classé par rapport entre l'utilité attendue et l'effort. Les numéros renvoien
 
 | # | Fonction (nom chez Bitwig) | Ce que cela apporterait | Effort |
 |---|---|---|---|
-| 21 | Probabilité et répétitions par note (Operators) | Des motifs qui varient d'un passage à l'autre | Moyen |
-| 22 | Repères d'arrangement (cue markers) | Nommer les parties d'un morceau et y sauter | Faible à moyen |
-| 23 | Export en 24 bits et 32 bits flottant | L'export est aujourd'hui en 16 bits seulement | Faible |
-| 24 | Tonalité du projet (Global Key) | Piano roll et effets de notes suivent la même gamme | Faible à moyen |
-| 25 | Saisie pas à pas (Step Input) | Écrire des notes au clavier sans jouer en rythme | Faible à moyen |
 | 26 | Sauvegardes versionnées (Backups) | Revenir à un état plus ancien du projet | Faible |
 | 27 | Mesure LUFS sur le master | Régler le niveau d'un mixage avant export | Moyen |
 | 28 | Clips liés (Clip Aliases) | Modifier un motif répété en une fois | Moyen à élevé |
@@ -46,9 +41,9 @@ des sends ; comping des notes MIDI.
 
 ## Ordre conseillé
 
-Commencer par 23, 22 et 21 : peu risqués, visibles tout de suite, et sans
-changement profond du moteur audio. La 31 est un projet à part entière et n'est
-pas conseillée pour l'instant.
+Les 21 (probabilité et répétitions), 22 (repères), 23 (export 24 et 32 bits
+flottant), 24 (tonalité) et 25 (saisie pas à pas) sont faites. La 31 est un
+projet à part entière et n'est pas conseillée pour l'instant.
 
 ## Sources
 

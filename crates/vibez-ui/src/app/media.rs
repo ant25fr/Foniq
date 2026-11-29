@@ -63,7 +63,7 @@ impl App {
         if let Some(place) = &browser.special_place {
             return browser.special_place_sources(place);
         }
-        let query = browser.search.trim().to_ascii_lowercase();
+        let query = browser.search.trim().to_lowercase();
         let mut entries: Vec<&crate::state::SampleBrowserEntry> = browser
             .entries
             .iter()
@@ -91,7 +91,7 @@ impl App {
             return Task::none();
         }
         let browser = &self.state.browser;
-        let query = browser.search.trim().to_ascii_lowercase();
+        let query = browser.search.trim().to_lowercase();
         let searching = !query.is_empty();
         let mode = browser.mode;
         let results: Vec<BrowserNavigableResult> = if let Some(place) = &browser.special_place {
@@ -449,7 +449,7 @@ impl App {
         let retained_target = target.clone();
         let generation = self.browser_import_request.begin();
         let raw = analysed.audio;
-        let task = Task::perform(
+        Task::perform(
             prepare_browser_import_audio_async(
                 target,
                 treatment,
@@ -472,8 +472,7 @@ impl App {
                 },
                 Err(error) => Message::BrowserSampleDecodeError(error),
             },
-        );
-        self.browser_import_request.attach(task)
+        )
     }
 
     pub(super) fn apply_browser_import_prepared(
@@ -496,7 +495,13 @@ impl App {
                 let Some(track_id) = self.new_audio_track_for_perform_import() else {
                     return Task::none();
                 };
-                self.add_audio_clip_to_section_at(section_id, track_id, position_samples, payload)
+                self.add_audio_clip_to_section_at(
+                    section_id,
+                    track_id,
+                    position_samples,
+                    payload,
+                    None,
+                )
             }
             BrowserImportTarget::LauncherNewTrackAt { row } => {
                 let Some(track_id) = self.new_audio_track_for_perform_import() else {
@@ -511,17 +516,25 @@ impl App {
                     return Task::none();
                 };
                 let position = self.state.transport.position_samples;
-                self.add_audio_clip_to_track_at(track_id, position, payload)
+                self.add_audio_clip_to_track_at(track_id, position, payload, None)
             }
             BrowserImportTarget::ArrangementClipAt {
                 track_id,
                 position_samples,
-            } => self.add_audio_clip_to_track_at(track_id, position_samples, payload),
+                batch,
+            } => self.add_audio_clip_to_track_at(track_id, position_samples, payload, batch),
             BrowserImportTarget::SectionClipAt {
                 section_id,
                 track_id,
                 position_samples,
-            } => self.add_audio_clip_to_section_at(section_id, track_id, position_samples, payload),
+                batch,
+            } => self.add_audio_clip_to_section_at(
+                section_id,
+                track_id,
+                position_samples,
+                payload,
+                batch,
+            ),
             BrowserImportTarget::ArrangementNewTrackAt {
                 position_samples,
                 group,
@@ -550,7 +563,7 @@ impl App {
                         track_id
                     }
                 };
-                self.add_audio_clip_to_track_at(track_id, position_samples, payload)
+                self.add_audio_clip_to_track_at(track_id, position_samples, payload, None)
             }
             BrowserImportTarget::Sampler(track_id) => {
                 self.load_sampler_import(
@@ -639,6 +652,7 @@ impl App {
         track_id: TrackId,
         position_samples: u64,
         payload: PreparedBrowserImport,
+        batch: Option<u64>,
     ) -> Task<Message> {
         let PreparedBrowserImport {
             treatment,
@@ -672,6 +686,13 @@ impl App {
 
         let clip_id = ClipId::new();
         let duration = audio.num_frames() as u64;
+        let position_samples = self.clear_of_batch(
+            vibez_project::TimelineLocation::Arrange,
+            track_id,
+            batch,
+            position_samples,
+            duration,
+        );
         let (original_bpm, warped, warped_to_bpm) = match treatment.mode {
             AuditionMode::Raw => (None, false, None),
             AuditionMode::Warp => (treatment.source_bpm, true, Some(self.state.transport.bpm)),
@@ -720,6 +741,11 @@ impl App {
                 original_audio,
             });
         }
+        self.overwrite_under_import(
+            vibez_project::TimelineLocation::Arrange,
+            vec![crate::state::ArrangementSelection::AudioClip { track_id, clip_id }],
+            batch,
+        );
         self.state.arrangement.selected_track = Some(track_id);
         let beat = if self.state.transport.sample_rate > 0 && self.state.transport.bpm > 0.0 {
             position_samples as f64 * self.state.transport.bpm
@@ -747,6 +773,7 @@ impl App {
         track_id: TrackId,
         position_samples: u64,
         payload: PreparedBrowserImport,
+        batch: Option<u64>,
     ) -> Task<Message> {
         let track_name = match self.state.find_track(track_id) {
             Some(track) if matches!(track.kind, TrackKind::Audio) => track.name.clone(),
@@ -771,6 +798,13 @@ impl App {
         } = payload;
         let provenance = source.provenance().map(|value| value.display_label());
         let duration = audio.num_frames() as u64;
+        let position_samples = self.clear_of_batch(
+            vibez_project::TimelineLocation::Section(section_id),
+            track_id,
+            batch,
+            position_samples,
+            duration,
+        );
         let (original_bpm, warped, warped_to_bpm) = match treatment.mode {
             AuditionMode::Raw => (None, false, None),
             AuditionMode::Warp => (treatment.source_bpm, true, Some(self.state.transport.bpm)),
@@ -833,6 +867,11 @@ impl App {
             self.state.status_text = SECTION_DROP_GONE.into();
             return Task::none();
         }
+        self.overwrite_under_import(
+            vibez_project::TimelineLocation::Section(section_id),
+            vec![crate::state::ArrangementSelection::AudioClip { track_id, clip_id }],
+            batch,
+        );
         self.refresh_playing_section_after_edit(section_id);
         self.state.arrangement.selected_track = Some(track_id);
         let beat = if self.state.transport.sample_rate > 0 && self.state.transport.bpm > 0.0 {

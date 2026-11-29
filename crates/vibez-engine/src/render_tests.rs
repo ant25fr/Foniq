@@ -799,6 +799,7 @@ fn synth_note_clip_produces_audio() {
             velocity: 100,
             start_beat: 0.25,
             duration_beats: 0.5,
+            play: Default::default(),
         }],
     };
     let mut req = BounceRequest {
@@ -898,6 +899,7 @@ fn strict_render_uses_prepared_plugin_instrument_and_reports_progress() {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 1.0,
+            play: Default::default(),
         }],
     };
     let req = BounceRequest {

@@ -287,6 +287,7 @@ fn faulted_packet_publication_and_snapshots_cannot_resurrect_playing_clips() {
         engine.queue_clips(
             vec![PreparedClipPlayback::stop(track, 0)],
             vibez_core::perform::MusicalBoundary::OneBar,
+            None,
             &mut retirement_allowance,
         )
     };
@@ -318,6 +319,7 @@ fn faulted_packet_publication_and_snapshots_cannot_resurrect_playing_clips() {
         engine.queue_clips(
             vec![source],
             vibez_core::perform::MusicalBoundary::Immediate,
+            None,
             &mut retirement_allowance,
         )
     };

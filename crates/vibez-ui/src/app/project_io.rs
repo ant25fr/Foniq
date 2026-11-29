@@ -33,10 +33,16 @@ fn plugin_instrument_for_replay(track: &TrackInfo) -> Option<vibez_core::effect:
 impl App {
     pub(super) fn clear_project_runtime(&mut self) {
         self.reset_device_meters();
+        // The engine's channels are rebuilt, so no lane is suspended any more.
+        self.state.automation_ui.overridden.clear();
+        // The next project is measured from nothing.
+        self.state.loudness = Default::default();
+        self.send_command(EngineCommand::ResetLoudness);
         self.reset_device_presets();
         self.plugin_load_requests.reset();
         self.sidechain_sync_inputs = None;
         self.track_meter_peaks.clear();
+        self.track_clip_at.clear();
         self.state.devices.last_routing = None;
         self.state.devices.sidechain_meters.clear();
         self.state.devices.sidechain_choices.clear();
@@ -296,6 +302,9 @@ impl App {
         Arc::make_mut(&mut self.state.project_tracks)
             .midi_mappings
             .clear();
+        Arc::make_mut(&mut self.state.project_tracks).cue_markers = Default::default();
+        Arc::make_mut(&mut self.state.project_tracks).key = None;
+        self.state.cue_marker_selected = None;
         self.state.status_text = "New project".to_string();
     }
 
@@ -364,10 +373,15 @@ impl App {
             audio_device_preferences: self.state.audio_settings.backend_preferences.clone(),
             audio_sample_rate: Some(self.state.audio_settings.sample_rate),
             audio_buffer_size: self.state.audio_settings.buffer_size,
+            audio_output_periods: self.state.audio_settings.output_periods,
             theme: Some(self.state.current_theme_name.clone()),
             confirm_project_track_deletion: self.state.confirm_project_track_deletion,
+            marker_jump: self.state.marker_jump,
             auto_save_enabled: self.state.auto_save_enabled,
             metronome_volume: self.state.transport.metronome_volume,
+            export_format: self.state.export_format,
+            export_bit_depth: self.state.export_bit_depth,
+            export_dither: self.state.export_dither,
             interface_scale: self.interface_scale,
             colour_strength: crate::theme::colour_strength(),
             check_for_updates: self.state.update_check.enabled,
@@ -432,6 +446,8 @@ impl App {
         Project {
             reduced_latency_monitoring: self.state.project_tracks.reduced_latency_monitoring,
             midi_mappings: self.state.project_tracks.midi_mappings.clone(),
+            cue_markers: self.state.project_tracks.cue_markers.clone(),
+            key: self.state.project_tracks.key,
             name: super::window_policy::project_display_name(
                 self.state.project.current_path.as_deref(),
             ),
@@ -590,6 +606,10 @@ impl App {
             loaded.project.reduced_latency_monitoring;
         Arc::make_mut(&mut self.state.project_tracks).midi_mappings =
             loaded.project.midi_mappings.clone();
+        Arc::make_mut(&mut self.state.project_tracks).cue_markers =
+            loaded.project.cue_markers.clone();
+        Arc::make_mut(&mut self.state.project_tracks).key = loaded.project.key;
+        self.state.cue_marker_selected = None;
         self.state.transport.bpm = loaded.project.bpm;
         self.state.transport.bpm_text = format!("{:.0}", loaded.project.bpm);
         self.state.transport.meter = loaded.project.time_signatures;
@@ -652,7 +672,8 @@ impl App {
                     InstrumentStateInfo::SubtractiveSynth { params }
                     | InstrumentStateInfo::WavetableSynth { params }
                     | InstrumentStateInfo::FmSynth { params }
-                    | InstrumentStateInfo::PluckedString { params } => {
+                    | InstrumentStateInfo::PluckedString { params }
+                    | InstrumentStateInfo::AnalogDrums { params } => {
                         track.instrument_params = params.clone();
                         for (idx, value) in params.iter().copied().enumerate() {
                             self.send_command(EngineCommand::SetInstrumentParam {
@@ -703,7 +724,10 @@ impl App {
             track.frozen_clip = track_info.frozen_clip;
             track.midi_effects = track_info.midi_effects;
             if !track.midi_effects.is_neutral() {
-                self.send_command(EngineCommand::SetMidiEffects(track.id, track.midi_effects));
+                self.send_command(EngineCommand::SetMidiEffects(
+                    track.id,
+                    track.midi_effects.in_key(loaded.project.key),
+                ));
             }
             if track.frozen_clip.is_some() {
                 self.send_command(EngineCommand::SetTrackFrozen(track.id, track.frozen_clip));
@@ -915,6 +939,17 @@ impl App {
                 let start_marker = clip
                     .info
                     .resolved_start_marker(clip.audio.num_frames() as u64);
+                let source_offset = clip.info.source_offset;
+                let mut warp_markers = clip.info.warp_markers.clone();
+                let identity_timeline_end = clip
+                    .info
+                    .duration
+                    .min((clip.audio.num_frames() as u64).saturating_sub(source_offset));
+                warp_markers.sanitize_for_clip(
+                    source_offset,
+                    clip.audio.num_frames() as u64,
+                    identity_timeline_end,
+                );
                 self.send_command(EngineCommand::AddClip {
                     insertion: vibez_engine::clip_insertion::PreparedClipInsertion::new(),
                     track_id: clip.info.track_id,
@@ -930,7 +965,7 @@ impl App {
                     linear_gain: clip.info.gain_db.linear(),
                     fades: clip.info.fades,
                     playback_direction: clip.info.playback_direction,
-                    warp_markers: clip.info.warp_markers.clone(),
+                    warp_markers,
                 });
             }
             if self.state.find_track(clip.info.track_id).is_some() {
@@ -1065,6 +1100,9 @@ impl App {
                 loaded.warnings.len()
             )
         };
+
+        // A hand-edited or imported file may scatter a group's tracks.
+        Arc::make_mut(&mut self.state.project_tracks).gather_groups();
 
         self.state.audio_recording.monitor_track = self.persisted_monitor_on_track();
         if let Err(error) = self.sync_audio_input_runtime() {

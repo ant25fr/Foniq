@@ -799,6 +799,12 @@ impl PluginInstance for Vst3PluginInstance {
     }
 
     fn activate(&mut self) -> bool {
+        // The loader already activates, and a plugin may abort when it is
+        // activated twice: a second call restarts it, which also reads its
+        // latency again.
+        if self.active {
+            self.deactivate();
+        }
         if self.component.is_null() {
             return false;
         }

@@ -29,6 +29,7 @@ impl NoteDelta {
             velocity: 93,
             start_beat: 1.0,
             duration_beats: 0.5,
+            play: Default::default(),
         };
         let insertion = PreparedNoteInsertion::with_capacity(note, capacity);
         let id = insertion.id();

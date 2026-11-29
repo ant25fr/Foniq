@@ -7,7 +7,9 @@ use crate::domains::perform::{PadPosition, PerformMsg};
 use crate::message::Message;
 use crate::theme as th;
 
-use super::views_settings_rows::{group, hint, label_block, setting_row, slider_control, switch};
+use super::views_settings_rows::{
+    group, hint, label_block, pick, setting_row, slider_control, switch,
+};
 use super::*;
 
 impl App {
@@ -100,6 +102,16 @@ impl App {
                             ))
                         },
                         velocity.to_string(),
+                    ),
+                ),
+                setting_row(
+                    "Cue marker jumps",
+                    Some(hint("When a jump asked for during playback leaves, in Arrange.").into(),),
+                    pick(
+                        crate::domains::cue_markers::MarkerJump::ALL,
+                        Some(self.state.marker_jump),
+                        Message::SetMarkerJump,
+                        140.0,
                     ),
                 ),
                 setting_row(

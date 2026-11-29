@@ -133,6 +133,8 @@ pub struct EngineNoteClip {
     next_same_pitch_start_beats: Vec<Option<f64>>,
     note_sort_indices: Vec<usize>,
     groove_latch: Cell<Option<(i64, vibez_core::perform::SwingAmount)>>,
+    /// Pitches whose current note lost its draw, for its later repeats.
+    skipped_pitches: Cell<u128>,
 }
 
 impl std::fmt::Debug for EngineNoteClip {
@@ -276,7 +278,30 @@ impl EngineNoteClip {
             next_same_pitch_start_beats,
             note_sort_indices,
             groove_latch: Cell::new(None),
+            skipped_pitches: Cell::new(0),
         }
+    }
+
+    /// Draws whether a note starting now sounds, `pass_offset` beats from its
+    /// own place in the Clip.
+    pub(crate) fn roll(&self, note: &MidiNote, pass_offset: f64) -> bool {
+        let plays = vibez_core::note_play::sounds(
+            self.id.raw(),
+            note.pitch,
+            note.start_beat,
+            pass_offset,
+            note.play.chance(),
+        );
+        let bit = 1u128 << (note.pitch & 127);
+        let skipped = self.skipped_pitches.get();
+        self.skipped_pitches
+            .set(if plays { skipped & !bit } else { skipped | bit });
+        plays
+    }
+
+    /// Whether the note now on `pitch` lost its draw.
+    pub(crate) fn is_skipped(&self, pitch: u8) -> bool {
+        self.skipped_pitches.get() & (1u128 << (pitch & 127)) != 0
     }
 
     pub fn timeline(&self) -> BeatClipTimeline {
@@ -805,6 +830,7 @@ mod tests {
             velocity: 100,
             start_beat,
             duration_beats: 0.5,
+            play: Default::default(),
         }
     }
 

@@ -57,6 +57,7 @@ fn overlapping_notes_hit_test_to_the_one_drawn_on_top() {
     widget.scroll_y = 0.0;
 
     let note = |start: f64| MidiNote {
+        play: Default::default(),
         pitch: 60,
         start_beat: start,
         duration_beats: 2.0,
@@ -440,6 +441,7 @@ fn the_piano_roll_reaches_every_note_the_pads_can_play() {
 fn dragging_a_selection_moves_every_note_together_in_one_undo_step() {
     let track_id = TrackId::new();
     let note = |pitch: u8, start_beat: f64| MidiNote {
+        play: Default::default(),
         pitch,
         start_beat,
         duration_beats: 1.0,
@@ -530,6 +532,7 @@ fn dragging_a_selection_moves_every_note_together_in_one_undo_step() {
 fn a_selection_dragged_past_the_clip_start_keeps_its_shape() {
     let track_id = TrackId::new();
     let note = |pitch: u8, start_beat: f64| MidiNote {
+        play: Default::default(),
         pitch,
         start_beat,
         duration_beats: 1.0,
@@ -603,6 +606,7 @@ fn shift_with_up_or_down_moves_selected_notes_an_octave() {
         position_beats: 0.0,
         duration_beats: 4.0,
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             start_beat: 0.0,
             duration_beats: 1.0,
@@ -665,6 +669,7 @@ fn resizing_an_off_grid_note_ends_it_on_the_grid_line_under_the_pointer() {
     let clip = UiNoteClip {
         name: "Off grid".into(),
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             start_beat: 0.3,
             duration_beats: 1.0,
@@ -717,6 +722,7 @@ fn resizing_an_off_grid_note_ends_it_on_the_grid_line_under_the_pointer() {
 #[test]
 fn a_group_note_resize_stops_every_note_at_the_shortest_length() {
     let note = |start_beat, duration_beats| MidiNote {
+        play: Default::default(),
         pitch: 60,
         start_beat,
         duration_beats,

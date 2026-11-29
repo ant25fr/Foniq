@@ -250,6 +250,13 @@ impl App {
             })
             .unwrap_or_default();
 
+        // The takes are not in the render: they stay under the new track.
+        let take_lanes = self
+            .state
+            .arrange_content(source.id)
+            .map(|content| content.take_lanes.clone())
+            .unwrap_or_default();
+
         let project = Arc::make_mut(&mut self.state.project_tracks);
         let Some(from) = project.tracks.iter().position(|t| t.id == audio_track) else {
             return;
@@ -321,6 +328,9 @@ impl App {
                 .automation
                 .push(lane);
         }
+        if !take_lanes.is_empty() {
+            self.state.arrange_content_mut(audio_track).take_lanes = take_lanes;
+        }
         // Part of the edit already asked for: no delete confirmation.
         self.state.arrangement.pending_project_track_deletion = Some(source.id);
         let _ = self.update(Message::Arrangement(ArrangementMsg::ConfirmRemoveTrack(
@@ -337,6 +347,38 @@ mod tests {
     use super::*;
     use crate::state::ProjectTrack;
     use vibez_core::audio_buffer::DecodedAudio;
+
+    #[test]
+    fn bouncing_in_place_keeps_the_takes() {
+        let mut app = super::super::test_support::app();
+        let source = ProjectTrack::new(TrackId::new(), "Voice".into(), 1);
+        let audio = ProjectTrack::new(TrackId::new(), "Bounce".into(), 2);
+        let (from, to) = (source.id, audio.id);
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .extend([source, audio]);
+        app.state
+            .arrange_content_mut(from)
+            .take_lanes
+            .push(crate::state::TakeLane {
+                id: 1,
+                name: "Take 1".into(),
+                clips: Vec::new(),
+            });
+
+        app.finish_track_render(
+            TrackRender {
+                source: from,
+                replace: true,
+            },
+            to,
+        );
+
+        assert_eq!(app.state.project_tracks.tracks.len(), 1);
+        let lanes = &app.state.arrange_content(to).unwrap().take_lanes;
+        assert_eq!(lanes.len(), 1);
+        assert_eq!(lanes[0].name, "Take 1");
+    }
 
     #[test]
     fn a_track_freezes_onto_its_own_clip_and_back() {

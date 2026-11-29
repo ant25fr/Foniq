@@ -36,6 +36,7 @@ pub const RMS_AVERAGING_MS: f32 = 20.0;
 pub const AUTO_MEMORY_MS: f32 = 200.0;
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub static COMPRESSOR_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {
@@ -258,6 +259,7 @@ pub struct CompressorEffect {
     started: bool,
     meter: DynamicsMeter,
     inputs: [ExternalInputDescriptor; 1],
+    quiet: Quiet,
 }
 
 impl CompressorEffect {
@@ -293,6 +295,7 @@ impl CompressorEffect {
                 name: "Sidechain".into(),
                 channels: 2,
             }],
+            quiet: Quiet::default(),
         };
         effect.configure_filters();
         effect.select_path();
@@ -339,6 +342,9 @@ impl CompressorEffect {
         let value = value.clamp(descriptor.min, descriptor.max);
         if self.params[index] == value && !automated {
             return true;
+        }
+        if self.params[index] != value {
+            self.quiet.wake();
         }
         self.params[index] = value;
         let target = self.target(index);
@@ -395,6 +401,12 @@ impl CompressorEffect {
         self.attack_coefficient = time_coefficient(self.applied[param::ATTACK], self.sample_rate);
         self.release_coefficient = time_coefficient(self.applied[param::RELEASE], self.sample_rate);
         self.makeup_gain = db_to_amplitude(self.applied[param::MAKEUP]);
+    }
+
+    /// Silence after which the detector has let go: sixteen times the
+    /// slowest it releases, Auto Release stretching up to three times.
+    fn rest_seconds(&self) -> f32 {
+        1.0 + 0.016 * (3.0 * self.params[param::RELEASE]).max(AUTO_MEMORY_MS)
     }
 
     fn advance(&mut self) {
@@ -592,6 +604,13 @@ impl AudioEffect for CompressorEffect {
         let external = inputs
             .iter()
             .find(|input| input.id == ExternalInputId(0) && input.connected && input.channels > 0);
+        // A sidechain that plays keeps the detector and its meter working.
+        let heard_nothing =
+            Quiet::silence(buffer) && external.is_none_or(|input| Quiet::silence(input.samples));
+        let hold = self.rest_seconds();
+        if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
+            return;
+        }
         for (frame_index, frame) in buffer.chunks_exact_mut(channels).enumerate() {
             self.started = true;
             if self.path_changed {
@@ -638,9 +657,11 @@ impl AudioEffect for CompressorEffect {
                     normal + (detector[channel] - normal) * self.applied[param::DETECTOR_LISTEN];
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.path = DetectorPath::COLD;
         self.previous = DetectorPath::COLD;
         self.path_changed = false;

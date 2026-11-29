@@ -10,6 +10,7 @@ use vibez_core::audio_context::DeviceAudioContext;
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const RATE: usize = 0;
@@ -329,6 +330,17 @@ impl AudioEffect for AutoPanEffect {
         self.started = true;
         let phase_inc =
             rate_hz(&self.params, self.bpm) as f32 * std::f32::consts::TAU / self.sample_rate;
+        // It holds no audio: silence stays silence, and only the oscillator
+        // has to keep time.
+        if self.glide_left == 0 && Quiet::silence(buffer) {
+            for _ in buffer.chunks_exact(channels) {
+                self.phase += phase_inc;
+                if self.phase > std::f32::consts::TAU {
+                    self.phase -= std::f32::consts::TAU;
+                }
+            }
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels) {
             self.glide();
             let depth = self.current[param::DEPTH];

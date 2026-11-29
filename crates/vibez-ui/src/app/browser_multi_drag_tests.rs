@@ -70,12 +70,14 @@ fn a_single_row_drag_keeps_its_plain_label() {
 
 #[test]
 fn entry_durations_place_a_multi_drop_one_after_another() {
-    let mut browser = BrowserState::default();
-    browser.entries = vec![
-        entry("kick.wav", Some(0.5)),
-        entry("snare.wav", Some(0.25)),
-        entry("mystery.wav", None),
-    ];
+    let browser = BrowserState {
+        entries: vec![
+            entry("kick.wav", Some(0.5)),
+            entry("snare.wav", Some(0.25)),
+            entry("mystery.wav", None),
+        ],
+        ..Default::default()
+    };
     assert_eq!(
         browser.entry_duration_samples(&source("kick.wav"), 48_000),
         24_000
@@ -97,8 +99,10 @@ fn entry_durations_place_a_multi_drop_one_after_another() {
 
 #[test]
 fn the_new_track_group_memo_is_cleared_by_the_next_drag() {
-    let mut browser = BrowserState::default();
-    browser.new_track_group = Some((1, vibez_core::id::TrackId::new()));
+    let mut browser = BrowserState {
+        new_track_group: Some((1, vibez_core::id::TrackId::new())),
+        ..Default::default()
+    };
     browser.update(BrowserMsg::BeginPendingDrag {
         source: source("kick.wav"),
         label: "kick.wav".into(),

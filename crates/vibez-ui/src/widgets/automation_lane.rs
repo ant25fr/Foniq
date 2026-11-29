@@ -583,14 +583,13 @@ impl canvas::Program<Message> for AutomationLaneWidget {
                     }
                     return (canvas::event::Status::Captured, None);
                 }
-                if state.pencil_drag.is_some() {
+                if let Some(stroke) = state.pencil_drag.as_mut() {
                     // Freehand: no grid snap, and one point per 2 px so a
                     // stroke stays light to commit.
                     let beat = self.x_to_beat(pos.x);
                     let value = self.y_to_value(pos.y, h);
-                    let stroke = state.pencil_drag.as_mut().expect("pencil drag");
                     let last_x = stroke.last().map(|(b, _)| self.beat_to_x(*b));
-                    if last_x.map_or(true, |lx| (pos.x - lx).abs() >= 2.0) {
+                    if last_x.is_none_or(|lx| (pos.x - lx).abs() >= 2.0) {
                         stroke.push((beat, value));
                     }
                     return (canvas::event::Status::Captured, None);

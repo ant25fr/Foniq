@@ -75,6 +75,9 @@ impl App {
             Message::SetBufferSize(size) => {
                 return self.handle_set_buffer_size(size);
             }
+            Message::SetOutputPeriods(periods) => {
+                return self.handle_set_output_periods(periods);
+            }
             Message::SetAudioSampleRate(sample_rate) => {
                 return self.handle_set_audio_sample_rate(sample_rate);
             }
@@ -236,7 +239,7 @@ impl App {
                                         width: 900,
                                         height: 600,
                                     },
-                                    std::time::Duration::from_secs(15),
+                                    vibez_plugin_host::bridge::GUI_OPEN_TIMEOUT,
                                 )
                             })
                             .await
@@ -458,13 +461,16 @@ impl App {
                     });
                 return self.apply_browser_action(action);
             }
-            Message::TaggableDragReleased { item: _, click } => {
+            Message::TaggableDragReleased { item, click } => {
                 // A real drag is dropped by the global release on the hovered
                 // tag row; only a plain click runs the row's action.
                 if self.state.browser.tag_drag.is_some() {
                     return Task::none();
                 }
-                if let Some(click) = click {
+                let now = std::time::Instant::now();
+                if let Some(click) =
+                    click.filter(|_| self.state.browser.accepts_device_click(&item, now))
+                {
                     return self.update(*click);
                 }
                 return Task::none();

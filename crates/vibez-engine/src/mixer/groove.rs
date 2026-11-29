@@ -26,6 +26,38 @@ pub(super) fn mapped_note_end(clip: &EngineNoteClip, note_index: usize, swing: S
     next_same_pitch.map_or(mapped_end, |next_start| mapped_end.min(next_start))
 }
 
+/// The source beats where one hit of a note starts and ends. A note with
+/// repeats is divided into that many equal hits.
+fn hit_bounds(clip: &EngineNoteClip, note_index: usize, hit: u8, swing: SwingAmount) -> (f64, f64) {
+    let note = &clip.notes[note_index];
+    let end = mapped_note_end(clip, note_index, swing);
+    let hits = note.play.repeats();
+    if hits <= 1 {
+        return (mapped_note_start(clip, note, swing), end);
+    }
+    let boundary = |hit: u8| {
+        let beat = note.start_beat + note.duration_beats * f64::from(hit) / f64::from(hits);
+        clip.groove_grid.map_beat(beat, swing)
+    };
+    let hit_end = if hit + 1 == hits {
+        end
+    } else {
+        boundary(hit + 1).min(end)
+    };
+    (boundary(hit), hit_end)
+}
+
+/// Whether this hit sounds: the first draws the note's chance, the others
+/// follow it. `pass_offset` is where the hit falls against the note's place in
+/// the Clip.
+fn hit_plays(clip: &EngineNoteClip, note: &MidiNote, hit: u8, pass_offset: f64) -> bool {
+    if hit == 0 {
+        clip.roll(note, pass_offset)
+    } else {
+        !clip.is_skipped(note.pitch)
+    }
+}
+
 /// Schedule clip MIDI once per audio block instead of scanning every note for
 /// every frame. Event beats are converted to the first sample whose timeline
 /// position reaches them, preserving the old `previous < event <= current`
@@ -78,32 +110,39 @@ pub(super) fn collect_timed_note_events(
             );
         } else {
             for (note_index, note) in clip.notes.iter().enumerate() {
-                if let Some(start) = timeline
-                    .occurrences_of(mapped_note_start(clip, note, clip_swing))
-                    .next()
-                {
-                    push_note_on(
-                        clip_start + start,
-                        clip.id,
-                        note,
-                        pos,
-                        frames,
-                        samples_per_beat,
-                        note_ons,
-                    );
-                }
-                if let Some(end) = timeline
-                    .occurrences_of(mapped_note_end(clip, note_index, clip_swing))
-                    .next()
-                {
-                    push_note_off(
-                        clip_start + end,
-                        note.pitch,
-                        pos,
-                        frames,
-                        samples_per_beat,
-                        note_offs,
-                    );
+                for hit in 0..note.play.repeats() {
+                    let (start, end) = hit_bounds(clip, note_index, hit, clip_swing);
+                    if start >= end && hit > 0 {
+                        continue;
+                    }
+                    if let Some(local) = timeline.occurrences_of(start).next() {
+                        let beat = clip_start + local;
+                        if frame_for_beat(beat, pos, frames, samples_per_beat).is_some()
+                            && hit_plays(clip, note, hit, local - start)
+                        {
+                            push_note_on(
+                                beat,
+                                clip.id,
+                                note,
+                                pos,
+                                frames,
+                                samples_per_beat,
+                                note_ons,
+                            );
+                        }
+                    }
+                    // A skipped note still sends its release, which finds
+                    // nothing to release.
+                    if let Some(end) = timeline.occurrences_of(end).next() {
+                        push_note_off(
+                            clip_start + end,
+                            note.pitch,
+                            pos,
+                            frames,
+                            samples_per_beat,
+                            note_offs,
+                        );
+                    }
                 }
             }
         }
@@ -112,7 +151,7 @@ pub(super) fn collect_timed_note_events(
         // mapped end falls beyond the clip or loop boundary.
         if let Some(frame) = frame_for_beat(clip_end, pos, frames, samples_per_beat) {
             for note in &clip.notes {
-                note_offs.push((frame, note.pitch));
+                schedule_off(note_offs, (frame, note.pitch));
             }
         }
     }
@@ -149,12 +188,17 @@ pub(super) fn collect_sounding_note_ons(
         }
         let swing = clip.swing_for_pair(current, swing, false);
         for (note_index, note) in clip.notes.iter().enumerate() {
+            let mapped = mapped_note_start(clip, note, swing);
+            // The pass now holding the note began this far before the Clip's
+            // present position.
+            let offset = (previous_beat - clip_start) - previous;
             // Notes starting in (previous, current] fire through the normal
             // edge, and notes ending there are already released.
-            if mapped_note_start(clip, note, swing) <= previous
+            if mapped <= previous
                 && mapped_note_end(clip, note_index, swing) > current
+                && clip.roll(note, offset)
             {
-                note_ons.push((0, note.pitch, note.velocity, clip.id));
+                schedule_on(note_ons, (0, note.pitch, note.velocity, clip.id));
             }
         }
     }
@@ -175,38 +219,39 @@ fn collect_looping_clip_events(
     let timeline = clip.timeline();
 
     for (note_index, note) in clip.notes.iter().enumerate() {
-        let start = mapped_note_start(clip, note, swing);
-        for local in timeline
-            .occurrences_of(start)
-            .starting_after(previous_local)
-            .take_while(|local| *local <= last_local)
-        {
-            push_note_on(
-                clip.position_beats + local,
-                clip.id,
-                note,
-                pos,
-                frames,
-                samples_per_beat,
-                note_ons,
-            );
-        }
-
-        let end = mapped_note_end(clip, note_index, swing);
-        if end < timeline.loop_end {
+        for hit in 0..note.play.repeats() {
+            let (start, end) = hit_bounds(clip, note_index, hit, swing);
+            if start >= end && hit > 0 {
+                continue;
+            }
             for local in timeline
-                .occurrences_of(end)
+                .occurrences_of(start)
                 .starting_after(previous_local)
                 .take_while(|local| *local <= last_local)
             {
-                push_note_off(
-                    clip.position_beats + local,
-                    note.pitch,
-                    pos,
-                    frames,
-                    samples_per_beat,
-                    note_offs,
-                );
+                let beat = clip.position_beats + local;
+                if frame_for_beat(beat, pos, frames, samples_per_beat).is_some()
+                    && hit_plays(clip, note, hit, local - start)
+                {
+                    push_note_on(beat, clip.id, note, pos, frames, samples_per_beat, note_ons);
+                }
+            }
+
+            if end < timeline.loop_end {
+                for local in timeline
+                    .occurrences_of(end)
+                    .starting_after(previous_local)
+                    .take_while(|local| *local <= last_local)
+                {
+                    push_note_off(
+                        clip.position_beats + local,
+                        note.pitch,
+                        pos,
+                        frames,
+                        samples_per_beat,
+                        note_offs,
+                    );
+                }
             }
         }
     }
@@ -222,9 +267,49 @@ fn collect_looping_clip_events(
             frame_for_beat(clip.position_beats + local, pos, frames, samples_per_beat)
         {
             for note in &clip.notes {
-                note_offs.push((frame, note.pitch));
+                schedule_off(note_offs, (frame, note.pitch));
             }
         }
+    }
+}
+
+/// Most note starts, and most releases, one block schedules. The scratch is
+/// allocated at this size, so the audio thread never grows it.
+pub(super) const SCHEDULED_NOTES_PER_BLOCK: usize = 1_024;
+
+/// A start past the block's room is dropped; its release finds nothing.
+fn schedule_on(note_ons: &mut Vec<TimedNoteOn>, event: TimedNoteOn) {
+    if note_ons.len() < SCHEDULED_NOTES_PER_BLOCK {
+        note_ons.push(event);
+    }
+}
+
+/// A release is never lost: past the block's room it joins a release of the
+/// same pitch, keeping the later frame, or takes the place of a pitch that
+/// is listed more than once.
+fn schedule_off(note_offs: &mut Vec<(u32, u8)>, event: (u32, u8)) {
+    if note_offs.len() < SCHEDULED_NOTES_PER_BLOCK {
+        note_offs.push(event);
+        return;
+    }
+    if let Some(listed) = note_offs
+        .iter_mut()
+        .filter(|listed| listed.1 == event.1)
+        .max_by_key(|listed| listed.0)
+    {
+        listed.0 = listed.0.max(event.0);
+        return;
+    }
+    // Fewer than 128 pitches fill the whole list, so some repeat.
+    let mut seen = 0u128;
+    let repeated = note_offs.iter_mut().find(|listed| {
+        let bit = 1u128 << (listed.1 & 127);
+        let again = seen & bit != 0;
+        seen |= bit;
+        again
+    });
+    if let Some(listed) = repeated {
+        *listed = event;
     }
 }
 
@@ -238,7 +323,7 @@ fn push_note_on(
     note_ons: &mut Vec<TimedNoteOn>,
 ) {
     if let Some(frame) = frame_for_beat(beat, pos, frames, samples_per_beat) {
-        note_ons.push((frame, note.pitch, note.velocity, clip_id));
+        schedule_on(note_ons, (frame, note.pitch, note.velocity, clip_id));
     }
 }
 
@@ -251,7 +336,7 @@ fn push_note_off(
     note_offs: &mut Vec<(u32, u8)>,
 ) {
     if let Some(frame) = frame_for_beat(beat, pos, frames, samples_per_beat) {
-        note_offs.push((frame, pitch));
+        schedule_off(note_offs, (frame, pitch));
     }
 }
 
@@ -280,5 +365,35 @@ impl EngineTrack {
         {
             clip.reset_groove_latch();
         }
+    }
+}
+
+#[cfg(test)]
+mod scratch_tests {
+    use super::*;
+
+    #[test]
+    fn a_crowded_block_neither_grows_the_scratch_nor_loses_a_release() {
+        let mut offs = Vec::with_capacity(SCHEDULED_NOTES_PER_BLOCK);
+        let capacity = offs.capacity();
+        for index in 0..SCHEDULED_NOTES_PER_BLOCK as u32 {
+            schedule_off(&mut offs, (index, 60));
+        }
+        schedule_off(&mut offs, (5_000, 60));
+        schedule_off(&mut offs, (7, 72));
+        assert_eq!(offs.len(), SCHEDULED_NOTES_PER_BLOCK);
+        assert_eq!(offs.capacity(), capacity);
+        assert!(offs.contains(&(5_000, 60)));
+        assert!(offs.contains(&(7, 72)));
+
+        let mut ons = Vec::with_capacity(SCHEDULED_NOTES_PER_BLOCK);
+        let capacity = ons.capacity();
+        for _ in 0..SCHEDULED_NOTES_PER_BLOCK + 10 {
+            schedule_on(&mut ons, (0, 60, 100, ClipId::new()));
+        }
+        assert_eq!(
+            (ons.len(), ons.capacity()),
+            (SCHEDULED_NOTES_PER_BLOCK, capacity)
+        );
     }
 }

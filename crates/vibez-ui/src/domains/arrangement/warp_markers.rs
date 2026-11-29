@@ -33,15 +33,22 @@ impl TimelineEditorState {
                     .and_then(|clip| {
                         let source_end = clip.source_end();
                         let timeline_end = clip.warp_timeline_end();
-                        clip.warp_markers
-                            .add(
-                                source_frame,
-                                timeline_frame,
-                                clip.source_offset,
-                                source_end,
-                                timeline_end,
-                            )
-                            .then(|| clip.warp_markers.clone())
+                        if clip.warp_markers.add(
+                            source_frame,
+                            timeline_frame,
+                            clip.source_offset,
+                            source_end,
+                            timeline_end,
+                        ) {
+                            // The first marker anchors the loop to the clip's
+                            // window, as a resize does.
+                            if clip.loop_enabled {
+                                clip.clamp_loop_to_warp_map();
+                            }
+                            Some(clip.warp_markers.clone())
+                        } else {
+                            None
+                        }
                     });
                 if let Some(warp_markers) = markers {
                     self.selected_warp_marker = Some((track_id, clip_id, source_frame));
@@ -53,6 +60,21 @@ impl TimelineEditorState {
                     });
                     action.status = Some("Added Warp Marker".into());
                     action.mark_dirty = true;
+                } else if let Some(exists) = self
+                    .find_content(track_id)
+                    .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
+                    .map(|clip| {
+                        clip.warp_markers
+                            .interior()
+                            .iter()
+                            .any(|marker| marker.source_frame() == source_frame)
+                    })
+                {
+                    action.status = if exists {
+                        Some("This Transient already carries a Warp Marker".into())
+                    } else {
+                        Some("The Warp Marker does not fit here".into())
+                    };
                 }
             }
             ArrangementMsg::MoveWarpMarker {

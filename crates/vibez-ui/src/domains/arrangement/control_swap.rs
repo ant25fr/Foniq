@@ -13,6 +13,7 @@ pub fn swap_changed_controls(
     engine: &mut impl EngineHandle,
     current: &ProjectTrack,
     target: &ProjectTrack,
+    key: Option<vibez_core::scale::Scale>,
 ) {
     // Every field is named, as in `same_channel_layout`, so a new one has to
     // be sent here, held equal there, or reach the engine some other way
@@ -84,7 +85,10 @@ pub fn swap_changed_controls(
         engine.send(EngineCommand::SetTrackFrozen(track_id, *frozen_clip));
     }
     if *midi_effects != current.midi_effects {
-        engine.send(EngineCommand::SetMidiEffects(track_id, *midi_effects));
+        engine.send(EngineCommand::SetMidiEffects(
+            track_id,
+            midi_effects.in_key(key),
+        ));
     }
     crate::domains::modulation::sync_modulators(engine, track_id, &current.modulators, modulators);
     // Every switch that differs, on whichever side it is on.

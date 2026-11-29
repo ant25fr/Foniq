@@ -68,9 +68,41 @@ impl Drop for TrackedRequest {
     }
 }
 
+/// Requests that run side by side, as the files dropped together are
+/// prepared: none replaces another, and a cancel voids all those begun
+/// before it.
+#[derive(Debug, Default)]
+pub(super) struct RequestBatch {
+    epoch: u64,
+}
+
+impl RequestBatch {
+    pub fn begin(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn is_current(&self, token: u64) -> bool {
+        token == self.epoch
+    }
+
+    pub fn cancel(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::TrackedRequest;
+    use super::{RequestBatch, TrackedRequest};
+
+    #[test]
+    fn a_batch_keeps_every_request_until_it_is_cancelled() {
+        let mut batch = RequestBatch::default();
+        let (first, second) = (batch.begin(), batch.begin());
+        assert!(batch.is_current(first) && batch.is_current(second));
+        batch.cancel();
+        assert!(!batch.is_current(first) && !batch.is_current(second));
+        assert!(batch.is_current(batch.begin()));
+    }
 
     #[test]
     fn replacement_rejects_the_previous_token_and_finish_clears_activity() {

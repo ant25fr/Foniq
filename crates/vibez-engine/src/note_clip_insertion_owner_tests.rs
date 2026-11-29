@@ -95,6 +95,7 @@ fn a_note_clip_arrives_with_all_its_notes_in_one_insertion() {
             velocity: 100,
             start_beat: f64::from(index),
             duration_beats: 2.0,
+            play: Default::default(),
         })
         .collect();
     let insertion = PreparedNoteClipInsertion::new(

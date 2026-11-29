@@ -6,10 +6,13 @@ use vibez_core::perform::MusicalBoundary;
 
 use super::{ClipLaunchRequest, ClipStore, PerformState};
 
-/// A follow action to launch on the next `boundary`.
+/// A follow action to launch where its time ends, at Perform position `at`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DueFollow {
+    pub track: TrackId,
     pub request: ClipLaunchRequest,
+    pub at: u64,
+    /// The grid the launch keeps to if it reaches the engine after `at`.
     pub boundary: MusicalBoundary,
 }
 
@@ -30,8 +33,9 @@ impl ClipStore {
 
 impl PerformState {
     /// Follow actions due within the last grid step before their time, at
-    /// Perform `position` in samples. Each is returned once; a launch the
-    /// performer queued on the Track outranks it.
+    /// Perform `position` in samples. Each is returned once, unless given back
+    /// with [`Self::retry_follow_action`]; a launch the performer queued on
+    /// the Track outranks it.
     pub fn due_follow_actions(&mut self, position: u64, samples_per_beat: f64) -> Vec<DueFollow> {
         let mut due = Vec::new();
         if !self.clip_editor.running || samples_per_beat <= 0.0 {
@@ -101,9 +105,20 @@ impl PerformState {
                     ClipLaunchRequest::Clip(group[next])
                 }
             };
-            due.push(DueFollow { request, boundary });
+            due.push(DueFollow {
+                track,
+                request,
+                at: started.saturating_add(upcoming.saturating_mul(period)),
+                boundary,
+            });
         }
         due
+    }
+
+    /// Gives back a follow action of `track` that could not be launched, so
+    /// that its period is not spent.
+    pub fn retry_follow_action(&mut self, track: TrackId) {
+        self.clip_editor.followed.remove(&track);
     }
 }
 

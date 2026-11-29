@@ -50,14 +50,13 @@ impl App {
             .unwrap_or_default();
         self.state.status_text = format!("Reading {name}...");
         let generation = self.browser_import_request.begin();
-        let task = Task::perform(read_midi_file_async(path), move |result| {
+        Task::perform(read_midi_file_async(path), move |result| {
             Message::MidiFileRead {
                 target: target.clone(),
                 generation,
                 result,
             }
-        });
-        self.browser_import_request.attach(task)
+        })
     }
 
     pub(super) fn on_midi_file_read(
@@ -66,7 +65,7 @@ impl App {
         generation: u64,
         result: Result<MidiFileImport, String>,
     ) {
-        if !self.browser_import_request.finish(generation) {
+        if !self.browser_import_request.is_current(generation) {
             return;
         }
         match result {
@@ -158,7 +157,31 @@ impl App {
                 .sync_project_tracks(&self.state.project_tracks.tracks);
         }
         let tracks: Vec<_> = landed.iter().map(|(track_id, _)| *track_id).collect();
+        let placed: Vec<_> = landed
+            .iter()
+            .map(
+                |(track_id, clip)| crate::state::ArrangementSelection::NoteClip {
+                    track_id: *track_id,
+                    clip_id: clip.id,
+                },
+            )
+            .collect();
         self.place_note_clips(landing, landed);
+        let batch = match target {
+            BrowserImportTarget::ArrangementClipAt { batch, .. }
+            | BrowserImportTarget::SectionClipAt { batch, .. } => *batch,
+            _ => None,
+        };
+        match landing {
+            MidiLanding::Arrange { .. } => {
+                self.overwrite_under_import(TimelineLocation::Arrange, placed, batch)
+            }
+            MidiLanding::Section { section_id, .. } => {
+                self.overwrite_under_import(TimelineLocation::Section(section_id), placed, batch);
+                self.refresh_playing_section_after_edit(section_id);
+            }
+            MidiLanding::Slot { .. } => {}
+        }
         self.state.arrangement.selected_track = tracks.first().copied();
         let names: Vec<_> = tracks
             .iter()

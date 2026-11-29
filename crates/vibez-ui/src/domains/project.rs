@@ -269,6 +269,8 @@ mod tests {
         ProjectSnapshot {
             meter: Default::default(),
             project_tracks: std::sync::Arc::new(ProjectTracksState {
+                cue_markers: Default::default(),
+                key: None,
                 reduced_latency_monitoring: false,
                 midi_mappings: Vec::new(),
                 tracks: vec![track],

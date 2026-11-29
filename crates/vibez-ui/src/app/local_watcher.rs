@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::futures::SinkExt;
 use iced::{stream, Subscription};
@@ -16,6 +17,41 @@ use crate::message::{LocalRootWatchEvent, Message};
 /// sustained activity (large copies/extracts into a watched root).
 const WATCH_EVENT_QUEUE_CAPACITY: usize = 512;
 
+/// How often the roots are read again when the system cannot watch them.
+const POLL_INTERVAL: Duration = Duration::from_secs(10);
+
+/// The system's watcher, or one that reads the folders again every
+/// `interval` when the system has none left to give: Linux allows each user
+/// a limited number of inotify instances, shared with every other program.
+fn open_watcher<H: notify::EventHandler + Clone>(
+    handler: H,
+    interval: Duration,
+) -> notify::Result<Box<dyn Watcher + Send>> {
+    match notify::recommended_watcher(handler.clone()) {
+        Ok(watcher) => Ok(Box::new(watcher)),
+        Err(_) => polling_watcher(handler, interval),
+    }
+}
+
+fn polling_watcher(
+    mut handler: impl notify::EventHandler,
+    interval: Duration,
+) -> notify::Result<Box<dyn Watcher + Send>> {
+    let config = notify::Config::default().with_poll_interval(interval);
+    let present = move |event: notify::Result<notify::Event>| {
+        if !event.as_ref().is_err_and(vanished) {
+            handler.handle_event(event);
+        }
+    };
+    Ok(Box::new(notify::PollWatcher::new(present, config)?))
+}
+
+/// A file moved or deleted while the folders were being read is no failure:
+/// the comparison with the previous reading reports it as a change.
+fn vanished(error: &notify::Error) -> bool {
+    matches!(&error.kind, notify::ErrorKind::Io(io) if io.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub(super) fn subscription(roots: Vec<PathBuf>) -> Subscription<Message> {
     if roots.is_empty() {
         return Subscription::none();
@@ -27,14 +63,16 @@ pub(super) fn subscription(roots: Vec<PathBuf>) -> Subscription<Message> {
             tokio::sync::mpsc::channel::<notify::Result<notify::Event>>(WATCH_EVENT_QUEUE_CAPACITY);
         let overflowed = Arc::new(AtomicBool::new(false));
         let callback_overflowed = Arc::clone(&overflowed);
-        let mut watcher = match notify::recommended_watcher(move |event| {
+        let handler = move |event| {
             // Never block or allocate without bound inside the notify
             // callback: on a full queue, drop the event and flag the
             // overflow so the consumer rescans every root.
             if sender.try_send(event).is_err() {
                 callback_overflowed.store(true, Ordering::Relaxed);
             }
-        }) {
+        };
+        // `Sender` clones, so the handler can be offered to both watchers.
+        let mut watcher = match open_watcher(handler, POLL_INTERVAL) {
             Ok(watcher) => watcher,
             Err(error) => {
                 let _ = output
@@ -72,7 +110,7 @@ pub(super) fn subscription(roots: Vec<PathBuf>) -> Subscription<Message> {
         }
 
         let mut watched_roots = HashSet::new();
-        attach_available_roots(&roots, &mut watched_roots, &mut watcher, &mut output).await;
+        attach_available_roots(&roots, &mut watched_roots, watcher.as_mut(), &mut output).await;
 
         while let Some(first) = receiver.recv().await {
             // Coalesce everything already queued into one batch so an
@@ -92,7 +130,8 @@ pub(super) fn subscription(roots: Vec<PathBuf>) -> Subscription<Message> {
                 });
             let (changed, failures) = coalesce_watch_events(&roots, batch, dropped);
             if saw_catalog_event {
-                refresh_root_watches(&roots, &mut watched_roots, &mut watcher, &mut output).await;
+                refresh_root_watches(&roots, &mut watched_roots, watcher.as_mut(), &mut output)
+                    .await;
             }
             if !changed.is_empty() {
                 let _ = output
@@ -171,7 +210,7 @@ fn is_catalog_event(kind: &notify::EventKind) -> bool {
 async fn attach_available_roots(
     roots: &[PathBuf],
     watched_roots: &mut HashSet<PathBuf>,
-    watcher: &mut notify::RecommendedWatcher,
+    watcher: &mut (dyn Watcher + Send),
     output: &mut iced::futures::channel::mpsc::Sender<Message>,
 ) {
     let mut watching = Vec::new();
@@ -208,7 +247,7 @@ async fn attach_available_roots(
 async fn refresh_root_watches(
     roots: &[PathBuf],
     watched_roots: &mut HashSet<PathBuf>,
-    watcher: &mut notify::RecommendedWatcher,
+    watcher: &mut (dyn Watcher + Send),
     output: &mut iced::futures::channel::mpsc::Sender<Message>,
 ) {
     let unavailable: Vec<_> = watched_roots
@@ -318,6 +357,19 @@ mod tests {
 
     #[test]
     fn recursive_watcher_observes_create_rename_move_delete_and_bursts() {
+        observes_changes(|sender| {
+            open_watcher(move |event| drop(sender.send(event)), POLL_INTERVAL).unwrap()
+        });
+    }
+
+    #[test]
+    fn the_polling_fallback_observes_the_same_changes() {
+        observes_changes(|sender| polling_watcher(sender, Duration::from_millis(50)).unwrap());
+    }
+
+    fn observes_changes(
+        build: impl FnOnce(mpsc::Sender<notify::Result<notify::Event>>) -> Box<dyn Watcher + Send>,
+    ) {
         let temporary = tempfile::tempdir().unwrap();
         // Canonicalize so constructed paths match what the platform
         // backend reports: macOS tempdirs live behind the /private
@@ -328,7 +380,7 @@ mod tests {
         fs::create_dir_all(&drums).unwrap();
         fs::create_dir_all(&bass).unwrap();
         let (sender, receiver) = mpsc::channel();
-        let mut watcher = notify::recommended_watcher(sender).unwrap();
+        let mut watcher = build(sender);
         watcher.watch(&root, RecursiveMode::Recursive).unwrap();
 
         let created = drums.join("kick.wav");

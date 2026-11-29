@@ -474,8 +474,9 @@ impl App {
             }
         }
         let (peak_l, peak_r) = self.input_bridge.meter();
-        self.state.audio_recording.input_peak_l = peak_l;
-        self.state.audio_recording.input_peak_r = peak_r;
+        self.state
+            .audio_recording
+            .observe_input_meter(peak_l, peak_r, Instant::now());
         if self.state.audio_recording.is_capturing() {
             let previous_len = self.state.audio_recording.captured_frames.len();
             self.input_bridge
@@ -513,12 +514,22 @@ impl App {
         }
         if let Some(error) = errors.into_iter().next() {
             self._input_stream = None;
-            if self.state.audio_recording.is_capturing()
-                && self.state.audio_recording.source == Some(AudioRecordingSource::HardwareInput)
-            {
-                return Some(self.abort_audio_recording(&format!(
-                    "Audio Input disconnected — {error}. No Clip was created."
-                )));
+            match input_error_outcome(
+                self.state.audio_recording.is_capturing(),
+                self.state.audio_recording.phase,
+                self.state.audio_recording.source,
+            ) {
+                InputErrorOutcome::Abort => {
+                    return Some(self.abort_audio_recording(&format!(
+                        "Audio Input disconnected — {error}. No Clip was created."
+                    )));
+                }
+                // The performer had already stopped: what was captured is
+                // the take.
+                InputErrorOutcome::KeepTake => {
+                    return Some(self.finalize_stopped_audio_recording());
+                }
+                InputErrorOutcome::Report => {}
             }
             self.state.status_text = format!("Audio Input disconnected — {error}");
             return None;
@@ -706,6 +717,50 @@ impl App {
         } else {
             Task::none()
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InputErrorOutcome {
+    Abort,
+    KeepTake,
+    Report,
+}
+
+/// What an Audio Input failure does to the recording in progress, if any.
+fn input_error_outcome(
+    capturing: bool,
+    phase: AudioRecordingPhase,
+    source: Option<AudioRecordingSource>,
+) -> InputErrorOutcome {
+    if !capturing || source != Some(AudioRecordingSource::HardwareInput) {
+        InputErrorOutcome::Report
+    } else if phase == AudioRecordingPhase::Stopping {
+        InputErrorOutcome::KeepTake
+    } else {
+        InputErrorOutcome::Abort
+    }
+}
+
+#[cfg(test)]
+mod input_error_tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_while_stopping_keeps_the_take() {
+        let hardware = Some(AudioRecordingSource::HardwareInput);
+        assert_eq!(
+            input_error_outcome(true, AudioRecordingPhase::Stopping, hardware),
+            InputErrorOutcome::KeepTake
+        );
+        assert_eq!(
+            input_error_outcome(true, AudioRecordingPhase::Recording, hardware),
+            InputErrorOutcome::Abort
+        );
+        assert_eq!(
+            input_error_outcome(false, AudioRecordingPhase::Stopping, hardware),
+            InputErrorOutcome::Report
+        );
     }
 }
 

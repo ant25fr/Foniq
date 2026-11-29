@@ -10,7 +10,7 @@ name: Deploy site to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - 'site/**'
       - '.github/workflows/pages.yml'
@@ -39,7 +39,9 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # A release whose macOS image failed still publishes the rest: the step
+    # below refuses a release that lacks the Linux or Windows downloads.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -72,6 +74,16 @@ jobs:
             echo "::error::Release $tag has no assets; every download link would 404."
             exit 1
           fi
+
+          # The page links to each of these by name.
+          for suffix in linux-x86_64.AppImage linux-x86_64.deb linux-x86_64.tar.gz \
+            windows-x86_64-setup.exe windows-x86_64.zip; do
+            if ! jq -e --arg name "vibez-${tag}-${suffix}" \
+              '.assets | any(.name == $name)' <<<"$release" >/dev/null; then
+              echo "::error::Release $tag lacks vibez-${tag}-${suffix}."
+              exit 1
+            fi
+          done
 
           date_human=$(date -u -d "$published" '+%-d %B %Y')
           echo "Publishing site for $tag ($date_human, $assets assets)"

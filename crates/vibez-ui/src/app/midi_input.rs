@@ -3,6 +3,7 @@
 use vibez_audio_io::midi_input::MidiEvent;
 
 use super::*;
+use crate::domains::piano_roll::PianoRollMsg;
 
 pub(super) fn configured_target(state: &crate::state::AppState) -> Option<vibez_core::id::TrackId> {
     state.arrangement.selected_track.filter(|id| {
@@ -37,6 +38,28 @@ impl App {
             } else {
                 self.hardware_keys
                     .play(port, event, target, &mut self.cmd_tx);
+                // Step input writes the key as well as playing it.
+                let step = match event {
+                    MidiEvent::NoteOn { pitch, velocity } => Some(PianoRollMsg::StepNoteOn {
+                        pitch,
+                        velocity,
+                        audition: false,
+                    }),
+                    MidiEvent::NoteOff { pitch } => Some(PianoRollMsg::StepNoteOff {
+                        pitch,
+                        audition: false,
+                    }),
+                    _ => None,
+                };
+                // A release counts even once the Clip is out of sight, or its
+                // key would stay down for step input.
+                if let Some(step) = step.filter(|step| {
+                    self.state.piano_roll.step.is_some()
+                        && (matches!(step, PianoRollMsg::StepNoteOff { .. })
+                            || self.step_input_is_shown())
+                }) {
+                    let _ = self.update(Message::PianoRoll(step));
+                }
             }
         }
         let now = std::time::Instant::now();

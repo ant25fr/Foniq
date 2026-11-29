@@ -26,7 +26,7 @@ use clap_sys::version::CLAP_VERSION;
 /// Name exposed to plugins as the host name.
 const HOST_NAME: &CStr = c"vibez";
 const HOST_VENDOR: &CStr = c"vibez-daw";
-const HOST_URL: &CStr = c"https://github.com/vibez-daw/vibez";
+const HOST_URL: &CStr = c"https://github.com/ant25fr/Vybe";
 const HOST_VERSION: &CStr = c"0.1.0";
 
 // ── Thread identity for CLAP_EXT_THREAD_CHECK ──
@@ -104,6 +104,8 @@ pub struct ClapHostUserData {
     pub plugin_ptr: *const clap_plugin,
     pub restart_requested: AtomicBool,
     pub callback_requested: AtomicBool,
+    /// The plugin asked to be processed again, as one asleep does.
+    pub process_requested: AtomicBool,
     main_thread: ThreadId,
 }
 
@@ -122,6 +124,7 @@ pub unsafe fn set_host_user_data(host: &mut clap_host, plugin_ptr: *const clap_p
         plugin_ptr,
         restart_requested: AtomicBool::new(false),
         callback_requested: AtomicBool::new(false),
+        process_requested: AtomicBool::new(false),
         main_thread: std::thread::current().id(),
     }));
     host.host_data = data as *mut ClapHostUserData as *mut std::ffi::c_void;
@@ -335,28 +338,43 @@ pub fn poll_clap_events() {
 
 fn poll_timers() {
     let now = Instant::now();
-    let Ok(mut timers) = CLAP_TIMERS.lock() else {
-        return;
+    // The lock is released before any callback: a plugin may add or remove
+    // timers from inside `on_timer`.
+    let due: Vec<(*const clap_plugin, u32)> = {
+        let Ok(mut timers) = CLAP_TIMERS.lock() else {
+            return;
+        };
+        timers
+            .iter_mut()
+            .filter(|timer| {
+                now.duration_since(timer.last_fired).as_millis() as u32 >= timer.period_ms
+            })
+            .map(|timer| {
+                timer.last_fired = now;
+                (timer.plugin_ptr, timer.timer_id)
+            })
+            .collect()
     };
 
-    for timer in timers.iter_mut() {
-        let elapsed_ms = now.duration_since(timer.last_fired).as_millis() as u32;
-        if elapsed_ms >= timer.period_ms {
-            timer.last_fired = now;
-            let plugin_ptr = timer.plugin_ptr;
-            let timer_id = timer.timer_id;
+    for (plugin_ptr, timer_id) in due {
+        // An earlier callback may have removed this timer, or its plugin.
+        let registered = CLAP_TIMERS.lock().is_ok_and(|timers| {
+            timers
+                .iter()
+                .any(|timer| timer.timer_id == timer_id && timer.plugin_ptr == plugin_ptr)
+        });
+        if !registered {
+            continue;
+        }
+        // Get the plugin's timer extension
+        let plugin_ref = unsafe { &*plugin_ptr };
+        let ext_ptr = unsafe {
+            (plugin_ref.get_extension.unwrap())(plugin_ptr, CLAP_EXT_TIMER_SUPPORT.as_ptr())
+        } as *const clap_sys::ext::timer_support::clap_plugin_timer_support;
 
-            // Get the plugin's timer extension
-            let plugin_ref = unsafe { &*plugin_ptr };
-            let ext_ptr = unsafe {
-                (plugin_ref.get_extension.unwrap())(plugin_ptr, CLAP_EXT_TIMER_SUPPORT.as_ptr())
-            }
-                as *const clap_sys::ext::timer_support::clap_plugin_timer_support;
-
-            if !ext_ptr.is_null() {
-                let ext = unsafe { &*ext_ptr };
-                unsafe { (ext.on_timer.unwrap())(plugin_ptr, timer_id) };
-            }
+        if !ext_ptr.is_null() {
+            let ext = unsafe { &*ext_ptr };
+            unsafe { (ext.on_timer.unwrap())(plugin_ptr, timer_id) };
         }
     }
 }
@@ -368,23 +386,39 @@ fn poll_fds() {}
 
 #[cfg(unix)]
 fn poll_fds() {
-    let Ok(fds) = CLAP_FDS.lock() else { return };
+    // Copied so no lock is held while a plugin runs: `on_fd` may add, change
+    // or remove descriptors.
+    let watched: Vec<(*const clap_plugin, i32)> = match CLAP_FDS.lock() {
+        Ok(fds) => fds
+            .iter()
+            .map(|entry| (entry.plugin_ptr, entry.fd))
+            .collect(),
+        Err(_) => return,
+    };
 
-    for fd_entry in fds.iter() {
-        // poll() with 0 timeout — non-blocking check
+    for (plugin_ptr, fd) in watched {
+        // An earlier callback may have removed or changed this descriptor.
+        let Some(wanted) = CLAP_FDS.lock().ok().and_then(|fds| {
+            fds.iter()
+                .find(|entry| entry.fd == fd && entry.plugin_ptr == plugin_ptr)
+                .map(|entry| entry.flags)
+        }) else {
+            continue;
+        };
+        // poll() with 0 timeout: a non-blocking check.
         let mut pfd = Pollfd {
-            fd: fd_entry.fd,
+            fd,
             events: 0,
             revents: 0,
         };
 
-        if fd_entry.flags & CLAP_POSIX_FD_READ != 0 {
+        if wanted & CLAP_POSIX_FD_READ != 0 {
             pfd.events |= POLLIN;
         }
-        if fd_entry.flags & CLAP_POSIX_FD_WRITE != 0 {
+        if wanted & CLAP_POSIX_FD_WRITE != 0 {
             pfd.events |= POLLOUT;
         }
-        if fd_entry.flags & CLAP_POSIX_FD_ERROR != 0 {
+        if wanted & CLAP_POSIX_FD_ERROR != 0 {
             pfd.events |= POLLERR;
         }
 
@@ -402,7 +436,6 @@ fn poll_fds() {
             }
 
             if flags != 0 {
-                let plugin_ptr = fd_entry.plugin_ptr;
                 let plugin_ref = unsafe { &*plugin_ptr };
                 let ext_ptr = unsafe {
                     (plugin_ref.get_extension.unwrap())(
@@ -414,7 +447,7 @@ fn poll_fds() {
 
                 if !ext_ptr.is_null() {
                     let ext = unsafe { &*ext_ptr };
-                    unsafe { (ext.on_fd.unwrap())(plugin_ptr, fd_entry.fd, flags) };
+                    unsafe { (ext.on_fd.unwrap())(plugin_ptr, fd, flags) };
                 }
             }
         }
@@ -563,8 +596,11 @@ unsafe extern "C" fn host_request_restart(host: *const clap_host) {
     }
 }
 
-unsafe extern "C" fn host_request_process(_host: *const clap_host) {
-    // TODO: handle process request from plugin
+unsafe extern "C" fn host_request_process(host: *const clap_host) {
+    if !host.is_null() && !(*host).host_data.is_null() {
+        let data = &*((*host).host_data as *const ClapHostUserData);
+        data.process_requested.store(true, Ordering::Release);
+    }
 }
 
 unsafe extern "C" fn host_request_callback(host: *const clap_host) {

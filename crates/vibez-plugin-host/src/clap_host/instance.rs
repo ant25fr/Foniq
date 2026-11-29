@@ -15,6 +15,51 @@ use vibez_core::effect::ParamDescriptor;
 
 use crate::instance::PluginInstance;
 
+/// A level 180 dB under full scale or less is nothing.
+fn silent(samples: &[f32]) -> bool {
+    samples.iter().all(|sample| sample.abs() <= 1e-9)
+}
+
+/// Whether a plugin returning `status` for a block that brought it nothing,
+/// and out of which came `output`, may be left alone from now on.
+fn falls_asleep(status: clap_process_status, nothing_in: bool, output: &[f32]) -> bool {
+    nothing_in
+        && match status {
+            clap_sys::process::CLAP_PROCESS_SLEEP => true,
+            clap_sys::process::CLAP_PROCESS_CONTINUE_IF_NOT_QUIET => silent(output),
+            _ => false,
+        }
+}
+
+#[cfg(test)]
+mod sleep_tests {
+    use super::*;
+    use clap_sys::process::{
+        CLAP_PROCESS_CONTINUE, CLAP_PROCESS_CONTINUE_IF_NOT_QUIET, CLAP_PROCESS_SLEEP,
+        CLAP_PROCESS_TAIL,
+    };
+
+    #[test]
+    fn only_a_plugin_that_says_so_and_got_nothing_falls_asleep() {
+        let (quiet, loud) = ([0.0, 1e-12], [0.0, 0.5]);
+        assert!(falls_asleep(CLAP_PROCESS_SLEEP, true, &loud));
+        assert!(!falls_asleep(CLAP_PROCESS_SLEEP, false, &quiet));
+        assert!(falls_asleep(
+            CLAP_PROCESS_CONTINUE_IF_NOT_QUIET,
+            true,
+            &quiet
+        ));
+        assert!(!falls_asleep(
+            CLAP_PROCESS_CONTINUE_IF_NOT_QUIET,
+            true,
+            &loud
+        ));
+        for awake in [CLAP_PROCESS_CONTINUE, CLAP_PROCESS_TAIL] {
+            assert!(!falls_asleep(awake, true, &quiet));
+        }
+    }
+}
+
 /// A loaded CLAP plugin instance.
 pub struct ClapPluginInstance {
     name: String,
@@ -49,6 +94,8 @@ pub struct ClapPluginInstance {
     processing: bool,
     processing_error: Option<&'static str>,
     processing_failed: bool,
+    /// The plugin said it needs no processing until something comes in.
+    asleep: bool,
     configuration_failed: bool,
     recovery_attempts: u8,
 }
@@ -241,6 +288,7 @@ impl ClapPluginInstance {
             processing: false,
             processing_error: None,
             processing_failed: false,
+            asleep: false,
             configuration_failed: false,
             recovery_attempts: 0,
         };
@@ -363,6 +411,24 @@ fn query_params(
     }
 
     (descriptors, values, ids, cookies)
+}
+
+impl ClapPluginInstance {
+    /// Whether the plugin asked to be processed since the last block.
+    fn take_process_request(&self) -> bool {
+        if self.host_ptr.is_null() {
+            return false;
+        }
+        // SAFETY: the host and its data live as long as the instance.
+        let data = unsafe {
+            let host = &*self.host_ptr;
+            (host.host_data as *const super::host_impl::ClapHostUserData).as_ref()
+        };
+        data.is_some_and(|data| {
+            data.process_requested
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+        })
+    }
 }
 
 impl PluginInstance for ClapPluginInstance {
@@ -515,6 +581,20 @@ impl PluginInstance for ClapPluginInstance {
             return;
         }
 
+        // A plugin asleep is left alone until it hears something: sound, a
+        // note, a setting, or its own request.
+        let nothing_in = silent(buffer)
+            && inputs
+                .iter()
+                .all(|input| !input.connected || silent(input.samples))
+            && self.note_events.is_empty()
+            && self.pending_params.is_empty();
+        let asked = self.take_process_request();
+        if self.asleep && nothing_in && !asked {
+            buffer.fill(0.0);
+            return;
+        }
+
         crate::audio_ports::prepare_process_ports(
             &mut self.input_ports,
             &mut self.output_ports,
@@ -621,6 +701,12 @@ impl PluginInstance for ClapPluginInstance {
         let plugin_ref = unsafe { &*self.plugin_ptr };
         let status: clap_process_status =
             unsafe { (plugin_ref.process.unwrap())(self.plugin_ptr, &process) };
+        // Values the plugin moved itself read back like the host's own.
+        for &(id, value) in note_output.params() {
+            if let Some(index) = self.param_ids.iter().position(|&known| known == id) {
+                self.param_values[index] = value as f32;
+            }
+        }
 
         if status == clap_sys::process::CLAP_PROCESS_ERROR {
             if !self.processing_failed {
@@ -632,6 +718,7 @@ impl PluginInstance for ClapPluginInstance {
         } else {
             crate::audio_ports::copy_process_output(&self.output_ports, buffer, channels, frames);
         }
+        self.asleep = !self.processing_failed && falls_asleep(status, nothing_in, buffer);
     }
 
     fn note_on(&mut self, pitch: u8, velocity: u8) {
@@ -676,6 +763,7 @@ impl PluginInstance for ClapPluginInstance {
 
     fn reset(&mut self) {
         let _audio_role = super::host_impl::audio_role();
+        self.asleep = false;
         self.note_events.clear();
         if self.processing {
             let plugin = unsafe { &*self.plugin_ptr };
@@ -705,6 +793,13 @@ impl PluginInstance for ClapPluginInstance {
         if self.plugin_ptr.is_null() {
             return false;
         }
+        // The loader already activates, and a plugin may abort when it is
+        // activated twice: a second call restarts it, which also reads its
+        // latency again.
+        if self.active {
+            self.deactivate();
+        }
+        self.asleep = false;
         let plugin_ref = unsafe { &*self.plugin_ptr };
         let _activation = super::host_impl::activation_scope(self.host_ptr);
         let ok = unsafe {

@@ -32,9 +32,17 @@ static TEST_PLUGIN_FD_EXT: clap_sys::ext::posix_fd_support::clap_plugin_posix_fd
         on_fd: Some(test_on_fd),
     };
 
-unsafe extern "C" fn test_on_timer(_plugin: *const clap_plugin, _timer_id: u32) {
+unsafe extern "C" fn test_on_timer(_plugin: *const clap_plugin, timer_id: u32) {
     TEST_TIMER_CALL_COUNT.fetch_add(1, Ordering::Relaxed);
+    // Timer `REMOVES_ALL` removes every timer from inside its callback.
+    if timer_id == REMOVES_ALL {
+        for id in [REMOVES_ALL, REMOVES_ALL + 1] {
+            host_unregister_timer(std::ptr::null(), id);
+        }
+    }
 }
+
+const REMOVES_ALL: u32 = 700;
 
 unsafe extern "C" fn test_on_fd(
     _plugin: *const clap_plugin,
@@ -87,6 +95,7 @@ fn make_test_host_with_plugin(plugin_ptr: *const clap_plugin) -> clap_host {
         plugin_ptr,
         restart_requested: AtomicBool::new(false),
         callback_requested: AtomicBool::new(false),
+        process_requested: AtomicBool::new(false),
         main_thread: std::thread::current().id(),
     }));
     host.host_data = data as *mut ClapHostUserData as *mut std::ffi::c_void;
@@ -405,6 +414,29 @@ fn test_poll_timers_skips_not_elapsed() {
     assert_eq!(TEST_TIMER_CALL_COUNT.load(Ordering::Relaxed), 0);
 
     clear_registries();
+}
+
+#[test]
+fn a_timer_callback_may_remove_timers() {
+    let _serial = serialize_and_reset();
+    let plugin = make_test_plugin();
+    {
+        let mut timers = CLAP_TIMERS.lock().unwrap();
+        for timer_id in [REMOVES_ALL, REMOVES_ALL + 1] {
+            timers.push(TimerEntry {
+                plugin_ptr: &plugin,
+                timer_id,
+                period_ms: 0,
+                last_fired: Instant::now(),
+            });
+        }
+    }
+
+    poll_timers();
+
+    // The call returns, and the removed second timer does not fire.
+    assert_eq!(TEST_TIMER_CALL_COUNT.load(Ordering::Relaxed), 1);
+    assert!(CLAP_TIMERS.lock().unwrap().is_empty());
 }
 
 // ── FD polling tests ──

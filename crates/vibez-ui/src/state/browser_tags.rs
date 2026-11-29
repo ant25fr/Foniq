@@ -115,7 +115,7 @@ pub fn is_selector_name(name: &str) -> bool {
         })
 }
 
-fn find_folder_mut<'a>(nodes: &'a mut [TagFolderNode], id: u32) -> Option<&'a mut TagFolderNode> {
+fn find_folder_mut(nodes: &mut [TagFolderNode], id: u32) -> Option<&mut TagFolderNode> {
     for node in nodes.iter_mut() {
         if node.id == id {
             return Some(node);
@@ -286,6 +286,9 @@ impl BrowserState {
             return Err(format!("the library holds at most {TAG_LIMIT} tags"));
         }
         self.name_is_usable(name, None)?;
+        if folder.is_some_and(|id| find_folder_mut(&mut self.tag_tree, id).is_none()) {
+            return Err("that tag folder is gone".to_string());
+        }
         let id = self.next_tag_id();
         self.tags.push(TagDef {
             id,
@@ -380,6 +383,7 @@ impl BrowserState {
     pub fn remove_tag(&mut self, id: u32) -> usize {
         let carriers = self.tag_carrier_count(id);
         self.retire_tag_ids();
+        self.bump_catalog_revision();
         self.tags.retain(|tag| tag.id != id);
         self.top_tag_ids.retain(|top| *top != id);
         fn strip(node: &mut TagFolderNode, id: u32) {
@@ -475,6 +479,8 @@ impl BrowserState {
         if key.is_empty() {
             return false;
         }
+        // Results filtered by tag are memoized on the catalog revision.
+        self.bump_catalog_revision();
         let tags = self.item_tags.entry(key).or_default();
         if let Some(index) = tags.iter().position(|t| *t == tag_id) {
             tags.remove(index);
@@ -496,6 +502,7 @@ impl BrowserState {
         if key.is_empty() {
             return false;
         }
+        self.bump_catalog_revision();
         let tags = self.item_tags.entry(key).or_default();
         if tags.contains(&tag_id) {
             false
@@ -511,6 +518,7 @@ impl BrowserState {
         if key.is_empty() {
             return false;
         }
+        self.bump_catalog_revision();
         let tags = self.item_tags.entry(key).or_default();
         if let Some(index) = tags.iter().position(|t| *t == tag_id) {
             tags.remove(index);
@@ -532,13 +540,23 @@ impl BrowserState {
 
     /// Every item carrying any of `ids` (a tag place), as sources.
     pub fn items_with_any_tags(&self, ids: &[u32]) -> Vec<MediaSourceRef> {
-        self.item_tags
+        let mut paths: Vec<std::path::PathBuf> = self
+            .item_tags
             .iter()
             .filter(|(path, _)| !is_device_key(path))
             .filter(|(_, tags)| tags.iter().any(|t| ids.contains(t)))
-            .map(|(path, _)| MediaSourceRef::LocalFile {
-                path: std::path::PathBuf::from(path),
-            })
+            .map(|(path, _)| std::path::PathBuf::from(path))
+            .collect();
+        // By name, then path, like the other result lists.
+        paths.sort_by_cached_key(|path| {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_lowercase());
+            (name, path.clone())
+        });
+        paths
+            .into_iter()
+            .map(|path| MediaSourceRef::LocalFile { path })
             .collect()
     }
 

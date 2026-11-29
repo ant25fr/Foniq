@@ -286,6 +286,7 @@ mod tests {
             .note_clips[0]
             .notes
             .push(MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 1.0,

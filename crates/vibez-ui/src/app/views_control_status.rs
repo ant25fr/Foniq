@@ -24,6 +24,8 @@ const OUTPUT_METER_WIDTH: f32 = 56.0;
 const OUTPUT_METER_HEIGHT: f32 = 9.0;
 const AUDIO_CPU_INDICATOR_WIDTH: f32 = 54.0;
 const AUDIO_CPU_VALUE_WIDTH: f32 = 28.0;
+/// Names the audio health column, for tests to find it in the laid-out view.
+pub(super) const AUDIO_HEALTH_ID: &str = "audio-health";
 
 fn audio_stream_indicator(health: &AudioStreamHealth) -> Element<'_, Message> {
     let (color, description) = match health {
@@ -43,6 +45,7 @@ fn audio_stream_indicator(health: &AudioStreamHealth) -> Element<'_, Message> {
 fn audio_cpu_value(displayed: u32, color: Color) -> Element<'static, Message> {
     container(
         text(format!("{displayed}%"))
+            .wrapping(text::Wrapping::None)
             .font(typography::PERFORM_TECH)
             .size(10)
             .color(color),
@@ -52,8 +55,14 @@ fn audio_cpu_value(displayed: u32, color: Color) -> Element<'static, Message> {
     .into()
 }
 
-fn audio_cpu_indicator(load_percent: f32) -> Element<'static, Message> {
-    let color = if load_percent >= 85.0 {
+/// The load indicator, red for a moment after a dropout, whose count its
+/// hint gives.
+fn audio_cpu_indicator(
+    load_percent: f32,
+    dropouts: u32,
+    dropped_out: bool,
+) -> Element<'static, Message> {
+    let color = if dropped_out || load_percent >= 85.0 {
         th::danger()
     } else if load_percent >= 60.0 {
         th::meter_yellow()
@@ -71,10 +80,13 @@ fn audio_cpu_indicator(load_percent: f32) -> Element<'static, Message> {
     )
     .width(Length::Fixed(AUDIO_CPU_INDICATOR_WIDTH))
     .align_x(iced::alignment::Horizontal::Right);
-    with_hint(
-        control,
+    let mut hint = String::from(
         "Audio processing time used per buffer. Red means the audio deadline is at risk.",
-    )
+    );
+    if dropouts > 0 {
+        hint.push_str(&format!(" Dropouts so far: {dropouts}."));
+    }
+    with_hint(control, hint)
 }
 
 fn snap_button<'a>(
@@ -92,23 +104,30 @@ fn snap_button<'a>(
 
 impl App {
     pub(super) fn view_control_status(&self) -> Element<'_, Message> {
-        let meter: Element<'_, Message> = canvas(HorizontalVuMeterWidget::new(
-            self.state.peak_l,
-            self.state.peak_r,
-            th::meter_green(),
-        ))
+        let meter: Element<'_, Message> = canvas(
+            HorizontalVuMeterWidget::new(self.state.peak_l, self.state.peak_r, th::meter_green())
+                .clipped(
+                    self.track_clipped(vibez_core::id::TrackId::MASTER, std::time::Instant::now()),
+                ),
+        )
         .width(Length::Fixed(OUTPUT_METER_WIDTH))
         .height(Length::Fixed(OUTPUT_METER_HEIGHT))
         .into();
         let health = column![
             audio_stream_indicator(&self.state.audio_stream_health),
-            audio_cpu_indicator(self.state.audio_cpu_load_percent),
+            audio_cpu_indicator(
+                self.state.audio_cpu_load_percent,
+                self.state.audio_dropouts,
+                self.state.audio_dropped_out(std::time::Instant::now()),
+            ),
         ]
         .spacing(2)
         .align_x(Alignment::End);
 
+        let health = container(health).id(container::Id::new(AUDIO_HEALTH_ID));
+
         row![self.view_snap_group(), meter, health]
-            .spacing(10)
+            .spacing(6)
             .align_y(Alignment::Center)
             .into()
     }
@@ -173,9 +192,50 @@ mod tests {
     }
 
     #[test]
+    fn the_control_bar_leaves_the_cpu_load_its_whole_width() {
+        let mut app = super::super::test_support::app();
+        app.state.audio_cpu_load_percent = 100.0;
+        // The longest names the bar's key menu shows.
+        app.state.transport.bpm = 172.0;
+        std::sync::Arc::make_mut(&mut app.state.project_tracks).key =
+            Some(vibez_core::scale::Scale {
+                root: 1,
+                kind: vibez_core::scale::ScaleKind::HarmonicMinor,
+            });
+        // One row from its narrowest, then two rows.
+        for width in [1600.0, 1700.0, 1599.0, 1280.0, 960.0] {
+            app.state.view.window_width = width;
+            app.state.view.window_height = 900.0;
+            let bounds =
+                super::super::view_harness::container_bounds(&app, super::AUDIO_HEALTH_ID).unwrap();
+            assert_eq!(
+                bounds.width, AUDIO_CPU_INDICATOR_WIDTH,
+                "{width}: {bounds:?}"
+            );
+            assert!(bounds.x + bounds.width <= width, "{width}: {bounds:?}");
+        }
+    }
+
+    #[test]
+    fn a_dropout_is_said_once_and_shown_for_a_moment() {
+        let mut state = crate::state::AppState::default();
+        let now = std::time::Instant::now();
+        state.observe_audio_dropouts(0, now);
+        assert!(!state.audio_dropped_out(now));
+        state.observe_audio_dropouts(2, now);
+        assert!(state.status_text.starts_with("Audio dropout (2 so far)"));
+        assert!(state.audio_dropped_out(now));
+        state.status_text = "Saved".into();
+        let later = now + std::time::Duration::from_secs(4);
+        state.observe_audio_dropouts(2, later);
+        assert_eq!(state.status_text, "Saved");
+        assert!(!state.audio_dropped_out(later));
+    }
+
+    #[test]
     fn cpu_indicator_keeps_its_fixed_toolbar_footprint() {
         assert_eq!(
-            audio_cpu_indicator(13.0).as_widget().size().width,
+            audio_cpu_indicator(13.0, 0, false).as_widget().size().width,
             Length::Fixed(AUDIO_CPU_INDICATOR_WIDTH)
         );
     }

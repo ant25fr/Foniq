@@ -476,6 +476,7 @@ fn clip_engine(
                 velocity: 100,
                 start_beat: 0.25,
                 duration_beats: 0.25,
+                play: Default::default(),
             }),
         })
         .unwrap();
@@ -527,6 +528,7 @@ fn render_prepared_section_with_swing(swing: SwingAmount) -> Vec<f32> {
                         velocity: 100,
                         start_beat: 0.25,
                         duration_beats: 0.25,
+                        play: Default::default(),
                     }],
                     0.0,
                     false,

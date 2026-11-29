@@ -3,6 +3,7 @@ use iced::widget::canvas;
 use iced::{Color, Rectangle, Renderer, Theme};
 
 use crate::theme;
+use crate::widgets::level_meter::{meter_colour, meter_share};
 
 /// Horizontal stereo VU meter for track headers and the control bar's
 /// output. Two bars stacked vertically (L on top, R below), growing left
@@ -11,7 +12,11 @@ pub struct HorizontalVuMeterWidget {
     pub peak_l: f32,
     pub peak_r: f32,
     pub track_color: Color,
+    /// The channel clipped recently: a red witness stays lit at the end.
+    pub clipped: bool,
 }
+
+const WITNESS_W: f32 = 5.0;
 
 impl HorizontalVuMeterWidget {
     pub fn new(peak_l: f32, peak_r: f32, track_color: Color) -> Self {
@@ -19,7 +24,13 @@ impl HorizontalVuMeterWidget {
             peak_l,
             peak_r,
             track_color,
+            clipped: false,
         }
+    }
+
+    pub fn clipped(mut self, clipped: bool) -> Self {
+        self.clipped = clipped;
+        self
     }
 }
 
@@ -53,15 +64,8 @@ impl canvas::Program<crate::message::Message> for HorizontalVuMeterWidget {
 
         let draw_bar = |frame: &mut canvas::Frame, y: f32, level: f32| {
             if level > 0.0 {
-                let bar_w = (level * max_width).clamp(0.0, max_width);
-                // Use track color with brightness modulated by level
-                let color = if level > 0.85 {
-                    theme::meter_red()
-                } else if level > 0.6 {
-                    theme::meter_yellow()
-                } else {
-                    track_color
-                };
+                let bar_w = (meter_share(level) * max_width).clamp(0.0, max_width);
+                let color = meter_colour(level, track_color);
                 frame.fill_rectangle(
                     iced::Point::new(padding, y),
                     iced::Size::new(bar_w, bar_height),
@@ -75,6 +79,13 @@ impl canvas::Program<crate::message::Message> for HorizontalVuMeterWidget {
 
         draw_bar(&mut frame, top_y, self.peak_l);
         draw_bar(&mut frame, bottom_y, self.peak_r);
+        if self.clipped {
+            frame.fill_rectangle(
+                iced::Point::new(w - WITNESS_W, 0.0),
+                iced::Size::new(WITNESS_W, h),
+                theme::meter_red(),
+            );
+        }
 
         vec![frame.into_geometry()]
     }

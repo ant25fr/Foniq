@@ -181,18 +181,14 @@ impl TimelineEditorState {
             return action;
         };
         match field {
-            AudioClipInspectorField::FadeIn => self.unlink_crossfade_edge_for_clip(
-                engine,
-                track_id,
-                clip_id,
-                crate::state::AudioClipFadeEdge::In,
-            ),
-            AudioClipInspectorField::FadeOut => self.unlink_crossfade_edge_for_clip(
-                engine,
-                track_id,
-                clip_id,
-                crate::state::AudioClipFadeEdge::Out,
-            ),
+            AudioClipInspectorField::FadeIn => {
+                let edge = AudioClipFadeEdge::In;
+                return self.commit_fade_seconds(engine, track_id, clip_id, edge, &text);
+            }
+            AudioClipInspectorField::FadeOut => {
+                let edge = AudioClipFadeEdge::Out;
+                return self.commit_fade_seconds(engine, track_id, clip_id, edge, &text);
+            }
             AudioClipInspectorField::SourceStart | AudioClipInspectorField::SourceEnd => {
                 self.unlink_crossfades_for_clip(engine, track_id, clip_id);
             }
@@ -234,30 +230,7 @@ impl TimelineEditorState {
                 action.status = Some(format!("Clip Gain {:+.1} dB", gain.db()));
             }
             AudioClipInspectorField::FadeIn | AudioClipInspectorField::FadeOut => {
-                let Some(frames) = text.parse::<f64>().ok().and_then(seconds_to_frames) else {
-                    action.status = Some("Fade length must be a positive time in seconds".into());
-                    return action;
-                };
-                let fades = match field {
-                    AudioClipInspectorField::FadeIn => {
-                        clip.fades.with_fade_in(frames, clip.duration)
-                    }
-                    AudioClipInspectorField::FadeOut => {
-                        clip.fades.with_fade_out(frames, clip.duration)
-                    }
-                    _ => unreachable!(),
-                };
-                clip.fades = fades;
-                engine.send(EngineCommand::SetClipFades {
-                    track_id,
-                    clip_id,
-                    fades,
-                });
-                action.status = Some(format!(
-                    "Clip fades {:.3} s in, {:.3} s out",
-                    format_seconds(fades.fade_in_frames()),
-                    format_seconds(fades.fade_out_frames())
-                ));
+                unreachable!("fades are committed above")
             }
             AudioClipInspectorField::SourceBpm => {
                 let Some(bpm) = text
@@ -428,6 +401,11 @@ impl TimelineEditorState {
                     ));
                     return action;
                 };
+                if semitones == clip.transpose.semitones() {
+                    self.audio_clip_inspector_edits.remove(&(clip_id, field));
+                    self.audio_clip_transpose_debounce.remove(&clip_id);
+                    return action;
+                }
                 clip.transpose = ClipTranspose::new(semitones);
                 let request = transpose_request(track_id, clip);
                 clip.original_audio = Some(Arc::clone(&request.source_audio));
@@ -440,6 +418,65 @@ impl TimelineEditorState {
             self.audio_clip_transpose_debounce.remove(&clip_id);
         }
         action.mark_dirty = true;
+        action
+    }
+
+    /// A fade typed in seconds is the same edit as its handle, crossfade
+    /// links included.
+    fn commit_fade_seconds(
+        &mut self,
+        engine: &mut impl EngineHandle,
+        track_id: TrackId,
+        clip_id: ClipId,
+        edge: AudioClipFadeEdge,
+        text: &str,
+    ) -> ArrangementAction {
+        let field = match edge {
+            AudioClipFadeEdge::In => AudioClipInspectorField::FadeIn,
+            AudioClipFadeEdge::Out => AudioClipInspectorField::FadeOut,
+        };
+        let Some(clip) = self
+            .find_content(track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
+        else {
+            self.discard_audio_clip_inspector_edits_for(clip_id);
+            return ArrangementAction {
+                status: Some("Audio Clip is no longer available".into()),
+                ..ArrangementAction::default()
+            };
+        };
+        let sample_rate = f64::from(clip.audio.sample_rate.max(1));
+        let current = match edge {
+            AudioClipFadeEdge::In => clip.fades.fade_in_frames(),
+            AudioClipFadeEdge::Out => clip.fades.fade_out_frames(),
+        };
+        let Some(seconds) = text
+            .parse::<f64>()
+            .ok()
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        else {
+            return ArrangementAction {
+                status: Some("Fade length must be a positive time in seconds".into()),
+                ..ArrangementAction::default()
+            };
+        };
+        self.audio_clip_inspector_edits.remove(&(clip_id, field));
+        // The field shows milliseconds: entering what it shows changes nothing.
+        if format!("{seconds:.3}") == format!("{:.3}", current as f64 / sample_rate) {
+            return ArrangementAction::default();
+        }
+        let frames = (seconds * sample_rate).round() as u64;
+        let mut action = self.set_audio_clip_fade(engine, track_id, clip_id, edge, frames);
+        if let Some(clip) = self
+            .find_content(track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
+        {
+            action.status = Some(format!(
+                "Clip fades {:.3} s in, {:.3} s out",
+                clip.fades.fade_in_frames() as f64 / sample_rate,
+                clip.fades.fade_out_frames() as f64 / sample_rate
+            ));
+        }
         action
     }
 
@@ -491,6 +528,12 @@ impl TimelineEditorState {
                     .round()
                     .clamp(f32::from(ClipTranspose::MIN), f32::from(ClipTranspose::MAX))
                     as i8;
+                if semitones == clip.transpose.semitones() {
+                    self.audio_clip_inspector_edits
+                        .remove(&(clip_id, field.inspector_field()));
+                    self.audio_clip_transpose_debounce.remove(&clip_id);
+                    return action;
+                }
                 clip.transpose = ClipTranspose::new(semitones);
                 let request = transpose_request(track_id, clip);
                 clip.original_audio = Some(Arc::clone(&request.source_audio));

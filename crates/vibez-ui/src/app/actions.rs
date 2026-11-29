@@ -46,10 +46,17 @@ fn prepare_playing_section_refresh(
     project_tracks: &[crate::state::ProjectTrack],
     changed_section: SectionId,
 ) -> Option<vibez_engine::playback_source::PreparedSectionPlaybackSource> {
-    (perform.playing_section == Some(changed_section))
-        .then(|| perform.sections.by_id(changed_section))
-        .flatten()
-        .map(|section| section.prepare_playback_source(project_tracks))
+    // A launch is sounding, or about to, before the engine reports it: the
+    // section handed to it is refreshed too. The engine ignores the others.
+    [
+        perform.playing_section,
+        perform.queued_section,
+        perform.sent_section,
+    ]
+    .contains(&Some(changed_section))
+    .then(|| perform.sections.by_id(changed_section))
+    .flatten()
+    .map(|section| section.prepare_playback_source(project_tracks))
 }
 
 fn section_to_refresh_after_project_track_replay(
@@ -94,6 +101,18 @@ impl App {
         );
         self.state.status_text = "Preparing Section…".into();
         self.section_residency_request.attach(task)
+    }
+
+    /// Stops playback when the section that was playing is gone: nothing
+    /// shows it any more, and nothing else could stop it.
+    pub(super) fn stop_deleted_section(&mut self, playing: Option<SectionId>) {
+        if playing.is_some_and(|id| self.state.perform.sections.by_id(id).is_none()) {
+            let _ = self.update(Message::Transport(
+                crate::domains::transport::TransportMsg::Stop,
+            ));
+            self.state.perform.playing_section = None;
+            self.state.status_text = "Section deleted · playback stopped".into();
+        }
     }
 
     /// Refresh resident content only when the edited Section is still the one
@@ -448,8 +467,8 @@ impl App {
             });
         }
         if let Some(source) = action.load_waveform {
-            self.state.browser.begin_waveform_load(&source);
             if let MediaSourceRef::LocalFile { path } = source.clone() {
+                self.state.browser.begin_waveform_load(&source);
                 return Task::perform(decode_local_for_preview_async(path), move |result| {
                     Message::BrowserWaveformReady(
                         source.clone(),
@@ -637,6 +656,8 @@ impl App {
             while let Some(event) = stream.try_next_event() {
                 events.push(event);
             }
+            self.state
+                .observe_audio_dropouts(stream.dropouts(), std::time::Instant::now());
             Some(stream.cpu_load_percent())
         } else {
             None
@@ -665,6 +686,7 @@ impl App {
         self.poll_widener_devices();
         self.poll_plugin_loads();
         self.poll_plugin_windows();
+        self.poll_late_plugins();
         self.poll_midi_input();
         // Pump CLAP plugin timers and FDs (needed for JUCE event loop)
         vibez_plugin_host::poll_clap_events();

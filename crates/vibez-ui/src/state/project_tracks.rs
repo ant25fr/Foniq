@@ -6,6 +6,9 @@ pub struct ProjectTracksState {
     pub reduced_latency_monitoring: bool,
     /// Hardware controllers bound to parameters, saved with the project.
     pub midi_mappings: Vec<vibez_core::midi_map::MidiMapping>,
+    pub cue_markers: vibez_core::cue_marker::CueMarkers,
+    /// The project's key, saved with it.
+    pub key: Option<vibez_core::scale::Scale>,
     pub tracks: Vec<ProjectTrack>,
     /// The master bus channel (see [`new_master_track`]).
     pub master: ProjectTrack,
@@ -19,6 +22,8 @@ impl Default for ProjectTracksState {
         Self {
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            cue_markers: Default::default(),
+            key: None,
             tracks: Vec::new(),
             master: new_master_track(),
             buses: Vec::new(),
@@ -72,6 +77,24 @@ impl ProjectTracksState {
             at = group;
         }
         found
+    }
+
+    /// How many of the groups around `id`, the nearest first, have nothing
+    /// listed after it.
+    pub fn groups_ending_at(&self, id: TrackId) -> usize {
+        // The last track `channel` is or holds.
+        let last = |channel: TrackId| {
+            self.tracks.iter().rposition(|track| {
+                track.id == channel || self.ancestors(track.id).contains(&channel)
+            })
+        };
+        let Some(own) = last(id) else {
+            return 0;
+        };
+        self.ancestors(id)
+            .into_iter()
+            .take_while(|&group| last(group) == Some(own))
+            .count()
     }
 
     /// Whether a folded group hides `id` in Arrange.

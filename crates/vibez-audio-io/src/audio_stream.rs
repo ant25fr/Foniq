@@ -13,7 +13,10 @@ use cpal::{DevicesError, PauseStreamError, SampleRate, StreamConfig};
 
 use crate::audio_host::{AudioBackend, AudioHostError};
 use crate::audio_input::AudioInputBridge;
-use crate::stream_config::{select_stream_config, StreamDirection, StreamOpenError};
+use crate::stream_config::{
+    output_ring_frames, select_stream_config, StreamDirection, StreamOpenError,
+};
+use crate::stream_config::{DEFAULT_OUTPUT_PERIODS, MAX_OUTPUT_PERIODS};
 use vibez_core::constants::DEFAULT_CHANNELS;
 use vibez_engine::engine::AudioEngine;
 
@@ -185,6 +188,15 @@ impl Default for OutputStreamConfig {
     }
 }
 
+/// The buffer a stream is built around.
+#[derive(Debug, Clone, Copy)]
+struct BufferRequest {
+    /// `None` lets the backend choose.
+    frames: Option<u32>,
+    /// How many of those an ALSA output holds.
+    periods: u32,
+}
+
 /// The live output stream with the device details that describe it, held as
 /// one value so the details cannot outlive the stream.
 struct ActiveOutput {
@@ -223,6 +235,8 @@ pub struct AudioOutputStream {
     event_rx: Receiver<AudioStreamEvent>,
     cpu_load: StreamCpuLoad,
     input_bridge: Arc<AudioInputBridge>,
+    /// Periods of the chosen buffer size an ALSA output holds.
+    periods: u32,
 }
 
 impl AudioOutputStream {
@@ -235,6 +249,7 @@ impl AudioOutputStream {
             event_reporter,
             event_rx,
             cpu_load: StreamCpuLoad::default(),
+            periods: DEFAULT_OUTPUT_PERIODS,
             input_bridge: Arc::new(AudioInputBridge::default()),
         }
     }
@@ -269,7 +284,10 @@ impl AudioOutputStream {
             Arc::clone(&output.engine_slot),
             device,
             None,
-            buffer_size,
+            BufferRequest {
+                frames: buffer_size,
+                periods: output.periods,
+            },
             output.event_reporter.clone(),
             output.cpu_load.clone(),
             Arc::clone(&output.input_bridge),
@@ -389,7 +407,10 @@ impl AudioOutputStream {
                 Arc::clone(&self.engine_slot),
                 &device,
                 request.sample_rate,
-                request.buffer_size,
+                BufferRequest {
+                    frames: request.buffer_size,
+                    periods: self.periods,
+                },
                 self.event_reporter.clone(),
                 self.cpu_load.clone(),
                 Arc::clone(&self.input_bridge),
@@ -427,11 +448,12 @@ impl AudioOutputStream {
         engine_slot: Arc<Mutex<Option<AudioEngine>>>,
         device: &cpal::Device,
         requested_sample_rate: Option<u32>,
-        buffer_size: Option<u32>,
+        buffer: BufferRequest,
         event_reporter: StreamEventReporter,
         cpu_load: StreamCpuLoad,
         input_bridge: Arc<AudioInputBridge>,
     ) -> Result<(cpal::Stream, StreamParams), AudioStreamError> {
+        let buffer_size = buffer.frames;
         let supported_config = select_stream_config(
             device,
             StreamDirection::Output,
@@ -442,8 +464,15 @@ impl AudioOutputStream {
         let sample_rate = supported_config.sample_rate().0;
         let channels = supported_config.channels() as usize;
 
+        // Every Linux backend cpal offers here is ALSA.
+        let alsa = cfg!(target_os = "linux");
         let buf_size = match buffer_size {
-            Some(size) => cpal::BufferSize::Fixed(size),
+            Some(size) => cpal::BufferSize::Fixed(output_ring_frames(
+                size,
+                supported_config.buffer_size(),
+                alsa,
+                buffer.periods,
+            )),
             None => cpal::BufferSize::Default,
         };
 
@@ -463,7 +492,13 @@ impl AudioOutputStream {
             cpu_load,
             channels,
             buffer_size.unwrap_or(512),
-            scratch_buffer_frames(buffer_size, supported_config.buffer_size()),
+            scratch_buffer_frames(
+                match config.buffer_size {
+                    cpal::BufferSize::Fixed(frames) => Some(frames),
+                    cpal::BufferSize::Default => None,
+                },
+                supported_config.buffer_size(),
+            ),
             sample_rate,
             input_bridge,
         );
@@ -476,6 +511,17 @@ impl AudioOutputStream {
         )?;
 
         Ok((stream, params))
+    }
+
+    /// Chooses how many periods of the buffer size an ALSA output holds, for
+    /// the streams built from now on: reconfigure to apply it. Other hosts
+    /// keep their own count.
+    pub fn set_output_periods(&mut self, periods: u32) {
+        self.periods = periods.clamp(1, MAX_OUTPUT_PERIODS);
+    }
+
+    pub fn output_periods(&self) -> u32 {
+        self.periods
     }
 
     /// Start (or resume) audio playback.
@@ -559,6 +605,12 @@ impl AudioOutputStream {
     /// deadline. Values over 100% mean the callback missed its deadline.
     pub fn cpu_load_percent(&self) -> f32 {
         self.cpu_load.percent()
+    }
+
+    /// How often the output has run dry since the application started.
+    /// Counted on Linux, with a chosen buffer size.
+    pub fn dropouts(&self) -> u32 {
+        self.cpu_load.dropouts()
     }
 
     /// Lock-free bridge shared with an on-demand hardware input stream.
@@ -725,6 +777,18 @@ mod tests {
     }
 
     #[test]
+    fn dropouts_are_the_underruns_reported_since_the_output_was_made() {
+        use std::sync::atomic::Ordering;
+
+        let load = StreamCpuLoad::default();
+        // No other test of this crate opens a stream that could add to it.
+        cpal::ALSA_OUTPUT_UNDERRUNS.fetch_add(2, Ordering::Relaxed);
+        assert_eq!(load.dropouts(), 2);
+        assert_eq!(load.clone().dropouts(), 2);
+        assert_eq!(StreamCpuLoad::default().dropouts(), 0);
+    }
+
+    #[test]
     fn stream_lifecycle_reports_error_rebuild_and_recovery_in_order() {
         let (reporter, events) = StreamEventReporter::channel();
 
@@ -764,6 +828,29 @@ mod tests {
             None => cpal::BufferSize::Default,
         };
         assert!(matches!(buf, cpal::BufferSize::Default));
+    }
+
+    #[test]
+    fn an_alsa_ring_holds_two_periods_of_the_chosen_size() {
+        let range = |max| cpal::SupportedBufferSize::Range { min: 32, max };
+        assert_eq!(output_ring_frames(512, &range(8_192), true, 2), 1_024);
+        // A device that cannot hold two gets what it can, never less than asked.
+        assert_eq!(output_ring_frames(512, &range(768), true, 2), 768);
+        assert_eq!(output_ring_frames(512, &range(512), true, 2), 512);
+        assert_eq!(
+            output_ring_frames(512, &cpal::SupportedBufferSize::Unknown, true, 2),
+            1_024
+        );
+        assert_eq!(output_ring_frames(512, &range(8_192), false, 2), 512);
+    }
+
+    #[test]
+    fn the_periods_chosen_set_what_an_alsa_ring_holds() {
+        let range = cpal::SupportedBufferSize::Unknown;
+        for (periods, ring) in [(1, 512), (2, 1_024), (3, 1_536), (0, 512), (9, 1_536)] {
+            assert_eq!(output_ring_frames(512, &range, true, periods), ring);
+        }
+        assert_eq!(output_ring_frames(512, &range, false, 3), 512);
     }
 
     #[test]

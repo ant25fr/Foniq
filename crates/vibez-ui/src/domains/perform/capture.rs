@@ -349,9 +349,22 @@ pub struct CaptureState {
     prepared_controlled_tracks: Vec<(TrackId, bool)>,
     active_automation_gesture: Option<UndoGestureId>,
     active_automation_targets: Vec<(TrackId, AutomationTarget)>,
+    /// Sections deleted while the take ran: what they played still belongs to
+    /// it, and the engine reports it late.
+    deleted: Vec<super::Section>,
 }
 
 impl CaptureState {
+    pub fn keep_deleted(&mut self, section: super::Section) {
+        if self.is_active() {
+            self.deleted.push(section);
+        }
+    }
+
+    pub fn deleted_section(&self, id: vibez_core::id::SectionId) -> Option<&super::Section> {
+        self.deleted.iter().find(|section| section.id == id)
+    }
+
     pub fn is_active(&self) -> bool {
         self.phase != CapturePhase::Idle
     }
@@ -648,6 +661,7 @@ impl CaptureState {
         self.prepared_clock = None;
         self.active_automation_gesture = None;
         self.active_automation_targets.clear();
+        self.deleted.clear();
         Some(CompletedCapture {
             clock: session.clock,
             engine_start_samples: session.engine_start_samples,
@@ -666,6 +680,7 @@ impl CaptureState {
         self.prepared_controlled_tracks.clear();
         self.active_automation_gesture = None;
         self.active_automation_targets.clear();
+        self.deleted.clear();
     }
 }
 

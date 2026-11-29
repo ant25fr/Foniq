@@ -39,7 +39,7 @@ fn next() -> FollowAction {
 
 #[test]
 fn the_next_clip_is_queued_once_in_the_last_bar() {
-    let (mut perform, _, ids) = playing(FollowAction {
+    let (mut perform, track, ids) = playing(FollowAction {
         time: FollowTime::TwoBars,
         ..next()
     });
@@ -47,11 +47,32 @@ fn the_next_clip_is_queued_once_in_the_last_bar() {
     assert_eq!(
         perform.due_follow_actions(600, SPB),
         vec![DueFollow {
+            track,
             request: ClipLaunchRequest::Clip(ids[1]),
+            at: 800,
             boundary: MusicalBoundary::OneBar,
         }]
     );
     assert!(perform.due_follow_actions(700, SPB).is_empty());
+}
+
+#[test]
+fn the_launch_is_asked_for_where_the_period_ends_off_the_grid() {
+    // A Clip started off the bar: its time ends off the bar too.
+    let (mut perform, track, _) = playing(next());
+    perform.clip_editor.started_at.insert(track, 130);
+    let due = perform.due_follow_actions(430, SPB);
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].at, 530);
+}
+
+#[test]
+fn an_action_given_back_is_due_again() {
+    let (mut perform, track, _) = playing(next());
+    assert_eq!(perform.due_follow_actions(350, SPB).len(), 1);
+    assert!(perform.due_follow_actions(360, SPB).is_empty());
+    perform.retry_follow_action(track);
+    assert_eq!(perform.due_follow_actions(360, SPB)[0].at, 400);
 }
 
 #[test]

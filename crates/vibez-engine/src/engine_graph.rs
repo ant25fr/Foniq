@@ -152,18 +152,19 @@ impl AudioEngine {
                 } else {
                     block.pos
                 };
-                clock.record(position, frames, !idle);
+                let moved = if idle { 0 } else { positions };
+                clock.record_span(position, frames, moved);
                 for control in &mut prepared.automation_controls
                     [prepared.channels[channel_index].controls.clone()]
                 {
                     #[cfg(test)]
                     CONTROL_SCAN_VISITS.with(|count| count.set(count.get() + 1));
-                    control.render(
+                    control.render_span(
                         &track.playback_source.automation,
                         position,
                         frames,
                         tempo.samples_per_beat(),
-                        !idle,
+                        moved,
                     );
                 }
             }
@@ -198,23 +199,27 @@ impl AudioEngine {
                             &self.buses,
                             &self.master,
                         );
-                        if track.is_some_and(|track| track.pre_fader_sends.contains(&node.channel))
+                        let tap_target = if track
+                            .is_some_and(|track| track.pre_fader_sends.contains(&node.channel))
                         {
-                            if let Some(pre_fader) = prepared.nodes[edge.from].pre_fader.get(..len)
-                            {
-                                prepared.edge_samples[edge_index][..len].copy_from_slice(pre_fader);
-                            }
-                        }
+                            1.0
+                        } else {
+                            0.0
+                        };
                         let target = vibez_core::automation::AutomationTarget::Send {
                             bus_id: node.channel,
                         };
+                        // A send taken back from its lane follows its knob.
+                        let overridden =
+                            track.is_some_and(|track| track.is_automation_overridden(target));
                         let control = prepared
                             .control_indices
                             .get(&(prepared.graph.nodes[edge.from].channel, target))
+                            .filter(|_| !overridden)
                             .map(|&index| &prepared.automation_controls[index]);
                         let static_gain =
                             track.map_or(0.0, |track| track.static_send_amount(node.channel));
-                        let lane = if control.is_none() {
+                        let lane = if control.is_none() && !overridden {
                             track.and_then(|track| {
                                 track
                                     .playback_source
@@ -226,29 +231,52 @@ impl AudioEngine {
                             None
                         };
                         let clock = &prepared.channel_clocks[source_channel];
+                        let glide_over = crate::mixer::glide_frames(self.sample_rate);
+                        let mut glides = track
+                            .map_or_else(Default::default, |track| track.send_glides(node.channel));
                         for frame in 0..frames {
-                            let gain = if let Some(control) = control {
+                            let driven = if let Some(control) = control {
                                 let value = control.values[frame];
-                                if value.is_nan() {
-                                    static_gain
-                                } else {
-                                    value
-                                }
+                                (!value.is_nan()).then_some(value)
                             } else if let Some(lane) = lane {
                                 let position = clock.position(
                                     prepared.compensation.node_input_latency[edge.from],
                                     frame,
                                 );
                                 lane.value_at(position as f64 / tempo.samples_per_beat())
-                                    .unwrap_or(static_gain)
                             } else {
-                                static_gain
+                                None
                             };
-                            for sample in &mut prepared.edge_samples[edge_index]
-                                [frame * channels..(frame + 1) * channels]
-                            {
+                            let gain = match driven {
+                                Some(value) => glides.gain.snap(value),
+                                None => glides.gain.toward(static_gain, glide_over),
+                            };
+                            // Moving the tap crossfades between the signal
+                            // after the fader and the one before it.
+                            let tap = glides.tap.toward(tap_target, glide_over);
+                            let span = frame * channels..(frame + 1) * channels;
+                            if tap > 0.0 {
+                                if let Some(pre_fader) =
+                                    prepared.nodes[edge.from].pre_fader.get(span.clone())
+                                {
+                                    for (sample, &before) in prepared.edge_samples[edge_index]
+                                        [span.clone()]
+                                    .iter_mut()
+                                    .zip(pre_fader)
+                                    {
+                                        *sample += (before - *sample) * tap;
+                                    }
+                                }
+                            }
+                            for sample in &mut prepared.edge_samples[edge_index][span] {
                                 *sample *= gain;
                             }
+                        }
+                        let source = prepared.channels[source_channel].binding;
+                        if let Some(track) =
+                            source.get_mut(&mut self.tracks, &mut self.buses, &mut self.master)
+                        {
+                            track.keep_send_glides(node.channel, glides);
                         }
                     }
                     prepared.compensation.delay_edge(
@@ -281,7 +309,7 @@ impl AudioEngine {
                         let prepared = self.routing.as_mut();
                         // The audio was rendered with the instrument's delay
                         // taken out, so it is read that much late again.
-                        let latency = u64::from(prepared.compensation.node_output_latency[index]);
+                        let latency = prepared.compensation.node_output_latency[index];
                         if let Some(track) =
                             binding.get_mut(&mut self.tracks, &mut self.buses, &mut self.master)
                         {
@@ -290,14 +318,25 @@ impl AudioEngine {
                                     &mut track.mix_buffer,
                                     &mut prepared.nodes[index].samples,
                                 );
-                                track.render_frozen_repitched(
-                                    clip,
-                                    block.pos.saturating_sub(latency),
-                                    positions,
-                                    frames,
-                                    channels,
-                                    block.loop_region,
-                                );
+                                if latency == 0 {
+                                    track.render_frozen_repitched(
+                                        clip,
+                                        block.pos,
+                                        positions,
+                                        frames,
+                                        channels,
+                                        block.loop_region,
+                                    );
+                                } else {
+                                    track.render_frozen_delayed(
+                                        clip,
+                                        &prepared.channel_clocks[channel_index],
+                                        latency,
+                                        positions,
+                                        frames,
+                                        channels,
+                                    );
+                                }
                                 std::mem::swap(
                                     &mut track.mix_buffer,
                                     &mut prepared.nodes[index].samples,
@@ -378,6 +417,8 @@ impl AudioEngine {
                         path,
                         performing,
                         continuous_sample,
+                        positions,
+                        frames,
                     };
                     for &note in track.routed_notes.notes() {
                         let sample = block.repeat_pos + u64::from(note.frame);
@@ -461,15 +502,26 @@ impl AudioEngine {
                     if let Some(clip) = frozen.filter(|_| !idle) {
                         // The audio was rendered with the instrument's delay
                         // taken out, so it is read that much late again.
-                        let latency = u64::from(prepared.compensation.node_output_latency[index]);
-                        track.render_frozen_repitched(
-                            clip,
-                            block.pos.saturating_sub(latency),
-                            positions,
-                            frames,
-                            channels,
-                            block.loop_region,
-                        );
+                        let latency = prepared.compensation.node_output_latency[index];
+                        if latency == 0 {
+                            track.render_frozen_repitched(
+                                clip,
+                                block.pos,
+                                positions,
+                                frames,
+                                channels,
+                                block.loop_region,
+                            );
+                        } else {
+                            track.render_frozen_delayed(
+                                clip,
+                                &prepared.channel_clocks[channel_index],
+                                latency,
+                                positions,
+                                frames,
+                                channels,
+                            );
+                        }
                     }
                     std::mem::swap(&mut track.mix_buffer, &mut prepared.nodes[index].samples);
                     track.keep_played_notes();
@@ -510,12 +562,21 @@ impl AudioEngine {
                             }
                             _ => true,
                         };
-                        if !audible {
-                            continue;
-                        }
-                        for sample in 0..len {
-                            prepared.nodes[index].samples[sample] +=
-                                prepared.edge_samples[edge_index][sample];
+                        // A solo taken or given back fades its edges in or
+                        // out.
+                        let target = if audible { 1.0 } else { 0.0 };
+                        let glide_over = crate::mixer::glide_frames(self.sample_rate);
+                        let fade = &mut prepared.edge_fades[edge_index];
+                        for frame in 0..frames {
+                            let gain = fade.toward(target, glide_over);
+                            if gain == 0.0 {
+                                continue;
+                            }
+                            for channel in 0..channels {
+                                let sample = frame * channels + channel;
+                                prepared.nodes[index].samples[sample] +=
+                                    prepared.edge_samples[edge_index][sample] * gain;
+                            }
                         }
                     }
                 }
@@ -584,6 +645,26 @@ impl AudioEngine {
                             peak_r: levels.peak_r,
                         });
                     }
+                    // A delayed device hears the tempo of the position its
+                    // audio left at, not the one being played now.
+                    let heard = if self.tempo_slice.is_some() {
+                        heard_tempi(
+                            &prepared.channel_clocks[channel_index],
+                            prepared.compensation.node_input_latency[index],
+                            frames,
+                            |position| {
+                                vibez_core::tempo::bpm_at(
+                                    &self.master.playback_source.automation,
+                                    position as f64 / tempo.samples_per_beat(),
+                                    self.transport.bpm(),
+                                )
+                            },
+                        )
+                    } else {
+                        let mut slices = [(usize::MAX, 0.0); HEARD_SLICES];
+                        slices[0] = (0, device_bpm);
+                        slices
+                    };
                     let track =
                         binding.get_mut(&mut self.tracks, &mut self.buses, &mut self.master);
                     if let Some(track) = track {
@@ -656,6 +737,22 @@ impl AudioEngine {
                             } else {
                                 frames
                             };
+                            // A device block ends where the tempo it hears
+                            // may change.
+                            let limit = heard
+                                .iter()
+                                .find(|slice| slice.0 > offset)
+                                .map_or(limit, |slice| limit.min(slice.0));
+                            let heard_bpm = heard
+                                .iter()
+                                .rev()
+                                .find(|slice| slice.0 <= offset)
+                                .map_or(device_bpm, |slice| slice.1);
+                            let heard_ratio = if self.tempo_slice.is_some() {
+                                self.transport.bpm() / heard_bpm
+                            } else {
+                                tempo_ratio
+                            };
                             let end = clock
                                 .map_or(limit, |clock| clock.segment_end(delay, offset, limit));
                             if controlled {
@@ -690,11 +787,11 @@ impl AudioEngine {
                                                 block.repeat_pos + offset as u64,
                                                 delay,
                                             ),
-                                            tempo_ratio,
+                                            heard_ratio,
                                         ),
                                         continuous_sample: continuous_sample + offset as u64,
                                         sample_rate: self.sample_rate,
-                                        bpm: device_bpm,
+                                        bpm: heard_bpm,
                                         playing: !idle,
                                     },
                                 );
@@ -804,13 +901,17 @@ impl AudioEngine {
                                     node.stage,
                                 )
                             };
-                            let gain = gain.unwrap_or(track.gain);
-                            let pan = pan.unwrap_or(track.pan);
-                            let (left, right) = if bus_channel {
-                                crate::mixer::balance_pan(pan)
-                            } else {
-                                equal_power_pan(pan)
+                            // What a lane sets is taken as it is; a setting
+                            // changed by hand glides there.
+                            let (lane_gain, lane_pan) = (gain, pan);
+                            let law = |pan: f32| {
+                                if bus_channel {
+                                    crate::mixer::balance_pan(pan)
+                                } else {
+                                    equal_power_pan(pan)
+                                }
                             };
+                            let glide = crate::mixer::glide_frames(self.sample_rate);
                             std::mem::swap(
                                 &mut track.mix_buffer,
                                 &mut prepared.nodes[index].samples,
@@ -837,45 +938,39 @@ impl AudioEngine {
                                 pre_fader.copy_from_slice(&track.mix_buffer[..len]);
                             }
                             let modulated = track.modulation.is_active();
+                            let mut sides = (f32::NAN, (0.0, 0.0));
                             for frame in 0..frames {
-                                let (gain, left, right) = if delayed {
-                                    let (frame_gain, frame_pan) =
-                                        track.delayed_mix_values(controls, frame);
-                                    let (mixed_gain, mixed_pan) = track.modulation.mixed(
-                                        frame_gain.unwrap_or(track.gain),
-                                        frame_pan.unwrap_or(track.pan),
-                                        frame,
-                                        frames,
-                                    );
-                                    let (left, right) = if bus_channel {
-                                        crate::mixer::balance_pan(mixed_pan)
-                                    } else {
-                                        equal_power_pan(mixed_pan)
-                                    };
-                                    (mixed_gain, left, right)
-                                } else if modulated {
-                                    let (mixed_gain, mixed_pan) =
-                                        track.modulation.mixed(gain, pan, frame, frames);
-                                    let (left, right) = if bus_channel {
-                                        crate::mixer::balance_pan(mixed_pan)
-                                    } else {
-                                        equal_power_pan(mixed_pan)
-                                    };
-                                    (mixed_gain, left, right)
+                                let (from_gain, from_pan) = if delayed {
+                                    track.delayed_mix_values(controls, frame)
                                 } else {
-                                    (gain, left, right)
+                                    (lane_gain, lane_pan)
                                 };
+                                let gain = match from_gain {
+                                    Some(value) => track.gain_glide.snap(value),
+                                    None => track.gain_glide.toward(track.gain, glide),
+                                };
+                                let pan = match from_pan {
+                                    Some(value) => track.pan_glide.snap(value),
+                                    None => track.pan_glide.toward(track.pan, glide),
+                                };
+                                let (gain, pan) = if modulated {
+                                    track.modulation.mixed(gain, pan, frame, frames)
+                                } else {
+                                    (gain, pan)
+                                };
+                                // The pan law is worked out again only while
+                                // the pan moves.
+                                if sides.0 != pan {
+                                    sides = (pan, law(pan));
+                                }
+                                let (left, right) = sides.1;
                                 for channel in 0..channels {
                                     let offset = frame * channels + channel;
                                     track.mix_buffer[offset] = track.mix_buffer[offset]
                                         * gain
-                                        * if channels == 1 {
-                                            1.0
-                                        } else if channel == 0 {
-                                            left
-                                        } else {
-                                            right
-                                        };
+                                        * crate::mixer::post_fader_pan_gain(
+                                            left, right, channels, channel,
+                                        );
                                 }
                             }
                             std::mem::swap(
@@ -957,12 +1052,36 @@ impl AudioEngine {
             };
             prepared.presentation_start.get_or_insert(first);
             // Stopped Note Repeat still advances Perform while Arrange stays fixed.
+            let arrange = if !performing && !idle { positions } else { 0 };
             prepared
                 .presentation
-                .record_clocks(first, frames, !performing && !idle, true);
+                .record_span(first, frames, arrange, positions);
         }
         self.rendered_callback_frames += frames;
     }
+}
+
+/// The tempo slices a delayed device may meet in one block: each begins at
+/// an output frame and carries the tempo of the position its audio left at.
+const HEARD_SLICES: usize = 8;
+
+fn heard_tempi(
+    clock: &crate::compensation_controls::ChannelClock,
+    delay: u32,
+    frames: usize,
+    mut bpm_at: impl FnMut(u64) -> f64,
+) -> [(usize, f64); HEARD_SLICES] {
+    let mut slices = [(usize::MAX, 0.0); HEARD_SLICES];
+    let mut start = 0;
+    for slice in &mut slices {
+        // The first is filled even for a block of no frames.
+        *slice = (start, bpm_at(clock.position(delay, start)));
+        start = clock.block_end(delay, start, frames);
+        if start >= frames {
+            break;
+        }
+    }
+    slices
 }
 
 /// A timeline position as the sample a device at `bpm` would count to reach

@@ -156,6 +156,7 @@ impl Rig {
             velocity: 100,
             start_beat: quantize_start(self.local(on) as f64 / SPB, length_beats),
             duration_beats: ((off - on) as f64 / SPB).max(1.0 / 960.0),
+            play: Default::default(),
         }
     }
 

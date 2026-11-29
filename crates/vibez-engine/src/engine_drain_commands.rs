@@ -238,15 +238,22 @@ impl AudioEngine {
             EngineCommand::QueueClips {
                 clips,
                 quantization,
-            } => self.queue_clips(clips, quantization, allowance),
+            } => self.queue_clips(clips, quantization, None, allowance),
+            EngineCommand::QueueClipsAt {
+                clips,
+                at,
+                otherwise,
+            } => self.queue_clips(clips, otherwise, Some(at), allowance),
             EngineCommand::Play => self.command_play(allowance),
             EngineCommand::Stop => self.command_stop(allowance),
             EngineCommand::Seek(pos) => self.command_seek(pos, allowance),
+            EngineCommand::QueueJump { at, to } => self.command_queue_jump(at, to, allowance),
             EngineCommand::SetMetronomeVolume(volume) => {
                 if volume.is_finite() {
                     self.metronome_volume = volume.clamp(0.0, 2.0);
                 }
             }
+            EngineCommand::ResetLoudness => self.loudness.reset(),
             EngineCommand::SetMeterMap(meter) => {
                 self.meter = meter;
             }
@@ -305,6 +312,9 @@ impl AudioEngine {
                 prepared,
                 quantization,
             } => self.queue_section(prepared, quantization, allowance),
+            EngineCommand::CancelQueuedSection => {
+                self.cancel_section_queue();
+            }
             EngineCommand::RefreshSection(mut prepared) => {
                 let section_id = prepared.section_id;
                 let mut applied = false;
@@ -344,6 +354,12 @@ impl AudioEngine {
                         }
                     }
                     applied = true;
+                } else if let Some(queued) = self.queued_section.as_mut().filter(|queued| {
+                    queued.prepared.section_id == section_id
+                        && queued.phase == SectionQueuePhase::Waiting
+                }) {
+                    // Edited while it waits to launch: it launches as edited.
+                    std::mem::swap(&mut queued.prepared, &mut prepared);
                 }
                 if applied {
                     self.section_capture_source(
@@ -738,6 +754,7 @@ impl AudioEngine {
             // -- Infrastructure --
             EngineCommand::SetSampleRate(sr) => {
                 self.sample_rate = sr;
+                self.loudness.set_sample_rate(sr);
                 self.recalculate_audio_length();
                 self.reschedule_note_repeats();
             }

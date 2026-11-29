@@ -55,9 +55,14 @@ pub(super) fn visible_notes(clip: &UiNoteClip, local_start: f64, local_end: f64)
             let kept_start = occurrence.max(local_start);
             let kept_end = note_end.min(local_end);
             if kept_end > kept_start {
+                // The cut keeps the hits' length: the part left holds as
+                // many of them as fit it, not all of them squeezed in.
+                let kept = (kept_end - kept_start) / note.duration_beats;
+                let repeats = (f64::from(note.play.repeats()) * kept).round() as u8;
                 visible.push(MidiNote {
                     start_beat: kept_start - local_start,
                     duration_beats: kept_end - kept_start,
+                    play: note.play.with_repeats(repeats),
                     ..*note
                 });
             }
@@ -101,4 +106,40 @@ pub(super) fn unmuted_beat_ranges(lane: &AutomationLane, start: f64, end: f64) -
         ranges.push((range_start, range_end));
     }
     ranges
+}
+
+#[cfg(test)]
+mod repeat_tests {
+    use super::*;
+    use vibez_core::note_play::NotePlay;
+
+    #[test]
+    fn a_cut_note_keeps_the_hits_that_fit_what_is_left() {
+        let clip: UiNoteClip = UiNoteClip {
+            id: ClipId::new(),
+            name: "Roll".into(),
+            position_beats: 0.0,
+            duration_beats: 4.0,
+            notes: vec![MidiNote {
+                pitch: 60,
+                velocity: 100,
+                start_beat: 0.0,
+                duration_beats: 4.0,
+                play: NotePlay::new(80, 8),
+            }],
+            selected_notes: Default::default(),
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 4.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        };
+        for (from, to, repeats) in [(0.0, 4.0, 8), (0.0, 1.0, 2), (1.0, 4.0, 6), (0.0, 0.1, 1)] {
+            let note = visible_notes(&clip, from, to)[0];
+            assert_eq!(note.play.repeats(), repeats, "{from}..{to}");
+            assert_eq!(note.play.chance(), 80);
+        }
+    }
 }

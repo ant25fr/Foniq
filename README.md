@@ -2,7 +2,7 @@
 
 A free and open source DAW for electronic music, written in Rust.
 
-[Website](https://alexanderwanyoike.github.io/vibez/) · [Download the latest release](https://github.com/alexanderwanyoike/vibez/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
+[Download the latest release](https://github.com/ant25fr/Vybe/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
 
 vibez is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
@@ -101,7 +101,8 @@ more room.
   a drum rack with four banks of 16 pads, a Sampler on every pad, and 808 and
   909 kits
 - **Built-in effects**: EQ, filter, delay, echo, reverb, drive, saturator,
-  bitcrush, compressor, true-peak limiter, auto-pan, gate, phaser, and gain
+  bitcrush, compressor, true-peak limiter, maximizer, auto-pan, gate, phaser,
+  gain, and the Spyglass analyser
 - **Plugin hosting**: VST3 and CLAP instruments and effects with native GUIs,
   sandboxed plugin scanning, and state persisted in your project
 
@@ -111,8 +112,8 @@ more room.
   your own saved alongside them
 - **Sample browser** with local library indexing, RAW and WARP
   audition, automatic tempo sync, looping and a waveform playhead
-- **Project save/load and autosave**, with undo, redo and WAV export from the
-  master bus
+- **Project save/load and autosave**, with undo, redo and WAV, FLAC or MP3
+  export from the master bus, whose loudness is metered in LUFS
 - **Partial MIDI support**: one input port at a time, notes only, into the
   selected instrument track. More is planned for later versions
 - Real-time safe audio engine: lock-free and allocation-free in the audio
@@ -152,6 +153,8 @@ cargo run --release
 ```
 
 Open `assets/demo.vibez` (File, then Open) to hear and see something immediately.
+`assets/demo-dnb.vibez` is a longer dark Drum and Bass piece using only the
+built-in instruments and effects.
 
 ## Architecture
 
@@ -193,5 +196,9 @@ Windows ASIO builds link Steinberg's ASIO SDK under its GPLv3 option, which is
 compatible with Vibez's GPL-3.0-or-later licence. The release build downloads
 one checksum-pinned copy from Steinberg's official SDK endpoint. ASIO is a
 trademark of Steinberg Media Technologies GmbH.
+
+MP3 export builds in [LAME](https://lame.sourceforge.io/) under the LGPL,
+through the `mp3lame-encoder` and `mp3lame-sys` crates; FLAC export uses
+`flacenc` (Apache-2.0).
 
 <sub>This one's for you Mum 🥲 I miss you.</sub>

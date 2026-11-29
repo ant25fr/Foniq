@@ -1,15 +1,17 @@
 //! Out-of-process plugin sandboxing.
 //!
 //! Each external plugin instance runs inside its own `vibez-plugin-bridge`
-//! subprocess (see [`helper`]). The DAW talks to it over framed stdin/stdout
-//! (see [`protocol`]) through [`BridgeChild`], and [`RemotePluginInstance`]
-//! adapts that channel to the in-process [`crate::instance::PluginInstance`]
-//! trait, so the engine needs no changes.
+//! subprocess (see [`helper`]). The DAW controls it over framed stdin/stdout
+//! (see [`protocol`]) through [`BridgeChild`], exchanges audio, notes and
+//! parameter changes with it through shared memory (see `shm`), and
+//! [`RemotePluginInstance`] adapts both to the in-process
+//! [`crate::instance::PluginInstance`] trait, so the engine needs no changes.
 //!
-//! A plugin that segfaults, aborts or hangs only kills/wedges its bridge
-//! process: the audio call times out, the device is silenced and reported as
-//! a local failure, and the DAW keeps running. Loading is sandboxed too — a
-//! crashing plugin factory kills the bridge, not the app.
+//! Nothing the audio thread calls locks, allocates or waits longer than the
+//! block it plays. A plugin that segfaults, aborts or hangs only kills or
+//! wedges its bridge process: its device is silenced and reported as a local
+//! failure, and the DAW keeps running. Loading is sandboxed too — a crashing
+//! plugin factory kills the bridge, not the app.
 //!
 //! If the helper binary is not next to the app executable, [`BridgeChild::spawn`]
 //! returns [`BridgeError::HelperMissing`] and callers are expected to fall
@@ -17,28 +19,35 @@
 
 pub mod child;
 pub mod helper;
+mod late_notes;
 pub mod protocol;
 pub mod remote_instance;
 pub mod sandbox;
+mod shm;
+mod wait;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod x_errors;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 pub use child::{BridgeChild, BridgeError};
-pub use protocol::{
-    AudioContextWire, AudioRequest, AudioRequestMut, AudioResponseRef, BlockNoteWire,
-    BridgeRequest, BridgeResponse, ControlFrame, NoteEvent, ParamDescriptorWire,
-};
+pub use protocol::{BridgeRequest, BridgeResponse, ControlFrame, ParamDescriptorWire};
 pub use remote_instance::{LoadedInfo, RemotePluginInstance};
 
 use crate::format::PluginFormat;
 use crate::info::PluginInfo;
 
-/// Default block size handed to the bridge at load time; process calls are
-/// chunked to this size, so the sandbox adds at most one block of latency.
+/// Default block size handed to the bridge at load time; longer process calls
+/// are cut to this size. The exchange adds no latency.
 pub const BRIDGE_MAX_BUFFER: u32 = 4096;
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long an editor may take to open before its bridge is taken for hung.
+/// A first opening builds caches and has taken over 20 s, and giving up ends
+/// the bridge, hence the plugin's sound.
+pub const GUI_OPEN_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Spawn a bridge subprocess and load `info` into it.
 ///
@@ -96,6 +105,7 @@ pub fn load_remote_with_buffer(
             has_gui,
             latency,
             descriptors,
+            values,
             external_inputs,
         }) => {
             let loaded = LoadedInfo {
@@ -104,16 +114,33 @@ pub fn load_remote_with_buffer(
                 has_gui,
                 latency,
                 descriptors,
+                values,
                 external_inputs,
                 sample_rate,
                 max_buffer_size,
             };
+            let port = attach_audio(&child)?;
             Ok((
-                RemotePluginInstance::new(Arc::clone(&child), &loaded),
+                RemotePluginInstance::new(Arc::clone(&child), port, &loaded),
                 child,
             ))
         }
         Ok(_) => Err(BridgeError::Remote("unexpected load response".to_string())),
         Err(e) => Err(e),
     }
+}
+
+/// Creates the shared audio memory and has the bridge map it.
+fn attach_audio(child: &BridgeChild) -> Result<shm::HostPort, BridgeError> {
+    let port = shm::HostPort::create()
+        .map_err(|error| BridgeError::Spawn(format!("shared audio memory: {error}")))?;
+    child.request(
+        BridgeRequest::AttachAudio {
+            path: port.path().to_string_lossy().into_owned(),
+        },
+        LOAD_TIMEOUT,
+    )?;
+    // Both sides hold their mapping now; the name has served.
+    port.unlink();
+    Ok(port)
 }

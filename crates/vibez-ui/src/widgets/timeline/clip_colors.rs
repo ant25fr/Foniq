@@ -160,12 +160,12 @@ mod tests {
     }
 
     /// WCAG contrast of `ink` drawn over `body` over `lane`, blended in
-    /// linear light as the renderer does.
+    /// sRGB as the renderer does (iced's `web-colors`).
     fn ink_contrast(ink: Color, body: Color, lane: Color) -> f32 {
-        use crate::theme::relative_luminance as luminance;
-        let under = body.a * luminance(body) + (1.0 - body.a) * luminance(lane);
-        let over = ink.a * luminance(ink) + (1.0 - ink.a) * under;
-        (under.max(over) + 0.05) / (under.min(over) + 0.05)
+        let opaque = |colour: Color| Color { a: 1.0, ..colour };
+        let under = crate::theme::blend(opaque(lane), opaque(body), body.a);
+        let over = crate::theme::blend(under, opaque(ink), ink.a);
+        crate::theme::contrast_ratio(over, under)
     }
 
     #[test]

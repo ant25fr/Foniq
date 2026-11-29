@@ -50,11 +50,11 @@ Toute couleur vient de la palette courante (`crates/vibez-ui/src/theme.rs`, acce
 | `bg_elevated` | `#282a2d` | `#fdfcf9` | cartes d'appareils, tranches, menus, infobulles |
 | `control` | `#323437` | `#e4e3e0` | boutons et listes au repos |
 | `bg_hover` | `#3b3d40` | `#dcdad8` | survol |
-| `text` | `#eaebee` | `#23211d` | texte principal, valeurs |
-| `text_dim` | `#afb1b4` | `#575550` | noms de paramètres, légendes de 8 à 10 px |
-| `text_muted` | `#84868a` | `#77746f` | indications, états désactivés |
-| `accent` | `#fc871e` | `#e16c10` | marque, sélection, lecture d'état global |
-| `accent_dim` | `#975112` | `#ea9858` | choix sélectionné dans un dialogue, focus de saisie |
+| `text` | `#eaebee` | `#13110e` | texte principal, valeurs |
+| `text_dim` | `#afb1b4` | `#302e29` | noms de paramètres, légendes de 8 à 10 px |
+| `text_muted` | `#84868a` | `#4f4d48` | indications, états désactivés |
+| `accent` | `#fc871e` | `#ab4400` | marque, sélection, lecture d'état global |
+| `accent_dim` | `#975112` | `#c47c4d` | choix sélectionné dans un dialogue, focus de saisie |
 | `border` | `#2d2f32` | `#dad9d6` | grilles des graphes (à 35 %), menus |
 | `border_light` | `#3f4144` | `#c4c2c0` | bord d'infobulle et de dialogue |
 | `success` | `#5edb81` | `#33ac5a` | confirmation, état sain |
@@ -90,7 +90,7 @@ Huit teintes en ordre arc-en-ciel, attribuées à la création (l'index boucle).
 
 ### Mélanger plutôt que rendre transparent
 
-Pour un voile ou un fondu léger, utiliser `th::blend(fond, encre, quantité)`. Le moteur de rendu mélange l'alpha en lumière linéaire : une transparence faible paraît plusieurs fois plus forte que prévu, surtout en thème clair.
+Pour un voile ou un fondu léger, utiliser `th::blend(fond, encre, quantité)`. Le moteur de rendu mélange l'alpha en sRGB (option `web-colors` d'iced), comme un navigateur : en lumière linéaire, le texte fin des thèmes clairs paraissait délavé.
 
 ## 4. Typographie
 
@@ -210,7 +210,7 @@ Relevés dans le code ; à corriger ou à accepter, pas à imiter.
 
 | # | Écart | Où |
 |---|---|---|
-| 1 | Texte allumé (`bg_dark` sur accent) à 2,70:1 en Porcelain et 2,99:1 en Solarized Light, 3,57:1 en Berlin | `control_style.rs` |
+| 1 | Texte allumé (`bg_dark` sur accent) à 2,99:1 en Solarized Light, 3,57:1 en Berlin | `control_style.rs` |
 | 2 | Couleurs des LED du mixeur écrites en dur, hors `meter_*` du thème | `widgets/console.rs` |
 | 3 | Trois échelles de vumètre aux seuils différents | voir [DSP](dsp.md#vumètres) |
 | 4 | Palettes fixes pour les tags (7) et la carte des sons (17), identiques dans tous les thèmes | `state/browser_tags.rs`, `state/sample_map.rs` |

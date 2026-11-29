@@ -333,9 +333,10 @@ impl App {
         if self.state.view.detail_panel_tab != crate::state::DetailPanelTab::Devices {
             return false;
         }
+        // The track the device panel shows: a Section's or Clip's in Perform.
         let Some(track) = self
             .state
-            .arrangement
+            .active_timeline_editor()
             .selected_track
             .and_then(|id| self.state.find_track(id))
         else {

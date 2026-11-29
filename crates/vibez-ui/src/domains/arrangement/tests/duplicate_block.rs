@@ -27,6 +27,7 @@ fn add_midi_track_with_clip(
         id: clip_id,
         name: "Pattern".to_string(),
         notes: vec![MidiNote {
+            play: Default::default(),
             pitch: 60,
             velocity: 100,
             start_beat: 0.0,

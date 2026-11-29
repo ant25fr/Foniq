@@ -52,6 +52,7 @@ fn song() -> Song {
             position_beats: START_BEAT,
             duration_beats: 8.0,
             notes: vec![MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 0.0,

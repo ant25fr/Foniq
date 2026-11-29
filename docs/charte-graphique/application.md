@@ -143,6 +143,9 @@ Rangées `piano_white_row` / `piano_black_row`, ligne d'octave `piano_octave_lin
 
 Un clic hors du dialogue le ferme.
 
+Dans le menu File, la rangée « WAV bits » (16, 24, 32 float) précède les deux
+exports WAV. Choisir une valeur laisse le menu ouvert ; le choix est mémorisé.
+
 ## Barres de défilement
 
 Épaisseur 4, invisibles au repos, `text_muted` à 50 % au survol ou pendant le glisser (`quiet_scroll.rs`).

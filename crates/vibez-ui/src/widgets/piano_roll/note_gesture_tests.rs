@@ -19,6 +19,7 @@ const CLIP_BEATS: f64 = 8.0;
 
 fn note(pitch: u8, start_beat: f64, duration_beats: f64) -> MidiNote {
     MidiNote {
+        play: Default::default(),
         pitch,
         velocity: 100,
         start_beat,

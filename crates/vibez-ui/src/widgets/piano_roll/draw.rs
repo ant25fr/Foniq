@@ -235,12 +235,26 @@ impl PianoRollWidget {
                 } else {
                     theme::with_alpha(self.track_color, vel_alpha)
                 };
+                // A note that may not sound is drawn fainter.
+                let chance = f32::from(note.play.chance()) / 100.0;
+                let color = theme::with_alpha(color, color.a * (0.35 + 0.65 * chance));
 
                 frame.fill_rectangle(
                     iced::Point::new(x, y + 0.5),
                     iced::Size::new(note_w, note_h),
                     color,
                 );
+
+                // One divider between each pair of repeats.
+                let repeats = note.play.repeats();
+                for hit in 1..repeats {
+                    let at = x + note_w * f32::from(hit) / f32::from(repeats);
+                    frame.fill_rectangle(
+                        iced::Point::new(at, y + 0.5),
+                        iced::Size::new(1.0, note_h),
+                        theme::darken(self.track_color, 0.4),
+                    );
+                }
 
                 // Velocity indicator line (white, width proportional to velocity)
                 let vel_fraction = note.velocity as f32 / 127.0;
@@ -381,6 +395,17 @@ impl PianoRollWidget {
         }
 
         // ── Playhead ──
+        if let Some(cursor_x) = self
+            .step_cursor
+            .map(|beat| self.beat_to_x(beat, &bounds))
+            .filter(|x| *x >= KEY_WIDTH)
+        {
+            frame.fill_rectangle(
+                iced::Point::new(cursor_x, RULER_HEIGHT),
+                iced::Size::new(2.0, h - RULER_HEIGHT),
+                theme::accent(),
+            );
+        }
         let playhead_x = self.beat_to_x(self.playhead_beats, &bounds);
         if playhead_x >= KEY_WIDTH {
             let playhead_line = canvas::Path::line(

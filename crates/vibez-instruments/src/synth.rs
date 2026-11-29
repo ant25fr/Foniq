@@ -390,12 +390,31 @@ impl SubtractiveSynth {
     /// Adds the synth's output to `buffer`; notes arrive through `note_on`
     /// and `note_off` beforehand.
     pub fn render(&mut self, buffer: &mut [f32], channels: usize) {
+        if !self.voices.iter().any(Voice::active) {
+            self.rest(buffer.len() / channels.max(1));
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels.max(1)) {
             let sample = self.frame();
             for output in frame.iter_mut().take(2) {
                 *output += sample;
             }
         }
+    }
+
+    /// `frames` with no voice sounding add nothing: the LFO keeps time and
+    /// the smoothed controls arrive, without working out any sample.
+    fn rest(&mut self, frames: usize) {
+        if frames == 0 {
+            return;
+        }
+        self.started = true;
+        self.current = self.params;
+        self.bend.snap();
+        self.lfo_phase = (self.lfo_phase
+            + frames as f64 * f64::from(self.params[param::LFO_RATE])
+                / f64::from(self.sample_rate))
+        .fract();
     }
 
     pub fn reset(&mut self) {
@@ -471,6 +490,7 @@ mod tests {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         }];
         let mut buf = vec![0.0_f32; 1024];
         synth.render_block(&mut buf, 2, &notes, 0.0, 120.0);
@@ -488,6 +508,7 @@ mod tests {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 0.001, // very short note
+            play: Default::default(),
         }];
         // Render enough for the note to start and release
         let mut buf = vec![0.0_f32; 4410]; // 50ms at 44100
@@ -510,18 +531,21 @@ mod tests {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 4.0,
+                play: Default::default(),
             },
             MidiNote {
                 pitch: 64,
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 4.0,
+                play: Default::default(),
             },
             MidiNote {
                 pitch: 67,
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 4.0,
+                play: Default::default(),
             },
         ];
         let mut buf = vec![0.0_f32; 1024];
@@ -540,6 +564,7 @@ mod tests {
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 4.0,
+                play: Default::default(),
             }];
             let mut buf = vec![0.0_f32; 512];
             synth.render_block(&mut buf, 2, &notes, 0.0, 120.0);
@@ -589,12 +614,14 @@ mod tests {
             velocity: 127,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         }];
         let notes_soft = vec![MidiNote {
             pitch: 69,
             velocity: 32,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         }];
 
         let mut buf_loud = vec![0.0_f32; 512];
@@ -618,6 +645,7 @@ mod tests {
             velocity: 100,
             start_beat: 0.0,
             duration_beats: 4.0,
+            play: Default::default(),
         }];
         let mut buf = vec![0.0_f32; 256];
         synth.render_block(&mut buf, 1, &notes, 0.0, 120.0);

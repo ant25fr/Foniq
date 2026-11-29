@@ -6,6 +6,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const WIDTH: usize = 0;
@@ -100,12 +101,16 @@ impl SideHighpass {
     }
 }
 
+/// Silence after which the side filter has died away.
+const REST_SECONDS: f32 = 2.0;
+
 pub struct StereoWidenerEffect {
     params: [f32; param::COUNT],
     /// High-pass of the side signal, rebuilt when Bass Mono changes.
     side_lp: SideHighpass,
     side_lp_hz: f32,
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl StereoWidenerEffect {
@@ -116,6 +121,7 @@ impl StereoWidenerEffect {
             48_000.0
         };
         Self {
+            quiet: Quiet::default(),
             params: std::array::from_fn(|index| STEREO_WIDENER_PARAMS[index].default),
             side_lp: SideHighpass::new(),
             side_lp_hz: 0.0,
@@ -148,6 +154,9 @@ impl AudioEffect for StereoWidenerEffect {
         if !value.is_finite() {
             return false;
         }
+        if self.params[index] != value.clamp(descriptor.min, descriptor.max) {
+            self.quiet.wake();
+        }
         self.params[index] = value.clamp(descriptor.min, descriptor.max);
         true
     }
@@ -159,6 +168,13 @@ impl AudioEffect for StereoWidenerEffect {
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels < 2 {
             // Mono in, mono out: nothing to widen.
+            return;
+        }
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
             return;
         }
         let width = self.params[param::WIDTH];
@@ -182,9 +198,11 @@ impl AudioEffect for StereoWidenerEffect {
                 }
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.side_lp.clear();
     }
 }

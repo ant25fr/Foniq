@@ -52,6 +52,14 @@ impl AudioEngine {
             self.return_retired_routing();
             if signal_path_changed && self.transport.is_playing() {
                 self.output_gate.morph_after_plan_change();
+                for track in self
+                    .tracks
+                    .iter_mut()
+                    .chain(self.buses.iter_mut())
+                    .chain(std::iter::once(&mut self.master))
+                {
+                    track.settle_glides();
+                }
             }
         }
     }

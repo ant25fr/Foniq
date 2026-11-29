@@ -54,6 +54,8 @@ pub struct PreparedRouting {
     pub compensation: crate::compensation::CompensationPlan,
     pub capture_offsets: std::sync::Arc<[(vibez_core::id::TrackId, u32)]>,
     pub edge_samples: Vec<Vec<f32>>,
+    /// How much of each edge into a sum is heard, as solo leaves it.
+    pub(crate) edge_fades: Vec<crate::mixer::Glide>,
     pub bypass_delays: Vec<vibez_dsp::compensation_delay::CompensationDelay>,
     pub bypass_samples: Vec<Vec<f32>>,
     pub device_latencies: Vec<u32>,
@@ -276,6 +278,7 @@ impl PreparedRouting {
                 inputs,
             });
         }
+        let edge_fades = vec![crate::mixer::Glide::default(); graph.edges.len()];
         let edge_samples = graph
             .edges
             .iter()
@@ -344,6 +347,7 @@ impl PreparedRouting {
             max_frames,
             compensation,
             capture_offsets,
+            edge_fades,
             edge_samples,
             bypass_delays,
             bypass_samples,

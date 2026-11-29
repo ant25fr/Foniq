@@ -37,6 +37,7 @@ fn arrange_with_open_clip() -> (App, TrackId, ClipId) {
             position_beats: 0.0,
             duration_beats: 16.0,
             notes: vec![MidiNote {
+                play: Default::default(),
                 pitch: 60,
                 velocity: 100,
                 start_beat: 0.0,
@@ -120,28 +121,34 @@ fn ctrl_wheel_zooms_overview_ruler_lanes_and_clip_editor() {
 }
 
 #[test]
-fn plain_wheel_still_pans_and_does_not_zoom() {
+fn plain_wheel_pans_the_overview_and_ruler_but_leaves_the_lanes_to_scroll() {
     let (mut app, _id, _clip) = arrange_with_open_clip();
     app.state.view.held_modifiers = iced::keyboard::Modifiers::empty();
 
-    for y in [120.0, 200.0] {
+    for y in [120.0, 150.0] {
         let msgs = messages_at(&app, y);
         assert!(
             msgs.iter().any(is_pan) && !msgs.iter().any(is_zoom),
             "plain wheel at y={y} must pan without zooming, got {msgs:?}"
         );
     }
+    // Over the lanes the turn goes on to the track list, which scrolls.
+    let lanes = messages_at(&app, 200.0);
+    assert!(
+        !lanes.iter().any(|msg| is_pan(msg) || is_zoom(msg)),
+        "plain wheel over the lanes must not move the timeline, got {lanes:?}"
+    );
 }
 
 #[test]
-fn shift_wheel_still_zooms_the_lanes() {
+fn shift_wheel_pans_the_lanes_along_the_timeline() {
     let (mut app, _id, _clip) = arrange_with_open_clip();
     app.state.view.held_modifiers = iced::keyboard::Modifiers::SHIFT;
 
     let lanes = messages_at(&app, 200.0);
     assert!(
-        lanes.iter().any(is_zoom),
-        "shift+wheel over the lanes must keep zooming, got {lanes:?}"
+        lanes.iter().any(is_pan) && !lanes.iter().any(is_zoom),
+        "shift+wheel over the lanes must pan, got {lanes:?}"
     );
 }
 
@@ -175,7 +182,7 @@ fn a_rebound_wheel_binding_drives_the_zoom_everywhere() {
     app.state.view.held_modifiers = iced::keyboard::Modifiers::CTRL;
     let lanes = messages_at(&app, 200.0);
     assert!(
-        !lanes.iter().any(is_zoom) && lanes.iter().any(is_pan),
-        "ctrl+wheel must pan after the rebind, got {lanes:?}"
+        !lanes.iter().any(is_zoom),
+        "ctrl+wheel must no longer zoom after the rebind, got {lanes:?}"
     );
 }

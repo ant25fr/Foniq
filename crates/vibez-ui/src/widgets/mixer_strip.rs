@@ -47,11 +47,15 @@ const TITLE_H: f32 = 12.0;
 const PAN_H: f32 = 28.0;
 const BUTTONS_H: f32 = 17.0;
 const DB_H: f32 = 14.0;
+/// Three of these fill the room of the pan and button rows.
+const LOUDNESS_LINE_H: f32 = (PAN_H + GAP + BUTTONS_H) / 3.0;
 const METER_W: f32 = 10.0;
 
 /// Per-render inputs that are not part of the project-owned channel itself.
 pub struct MixerStripView<'a> {
     pub peaks: (f32, f32),
+    /// The channel clipped recently; the strip's meter shows the witness.
+    pub clipped: bool,
     pub selected: bool,
     /// Sent when the strip's chrome is clicked.
     pub click: Message,
@@ -64,10 +68,14 @@ pub struct MixerStripView<'a> {
     pub edit_text: &'a str,
     pub playhead_beat: f64,
     pub automation: &'a [vibez_core::automation::AutomationLane],
+    /// Which lanes were taken back by hand, and so leave their knob alone.
+    pub automation_ui: &'a crate::domains::automation::AutomationState,
     /// The strip's height, from [`strip_height`].
     pub height: f32,
     /// Which bank of buses the send rows show.
     pub send_bank: usize,
+    /// The master's loudness; only its strip shows it.
+    pub loudness: vibez_dsp::loudness::Loudness,
 }
 
 /// One row of send knobs.
@@ -137,6 +145,7 @@ pub fn view_mixer_strip<'a>(
         .height(HEADER_H)
         .align_y(iced::Alignment::Center);
 
+    let (gain, pan) = displayed_mix(track, &view);
     let mut left = column![
         container(legend("EQ")).height(TITLE_H),
         strip_eq::view_strip_eq(track)
@@ -148,13 +157,7 @@ pub fn view_mixer_strip<'a>(
         StripRole::Track | StripRole::Bus
             if buses.iter().any(|bus| !bus.is_group && bus.id != track.id) =>
         {
-            left = left.push(view_sends(
-                track,
-                buses,
-                view.send_bank,
-                view.playhead_beat,
-                view.automation,
-            ));
+            left = left.push(view_sends(track, buses, &view));
         }
         StripRole::Bus | StripRole::Master if !buses.is_empty() => {
             let label = match role {
@@ -168,17 +171,15 @@ pub fn view_mixer_strip<'a>(
     }
     let mut foot = column![].spacing(GAP);
     if is_master {
-        // The sum has no pan or channel buttons; their room keeps its
-        // strip level with the channels'.
-        foot = foot
-            .push(Space::with_height(PAN_H))
-            .push(Space::with_height(BUTTONS_H));
+        // The sum has no pan or channel buttons: their room holds its
+        // loudness, and keeps its strip level with the channels'.
+        foot = foot.push(loudness_readout(view.loudness));
     } else {
-        let pan = KnobWidget::new(track.id, track.pan, track_color);
+        let knob = KnobWidget::new(track.id, pan, track_color);
         foot = foot.push(
             row![
-                canvas(pan).width(PAN_H).height(PAN_H),
-                text(format!("PAN {}", format_pan(track.pan)))
+                canvas(knob).width(PAN_H).height(PAN_H),
+                text(format!("PAN {}", format_pan(pan)))
                     .font(PERFORM_LABEL)
                     .size(8.5)
                     .color(th::text_dim()),
@@ -238,10 +239,11 @@ pub fn view_mixer_strip<'a>(
             .align_y(iced::alignment::Vertical::Bottom),
     );
 
-    let fader = FaderWidget::new(track.id, track.gain, track_color);
+    let fader = FaderWidget::new(track.id, gain, track_color);
     let meter = console::LedMeter {
         peak_l: view.peaks.0,
         peak_r: view.peaks.1,
+        clipped: view.clipped,
     };
     let fader_column = column![
         row![
@@ -253,7 +255,7 @@ pub fn view_mixer_strip<'a>(
         .spacing(2)
         .height(Length::Fill),
         container(
-            text(format_gain_db(track.gain))
+            text(format_gain_db(gain))
                 .font(PERFORM_TECH)
                 .size(10)
                 .color(th::text_dim()),
@@ -309,6 +311,66 @@ pub fn view_mixer_strip<'a>(
     match view.menu {
         Some(menu) => strip.on_right_press(menu).into(),
         None => strip.into(),
+    }
+}
+
+/// The fader and pan as heard now: where a lane drives one, its value at the
+/// playhead, unless it was taken back by hand.
+fn displayed_mix(track: &ProjectTrack, view: &MixerStripView<'_>) -> (f32, f32) {
+    use vibez_core::automation::AutomationTarget;
+    let gain = view
+        .automation_ui
+        .heard_gain(track, view.automation, view.playhead_beat);
+    let pan = view
+        .automation_ui
+        .driven_value(
+            track.id,
+            AutomationTarget::TrackPan,
+            view.automation,
+            view.playhead_beat,
+        )
+        .unwrap_or(track.pan);
+    (gain, pan)
+}
+
+/// Momentary, short-term and integrated loudness. A click starts the
+/// measure again.
+fn loudness_readout<'a>(loudness: vibez_dsp::loudness::Loudness) -> Element<'a, Message> {
+    let line = |name: &'static str, value: f32| {
+        row![
+            text(name)
+                .font(PERFORM_LABEL)
+                .size(8.5)
+                .color(th::text_muted())
+                .width(Length::Fill),
+            text(format_lufs(value))
+                .font(PERFORM_TECH)
+                .size(10)
+                .color(th::text()),
+        ]
+        .height(LOUDNESS_LINE_H)
+        .align_y(iced::Alignment::Center)
+    };
+    let readout = column![
+        line("LUFS M", loudness.momentary),
+        line("S", loudness.short_term),
+        line("I", loudness.integrated),
+    ]
+    .width(EQ_W);
+    button(readout)
+        .on_press(Message::ResetLoudness)
+        .padding(0)
+        .height(PAN_H + GAP + BUTTONS_H)
+        .style(button::text)
+        .into()
+}
+
+fn format_lufs(value: f32) -> String {
+    // Under the standard's gate there is nothing worth a figure.
+    if value > -70.0 {
+        format!("{value:.1}")
+    } else {
+        "-".to_string()
     }
 }
 
@@ -413,11 +475,17 @@ pub fn send_banks(buses: usize) -> usize {
     buses.div_ceil(SENDS_PER_BANK).max(1)
 }
 
-/// The buses on `bank`'s rows, top to bottom, with `None` for rows past the
-/// last bus. A bank past the last shows the last.
+/// The buses tracks can send to: the returns, groups being no destination.
+pub fn returns(buses: &[ProjectTrack]) -> impl Iterator<Item = &ProjectTrack> {
+    buses.iter().filter(|bus| !bus.is_group)
+}
+
+/// The returns on `bank`'s rows, top to bottom, with `None` for rows past the
+/// last one. A bank past the last shows the last.
 pub fn bank_buses(buses: &[ProjectTrack], bank: usize) -> [Option<&ProjectTrack>; SENDS_PER_BANK] {
-    let bank = bank.min(send_banks(buses.len()) - 1);
-    std::array::from_fn(|row| buses.get(bank * SENDS_PER_BANK + row))
+    let bank = bank.min(send_banks(returns(buses).count()) - 1);
+    let mut shown = returns(buses).skip(bank * SENDS_PER_BANK);
+    std::array::from_fn(|_| shown.next())
 }
 
 /// Send section on a track strip: a row per bus on the bank, with the bus's
@@ -425,12 +493,11 @@ pub fn bank_buses(buses: &[ProjectTrack], bank: usize) -> [Option<&ProjectTrack>
 fn view_sends<'a>(
     track: &'a ProjectTrack,
     buses: &'a [ProjectTrack],
-    bank: usize,
-    playhead_beat: f64,
-    automation: &'a [vibez_core::automation::AutomationLane],
+    view: &MixerStripView<'a>,
 ) -> Element<'a, Message> {
-    let bank = bank.min(send_banks(buses.len()) - 1);
-    let legend = if buses.len() > SENDS_PER_BANK {
+    let count = returns(buses).count();
+    let bank = view.send_bank.min(send_banks(count) - 1);
+    let legend = if count > SENDS_PER_BANK {
         let first = bank * SENDS_PER_BANK + 1;
         format!("SENDS {first}–{}", first + SENDS_PER_BANK - 1)
     } else {
@@ -449,13 +516,18 @@ fn view_sends<'a>(
     let mut rows = column![container(self::legend(legend)).height(TITLE_H)];
     for bus in bank_buses(buses, bank) {
         // Its own row and the ones that would loop back stay empty.
-        let bus = bus
-            .filter(|bus| !bus.is_group)
-            .filter(|bus| !crate::state::send_would_loop(buses, track.id, bus.id));
+        let bus = bus.filter(|bus| !crate::state::send_would_loop(buses, track.id, bus.id));
         let send: Element<'a, Message> = match bus {
             Some(bus) => {
                 let colour = th::track_color(bus.color_index);
-                let amount = effective_send_amount(track, automation, bus.id, playhead_beat);
+                let target = vibez_core::automation::AutomationTarget::Send { bus_id: bus.id };
+                // A send taken back from its lane shows its own setting.
+                let lanes: &[_] = if view.automation_ui.is_overridden(track.id, target) {
+                    &[]
+                } else {
+                    view.automation
+                };
+                let amount = effective_send_amount(track, lanes, bus.id, view.playhead_beat);
                 row![
                     dot(colour),
                     text(crate::typography::fit(
@@ -568,6 +640,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn groups_take_no_send_row() {
+        let buses: Vec<_> = ["Drums", "Hall", "Bass", "Echo"]
+            .into_iter()
+            .map(|name| {
+                let mut bus = ProjectTrack::new(TrackId::new(), name.to_string(), 0);
+                bus.is_group = name == "Drums" || name == "Bass";
+                bus
+            })
+            .collect();
+        let names = bank_buses(&buses, 0).map(|bus| bus.map(|bus| bus.name.as_str()));
+        assert_eq!(names, [Some("Hall"), Some("Echo"), None, None]);
+    }
+
+    #[test]
     fn a_send_bank_shows_four_buses_and_clamps_past_the_last() {
         let buses: Vec<_> = (0..6)
             .map(|index| ProjectTrack::new(TrackId::new(), format!("Bus {index}"), 0))
@@ -614,5 +700,48 @@ mod tests {
         let displayed = effective_send_amount(&track, &automation, bus_id, 2.0);
 
         assert!((displayed - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_fader_and_pan_follow_their_lanes_until_taken_back() {
+        let track = ProjectTrack::new(TrackId::new(), "Keys".into(), 0);
+        let lane = |target, value| {
+            let mut lane = AutomationLane::new(target);
+            lane.insert_point(AutomationPoint {
+                beat: 0.0,
+                value,
+                curve: 0.0,
+            });
+            lane
+        };
+        let lanes = [
+            lane(AutomationTarget::TrackGain, 0.25),
+            lane(AutomationTarget::TrackPan, 0.9),
+        ];
+        let mut automation_ui = crate::domains::automation::AutomationState::default();
+        let shown = |automation_ui: &crate::domains::automation::AutomationState| {
+            displayed_mix(
+                &track,
+                &MixerStripView {
+                    peaks: (0.0, 0.0),
+                    clipped: false,
+                    selected: false,
+                    click: Message::ResetLoudness,
+                    menu: None,
+                    number: String::new(),
+                    editing_name: false,
+                    edit_text: "",
+                    playhead_beat: 1.0,
+                    automation: &lanes,
+                    automation_ui,
+                    height: 0.0,
+                    send_bank: 0,
+                    loudness: Default::default(),
+                },
+            )
+        };
+        assert_eq!(shown(&automation_ui), (0.5, 0.9));
+        automation_ui.set_override(track.id, AutomationTarget::TrackGain, true);
+        assert_eq!(shown(&automation_ui), (track.gain, 0.9));
     }
 }

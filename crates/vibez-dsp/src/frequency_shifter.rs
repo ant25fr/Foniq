@@ -6,6 +6,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const SHIFT: usize = 0;
@@ -82,6 +83,9 @@ impl History {
     }
 }
 
+/// Silence after which the filter history holds nothing.
+const REST_SECONDS: f32 = 1.0;
+
 pub struct FrequencyShifterEffect {
     params: [f32; param::COUNT],
     /// One history per channel, so interleaved channels never share a FIR.
@@ -89,6 +93,7 @@ pub struct FrequencyShifterEffect {
     coeffs: [f32; TAPS],
     phase: f32,
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl FrequencyShifterEffect {
@@ -99,6 +104,7 @@ impl FrequencyShifterEffect {
             48_000.0
         };
         Self {
+            quiet: Quiet::default(),
             params: std::array::from_fn(|index| FREQUENCY_SHIFTER_PARAMS[index].default),
             channels: vec![History::new(), History::new()],
             coeffs: hilbert_coeffs(),
@@ -137,6 +143,9 @@ impl AudioEffect for FrequencyShifterEffect {
         if !value.is_finite() {
             return false;
         }
+        if self.params[index] != value.clamp(descriptor.min, descriptor.max) {
+            self.quiet.wake();
+        }
         self.params[index] = value.clamp(descriptor.min, descriptor.max);
         true
     }
@@ -153,6 +162,20 @@ impl AudioEffect for FrequencyShifterEffect {
         let mix = self.params[param::MIX];
         let sign = if shift >= 0.0 { 1.0 } else { -1.0 };
         let inc = std::f32::consts::TAU * shift.abs() / self.sample_rate;
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            // The carrier runs on, as if the frames had been worked.
+            for _ in buffer.chunks_exact(channels) {
+                self.phase += inc;
+                if self.phase >= std::f32::consts::TAU {
+                    self.phase -= std::f32::consts::TAU;
+                }
+            }
+            return;
+        }
         while self.channels.len() < channels {
             self.channels.push(History::new());
         }
@@ -182,9 +205,11 @@ impl AudioEffect for FrequencyShifterEffect {
                 self.phase -= std::f32::consts::TAU;
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         for history in &mut self.channels {
             history.clear();
         }

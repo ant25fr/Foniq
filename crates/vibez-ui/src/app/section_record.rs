@@ -206,6 +206,7 @@ fn apply_recording_to_section(
             .iter()
             .filter(|note| note.groove_grid == grid)
             .map(|note| MidiNote {
+                play: Default::default(),
                 pitch: note.pitch,
                 velocity: note.velocity,
                 start_beat: note.start_beat,
@@ -281,12 +282,14 @@ mod tests {
                     duration_beats: 16.0,
                     notes: vec![
                         MidiNote {
+                            play: Default::default(),
                             pitch: 36,
                             velocity: 100,
                             start_beat: 1.0,
                             duration_beats: 0.25,
                         },
                         MidiNote {
+                            play: Default::default(),
                             pitch: 38,
                             velocity: 100,
                             start_beat: 5.0,

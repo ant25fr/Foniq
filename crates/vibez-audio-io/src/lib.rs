@@ -21,8 +21,10 @@ macro_rules! dispatch_sample_format {
 pub mod audio_host;
 pub mod audio_input;
 pub mod audio_stream;
+pub mod export_encode;
 pub mod file_io;
 pub mod midi_input;
 pub mod realtime;
 mod stream_config;
-pub use stream_config::StreamOpenError;
+pub mod wav_encode;
+pub use stream_config::{StreamOpenError, DEFAULT_OUTPUT_PERIODS, MAX_OUTPUT_PERIODS};

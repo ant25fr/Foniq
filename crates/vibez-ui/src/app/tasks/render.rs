@@ -3,22 +3,40 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use vibez_core::track::MediaSourceRef;
+use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+
+/// A bounce or freeze is played again inside the project, so it keeps levels
+/// above full scale.
+const BOUNCE_DEPTH: WavBitDepth = WavBitDepth::Float32;
 
 pub(in crate::app) async fn export_async(
     request: vibez_engine::render::BounceRequest,
     plugins: vibez_engine::render::OfflinePlugins,
-    wav_path: PathBuf,
+    path: PathBuf,
+    samples: (WavBitDepth, Dither),
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<vibez_engine::render::OfflinePlugins>,
 ) -> Result<PathBuf, String> {
-    render_async(request, plugins, wav_path.clone(), progress, plugin_return).await?;
-    Ok(wav_path)
+    let destination = path.clone();
+    // The destination's name says which file type to write.
+    let format = ExportFormat::from_path(&path).unwrap_or_default();
+    render_async(
+        request,
+        plugins,
+        destination,
+        (format, samples),
+        progress,
+        plugin_return,
+    )
+    .await?;
+    Ok(path)
 }
 
 async fn render_async(
     request: vibez_engine::render::BounceRequest,
     mut plugins: vibez_engine::render::OfflinePlugins,
-    wav_path: PathBuf,
+    path: PathBuf,
+    (format, samples): (ExportFormat, (WavBitDepth, Dither)),
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<vibez_engine::render::OfflinePlugins>,
 ) -> Result<vibez_engine::render::BounceResult, String> {
@@ -42,14 +60,25 @@ async fn render_async(
                     result.warnings.join("; ")
                 ));
             }
-            let temporary = temporary_export_path(&wav_path);
-            if let Err(error) = vibez_audio_io::file_io::write_wav_file(&temporary, &result.audio) {
+            let temporary = temporary_export_path(&path);
+            let written = vibez_audio_io::file_io::write_audio_file_dithered(
+                &temporary,
+                &result.audio,
+                format,
+                samples,
+                &path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
+            let label = format.label();
+            if let Err(error) = written {
                 let _ = std::fs::remove_file(&temporary);
-                return Err(format!("WAV write error: {error}"));
+                return Err(format!("{label} write error: {error}"));
             }
-            if let Err(error) = std::fs::rename(&temporary, &wav_path) {
+            if let Err(error) = std::fs::rename(&temporary, &path) {
                 let _ = std::fs::remove_file(&temporary);
-                return Err(format!("could not commit destination WAV: {error}"));
+                return Err(format!("could not commit destination {label}: {error}"));
             }
             progress.store(100, Ordering::Relaxed);
             Ok(result)
@@ -85,7 +114,15 @@ pub(in crate::app) async fn bounce_async(
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<vibez_engine::render::OfflinePlugins>,
 ) -> Result<crate::message::BounceOutcome, String> {
-    let result = render_async(request, plugins, wav_path.clone(), progress, plugin_return).await?;
+    let result = render_async(
+        request,
+        plugins,
+        wav_path.clone(),
+        (ExportFormat::Wav, (BOUNCE_DEPTH, Dither::default())),
+        progress,
+        plugin_return,
+    )
+    .await?;
     Ok(crate::message::BounceOutcome {
         audio: Arc::new(result.audio),
         source: MediaSourceRef::LocalFile {
@@ -105,6 +142,46 @@ mod export_tests {
     use vibez_core::id::TrackId;
     use vibez_core::midi::TrackKind;
     use vibez_core::track::TrackInfo;
+
+    #[tokio::test]
+    async fn a_bounce_is_written_in_32_bit_float() {
+        let request = vibez_engine::render::BounceRequest {
+            tracks: Vec::new(),
+            master: None,
+            buses: Vec::new(),
+            audio_clips: Vec::new(),
+            note_clips: Vec::new(),
+            clip_audio: Default::default(),
+            sampler_audio: Default::default(),
+            drum_pad_audio: Default::default(),
+            mode: vibez_engine::render::BounceMode::Master,
+            range_samples: (0, 512),
+            bpm: 120.0,
+            sample_rate: 44_100,
+            swing: vibez_core::perform::SwingAmount::STRAIGHT,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("bounce.wav");
+        let (plugin_return, returned_plugins) = std::sync::mpsc::channel();
+
+        bounce_async(
+            request,
+            vibez_engine::render::OfflinePlugins::default(),
+            destination.clone(),
+            "Bounce".into(),
+            0,
+            Arc::new(std::sync::atomic::AtomicU8::new(0)),
+            plugin_return,
+        )
+        .await
+        .unwrap();
+        drop(returned_plugins.recv().unwrap());
+
+        let bytes = std::fs::read(destination).unwrap();
+        // Format 3 is IEEE float.
+        assert_eq!(&bytes[20..22], &3u16.to_le_bytes());
+        assert_eq!(&bytes[34..36], &32u16.to_le_bytes());
+    }
 
     #[tokio::test]
     async fn failed_plugin_render_never_creates_the_destination_wav() {
@@ -166,6 +243,7 @@ mod export_tests {
             request,
             vibez_engine::render::OfflinePlugins::default(),
             destination.clone(),
+            (WavBitDepth::Int16, Dither::default()),
             progress,
             plugin_return,
         )

@@ -253,14 +253,20 @@ impl UiClip {
     }
 
     /// Resizing a warped clip resizes its Warp Marker map, which can cut the
-    /// loop.
+    /// loop. A map also anchors the loop's start to the clip's window: a
+    /// region reaching before it would replay the window's start at every
+    /// turn and refuse to be dragged.
     pub(crate) fn clamp_loop_to_warp_map(&mut self) {
         if self.warp_markers.is_empty() {
             return;
         }
         self.loop_end = self.loop_end.min(self.loop_content_end());
-        if self.loop_end <= self.loop_start || self.start_marker >= self.loop_end {
+        let content_start = self.loop_content_start();
+        if self.loop_end <= self.loop_start.max(content_start) || self.start_marker >= self.loop_end
+        {
             self.reset_loop_region_to_clip();
+        } else {
+            self.loop_start = self.loop_start.max(content_start);
         }
     }
 

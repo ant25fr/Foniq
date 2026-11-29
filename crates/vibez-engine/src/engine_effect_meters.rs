@@ -58,6 +58,17 @@ impl AudioEngine {
             if !slot.effect.supports_level_meter() {
                 continue;
             }
+            if let Some(meter) = slot.effect.take_analysis() {
+                // A bypassed analyser hears nothing: its card empties.
+                if !slot.bypass {
+                    let _ = self.event_tx.push(EngineEvent::EffectAnalysis {
+                        track_id,
+                        effect_id: slot.id,
+                        generation: self.effect_meter.generation,
+                        meter,
+                    });
+                }
+            }
             if let Some(meter) = slot.effect.take_dynamics_meter() {
                 let _ = self.event_tx.push(EngineEvent::EffectDynamics {
                     track_id,

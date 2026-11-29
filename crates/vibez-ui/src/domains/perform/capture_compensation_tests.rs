@@ -117,6 +117,7 @@ fn midi_offsets_preserve_note_duration_velocity_and_groove() {
                 position_beats: 0.0,
                 duration_beats: 16.0,
                 notes: vec![MidiNote {
+                    play: Default::default(),
                     pitch: 60,
                     velocity: 98,
                     start_beat: 2.0,

@@ -290,6 +290,7 @@ fn midi_replacement_flushes_only_its_track_and_preserves_sustained_notes_elsewhe
                 velocity: 100,
                 start_beat: 0.0,
                 duration_beats: 3.0,
+                play: Default::default(),
             }],
             0.0,
             false,

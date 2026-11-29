@@ -366,20 +366,54 @@ pub fn shell<'a>(
     .into()
 }
 
+thread_local! {
+    /// The silent blocks of the sandboxed plugins on the chain being built.
+    static LATE: std::cell::RefCell<Vec<(PluginGuiKey, u64)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hands the cards the counts of the plugins that have missed blocks, until
+/// the next chain is built.
+pub fn set_late_plugins(counts: impl IntoIterator<Item = (PluginGuiKey, u64)>) {
+    LATE.with(|late| {
+        let mut late = late.borrow_mut();
+        late.clear();
+        late.extend(counts.into_iter().filter(|&(_, count)| count > 0));
+    });
+}
+
+/// The blocks `plugin` has missed.
+pub fn silent_blocks(plugin: PluginGuiKey) -> u64 {
+    LATE.with(|late| {
+        late.borrow()
+            .iter()
+            .find(|(key, _)| *key == plugin)
+            .map_or(0, |&(_, count)| count)
+    })
+}
+
 /// Body of a hosted plugin's card. The plugin draws its own controls, so
 /// the card names the format, shows its latency and opens its editor.
 pub fn plugin_face<'a>(
     format: Option<&str>,
     latency: String,
-    gui_key: Option<PluginGuiKey>,
+    plugin: PluginGuiKey,
+    has_gui: bool,
 ) -> Element<'a, Message> {
+    let late = silent_blocks(plugin);
+    let gui_key = has_gui.then_some(plugin);
     let format = format.map_or_else(|| "Plugin".to_string(), |format| format.to_uppercase());
     container(
         column![
             section_label(format!("{format} plugin")),
             text(latency).size(9).color(th::text_dim()),
-            editor_button(gui_key),
         ]
+        .push_maybe((late > 0).then(|| {
+            text(format!("Too slow: {late} silent blocks"))
+                .size(9)
+                .color(th::accent())
+        }))
+        .push(editor_button(gui_key))
         .spacing(6),
     )
     .padding([8, 10])
@@ -449,7 +483,8 @@ pub fn plugin_instrument_card<'a>(
         plugin_face(
             format,
             latency,
-            has_editor.then_some(PluginGuiKey::Instrument { track_id }),
+            PluginGuiKey::Instrument { track_id },
+            has_editor,
         ),
         PLUGIN_CARD_W,
     )
@@ -458,6 +493,22 @@ pub fn plugin_instrument_card<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_plugin_that_missed_blocks_is_marked_late() {
+        let key = |raw: u32| PluginGuiKey::Instrument {
+            track_id: [
+                vibez_core::id::TrackId::MASTER,
+                vibez_core::id::TrackId::new(),
+            ][raw as usize],
+        };
+        let other = key(1);
+        set_late_plugins([(key(0), 0), (other, 4)]);
+        assert_eq!(silent_blocks(key(0)), 0);
+        assert_eq!(silent_blocks(other), 4);
+        set_late_plugins([]);
+        assert_eq!(silent_blocks(other), 0);
+    }
 
     const WIDTHS: CardWidths = CardWidths {
         compact: 340.0,

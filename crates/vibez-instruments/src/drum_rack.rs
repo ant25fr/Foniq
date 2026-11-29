@@ -120,6 +120,13 @@ impl Instrument for DrumRack {
         }
     }
 
+    /// The wheel bends every pad, each on its own Sampler.
+    fn set_pitch_bend(&mut self, semitones: f32) {
+        for pad in &mut self.pads {
+            pad.sampler.set_pitch_bend(semitones);
+        }
+    }
+
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
         let mut live = self.live;
         while live != 0 {
@@ -193,6 +200,28 @@ mod tests {
 
     fn set_pad(rack: &mut DrumRack, pad_index: usize, state: DrumPadState) {
         drop(rack.set_drum_pad_state(pad_index, state.into()));
+    }
+
+    #[test]
+    fn the_pitch_wheel_bends_every_pad() {
+        // A ramp tells how far through the sample a render got.
+        let ramp = Arc::new(DecodedAudio {
+            channels: vec![(0..48_000).map(|i| i as f32 / 48_000.0).collect(); 2],
+            sample_rate: 44_100,
+        });
+        let heard = |bend: f32| {
+            let mut rack = DrumRack::new(44_100.0);
+            drop(rack.load_drum_pad_sample(1, Arc::clone(&ramp), "Ramp".into()));
+            rack.set_pitch_bend(bend);
+            rack.note_on(vibez_core::track::drum_rack_pad_pitch(1).unwrap(), 127);
+            let mut out = vec![0.0; 4_096 * 2];
+            rack.render(&mut out, 2);
+            out[4_000 * 2]
+        };
+        let (plain, bent) = (heard(0.0), heard(12.0));
+        assert!(plain > 0.0);
+        // An octave up reads twice as fast, once the bend has glided there.
+        assert!((1.85..2.01).contains(&(bent / plain)), "{plain} {bent}");
     }
 
     fn make_test_audio(frames: usize, value: f32) -> Arc<DecodedAudio> {

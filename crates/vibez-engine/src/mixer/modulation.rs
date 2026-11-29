@@ -26,6 +26,8 @@ struct Slot {
     value: f32,
     level: f32,
     stage: EnvelopeStage,
+    /// The level the running release started from.
+    release_from: f32,
 }
 
 impl Default for Slot {
@@ -36,6 +38,7 @@ impl Default for Slot {
             value: 0.0,
             level: 0.0,
             stage: EnvelopeStage::Idle,
+            release_from: 0.0,
         }
     }
 }
@@ -235,10 +238,11 @@ impl Slot {
     ) -> f32 {
         if struck {
             self.stage = EnvelopeStage::Attack;
-        } else if !gated && self.stage != EnvelopeStage::Idle {
+        } else if !gated && !matches!(self.stage, EnvelopeStage::Idle | EnvelopeStage::Release) {
             self.stage = EnvelopeStage::Release;
+            self.release_from = self.level;
         }
-        // Each time is how long a full-scale move takes.
+        // Each time is how long its stage lasts, as the card's curve shows.
         let step = |time_ms: f32| {
             if time_ms <= 0.0 {
                 1.0
@@ -256,11 +260,12 @@ impl Slot {
                 }
             }
             EnvelopeStage::Decay => {
-                self.level = (self.level - step(settings.decay_ms)).max(settings.sustain);
+                let fall = (1.0 - settings.sustain) * step(settings.decay_ms);
+                self.level = (self.level - fall).max(settings.sustain);
             }
             EnvelopeStage::Release => {
-                self.level -= step(settings.release_ms);
-                if self.level <= 0.0 {
+                self.level -= self.release_from * step(settings.release_ms);
+                if self.level <= f32::EPSILON {
                     self.level = 0.0;
                     self.stage = EnvelopeStage::Idle;
                 }

@@ -1,25 +1,24 @@
 //! Parent-side handle to one `vibez-plugin-bridge` subprocess.
 //!
-//! The child hosts a single plugin instance. All communication goes over
-//! framed stdin/stdout (see [`protocol`]); the calling thread writes frames
-//! directly into the child's stdin (no writer-thread hop, to keep the
-//! audio round-trip as short as possible) and a reader thread demultiplexes
-//! the child's stdout frames into a control channel and an audio channel.
+//! The child hosts a single plugin instance. Control requests go over framed
+//! stdin/stdout (see [`protocol`]) from the interface's threads, and a reader
+//! thread takes the replies off the child's stdout. Audio does not travel
+//! here: it crosses shared memory (see [`super::shm`]).
 //!
-//! On Windows the pipes are created manually with 1 MiB buffers so a full
-//! block never blocks on a small default pipe; on Linux the pipe size is
+//! On Windows the pipes are created manually with 1 MiB buffers so a large
+//! state never blocks on a small default pipe; on Linux the pipe size is
 //! raised best-effort via `F_SETPIPE_SZ`.
 //!
-//! Crash/hang isolation: every call has a timeout. A timeout, a dead child
-//! (EOF on stdout or non-zero exit) marks the handle crashed; further calls
-//! fail fast with [`BridgeError::Dead`] and the child process is killed, so
-//! a misbehaving plugin can never take the DAW down with it.
+//! Crash/hang isolation: every request has a timeout. A timeout or a dead
+//! child (EOF on stdout) marks the handle crashed; further calls fail fast
+//! with [`BridgeError::Dead`] and the child process is killed, so a
+//! misbehaving plugin can never take the DAW down with it. The audio thread
+//! only marks the handle: a watch thread does the killing.
 
-use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -56,28 +55,21 @@ impl std::fmt::Display for BridgeError {
 
 impl std::error::Error for BridgeError {}
 
-/// What a successful audio round-trip reports besides the processed
-/// samples (copied into the caller's buffer by [`BridgeChild::process_audio`]).
-#[derive(Debug, Clone)]
-pub struct AudioOutcome {
-    pub notes: Vec<BlockNoteWire>,
-    pub dropped: u64,
-    pub latency: u32,
-}
-
 struct Inner {
     child: Mutex<Child>,
     stdin: Mutex<Box<dyn Write + Send>>,
     control_rx: Mutex<mpsc::Receiver<ControlFrame>>,
-    /// Raw audio-response payloads, decoded by the caller.
-    audio_rx: Mutex<mpsc::Receiver<(u64, Vec<u8>)>>,
     /// Serializes control requests so seq matching is trivial.
     control_lock: Mutex<()>,
     seq: AtomicU64,
-    audio_seq: AtomicU64,
     crashed: AtomicBool,
     has_gui: AtomicBool,
-    events: Mutex<VecDeque<BridgeEvent>>,
+    /// Requests under way, which can hold the plugin for seconds.
+    requests: AtomicU32,
+    /// Set for a render, whose blocks have no deadline.
+    offline: AtomicBool,
+    /// Blocks played silent because the plugin was too late.
+    silent_blocks: AtomicU64,
 }
 
 /// A running bridge subprocess hosting one plugin instance.
@@ -121,7 +113,7 @@ impl BridgeChild {
             let mut child = command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| BridgeError::Spawn(format!("{}: {e}", path.display())))?;
             #[cfg(target_os = "linux")]
@@ -148,7 +140,7 @@ impl BridgeChild {
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| BridgeError::Spawn(format!("{}: {e}", program.display())))?;
         let stdin = child.stdin.take().expect("piped stdin");
@@ -156,25 +148,33 @@ impl BridgeChild {
         Self::from_parts(child, stdin, stdout)
     }
 
-    fn from_parts<W, R>(child: Child, stdin: W, stdout: R) -> Result<Arc<Self>, BridgeError>
+    fn from_parts<W, R>(mut child: Child, stdin: W, stdout: R) -> Result<Arc<Self>, BridgeError>
     where
         W: Write + Send + 'static,
         R: Read + Send + 'static,
     {
+        // What the helper and its plugin report reaches the app's own error
+        // output. Always drained, so a chatty plugin cannot fill the pipe.
+        if let Some(stderr) = child.stderr.take() {
+            std::thread::Builder::new()
+                .name("vibez-bridge-stderr".into())
+                .spawn(move || relay_errors(stderr, std::io::stderr()))
+                .map_err(|e| BridgeError::Spawn(e.to_string()))?;
+        }
+
         let (control_tx, control_rx) = mpsc::channel::<ControlFrame>();
-        let (audio_tx, audio_rx) = mpsc::channel::<(u64, Vec<u8>)>();
 
         let inner = Arc::new(Inner {
             child: Mutex::new(child),
             stdin: Mutex::new(Box::new(stdin)),
             control_rx: Mutex::new(control_rx),
-            audio_rx: Mutex::new(audio_rx),
             control_lock: Mutex::new(()),
             seq: AtomicU64::new(1),
-            audio_seq: AtomicU64::new(1),
             crashed: AtomicBool::new(false),
             has_gui: AtomicBool::new(false),
-            events: Mutex::new(VecDeque::new()),
+            requests: AtomicU32::new(0),
+            offline: AtomicBool::new(false),
+            silent_blocks: AtomicU64::new(0),
         });
 
         // Reader thread: demultiplexes stdout frames. When it ends (EOF or
@@ -199,14 +199,6 @@ impl BridgeChild {
                                         Err(_) => break,
                                     }
                                 }
-                                KIND_AUDIO_RESP => {
-                                    if audio_tx
-                                        .send((frame.seq(), frame.payload().to_vec()))
-                                        .is_err()
-                                    {
-                                        break;
-                                    }
-                                }
                                 _ => { /* unknown kind: ignore */ }
                             },
                             Ok(None) => break,
@@ -220,16 +212,70 @@ impl BridgeChild {
                 .map_err(|e| BridgeError::Spawn(format!("reader thread: {e}")))?;
         }
 
+        // Watch thread: kills a child the audio thread has given up on, which
+        // must not do it itself.
+        {
+            let weak = Arc::downgrade(&inner);
+            std::thread::Builder::new()
+                .name("vibez-bridge-watch".into())
+                .spawn(move || loop {
+                    std::thread::sleep(Duration::from_millis(200));
+                    let Some(inner) = weak.upgrade() else { return };
+                    if inner.crashed.load(Ordering::SeqCst) {
+                        let _ = inner.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                        return;
+                    }
+                })
+                .map_err(|e| BridgeError::Spawn(format!("watch thread: {e}")))?;
+        }
+
         Ok(Arc::new(BridgeChild { inner }))
     }
 
-    /// True once the child has died, timed out, or wedged.
+    /// True once the child has died, timed out, or wedged. It takes no lock,
+    /// so the audio thread may ask.
     pub fn is_crashed(&self) -> bool {
-        if self.inner.crashed.load(Ordering::SeqCst) {
-            return true;
-        }
-        let mut child = self.inner.child.lock().unwrap();
-        matches!(child.try_wait(), Ok(Some(_)))
+        self.inner.crashed.load(Ordering::SeqCst)
+    }
+
+    /// Gives up on the child without blocking; the watch thread kills it.
+    pub(super) fn abandon(&self) {
+        self.inner.crashed.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether a control request is under way.
+    pub(super) fn has_control_request(&self) -> bool {
+        self.inner.requests.load(Ordering::SeqCst) > 0
+    }
+
+    /// Marks the instance as rendering offline: its blocks wait for the
+    /// plugin instead of keeping to real time.
+    pub fn set_offline(&self, offline: bool) {
+        self.inner.offline.store(offline, Ordering::SeqCst);
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.inner.offline.load(Ordering::SeqCst)
+    }
+
+    /// Counts a block left silent because the plugin was too late, from the
+    /// audio thread.
+    pub(super) fn note_silent_block(&self) {
+        self.inner.silent_blocks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Blocks played silent because the plugin was too late.
+    pub fn silent_blocks(&self) -> u64 {
+        self.inner.silent_blocks.load(Ordering::Relaxed)
+    }
+
+    /// The bridge process's identifier.
+    pub fn process_id(&self) -> u32 {
+        self.inner
+            .child
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .id()
     }
 
     /// Whether the loaded plugin reported a GUI (set after `Load`).
@@ -241,19 +287,13 @@ impl BridgeChild {
         self.inner.has_gui.store(v, Ordering::SeqCst);
     }
 
-    /// Events emitted by the child since the last call.
-    pub fn poll_events(&self) -> Vec<BridgeEvent> {
-        self.inner.events.lock().unwrap().drain(..).collect()
-    }
-
     fn mark_crashed(&self) {
         self.inner.crashed.store(true, Ordering::SeqCst);
         let mut child = self.inner.child.lock().unwrap();
         let _ = child.kill();
     }
 
-    /// Write one frame straight into the child's stdin. Called from the
-    /// audio thread for audio frames — no intermediate thread hop.
+    /// Write one frame straight into the child's stdin.
     fn send_frame(&self, frame: Vec<u8>) -> Result<(), BridgeError> {
         if self.is_crashed() {
             return Err(BridgeError::Dead);
@@ -277,6 +317,17 @@ impl BridgeChild {
         if self.is_crashed() {
             return Err(BridgeError::Dead);
         }
+        self.inner.requests.fetch_add(1, Ordering::SeqCst);
+        let result = self.exchange_control(req, timeout);
+        self.inner.requests.fetch_sub(1, Ordering::SeqCst);
+        result
+    }
+
+    fn exchange_control(
+        &self,
+        req: BridgeRequest,
+        timeout: Duration,
+    ) -> Result<BridgeResponse, BridgeError> {
         let _guard = self.inner.control_lock.lock().unwrap();
         let seq = self.inner.seq.fetch_add(1, Ordering::SeqCst);
         self.send_frame(encode_control(&ControlFrame::Request { seq, req }))?;
@@ -296,9 +347,10 @@ impl BridgeChild {
                     // Stale response (shouldn't happen: requests are
                     // serialized); keep waiting.
                 }
-                Ok(ControlFrame::Event(ev)) => {
-                    self.inner.events.lock().unwrap().push_back(ev);
-                }
+                // The only event says the user closed the editor, which
+                // the helper has already torn down: opening it again
+                // needs nothing from this side.
+                Ok(ControlFrame::Event(_)) => {}
                 Ok(ControlFrame::Request { .. }) => { /* protocol violation: ignore */ }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     self.mark_crashed();
@@ -311,101 +363,52 @@ impl BridgeChild {
             }
         }
     }
-
-    /// Process one audio block in the child. `inputs` are the external input
-    /// blocks as `(channels, samples)`. On success the processed samples are
-    /// copied into `buffer` and the note output / latency are returned.
-    pub fn process_audio(
-        &self,
-        buffer: &mut [f32],
-        channels: usize,
-        inputs: &[(usize, Vec<f32>)],
-        timeout: Duration,
-    ) -> Result<AudioOutcome, BridgeError> {
-        if self.is_crashed() {
-            return Err(BridgeError::Dead);
-        }
-        let frames = buffer.len() / channels.max(1);
-        let req = AudioRequest {
-            channels,
-            frames,
-            buffer: buffer.to_vec(),
-            inputs: inputs.to_vec(),
-        };
-        let seq = self.inner.audio_seq.fetch_add(1, Ordering::SeqCst);
-        self.send_frame(encode_frame(
-            KIND_AUDIO_REQ,
-            seq,
-            &encode_audio_request(&req),
-        ))?;
-        let deadline = Instant::now() + timeout;
-        let rx = self.inner.audio_rx.lock().unwrap();
-        loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                self.mark_crashed();
-                return Err(BridgeError::Timeout);
-            }
-            match rx.recv_timeout(remaining) {
-                Ok((s, payload)) if s == seq => {
-                    let Some(resp) = decode_audio_response(&payload) else {
-                        self.mark_crashed();
-                        return Err(BridgeError::Dead);
-                    };
-                    if !resp.ok {
-                        return Err(BridgeError::Remote("process failed".into()));
-                    }
-                    if resp.buffer.len() == buffer.len() {
-                        buffer.copy_from_slice(resp.buffer);
-                    }
-                    return Ok(AudioOutcome {
-                        notes: resp.notes,
-                        dropped: resp.dropped,
-                        latency: resp.latency,
-                    });
-                }
-                Ok(_) => { /* stale audio response: keep waiting */ }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    self.mark_crashed();
-                    return Err(BridgeError::Timeout);
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.mark_crashed();
-                    return Err(BridgeError::Dead);
-                }
-            }
-        }
-    }
-
-    /// Queue a note event (ordered with audio frames). Never blocks: if the
-    /// child is wedged the write fails fast and the handle is marked crashed.
-    pub fn send_note(&self, ev: NoteEvent) -> Result<(), BridgeError> {
-        self.send_frame(encode_frame(KIND_NOTE, 0, &encode_note_event(&ev)))
-    }
-
-    /// Queue a transport-context update (fire-and-forget).
-    pub fn send_audio_context(&self, ctx: AudioContextWire) -> Result<(), BridgeError> {
-        self.send_frame(encode_frame(KIND_CONTEXT, 0, &encode_audio_context(&ctx)))
-    }
 }
+
+/// How long a bridge asked to quit has to destroy its plugin.
+const QUIT_GRACE: Duration = Duration::from_secs(2);
 
 impl Drop for BridgeChild {
     fn drop(&mut self) {
-        // Best effort: ask the child to quit, then kill it. If the child is
-        // the last reference holder this must not block.
-        if !self.inner.crashed.load(Ordering::SeqCst) {
-            let _ = self.inner.stdin.lock().map(|mut s| {
-                let _ = s.write_all(&encode_control(&ControlFrame::Request {
-                    seq: self.inner.seq.fetch_add(1, Ordering::SeqCst),
-                    req: BridgeRequest::Quit,
-                }));
-                let _ = s.flush();
+        // Ask the child to quit, then give it the time to destroy its plugin
+        // before killing it, without holding up the thread dropping it.
+        let asked = !self.inner.crashed.load(Ordering::SeqCst)
+            && self.inner.stdin.lock().is_ok_and(|mut stdin| {
+                stdin
+                    .write_all(&encode_control(&ControlFrame::Request {
+                        seq: self.inner.seq.fetch_add(1, Ordering::SeqCst),
+                        req: BridgeRequest::Quit,
+                    }))
+                    .and_then(|_| stdin.flush())
+                    .is_ok()
             });
+        let inner = Arc::clone(&self.inner);
+        let reap = move || reap(&inner, if asked { QUIT_GRACE } else { Duration::ZERO });
+        if !asked {
+            reap();
+        } else if std::thread::Builder::new()
+            .name("vibez-bridge-reap".into())
+            .spawn(reap)
+            .is_err()
+        {
+            let inner = &self.inner;
+            self::reap(inner, Duration::ZERO);
         }
-        let mut child = self.inner.child.lock().unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
     }
+}
+
+/// Waits up to `grace` for the child to leave, then kills it.
+fn reap(inner: &Inner, grace: Duration) {
+    let deadline = Instant::now() + grace;
+    let mut child = inner.child.lock().unwrap_or_else(|e| e.into_inner());
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            _ => return,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 // ── Big pipes ──
@@ -448,15 +451,34 @@ fn spawn_with_big_pipes(path: &Path) -> Result<(Child, std::fs::File, std::fs::F
     }
     let child_stdin = Stdio::from(unsafe { OwnedHandle::from_raw_handle(in_read) });
     let child_stdout = Stdio::from(unsafe { OwnedHandle::from_raw_handle(out_write) });
-    let child = Command::new(path)
+    let mut command = Command::new(path);
+    super::sandbox::apply_env(&mut command);
+    let child = command
         .stdin(child_stdin)
         .stdout(child_stdout)
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(spawn_err)?;
     let parent_write = std::fs::File::from(unsafe { OwnedHandle::from_raw_handle(in_write) });
     let parent_read = std::fs::File::from(unsafe { OwnedHandle::from_raw_handle(out_read) });
     Ok((child, parent_write, parent_read))
+}
+
+/// Copies the helper's error output to `out`, a line at a time, each marked
+/// as the helper's. Reading goes on when writing fails.
+fn relay_errors(from: impl Read, mut out: impl Write) {
+    let mut lines = std::io::BufReader::new(from);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // A line without an end is cut, so it cannot grow without limit.
+        match (&mut lines).take(4096).read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let text = String::from_utf8_lossy(&line);
+        let _ = writeln!(out, "vibez-plugin-bridge: {}", text.trim_end());
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -478,6 +500,18 @@ mod tests {
     fn spawn_missing_binary_fails() {
         let res = BridgeChild::spawn_with(Path::new("definitely-not-a-real-binary-xyz"));
         assert!(matches!(res, Err(BridgeError::Spawn(_))));
+    }
+
+    #[test]
+    fn the_helper_s_error_lines_are_relayed() {
+        let mut out = Vec::new();
+        relay_errors(&b"first\r\nbad \xff byte\nlast"[..], &mut out);
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "vibez-plugin-bridge: first\n\
+             vibez-plugin-bridge: bad \u{fffd} byte\n\
+             vibez-plugin-bridge: last\n"
+        );
     }
 
     #[cfg(windows)]

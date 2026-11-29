@@ -133,6 +133,7 @@ pub(crate) fn resident_clip(index: usize, id: ClipId) -> EngineNoteClip {
         velocity: 100,
         start_beat,
         duration_beats,
+        play: Default::default(),
     };
     EngineNoteClip::new(
         id,

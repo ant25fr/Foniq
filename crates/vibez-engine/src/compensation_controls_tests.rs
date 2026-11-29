@@ -119,3 +119,62 @@ fn context_segments_keep_held_clocks_whole_and_split_at_a_recorded_wrap() {
     assert_eq!(clock.segment_end(4, 0, 8), 4);
     assert_eq!(clock.segment_end(4, 4, 8), 8);
 }
+
+#[test]
+fn delay_counts_output_frames_while_the_tempo_doubles_the_positions() {
+    let mut clock = ChannelClock::prepare(TrackId::new(), 100, 64).unwrap();
+    // Each block of 64 output frames covers 128 positions of the timeline.
+    for block in 0..6u64 {
+        clock.record_span(block * 128, 64, 128);
+    }
+    // The block starts at output frame 320, position 640.
+    assert_eq!(clock.position(100, 0), 440);
+    assert_eq!(clock.position(100, 63), 566);
+    // Blocks that carry on are one run, so a device processes them whole.
+    assert_eq!(clock.segment_end(100, 0, 64), 64);
+}
+
+#[test]
+fn a_seek_splits_the_run_and_is_not_counted_back_through() {
+    let mut clock = ChannelClock::prepare(TrackId::new(), 100, 64).unwrap();
+    for block in 0..3u64 {
+        clock.record_span(block * 128, 64, 128);
+    }
+    clock.record_span(9000, 64, 128);
+    // Forty frames back is before the seek: the old audio is still sounding.
+    assert_eq!(clock.position(40, 0), 304);
+    assert_eq!(clock.segment_end(40, 0, 64), 40);
+    assert_eq!(clock.position(40, 40), 9000);
+    // The run before the seek and the one after are read apart.
+    let run = clock.delayed_run(40, 0, 64, (128, 64));
+    assert_eq!((run.end, run.played), (40, Some((304, 80))));
+    let run = clock.delayed_run(40, 40, 64, (128, 64));
+    assert_eq!((run.end, run.played), (64, Some((9000, 48))));
+}
+
+#[test]
+fn delayed_frames_are_silent_where_nothing_was_playing() {
+    let mut clock = ChannelClock::prepare(TrackId::new(), 100, 64).unwrap();
+    // Standing, then started: nothing delayed from before the start is heard.
+    clock.record_span(500, 64, 0);
+    clock.record_span(500, 64, 64);
+    let run = clock.delayed_run(40, 0, 64, (64, 64));
+    assert_eq!((run.end, run.played), (40, None));
+    let run = clock.delayed_run(40, 40, 64, (64, 64));
+    assert_eq!((run.end, run.played), (64, Some((500, 24))));
+    // Further back than the history goes, there is nothing either.
+    assert_eq!(clock.delayed_run(100, 0, 64, (64, 64)).played, None);
+}
+
+#[test]
+fn each_slice_of_the_tempo_is_read_at_its_own_rate() {
+    let mut clock = ChannelClock::prepare(TrackId::new(), 100, 64).unwrap();
+    clock.record_span(0, 64, 64);
+    clock.record_span(64, 64, 128);
+    // Thirty frames back: the end of the slow slice, then the fast one.
+    clock.record_span(192, 64, 128);
+    let run = clock.delayed_run(100, 0, 64, (128, 64));
+    assert_eq!((run.end, run.played), (36, Some((28, 36))));
+    let run = clock.delayed_run(100, 36, 64, (128, 64));
+    assert_eq!((run.end, run.played), (64, Some((64, 56))));
+}
