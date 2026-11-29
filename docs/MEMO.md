@@ -33,8 +33,10 @@
   clavier dans Settings > MIDI.
 - v0.8.1 publiée le 29/11 avec sept paquets, images macOS comprises ; le site
   est en ligne. À faire : trouver l'échec des tests macOS dans l'intégration
-  continue. Les téléchargements macOS sont ajoutés au site (à envoyer) et les
-  commandes du projet sont rassemblées dans `COMMANDES.md`.
+  continue. Les téléchargements macOS sont ajoutés au site et les commandes du
+  projet sont rassemblées dans `COMMANDES.md` (envoyés : 11763733).
+- Échec des tests sur GitHub trouvé (barre de contrôle et police de la
+  machine) et corrigé ; à envoyer, puis à relancer la publication du site.
 
 ## Fonctions ajoutées
 

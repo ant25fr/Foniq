@@ -13,16 +13,17 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
-### Intégration continue
+### Distribution
 
 | Effet | Piste | Statut |
 |---|---|---|
-| `Test (macos-latest)` échoue sur c6621701 (v0.8.1) ; les tests Linux et Windows ont été annulés par cet échec. La vérification des types pour macOS passe, tests compris : c'est un test à l'exécution, dont le journal demande d'être connecté à GitHub | [run 46299208048](https://github.com/ant25fr/Vybe/actions/runs/46299208048) | Confirmé, cause inconnue |
+| La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer | Probablement un incident de GitHub |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
+| Intégration continue sous Linux, macOS et Windows après la correction de la barre de contrôle ; la cause de l'échec macOS est supposée être la même que sous Linux, son journal n'ayant pas été lu | `views_control_bar.rs` |
 | Le texte du site « vibez is in alpha » annonce encore un seul port MIDI à la fois et pas de mapping complet | `site/index.html` |
 | macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
 | Enregistrement MIDI avec un vrai clavier : calage des notes à l'oreille et à différents tampons, boucle, pédale, débranchement puis rebranchement | `app/midi_recording.rs`, `midi_ports.rs` |
@@ -266,6 +267,12 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 29/11/2026 : barre de contrôle et police de la machine
+
+| Effet | Où |
+|---|---|
+| La largeur de la barre de contrôle suivait la police « sans serif » de la machine : avec une police plus large, à 1700 px, l'indicateur CPU était rogné et un test échouait sur GitHub. Tous les textes de la barre prennent les polices embarquées ; le test se rejoue avec une police bien plus large | `views_control_bar.rs`, `segment_group.rs`, `views_transport.rs`, `views_control_status.rs`, `view_harness.rs` |
 
 ### 29/11/2026 : téléchargements macOS sur le site
 

@@ -12,6 +12,7 @@ use crate::icons;
 use crate::message::Message;
 use crate::state::Workspace;
 use crate::theme as th;
+use crate::typography;
 use crate::widgets::segment_group;
 
 use super::views_control_bar_style as style;
@@ -96,9 +97,14 @@ impl App {
     }
 
     fn view_control_bar_menus(&self) -> Element<'_, Message> {
-        let logo = text("vibez").size(18).color(th::accent());
+        // Every text of the bar names a bundled face: its width must not
+        // follow the machine's own font.
+        let logo = text("vibez")
+            .font(typography::PERFORM_LABEL)
+            .size(18)
+            .color(th::accent());
         let menu = |label: &'static str, message: Message, says: &'static str| {
-            let button = button(text(label).size(12))
+            let button = button(text(label).font(typography::PERFORM_DISPLAY).size(12))
                 .on_press(message)
                 .padding([5, 8])
                 .style(style::segment(None));

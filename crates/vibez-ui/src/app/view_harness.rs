@@ -11,12 +11,12 @@ use super::App;
 use crate::domains::desktop_pointer::PointerTarget;
 use crate::message::Message;
 
-/// A software renderer, which lays text out without a window or GPU.
-fn renderer() -> iced::Renderer {
-    iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
-        iced::Font::DEFAULT,
-        iced::Pixels(16.0),
-    ))
+/// A software renderer, which lays text out without a window or GPU, in the
+/// faces the app bundles; text that names none takes `default`, which in the
+/// app is whatever the machine calls its sans serif.
+fn renderer(default: iced::Font) -> iced::Renderer {
+    crate::typography::load_bundled_fonts();
+    iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(default, iced::Pixels(16.0)))
 }
 
 fn with_view<T>(
@@ -26,7 +26,18 @@ fn with_view<T>(
         &mut iced::Renderer,
     ) -> T,
 ) -> T {
-    let mut renderer = renderer();
+    with_view_in(app, iced::Font::DEFAULT, run)
+}
+
+fn with_view_in<T>(
+    app: &App,
+    default: iced::Font,
+    run: impl FnOnce(
+        &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>,
+        &mut iced::Renderer,
+    ) -> T,
+) -> T {
+    let mut renderer = renderer(default);
     let size = Size::new(app.state.view.window_width, app.state.view.window_height);
     let mut ui = UserInterface::build(app.view(), size, Cache::default(), &mut renderer);
     run(&mut ui, &mut renderer)
@@ -76,8 +87,13 @@ pub(super) fn release_at(app: &App, point: Point) -> Vec<Message> {
     )
 }
 
-/// The bounds the view lays the container named `id` out at.
-pub(super) fn container_bounds(app: &App, id: &'static str) -> Option<Rectangle> {
+/// The bounds the view lays the container named `id` out at, on a machine
+/// whose default face is `default`.
+pub(super) fn container_bounds_in(
+    app: &App,
+    id: &'static str,
+    default: iced::Font,
+) -> Option<Rectangle> {
     struct Find {
         id: iced::widget::container::Id,
         found: Option<Rectangle>,
@@ -95,7 +111,7 @@ pub(super) fn container_bounds(app: &App, id: &'static str) -> Option<Rectangle>
             operate_on_children(self);
         }
     }
-    with_view(app, |ui, renderer| {
+    with_view_in(app, default, |ui, renderer| {
         let mut find = Find {
             id: iced::widget::container::Id::new(id),
             found: None,

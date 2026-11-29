@@ -35,7 +35,10 @@ fn audio_stream_indicator(health: &AudioStreamHealth) -> Element<'_, Message> {
     };
     let control = row![
         icons::icon(icons::CIRCLE_DOT).size(8).color(color),
-        text("Audio").size(10).color(th::text_dim()),
+        text("Audio")
+            .font(typography::PERFORM_DISPLAY)
+            .size(10)
+            .color(th::text_dim()),
     ]
     .spacing(4)
     .align_y(Alignment::Center);
@@ -72,7 +75,10 @@ fn audio_cpu_indicator(
     let displayed = load_percent.round().clamp(0.0, 999.0) as u32;
     let control = container(
         row![
-            text("CPU").size(10).color(th::text_dim()),
+            text("CPU")
+                .font(typography::PERFORM_DISPLAY)
+                .size(10)
+                .color(th::text_dim()),
             audio_cpu_value(displayed, color),
         ]
         .spacing(4)
@@ -218,17 +224,25 @@ mod tests {
                 root: 1,
                 kind: vibez_core::scale::ScaleKind::HarmonicMinor,
             });
-        // One row from its narrowest, then two rows.
-        for width in [1700.0, 1920.0, 1699.0, 1280.0, 960.0] {
-            app.state.view.window_width = width;
-            app.state.view.window_height = 900.0;
-            let bounds =
-                super::super::view_harness::container_bounds(&app, super::AUDIO_HEALTH_ID).unwrap();
-            assert_eq!(
-                bounds.width, AUDIO_CPU_INDICATOR_WIDTH,
-                "{width}: {bounds:?}"
-            );
-            assert!(bounds.x + bounds.width <= width, "{width}: {bounds:?}");
+        // One row from its narrowest, then two rows. The bar must not lean
+        // on the width of the machine's own font, so a far wider one than
+        // any sans serif stands in too.
+        for default in [iced::Font::DEFAULT, iced::Font::MONOSPACE] {
+            for width in [1700.0, 1920.0, 1699.0, 1280.0, 960.0] {
+                app.state.view.window_width = width;
+                app.state.view.window_height = 900.0;
+                let bounds = super::super::view_harness::container_bounds_in(
+                    &app,
+                    super::AUDIO_HEALTH_ID,
+                    default,
+                )
+                .unwrap();
+                assert_eq!(
+                    bounds.width, AUDIO_CPU_INDICATOR_WIDTH,
+                    "{default:?} {width}: {bounds:?}"
+                );
+                assert!(bounds.x + bounds.width <= width, "{width}: {bounds:?}");
+            }
         }
     }
 

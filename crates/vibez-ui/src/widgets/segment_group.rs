@@ -2,11 +2,11 @@
 //! sit in, on a small panel-shaded card on the frame.
 
 use iced::widget::{button, container, row, text};
-use iced::{Border, Color, Element, Font, Theme};
+use iced::{Border, Color, Element, Theme};
 
 use crate::message::Message;
 use crate::theme as th;
-use crate::typography::{PERFORM_LABEL, PERFORM_TECH};
+use crate::typography::{PERFORM_DISPLAY, PERFORM_LABEL, PERFORM_TECH};
 
 pub const GROUP_INSET: f32 = 2.0;
 const GROUP_RADIUS: f32 = 8.0;
@@ -67,7 +67,7 @@ pub fn switch<'a>(choices: impl IntoIterator<Item = Choice<'a>>) -> Element<'a, 
         let label = text(choice.label).size(12).font(if choice.selected {
             PERFORM_LABEL
         } else {
-            Font::DEFAULT
+            PERFORM_DISPLAY
         });
         button(
             row![label]

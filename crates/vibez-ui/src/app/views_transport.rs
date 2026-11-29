@@ -161,7 +161,7 @@ impl App {
             ),
             crate::widgets::help::help(
                 style::segment_button(
-                    text("Click").size(11),
+                    text("Click").font(typography::PERFORM_DISPLAY).size(11),
                     Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
                     self.state.transport.metronome.then(th::accent),
                     Message::Transport(TransportMsg::ToggleMetronome),
@@ -170,7 +170,7 @@ impl App {
             ),
             crate::widgets::help::help(
                 style::segment_button(
-                    text("Map").size(11),
+                    text("Map").font(typography::PERFORM_DISPLAY).size(11),
                     Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
                     self.midi_learn.active.then(th::accent),
                     Message::MidiMap(super::midi_mapping::MidiMapMsg::ToggleLearn),
@@ -189,7 +189,7 @@ impl App {
     /// the record button.
     fn view_record_quantize(&self) -> Element<'_, Message> {
         let switch = style::segment_button(
-            text("Q").size(13),
+            text("Q").font(typography::PERFORM_DISPLAY).size(13),
             Size::new(QUANTIZE_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
             self.state.record_quantize.then(th::accent),
             Message::ToggleRecordQuantize,
@@ -339,7 +339,7 @@ impl App {
                     .spacing(1)
                     .align_x(Alignment::Center),
                 nudges,
-                button(text("Tap").size(10))
+                button(text("Tap").font(typography::PERFORM_DISPLAY).size(10))
                     .on_press_with(|| {
                         Message::Transport(TransportMsg::TapTempo(std::time::Instant::now()))
                     })
