@@ -39,8 +39,8 @@ concurrency:
 
 jobs:
   deploy:
-    # A release whose macOS image failed still publishes the rest: the step
-    # below refuses a release that lacks the Linux or Windows downloads.
+    # A release that lacks any download the page links to is refused by the
+    # step below, which leaves the published site as it was.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-latest
     environment:
@@ -77,7 +77,8 @@ jobs:
 
           # The page links to each of these by name.
           for suffix in linux-x86_64.AppImage linux-x86_64.deb linux-x86_64.tar.gz \
-            windows-x86_64-setup.exe windows-x86_64.zip; do
+            windows-x86_64-setup.exe windows-x86_64.zip \
+            macos-arm64.dmg macos-x86_64.dmg; do
             if ! jq -e --arg name "vibez-${tag}-${suffix}" \
               '.assets | any(.name == $name)' <<<"$release" >/dev/null; then
               echo "::error::Release $tag lacks vibez-${tag}-${suffix}."

@@ -13,16 +13,18 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
-### Distribution
+### Intégration continue
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le site n'est pas en ligne (`ant25fr.github.io/Vybe` répond 404). GitHub Pages est activé depuis, mais la publication de 49ccf52f avait échoué avant : à relancer depuis la page Actions, ou au prochain envoi qui touche le site | GitHub | Confirmé le 29/11 ; ne peut pas être fait depuis le code |
+| `Test (macos-latest)` échoue sur c6621701 (v0.8.1) ; les tests Linux et Windows ont été annulés par cet échec. La vérification des types pour macOS passe, tests compris : c'est un test à l'exécution, dont le journal demande d'être connecté à GitHub | [run 46299208048](https://github.com/ant25fr/Vybe/actions/runs/46299208048) | Confirmé, cause inconnue |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
+| Le texte du site « vibez is in alpha » annonce encore un seul port MIDI à la fois et pas de mapping complet | `site/index.html` |
+| macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
 | Enregistrement MIDI avec un vrai clavier : calage des notes à l'oreille et à différents tampons, boucle, pédale, débranchement puis rebranchement | `app/midi_recording.rs`, `midi_ports.rs` |
 | Option « One extra buffer » avec un plugin lourd du commerce, et repos d'un VST3 du commerce, éditeur ouvert et fermé | `bridge/pipeline.rs`, `vst3_host/sleep.rs` |
 | Écoute du Maximizer avec Density ; crête vraie et LRA comparées à `ebur128` de ffmpeg ; étiquettes relues par un lecteur du commerce | `maximizer.rs`, `loudness.rs`, `export_tags.rs` |
@@ -39,7 +41,6 @@ code ; sinon « Probable ».
 | À la souris : les poignées de fondu d'un clip survolé prennent une bande de 7 px en haut de son corps, auparavant au curseur et au redimensionnement | `widgets/timeline/fade_drag.rs` |
 | Éditeurs de plugins (Odin2, VIBE FM, Synth MultiBand 3) sur le bureau réel, au clavier compris | `bridge/helper.rs` |
 | Première ouverture d'un éditeur isolé, qui a dépassé 20 s une fois sans se reproduire : l'attente est portée à 60 s et Xlib est préparé pour plusieurs fils | `bridge/x_errors.rs`, `GUI_OPEN_TIMEOUT` |
-| macOS : le code se vérifie pour `aarch64-apple-darwin` (types seulement), sans compilation C ni édition de liens ; confirmer à la prochaine publication, puis remettre les liens `.dmg` sur le site | `release.yml`, `site/index.html` |
 | Nombre de périodes de la sortie à l'oreille, à 1 et petit tampon | `stream_config.rs` |
 | Sortie audio sous Windows et macOS avec la copie de CPAL (non modifiée pour eux) | `third_party/cpal-alsa` |
 | Saut vers un repère calé sur la mesure : à l'oreille, avec une automation de tempo et une boucle | `engine_tempo.rs` |
@@ -265,6 +266,12 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 29/11/2026 : téléchargements macOS sur le site
+
+| Effet | Où |
+|---|---|
+| Le site ne proposait pas les images macOS : liens Apple silicon et Intel, tailles de tous les paquets remises à jour, publication refusée s'il en manque une. Liens de la v0.8.1 vérifiés ; en ligne au prochain envoi | `site/index.html`, `pages.yml` |
 
 ### 29/11/2026 : quantization à l'enregistrement et retouches
 

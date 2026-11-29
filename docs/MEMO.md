@@ -31,7 +31,10 @@
   contrôle passe sur une rangée à partir de 1700 px.
 - Au 29/11, aucune entrée MIDI n'était activée dans les réglages : activer le
   clavier dans Settings > MIDI.
-- À faire : relancer la publication du site (GitHub Pages).
+- v0.8.1 publiée le 29/11 avec sept paquets, images macOS comprises ; le site
+  est en ligne. À faire : trouver l'échec des tests macOS dans l'intégration
+  continue. Les téléchargements macOS sont ajoutés au site (à envoyer) et les
+  commandes du projet sont rassemblées dans `COMMANDES.md`.
 
 ## Fonctions ajoutées
 
