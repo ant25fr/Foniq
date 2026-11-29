@@ -116,6 +116,14 @@ impl Lanes {
         }
     }
 
+    /// Keeps the sample clock in time over `frames` of silence, from `from`.
+    pub(super) fn rest(&mut self, jitter: f32, from: u64, frames: u64, random: &Random) {
+        let lane = &mut self.lanes[self.current];
+        lane.hold = [0.0; 2];
+        let divider = lane.configuration.divider;
+        lane.clock.skip(divider, jitter, from, frames, random);
+    }
+
     pub(super) fn edit(&mut self, index: usize, value: f32, immediate: bool) {
         if !matches!(
             index,

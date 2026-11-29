@@ -19,7 +19,7 @@ use super::*;
 
 /// The narrowest window, in interface pixels, that holds the whole bar in
 /// one row without its groups touching.
-const ONE_ROW_MIN_WIDTH: f32 = 1600.0;
+const ONE_ROW_MIN_WIDTH: f32 = 1700.0;
 const BAR_PADDING: f32 = 10.0;
 
 /// Where the File and Edit menus open, under their buttons.
@@ -97,11 +97,12 @@ impl App {
 
     fn view_control_bar_menus(&self) -> Element<'_, Message> {
         let logo = text("vibez").size(18).color(th::accent());
-        let menu = |label: &'static str, message: Message| {
-            button(text(label).size(12))
+        let menu = |label: &'static str, message: Message, says: &'static str| {
+            let button = button(text(label).size(12))
                 .on_press(message)
                 .padding([5, 8])
-                .style(style::segment(None))
+                .style(style::segment(None));
+            crate::widgets::help::help(button, says)
         };
         let browser = container(style::segment_button(
             icons::icon(icons::PANEL_LEFT).size(14),
@@ -115,13 +116,24 @@ impl App {
         row![
             logo,
             row![
-                menu("File", Message::Project(ProjectMsg::ToggleFileMenu)),
-                menu("Edit", Message::View(ViewMsg::ToggleEditMenu)),
+                menu(
+                    "File",
+                    Message::Project(ProjectMsg::ToggleFileMenu),
+                    "New, open, save and export"
+                ),
+                menu(
+                    "Edit",
+                    Message::View(ViewMsg::ToggleEditMenu),
+                    "Undo, redo, cut, copy and paste"
+                ),
             ]
             .spacing(2),
-            browser,
-            self.view_workspace_switch(),
-            self.view_undo_redo(),
+            crate::widgets::help::help(browser, "Show or hide the Browser"),
+            crate::widgets::help::help(
+                self.view_workspace_switch(),
+                "Perform to play live, Arrange to build the song, Mix to balance it"
+            ),
+            crate::widgets::help::help(self.view_undo_redo(), "Undo and redo"),
         ]
         .spacing(10)
         .align_y(Alignment::Center)
@@ -202,8 +214,8 @@ mod tests {
 
     #[test]
     fn the_control_bar_is_one_row_when_it_fits_and_two_when_it_does_not() {
-        assert_eq!(control_bar_rows(1600.0), ControlBarRows::One);
-        assert_eq!(control_bar_rows(1599.0), ControlBarRows::Two);
+        assert_eq!(control_bar_rows(1700.0), ControlBarRows::One);
+        assert_eq!(control_bar_rows(1699.0), ControlBarRows::Two);
         assert_eq!(control_bar_rows(960.0), ControlBarRows::Two);
     }
 }

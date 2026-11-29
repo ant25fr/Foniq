@@ -1,5 +1,6 @@
 //! Project persistence preferences.
 
+use iced::widget::text_input;
 use iced::Element;
 
 use crate::message::Message;
@@ -20,6 +21,14 @@ impl App {
                     .into(),
                 ),
                 switch(self.state.auto_save_enabled, Message::ToggleAutoSave),
+            ),
+            setting_row(
+                "Artist",
+                Some(hint("Written into exported FLAC and MP3 files, with their title.").into()),
+                text_input("None", &self.state.export_artist)
+                    .on_input(Message::SetExportArtist)
+                    .size(12)
+                    .width(200),
             ),
             setting_row(
                 "Reduced latency monitoring",

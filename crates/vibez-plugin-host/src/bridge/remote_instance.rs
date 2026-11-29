@@ -18,6 +18,7 @@ use vibez_core::note_output::NoteOutput;
 use vibez_core::routing::{ExternalInputBlock, ExternalInputDescriptor};
 
 use super::child::{BridgeChild, BridgeError};
+use super::pipeline::Pipeline;
 use super::protocol::*;
 use super::shm::{BlockInput, Event, HostPort, AUDIO_SAMPLES, MAX_FRAMES};
 use crate::instance::PluginInstance;
@@ -35,6 +36,9 @@ const LAST_WAIT: Duration = Duration::from_micros(300);
 const OFFLINE_WAIT: Duration = Duration::from_secs(30);
 /// A block still unanswered after this long means the plugin is hung.
 const HUNG_AFTER: Duration = Duration::from_secs(5);
+
+/// Channels the extra block of delay can carry.
+const PIPELINE_CHANNELS: usize = 32;
 
 const ERR_CRASHED: &str = "Plugin crashed or hung in its sandbox process — device bypassed";
 const ERR_FAILED: &str = "Plugin failed to process in its sandbox process — device bypassed";
@@ -71,6 +75,8 @@ pub struct RemotePluginInstance {
     /// Note-offs a full event ring refused: retried at the next exchange, so
     /// a key the bridge could not hear released does not stay held.
     stranded_offs: u128,
+    /// The extra block of delay, when asked for.
+    pipeline: Option<Pipeline>,
 }
 
 impl RemotePluginInstance {
@@ -106,7 +112,16 @@ impl RemotePluginInstance {
             error: None,
             notes: NoteOutput::default(),
             stranded_offs: 0,
+            pipeline: None,
         }
+    }
+
+    /// Gives the plugin until the next block to answer, its sound leaving
+    /// `frames` later; zero answers within the block, with no delay. Called
+    /// before the instance reaches the audio thread.
+    pub fn set_extra_delay(&mut self, frames: u32) {
+        let frames = (frames as usize).min(MAX_FRAMES);
+        self.pipeline = (frames > 0).then(|| Pipeline::new(frames, PIPELINE_CHANNELS));
     }
 
     pub fn child(&self) -> &Arc<BridgeChild> {
@@ -154,27 +169,30 @@ impl RemotePluginInstance {
         }
     }
 
-    /// One exchange of at most `max_block` frames, `offset` frames into the
-    /// call's buffer. False when the rest of the call must stay silent.
-    fn exchange(
+    /// Whether a block that missed its deadline is still the bridge's:
+    /// nothing new goes over until it comes back. A plugin out too long is
+    /// given up.
+    fn still_out(&mut self) -> bool {
+        if !self.port.busy() {
+            return false;
+        }
+        if self.port.waiting_for() >= HUNG_AFTER && !self.child.has_control_request() {
+            self.child.abandon();
+            self.error = Some(ERR_CRASHED);
+        } else {
+            self.child.note_silent_block();
+        }
+        true
+    }
+
+    /// Hands `chunk` over, `offset` frames into the call's buffer.
+    fn hand_over(
         &mut self,
-        chunk: &mut [f32],
+        chunk: &[f32],
         channels: usize,
         inputs: &[ExternalInputBlock<'_>],
         offset: usize,
-    ) -> bool {
-        // A block that missed its deadline is still the bridge's: nothing new
-        // goes over until it comes back, and its sound is of no use then.
-        if self.port.busy() {
-            if self.port.waiting_for() >= HUNG_AFTER && !self.child.has_control_request() {
-                self.child.abandon();
-                self.error = Some(ERR_CRASHED);
-            } else {
-                self.child.note_silent_block();
-            }
-            return false;
-        }
-        let frames = chunk.len() / channels;
+    ) {
         self.port.submit(
             chunk,
             channels,
@@ -189,21 +207,32 @@ impl RemotePluginInstance {
                 }
             }),
         );
+    }
+
+    /// Waits for the block that is out, for as long as one of `frames` may
+    /// take. False counts it as missed.
+    fn answered_in_time(&mut self, frames: usize) -> bool {
         let child = &self.child;
-        if !self
+        if self
             .port
             .wait(self.block_wait(frames), || child.is_crashed())
         {
-            self.port.count_late();
-            if self.child.is_offline() || self.child.is_crashed() {
-                self.child.abandon();
-                self.error = Some(ERR_CRASHED);
-            } else {
-                self.child.note_silent_block();
-            }
-            return false;
+            return true;
         }
-        let reply = self.port.collect(chunk, &mut self.notes, offset as u32);
+        self.port.count_late();
+        if self.child.is_offline() || self.child.is_crashed() {
+            self.child.abandon();
+            self.error = Some(ERR_CRASHED);
+        } else {
+            self.child.note_silent_block();
+        }
+        false
+    }
+
+    /// Reads the answered block's sound into `audio` and what came with it.
+    /// False when the plugin failed to process it.
+    fn take_answer(&mut self, audio: &mut [f32], offset: usize) -> bool {
+        let reply = self.port.collect(audio, &mut self.notes, offset as u32);
         // What the plugin's editor moved reads back here as it does when the
         // plugin runs in this process.
         let values = &mut self.values;
@@ -219,6 +248,57 @@ impl RemotePluginInstance {
             self.error = Some(ERR_FAILED);
         }
         reply.ok
+    }
+
+    /// One exchange of at most `max_block` frames, `offset` frames into the
+    /// call's buffer. False when the rest of the call must stay silent.
+    fn exchange(
+        &mut self,
+        chunk: &mut [f32],
+        channels: usize,
+        inputs: &[ExternalInputBlock<'_>],
+        offset: usize,
+    ) -> bool {
+        // The sound of a block that missed its deadline is of no use.
+        if self.still_out() {
+            return false;
+        }
+        let frames = chunk.len() / channels;
+        self.hand_over(chunk, channels, inputs, offset);
+        self.answered_in_time(frames) && self.take_answer(chunk, offset)
+    }
+
+    /// The same with the extra block of delay: the answer to the last block
+    /// joins the queue, this one goes over, and the oldest sound comes back.
+    fn exchange_delayed(
+        &mut self,
+        pipeline: &mut Pipeline,
+        chunk: &mut [f32],
+        channels: usize,
+        inputs: &[ExternalInputBlock<'_>],
+        offset: usize,
+    ) -> bool {
+        let frames = chunk.len() / channels;
+        pipeline.prepare(channels);
+        if let Some(awaited) = pipeline.awaited.take() {
+            if self.answered_in_time(awaited) {
+                let samples = awaited * channels;
+                if !self.take_answer(&mut pipeline.answered[..samples], offset) {
+                    return false;
+                }
+                pipeline.push_answered(awaited);
+            } else {
+                pipeline.push_silence(awaited);
+            }
+        }
+        if self.still_out() {
+            pipeline.push_silence(frames);
+        } else {
+            self.hand_over(chunk, channels, inputs, offset);
+            pipeline.awaited = Some(frames);
+        }
+        pipeline.pop(chunk);
+        self.error.is_none()
     }
 }
 
@@ -262,7 +342,16 @@ impl PluginInstance for RemotePluginInstance {
         // as soon as the bridge has consumed the queued events, so the
         // released key does not stay held.
         let channels = channels.clamp(1, AUDIO_SAMPLES);
-        let step = self.max_block.min(AUDIO_SAMPLES / channels).max(1);
+        let mut step = self.max_block.min(AUDIO_SAMPLES / channels).max(1);
+        // The queue is put back whatever happens, so it is taken out only
+        // while this call lasts. Blocks it cannot carry go straight.
+        let mut pipeline = self.pipeline.take();
+        if let Some(carried) = pipeline
+            .as_ref()
+            .filter(|pipeline| channels <= pipeline.channel_room())
+        {
+            step = step.min(carried.delay());
+        }
         let mut offset = 0;
         let mut remaining = buffer;
         while remaining.len() >= channels {
@@ -275,14 +364,22 @@ impl PluginInstance for RemotePluginInstance {
                 }
                 self.stranded_offs &= !(1u128 << pitch);
             }
-            if !self.exchange(chunk, channels, inputs, offset) {
+            let heard = match pipeline
+                .as_mut()
+                .filter(|pipeline| channels <= pipeline.channel_room())
+            {
+                Some(pipeline) => self.exchange_delayed(pipeline, chunk, channels, inputs, offset),
+                None => self.exchange(chunk, channels, inputs, offset),
+            };
+            if !heard {
                 chunk.fill(0.0);
                 rest.fill(0.0);
-                return;
+                break;
             }
             offset += frames;
             remaining = rest;
         }
+        self.pipeline = pipeline;
     }
 
     fn set_audio_context(&mut self, context: DeviceAudioContext) {
@@ -332,7 +429,8 @@ impl PluginInstance for RemotePluginInstance {
     }
 
     fn latency_samples(&self) -> u32 {
-        self.latency
+        let extra = self.pipeline.as_ref().map_or(0, Pipeline::delay);
+        self.latency + extra as u32
     }
 
     fn name(&self) -> &str {
@@ -397,6 +495,9 @@ impl PluginInstance for RemotePluginInstance {
 
     fn reset(&mut self) {
         self.stranded_offs = 0;
+        if let Some(pipeline) = &mut self.pipeline {
+            pipeline.restart();
+        }
         self.port.push(Event::Reset);
         self.port.ring();
     }

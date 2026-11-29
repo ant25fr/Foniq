@@ -136,6 +136,20 @@ pub struct UiSettings {
     /// Noise added to exported integer samples.
     #[serde(default)]
     pub export_dither: vibez_core::wav_depth::Dither,
+    /// Bit rate of exported MP3 files.
+    #[serde(default)]
+    pub export_mp3_rate: vibez_core::wav_depth::Mp3Rate,
+    /// Artist written into the tags of exported FLAC and MP3 files.
+    #[serde(default)]
+    pub export_artist: String,
+    /// Whether playing from a stop starts the loudness measure again.
+    #[serde(default = "default_loudness_restarts")]
+    pub loudness_restarts: bool,
+    /// Whether recorded MIDI notes are quantized, and the grid they go to.
+    #[serde(default)]
+    pub record_quantize: bool,
+    #[serde(default)]
+    pub record_grid: crate::domains::midi_recording::RecordGrid,
     /// Multiplier applied to the whole logical coordinate space, so
     /// every panel, control and font grows or shrinks together. This is
     /// not timeline zoom: it changes how big the interface is drawn,
@@ -229,6 +243,11 @@ impl Default for UiSettings {
             metronome_volume: default_metronome_volume(),
             export_format: Default::default(),
             export_dither: Default::default(),
+            export_mp3_rate: Default::default(),
+            export_artist: String::new(),
+            loudness_restarts: default_loudness_restarts(),
+            record_quantize: false,
+            record_grid: Default::default(),
             export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
             colour_strength: crate::theme::ColourStrength::default(),
@@ -335,6 +354,10 @@ const fn default_audio_output_periods() -> u32 {
 
 const fn default_metronome_volume() -> f32 {
     1.0
+}
+
+const fn default_loudness_restarts() -> bool {
+    true
 }
 
 const fn default_auto_save_enabled() -> bool {

@@ -69,6 +69,16 @@ impl AudioEngine {
                     });
                 }
             }
+            if let Some(meter) = slot.effect.take_scope() {
+                if !slot.bypass {
+                    let _ = self.event_tx.push(EngineEvent::EffectScope {
+                        track_id,
+                        effect_id: slot.id,
+                        generation: self.effect_meter.generation,
+                        meter,
+                    });
+                }
+            }
             if let Some(meter) = slot.effect.take_dynamics_meter() {
                 let _ = self.event_tx.push(EngineEvent::EffectDynamics {
                     track_id,

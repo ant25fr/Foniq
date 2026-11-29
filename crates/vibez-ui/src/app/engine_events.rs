@@ -270,6 +270,15 @@ impl App {
                         generation,
                         meter,
                     } => self.accept_device_analysis(track_id, effect_id, generation, meter),
+                    EngineEvent::MidiInputStamped { token, position } => {
+                        self.place_recorded_key(token, position);
+                    }
+                    EngineEvent::EffectScope {
+                        track_id,
+                        effect_id,
+                        generation,
+                        meter,
+                    } => self.accept_device_scope(track_id, effect_id, generation, meter),
                     EngineEvent::EffectDynamics {
                         track_id,
                         effect_id,
@@ -369,6 +378,9 @@ impl App {
                     }
                     EngineEvent::Loudness(loudness) => self.state.loudness = loudness,
                     EngineEvent::Metering(MeteringEvent { peak_l, peak_r, .. }) => {
+                        self.state
+                            .output_hold
+                            .observe(peak_l.max(peak_r), std::time::Instant::now());
                         self.state.peak_l = peak_l.max(self.state.peak_l);
                         self.state.peak_r = peak_r.max(self.state.peak_r);
                         self.track_meter_peaks.insert(

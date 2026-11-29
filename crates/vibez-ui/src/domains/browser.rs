@@ -85,6 +85,8 @@ pub enum BrowserMsg {
         track_id: TrackId,
         pad_index: usize,
     },
+    /// A dragged device is over a channel's rack, or has left it.
+    DragHoverRack(Option<vibez_core::id::TrackId>),
     DragHoverDevicePanel {
         track_id: TrackId,
         drop: DevicePanelDrop,
@@ -421,7 +423,9 @@ impl BrowserState {
     fn moving_status(&self) -> String {
         let label = self.drag_label.as_deref().unwrap_or("media");
         if self.tag_drag.is_some() {
-            return format!("Moving {label} - choose a tag row to tag it");
+            return format!(
+                "Moving {label} - drop it on a track's devices to add it, or on a tag row"
+            );
         }
         let targets = match self.drag_media() {
             Some(DragMedia::Midi) => "a MIDI lane, empty Arrange, or a MIDI track's Clip slot",
@@ -643,6 +647,11 @@ impl BrowserState {
                     },
                     &mut action,
                 );
+            }
+            BrowserMsg::DragHoverRack(track_id) => {
+                if self.tag_drag.is_some() {
+                    self.rack_hover = track_id;
+                }
             }
             BrowserMsg::DragHoverDevicePanel { track_id, drop } => {
                 // The panel's hover arrives after that of any card inside it,

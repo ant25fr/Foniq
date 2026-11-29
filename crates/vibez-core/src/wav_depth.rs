@@ -57,6 +57,58 @@ impl Dither {
     }
 }
 
+/// The constant bit rates an MP3 export can take, in kbit/s.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mp3Rate {
+    Kbps128,
+    Kbps192,
+    Kbps256,
+    #[default]
+    Kbps320,
+}
+
+impl Mp3Rate {
+    pub const ALL: [Self; 4] = [Self::Kbps128, Self::Kbps192, Self::Kbps256, Self::Kbps320];
+
+    pub const fn kbps(self) -> u32 {
+        match self {
+            Self::Kbps128 => 128,
+            Self::Kbps192 => 192,
+            Self::Kbps256 => 256,
+            Self::Kbps320 => 320,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Kbps128 => "128",
+            Self::Kbps192 => "192",
+            Self::Kbps256 => "256",
+            Self::Kbps320 => "320",
+        }
+    }
+}
+
+/// How an export is written, whatever its file type.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportSettings {
+    pub depth: WavBitDepth,
+    pub dither: Dither,
+    pub mp3_rate: Mp3Rate,
+    /// Written into the tags of FLAC and MP3 files; empty for none.
+    pub artist: String,
+}
+
+impl From<(WavBitDepth, Dither)> for ExportSettings {
+    fn from((depth, dither): (WavBitDepth, Dither)) -> Self {
+        Self {
+            depth,
+            dither,
+            ..Self::default()
+        }
+    }
+}
+
 /// The file types an export can be written as.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExportFormat {
@@ -64,7 +116,7 @@ pub enum ExportFormat {
     Wav,
     /// Lossless, in 16 or 24 bits.
     Flac,
-    /// Lossy, at 320 kbit/s.
+    /// Lossy, at an [`Mp3Rate`].
     Mp3,
 }
 

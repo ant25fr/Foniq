@@ -1,6 +1,6 @@
 use super::*;
 use vibez_core::id::{EffectId, TrackId};
-use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+use vibez_core::wav_depth::{ExportFormat, ExportSettings};
 
 pub(super) enum ExportPluginLoadEvent {
     Effect(crate::services::plugin_loader::PluginLoadResult),
@@ -18,7 +18,7 @@ pub(super) struct ExportJob {
     path: PathBuf,
     bounce: Option<(String, u64)>,
     /// Sample format of the files an export writes. A bounce ignores it.
-    samples: (WavBitDepth, Dither),
+    samples: ExportSettings,
     /// File type of a stem export; a mix takes its own from its name.
     format: ExportFormat,
     /// A stem export: each channel with its file name; `path` is the folder.
@@ -57,6 +57,16 @@ impl App {
         self.start_offline_render(request, path, None)
     }
 
+    /// How exports are written, from the File menu and Settings.
+    fn export_settings(&self) -> ExportSettings {
+        ExportSettings {
+            depth: self.state.export_bit_depth,
+            dither: self.state.export_dither,
+            mp3_rate: self.state.export_mp3_rate,
+            artist: self.state.export_artist.clone(),
+        }
+    }
+
     pub(super) fn start_offline_render(
         &mut self,
         request: vibez_engine::render::BounceRequest,
@@ -83,12 +93,13 @@ impl App {
             instrument_requests,
             sender,
             sample_rate as f64,
-            self.state.plugin_settings.sandbox_plugins,
+            // A render waits for each plugin: it needs no extra delay.
+            self.state.plugin_settings.hosting(0),
         );
         self.export_job = Some(ExportJob {
             request: Some(request),
             path,
-            samples: (self.state.export_bit_depth, self.state.export_dither),
+            samples: self.export_settings(),
             format: self.state.export_format,
             bounce,
             stems: None,
@@ -316,7 +327,7 @@ fn spawn_export_plugin_preflight(
     instruments: Vec<ExportInstrumentRequest>,
     sender: std::sync::mpsc::Sender<ExportPluginLoadEvent>,
     sample_rate: f64,
-    sandbox: bool,
+    hosting: vibez_plugin_host::settings::Hosting,
 ) {
     std::thread::spawn(move || {
         for (track_id, effect_id, device) in effects {
@@ -330,7 +341,7 @@ fn spawn_export_plugin_preflight(
                     &info,
                     sample_rate,
                     state,
-                    sandbox,
+                    hosting,
                 )?;
                 // A render has no deadline: it waits for the plugin.
                 if let Some(remote) = &loaded.remote {
@@ -369,7 +380,7 @@ fn spawn_export_plugin_preflight(
                     &info,
                     sample_rate,
                     state,
-                    sandbox,
+                    hosting,
                 )?;
                 // A render has no deadline: it waits for the plugin.
                 if let Some(remote) = &loaded.remote {

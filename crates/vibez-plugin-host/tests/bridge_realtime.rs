@@ -25,9 +25,7 @@ fn load(
     instrument: bool,
     state: Option<Vec<u8>>,
 ) -> (RemotePluginInstance, Arc<BridgeChild>) {
-    // Integration tests find the helper next to their own executable only
-    // once cargo has built it.
-    let _ = env!("CARGO_BIN_EXE_vibez-plugin-bridge");
+    support::helper::install();
     let info = PluginInfo {
         id: PluginId {
             format: PluginFormat::Clap,
@@ -312,4 +310,38 @@ fn a_dead_bridge_silences_its_device_and_says_so() {
     assert!(audio.iter().all(|sample| *sample == 0.0));
     assert!(plugin.take_processing_error().is_some());
     assert!(!plugin.processing_configuration_valid());
+}
+
+#[test]
+fn the_extra_buffer_delays_the_same_sound_by_what_it_declares() {
+    let fixture = Fixture::new();
+    let (mut straight, child) = effect(&fixture, None);
+    child.set_offline(true);
+    let (mut delayed, delayed_child) = effect(&fixture, None);
+    delayed_child.set_offline(true);
+    delayed.set_extra_delay(FRAMES);
+    assert_eq!(delayed.latency_samples(), FRAMES);
+
+    // Blocks of every size, some longer than the delay.
+    let sizes = [512, 1, 33, 512, 1_300, 7, 512, 512];
+    let (mut now, mut later) = (Vec::new(), Vec::new());
+    let allocations = {
+        let mut heap = 0;
+        for (turn, &frames) in sizes.iter().enumerate() {
+            let mut a = signal(frames, turn);
+            let mut b = a.clone();
+            straight.process_audio(&mut a, 2);
+            let (allocated, freed) = count_activity(|| delayed.process_audio(&mut b, 2));
+            heap += allocated + freed;
+            now.extend(a);
+            later.extend(b);
+        }
+        heap
+    };
+    assert_eq!(allocations, 0);
+    assert_eq!(delayed.take_processing_error(), None);
+    let delay = FRAMES as usize * 2;
+    assert!(later[..delay].iter().all(|&sample| sample == 0.0));
+    assert_eq!(later[delay..], now[..now.len() - delay]);
+    assert!(now.iter().any(|&sample| sample.abs() > 0.1));
 }

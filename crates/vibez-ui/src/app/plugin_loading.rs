@@ -265,7 +265,9 @@ impl App {
             self.plugin_effect_tx.clone(),
             self.plugin_instrument_tx.clone(),
             self.state.transport.sample_rate as f64,
-            self.state.plugin_settings.sandbox_plugins,
+            self.state
+                .plugin_settings
+                .hosting(self.state.audio_settings.buffer_size),
         );
     }
 }

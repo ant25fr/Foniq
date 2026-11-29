@@ -169,6 +169,7 @@ fn main() {
     note_clips.push(clip(lead.id, "Hook", 32.0, 16.0, notes));
 
     let project = Project {
+        demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),
         cue_markers: Default::default(),

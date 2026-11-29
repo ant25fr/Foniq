@@ -17,46 +17,16 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le site n'est pas en ligne (`ant25fr.github.io/Vybe` répond 404) : GitHub Pages est à activer dans les réglages du dépôt (source : GitHub Actions), puis ces changements à pousser | Réglages du dépôt | Confirmé ; ne peut pas être fait depuis le code |
-
-### Mixeur et performances
-
-Vus en ouvrant la démo Drum and Bass (28/11/2026).
-
-| Effet | Piste | Statut |
-|---|---|---|
-| La charge en lecture reste notable sur un Xeon E3-1245 : 48 % affichés sur le drop de la démo (environ 75 % avant les correctifs du 29/11), le fil audio prenant 44 % d'un cœur, sans coupure | `vibez-engine`, effets, interface | En grande partie corrigé le 29/11 |
-
-Mesures du 29/11/2026 (moteur seul, 256 échantillons à 48 kHz, huit mesures du
-drop, meilleur de trois passes ; un processus de mesure, sans interface) :
-
-| Moteur | En lecture | À l'arrêt |
-|---|---|---|
-| Avant les correctifs | environ 48 % | environ 41 % |
-| EQ filtré par paires de canaux | environ 42 % | environ 37 % |
-| Avec en plus l'EQ et les synthés au repos | environ 36 % | 27 à 31 % |
-
-- compresseurs, limiteur, Maximizer, Saturator, Spyglass, réverbération,
-  delay, écho, Phaser, Chorus, Flanger et Auto Pan se mettent au repos après un
-  silence ; les oscillateurs restent à l'heure, et une queue cachée par un mix
-  nul continue d'être calculée ;
-- dans l'application (affichage imbriqué, interface dessinée par le
-  processeur) : fil audio en temps réel à 44 % d'un cœur, fil de l'interface à
-  63 %. La part de l'interface sur le bureau réel n'est pas mesurée ;
-- la baisse de fréquence vue au banc de mesure ne touche pas ce fil : avec
-  `schedutil`, un fil temps réel tourne à la fréquence maximale ;
-- Gate, Drive, Multiband Dynamics, Exciter, Tape, Ring Modulator, Frequency
-  Shifter, Widener et Gain se reposent aussi, et les plugins CLAP qui demandent
-  à dormir ne sont plus appelés ;
-- calculent encore le silence : Filter, Microshift, Pitch Shifter, Bitcrush,
-  Duck et les plugins VST3 ;
-- dans la démo, le souffle de bande de l'écho (environ -90 dB, voulu) tient la
-  chaîne du master éveillée même à l'arrêt.
+| Le site n'est pas en ligne (`ant25fr.github.io/Vybe` répond 404). GitHub Pages est activé depuis, mais la publication de 49ccf52f avait échoué avant : à relancer depuis la page Actions, ou au prochain envoi qui touche le site | GitHub | Confirmé le 29/11 ; ne peut pas être fait depuis le code |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
+| Enregistrement MIDI avec un vrai clavier : calage des notes à l'oreille et à différents tampons, boucle, pédale, débranchement puis rebranchement | `app/midi_recording.rs`, `midi_ports.rs` |
+| Option « One extra buffer » avec un plugin lourd du commerce, et repos d'un VST3 du commerce, éditeur ouvert et fermé | `bridge/pipeline.rs`, `vst3_host/sleep.rs` |
+| Écoute du Maximizer avec Density ; crête vraie et LRA comparées à `ebur128` de ffmpeg ; étiquettes relues par un lecteur du commerce | `maximizer.rs`, `loudness.rs`, `export_tags.rs` |
+| Charge avec la démo Drum and Bass sur le bureau réel : avant le repos des cinq derniers effets, 48 % affichés sur le drop et 63 % d'un cœur pour le fil de l'interface en affichage logiciel ; ni la charge ni la part de l'interface n'ont été remesurées | `vibez-engine`, interface |
 | Pont des plugins : export depuis l'application avec un plugin, et un plugin vraiment lourd | `bridge/shm.rs`, `remote_instance.rs` |
 | Pont des plugins sous Windows : l'environnement filtré du processus isolé, jamais compilé ni essayé ; vérifier qu'un plugin s'y charge | `bridge/child.rs`, `sandbox.rs` |
 | Pont des plugins sous Windows et macOS : ni compilé ni essayé depuis la réécriture ; l'attente y interroge la mémoire au lieu d'un futex | `bridge/wait.rs` |
@@ -116,16 +86,39 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le Maximizer traite deux canaux ; Density agit sans anticipation ni suréchantillonnage | `maximizer.rs` | Choix de conception |
-| La loudness n'affiche ni crête vraie ni plage de dynamique ; elle repart à chaque lecture depuis l'arrêt | `loudness.rs`, `engine_transport_commands.rs` | Limite connue |
-| La loudness mesure les deux premiers canaux, sans le métronome ni l'écoute du navigateur | `engine.rs` | Choix de conception |
-| MP3 à 320 kbit/s seulement ; seul le titre est inscrit, et pas s'il sort de l'ASCII ; un FLAC demandé en 32 bits flottants est écrit en 24 bits | `export_encode.rs` | Limite connue |
+| Au-delà de deux canaux, le Maximizer limite chaque paire séparément (quatre paires au plus) ; Density ne suréchantillonne pas, son gain étant trop lent pour replier le spectre | `maximizer.rs` | Choix de conception |
+| La loudness mesure la paire principale, sans le métronome ni l'écoute du navigateur, comme l'export | `engine.rs` | Choix de conception |
+| FLAC n'a pas d'échantillons flottants : 16 ou 24 bits ; les WAV ne portent ni titre ni artiste ; MP3 à débit constant | `export_encode.rs` | Limite du format ou choix |
+
+### Repos des appareils
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Un VST3 placé en effet qui jouerait seul sans se déclarer « Generator » resterait muet après 10 s de silence, jusqu'au prochain son, réglage ou départ de lecture, éditeur fermé | `vst3_host/sleep.rs` | Choix de conception, comme la suspension de Cubase |
+| À l'arrêt, le souffle de l'Echo et le dithering de Bitcrush se coupent après 10 s de silence ; ils jouent tant que le morceau tourne | `echo.rs`, `bitcrush.rs` | Choix de conception |
 
 ### Pont des plugins
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le thread audio attend le calcul du plugin, au plus ce qu'il reste de la durée du bloc ; un plugin plus lent que cela est tu pour ce bloc. L'éviter demanderait un bloc de latence en plus, à compenser comme celle d'un appareil | `remote_instance.rs`, `shared_wait` | Choix de conception : aucune latence ajoutée |
+| Sans l'option « One extra buffer », le thread audio attend le calcul du plugin au plus ce qu'il reste du bloc | `remote_instance.rs` | Réglage |
+| L'option ajoute un tampon de délai (celui réglé au chargement), vaut pour les plugins chargés ensuite et jusqu'à 32 canaux | `bridge/pipeline.rs` | Limite connue |
+
+### Enregistrement MIDI, clavier et aide
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Seules les notes sont enregistrées : ni molette de pitch, ni contrôleurs ; la pédale allonge les notes | `domains/midi_recording.rs` | Limite connue |
+| La molette de modulation (CC 1), l'aftertouch et les changements de programme n'atteignent pas les instruments | `midi_input.rs`, `hardware_keys.rs` | Limite connue |
+| Pas de décompte ni de choix overdub ou remplacement : la prise remplace ce qu'elle couvre | `app/midi_recording.rs` | Choix (réglage par défaut de Live) |
+| La quantization s'applique à l'arrêt de la prise, avec le réglage du moment ; elle déplace le début des notes, pas leur fin, sur une grille comptée depuis le début du morceau | `domains/midi_recording.rs`, `quantize` | Comme Live |
+| La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px depuis l'ajout du bouton Q (1600 auparavant) | `app/views_control_bar.rs` | Choix |
+| Le clip n'apparaît qu'à l'arrêt ; en boucle, les passages s'empilent sans être rejoués avant la fin | `app/midi_recording.rs` | Limite connue |
+| Une seule piste armée ; l'armement n'est pas enregistré dans le projet | `domains/midi_recording.rs` | Limite connue |
+| Le calage suppose le tampon et les périodes réglés ; le délai propre au clavier et au pilote n'est pas mesuré | `app/midi_recording.rs`, `lead` | Limite connue |
+| Le clavier d'ordinateur ne joue pas les pistes d'Arrange (seulement la saisie pas à pas et Perform) | `app/step_input.rs` | Limite connue |
+| Un bouton de contrôleur appuyé et relâché entre deux rafraîchissements ne garde que sa dernière valeur | `app/midi_input.rs` | Probable, sans effet sur les réglages continus |
+| L'aide au survol couvre le transport, la barre, les pistes, la console, les appareils et le navigateur, pas encore toutes les fenêtres ; elle peut rester affichée si son contrôle disparaît sous le pointeur | `widgets/help.rs` | Limite connue |
 
 ### Duck
 
@@ -150,7 +143,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
-| La barre de contrôle ne tient sur une rangée qu'à partir de 1600 px : la resserrer demande une seconde présentation du transport | `app/views_control_bar.rs` | Choix assumé, non levé le 29/11 |
+| La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px : la resserrer demande une seconde présentation du transport | `app/views_control_bar.rs` | Choix assumé, non levé le 29/11 |
 | Les tirages de probabilité sont les mêmes à chaque tour de la boucle d'Arrange (ils changent d'un passage de boucle de clip à l'autre) | `vibez-core/src/note_play.rs`, `sounds` | Limite connue, venue de l'export identique à l'écoute |
 | Un saut calé sur la mesure demandé pendant une Capture est immédiat | `engine_transport_commands.rs`, `command_queue_jump` | Limite connue |
 
@@ -270,8 +263,62 @@ distribution.
 
 ## 5. Historique des corrections
 
-Du plus récent au plus ancien. Dernier lancement complet des tests : 3897 réussis,
+Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 29/11/2026 : quantization à l'enregistrement et retouches
+
+Vu sur un affichage séparé : bouton d'armement, Q, aide au survol, onglet MIDI
+et glisser-déposer sur le rack.
+
+| Effet | Où |
+|---|---|
+| Quantization des prises MIDI : bouton Q et grille, réglage conservé | `domains/midi_recording.rs`, `views_transport.rs` |
+| Le sélecteur « MIDI From » d'une piste était tronqué à côté du bouton d'armement | `widgets/track_header.rs` |
+| Le glissement d'un appareil affichait « WARP » à côté de son nom, et l'aide au survol masquait son message | `state/browser_state.rs`, `views_shell.rs` |
+
+### 29/11/2026 : enregistrement MIDI, rack, réglages MIDI et aide
+
+Tests des parties modifiées réussis et Clippy propre ; la suite complète et la
+compilation de fin de session n'ont pas été lancées, à la demande.
+
+| Effet | Où |
+|---|---|
+| Aucun enregistrement en direct sur une piste MIDI : bouton d'armement, notes placées par le moteur, clip en une étape d'annulation | `app/midi_recording.rs`, `StampMidiInput` |
+| La pédale de sustain était ignorée | `hardware_keys.rs` |
+| Les boutons « tout couper » (CC 120 et 123) étaient ignorés | `hardware_keys.rs` |
+| Un clavier débranché puis rebranché restait muet jusqu'au redémarrage ; ses notes tenues restaient bloquées | `app/midi_ports.rs` |
+| Au premier lancement, l'entrée choisie pouvait être « Midi Through », qui ne joue rien | `app/midi_ports.rs` |
+| Les ports MIDI n'étaient listés qu'après « Rescan » | `app/update_services.rs` |
+| Les réglages MIDI ont leur section, hors de l'audio | `views_settings_midi.rs` |
+| Un appareil du navigateur se glisse sur le rack d'une piste | `app/rack_drop.rs` |
+| La charge CPU affichée est moyennée et change deux fois par seconde | `state/cpu_load.rs` |
+| Aide au survol en bas à gauche, comme l'Info View de Live | `widgets/help.rs` |
+
+### 29/11/2026 : Duck, vu-mètre, démos et limites levées
+
+| Effet | Où |
+|---|---|
+| La carte Duck dessine l'entrée le long du cycle ou du coup, avant et après atténuation | `duck.rs`, `duck_display.rs` |
+| Le vu-mètre de sortie changeait de couleur en entier et ne gardait aucune crête : zones vertes, jaunes et rouges, crête tenue 1,5 s, valeur au survol | `vu_meter.rs`, `level_meter.rs` |
+| La sauvegarde automatique réécrivait les démos livrées : elles s'ouvrent comme de nouveaux projets | `vibez-project`, `project_io.rs` |
+| Débit MP3 au choix, titre et artiste en MP3 et FLAC, accents compris ; FLAC ne propose plus le flottant | `export_encode.rs`, `export_tags.rs` |
+| Crête vraie et plage de loudness (LRA) ; réglage « Restart loudness on play » | `loudness.rs`, `true_peak.rs` |
+| Maximizer : Density écoute 5 ms à l'avance ; les canaux au-delà de deux sortaient sans retard ni limite | `maximizer.rs` |
+| Repos VST3 : pas pour un générateur ni un éditeur ouvert ; instruments au repos à l'arrêt sans note tenue ; dithering coupé à l'arrêt | `vst3_host/`, `bitcrush.rs` |
+| Pont : option d'un tampon de plus, compensé | `bridge/pipeline.rs` |
+
+### 29/11/2026 : derniers repos, hauteur des appareils et intégration continue
+
+| Effet | Où |
+|---|---|
+| Filter, Microshift, Pitch Shifter, Bitcrush et Duck calculaient le silence : ils se reposent, oscillateurs, grains et horloges restant à l'heure | `vibez-dsp`, `quiet.rs` |
+| Les effets VST3 calculaient le silence : ils se reposent | `vst3_host/sleep.rs` |
+| Le souffle de l'Echo gardait la chaîne du master éveillée à l'arrêt | `echo.rs` |
+| La position des têtes de Microshift dérivait avec la durée (précision simple) | `microshift.rs` |
+| À 320 px, les graphes de Wavetable étaient déformés : le panneau des appareils passe à 440 px, moins quand la fenêtre est basse | `shell_layout.rs` |
+| Intégration continue : Clippy 1.100 refusait `chunks_exact` à taille constante | `vibez-dsp`, `vibez-engine`, interface, exports |
+| Intégration continue : avec cargo 1.100, les tests du pont ne trouvaient plus son programme d'aide (8 échecs) | `tests/support/helper.rs` |
 
 ### 29/11/2026 : appareils à taille fixe, piano roll, exports, pont et repos
 

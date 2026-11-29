@@ -76,14 +76,79 @@ fn gain_match_plays_the_result_at_the_level_it_came_in() {
 }
 
 #[test]
-fn it_reports_the_limiter_s_delay_and_reduction() {
+fn it_reports_its_delay_and_reduction() {
     let mut effect = MaximizerEffect::new(RATE);
+    // The limiter's, and Density's 5 ms of lookahead.
     assert_eq!(
         effect.latency_samples(),
-        LimiterEffect::new(RATE).latency_samples()
+        LimiterEffect::new(RATE).latency_samples() + 240
     );
     let mut loud = vec![0.9; 4_096];
     effect.process(&mut loud, 2);
     let meter = effect.take_dynamics_meter().expect("meter");
     assert!(meter.peak_reduction_db[0] > 3.0, "{meter:?}");
+}
+
+#[test]
+fn an_impulse_leaves_after_the_declared_delay() {
+    let mut effect = MaximizerEffect::new(RATE);
+    effect.set_param(param::THRESHOLD_DB, 0.0);
+    effect.set_param(param::DENSITY, 0.0);
+    effect.reset();
+    let delay = effect.latency_samples() as usize;
+    let mut buffer = vec![0.0; (delay + 64) * 2];
+    buffer[0] = 0.25;
+    buffer[1] = 0.25;
+    effect.process(&mut buffer, 2);
+    let loudest = (0..delay + 64)
+        .max_by(|&a, &b| buffer[a * 2].abs().total_cmp(&buffer[b * 2].abs()))
+        .unwrap();
+    assert!(loudest.abs_diff(delay) <= 1, "{loudest} for {delay}");
+}
+
+#[test]
+fn density_has_come_down_when_a_peak_arrives() {
+    // Quiet, lifted material followed at once by a loud step.
+    let mut effect = MaximizerEffect::new(RATE);
+    effect.set_param(param::THRESHOLD_DB, -6.0);
+    effect.set_param(param::DENSITY, 1.0);
+    effect.reset();
+    let mut buffer = vec![0.01; 48_000 * 2];
+    buffer[24_000 * 2..].fill(0.4);
+    effect.process(&mut buffer, 2);
+    let delay = effect.latency_samples() as usize;
+    // Without hearing ahead the step would leave 12 dB up, then be limited.
+    let arrival = buffer[(24_000 + delay + 48) * 2];
+    let settled = buffer[(24_000 + delay + 4_000) * 2];
+    assert!(
+        (decibels(arrival / settled)).abs() < 0.6,
+        "{arrival} then {settled}"
+    );
+}
+
+#[test]
+fn every_channel_leaves_together_under_the_ceiling() {
+    for channels in [3, 4, 8] {
+        let mut effect = MaximizerEffect::new(RATE);
+        effect.set_param(param::THRESHOLD_DB, -18.0);
+        effect.set_param(param::CEILING_DB, -1.0);
+        effect.reset();
+        let mut buffer: Vec<f32> = (0..9_600)
+            .flat_map(|frame| {
+                let sample = (frame as f32 * 0.13).sin();
+                vec![sample; channels]
+            })
+            .collect();
+        for block in buffer.chunks_mut(700 * channels) {
+            effect.process(block, channels);
+        }
+        for frame in buffer.chunks_exact(channels) {
+            for &sample in frame {
+                // A channel on its own rounds its last digit differently.
+                assert!((sample - frame[0]).abs() < 1e-5, "{channels} channels");
+                assert!(decibels(sample.abs()) <= -1.0 + 0.01);
+            }
+        }
+        assert!(buffer.iter().any(|sample| sample.abs() > 0.5));
+    }
 }

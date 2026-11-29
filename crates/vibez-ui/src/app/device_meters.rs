@@ -46,6 +46,10 @@ fn is_spyglass(effect: &UiEffect) -> bool {
     super::views_devices::is_native_type(effect, vibez_core::effect::EffectType::Spyglass)
 }
 
+fn is_duck(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, vibez_core::effect::EffectType::Duck)
+}
+
 #[derive(Default)]
 pub(super) struct DeviceMeters {
     pub channel: Option<TrackId>,
@@ -59,6 +63,7 @@ fn is_metered(effect: &UiEffect) -> bool {
         || is_native_limiter(effect)
         || is_maximizer(effect)
         || is_spyglass(effect)
+        || is_duck(effect)
         || is_native_filter(effect)
         || is_native_gate(effect)
         || is_native_drive(effect)
@@ -193,6 +198,7 @@ impl App {
             || is_native_limiter(effect)
             || is_maximizer(effect)
             || is_spyglass(effect)
+            || is_duck(effect)
             || is_native_saturator(effect)
             || is_native_bitcrush(effect)
             || is_native_delay(effect)
@@ -266,6 +272,20 @@ impl App {
         }
     }
 
+    pub(super) fn accept_device_scope(
+        &mut self,
+        track_id: TrackId,
+        effect_id: EffectId,
+        generation: u64,
+        meter: vibez_core::effect::ScopeMeter,
+    ) {
+        if self.metered(track_id, effect_id, generation) == Some(Metered::Card) {
+            self.card_panels
+                .entry(effect_id)
+                .accept_scope(meter, Instant::now());
+        }
+    }
+
     pub(super) fn accept_device_dynamics(
         &mut self,
         track_id: TrackId,
@@ -330,5 +350,31 @@ mod tests {
         assert_eq!(app.eq_devices.panel(eq).output, MeterValues::SILENT);
         app.accept_device_meter(id, eq, generation, level, level);
         assert_eq!(app.eq_devices.panel(eq).output, level);
+    }
+
+    #[test]
+    fn a_visible_duck_receives_the_input_it_heard() {
+        let mut app = super::super::test_support::app();
+        let track = ProjectTrack::new(TrackId::new(), "Bass".into(), 2);
+        let id = track.id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        let _ = app.update(Message::Devices(DevicesMsg::AddEffect(
+            id,
+            EffectType::Duck,
+        )));
+        app.state.arrangement.selected_track = Some(id);
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        app.poll_device_meters();
+        assert_eq!(app.device_meters.channel, Some(id));
+
+        let duck = app.state.find_track(id).unwrap().effects[0].id;
+        let heard = vibez_core::effect::ScopeMeter {
+            peaks: [200; vibez_core::effect::SCOPE_SLICES],
+            head: 3,
+        };
+        app.accept_device_scope(id, duck, app.device_meters.generation, heard);
+        assert_eq!(app.card_panels.panel(duck).scope, Some(heard));
     }
 }

@@ -1,6 +1,6 @@
 # Comparaison avec Bitwig Studio 6
 
-Relevé du 27/11/2026 : les fonctions de Bitwig Studio 6 viennent des notes de
+Relevé du 27/11/2026, état de Vybe revu le 29/11/2026 : les fonctions de Bitwig Studio 6 viennent des notes de
 version officielles et de la presse (sources en bas), celles de Vybe d'une
 recherche dans le code. Une absence signalée ici veut dire qu'aucune trace n'a
 été trouvée dans le code.
@@ -17,6 +17,11 @@ recherche dans le code. Une absence signalée ici veut dire qu'aucune trace n'a
 | Comping | Prises audio et notes | Prises audio |
 | Plugins | VST, CLAP, bac à sable | VST3, CLAP, bac à sable |
 | MIDI | Effets de notes, expressions MPE | Arpégiateur, accords, gamme ; pas de MPE |
+| Enregistrement MIDI | Notes et expressions, quantization à l'enregistrement, overdub | Notes et pédale, quantization à l'enregistrement (1/4 à 1/32, triolets) ; la prise remplace ce qu'elle couvre ; ni molette ni contrôleurs enregistrés |
+| Ajout d'appareils | Glisser depuis le navigateur sur la chaîne | Glisser sur le rack, ou clic sur la piste sélectionnée |
+| Aide au survol | Description des contrôles | Description en bas à gauche pour les contrôles principaux |
+| Loudness | Appareils de mesure | LUFS, crête vraie et LRA sur le master ; effet Spyglass |
+| Export | WAV, FLAC, MP3 et autres, dithering | WAV, FLAC, MP3, dithering, titre et artiste |
 
 ## Ce qui manque
 
@@ -26,7 +31,6 @@ Classé par rapport entre l'utilité attendue et l'effort. Les numéros renvoien
 | # | Fonction (nom chez Bitwig) | Ce que cela apporterait | Effort |
 |---|---|---|---|
 | 26 | Sauvegardes versionnées (Backups) | Revenir à un état plus ancien du projet | Faible |
-| 27 | Mesure LUFS sur le master | Régler le niveau d'un mixage avant export | Moyen |
 | 28 | Clips liés (Clip Aliases) | Modifier un motif répété en une fois | Moyen à élevé |
 | 29 | Clips d'automation (Automation Clips) | Déplacer et répéter une automation comme un clip | Élevé |
 | 30 | Sampler multi-échantillons (zones de notes et de vélocité) | Instruments échantillonnés réalistes | Élevé |
@@ -37,12 +41,13 @@ note (18).
 
 Limites des fonctions existantes qui rapprocheraient aussi de Bitwig : racks
 avec plugins, racks imbriqués et racks d'instruments ; modulation des plugins et
-des sends ; comping des notes MIDI.
+des sends ; comping des notes MIDI ; enregistrement des contrôleurs, overdub et
+décompte à l'enregistrement MIDI.
 
 ## Ordre conseillé
 
 Les 21 (probabilité et répétitions), 22 (repères), 23 (export 24 et 32 bits
-flottant), 24 (tonalité) et 25 (saisie pas à pas) sont faites. La 31 est un
+flottant), 24 (tonalité), 25 (saisie pas à pas) et 27 (LUFS) sont faites. La 31 est un
 projet à part entière et n'est pas conseillée pour l'instant.
 
 ## Sources

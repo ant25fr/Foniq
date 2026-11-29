@@ -4,6 +4,7 @@ use vibez_core::audio_context::DeviceAudioContext;
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 #[path = "filter_response.rs"]
 mod response;
@@ -227,6 +228,7 @@ pub struct FilterEffect {
     drive_db: f32,
     drive_gain: f32,
     drive_norm: f32,
+    quiet: Quiet,
 }
 
 impl FilterEffect {
@@ -262,6 +264,7 @@ impl FilterEffect {
             drive_db: 0.0,
             drive_gain: 1.0,
             drive_norm: 1.0,
+            quiet: Quiet::default(),
         }
     }
 
@@ -308,6 +311,36 @@ impl FilterEffect {
         self.coefficients_dirty = false;
     }
 
+    /// Cycles the modulation moves on each frame.
+    fn modulation_step(&self) -> f64 {
+        let beats = SYNC_BEATS[self.applied[param::SYNC].round().clamp(0.0, 7.0) as usize];
+        let rate = if beats > 0.0 {
+            self.bpm / (60.0 * beats as f64)
+        } else {
+            self.applied[param::RATE] as f64
+        };
+        rate / self.sample_rate as f64
+    }
+
+    /// Moves the oscillator and the pace of the coefficient updates over
+    /// `frames` of rest. The follower and the filters hold nothing by then.
+    fn rest(&mut self, frames: usize) {
+        let step = self.modulation_step();
+        self.state = [[BiquadState::default(); 2]; 2];
+        self.envelopes = [0.0; 2];
+        self.phase = (self.phase + step * frames as f64).fract();
+        let interval = COEFFICIENT_INTERVAL;
+        let passed = (frames % interval as usize) as u32;
+        let countdown = (self.coefficient_countdown + interval - passed) % interval;
+        // The coefficients in force are those of the last update due.
+        let since = f64::from(interval - countdown);
+        let now = self.phase;
+        self.phase = (now - step * since).rem_euclid(1.0);
+        self.update_coefficients();
+        self.phase = now;
+        self.coefficient_countdown = countdown;
+    }
+
     fn advance_controls(&mut self, input: &[f32]) {
         let mode_changed = self.mode.advance();
         let source_changed = self.source.advance();
@@ -344,13 +377,7 @@ impl FilterEffect {
             self.update_coefficients();
         }
         self.coefficient_countdown = self.coefficient_countdown.saturating_sub(1);
-        let beats = SYNC_BEATS[self.applied[param::SYNC].round().clamp(0.0, 7.0) as usize];
-        let rate = if beats > 0.0 {
-            self.bpm / (60.0 * beats as f64)
-        } else {
-            self.applied[param::RATE] as f64
-        };
-        self.phase = (self.phase + rate / self.sample_rate as f64).fract();
+        self.phase = (self.phase + self.modulation_step()).fract();
     }
 }
 
@@ -372,6 +399,7 @@ impl AudioEffect for FilterEffect {
         if !self.set_target(index, value) {
             return false;
         }
+        self.quiet.wake();
         if index == param::MODE {
             self.mode
                 .set_target(self.targets[index] as usize, self.started);
@@ -400,8 +428,12 @@ impl AudioEffect for FilterEffect {
     }
 
     fn set_automated_param(&mut self, index: usize, value: f32) -> bool {
+        let before = self.targets.get(index).copied();
         if !self.set_target(index, value) {
             return false;
+        }
+        if before != Some(self.targets[index]) {
+            self.quiet.wake();
         }
         if index == param::MODE {
             self.mode.set_target(self.targets[index] as usize, false);
@@ -428,7 +460,15 @@ impl AudioEffect for FilterEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         self.started = true;
-        for frame in buffer.chunks_mut(channels.max(1)) {
+        let channels = channels.max(1);
+        // The follower has forgotten what it heard after ten releases.
+        let hold = 1.0 + 0.01 * self.targets[param::ENV_RELEASE];
+        let heard_nothing = Quiet::silence(buffer);
+        if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
+            self.rest(buffer.len() / channels);
+            return;
+        }
+        for frame in buffer.chunks_mut(channels) {
             self.advance_controls(frame);
             let drive = self.applied[param::DRIVE];
             if drive != self.drive_db {
@@ -456,9 +496,11 @@ impl AudioEffect for FilterEffect {
                 };
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         self.state = [[BiquadState::default(); 2]; 2];
         self.envelopes = [0.0; 2];
         self.phase = 0.0;

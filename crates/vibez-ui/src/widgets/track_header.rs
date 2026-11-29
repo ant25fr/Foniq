@@ -90,6 +90,8 @@ const RESIZE_HANDLE_HEIGHT: f32 = 4.0;
 pub struct TrackHeaderRecordingView<'a> {
     pub input_channels: u16,
     pub armed: bool,
+    /// The keyboards record into this MIDI track.
+    pub midi_armed: bool,
     pub input_peaks: Option<(f32, f32)>,
     pub output_peaks: (f32, f32),
     /// The meter shown, input or output, reached full scale recently.
@@ -253,6 +255,7 @@ pub fn view_track_header<'a>(
     let TrackHeaderRecordingView {
         input_channels: audio_input_channels,
         armed,
+        midi_armed,
         input_peaks,
         output_peaks,
         clipped,
@@ -289,10 +292,13 @@ pub fn view_track_header<'a>(
             Message::PianoRoll(PianoRollMsg::AddNoteClipToTrack(track.id))
         }
     };
-    let add_btn = button(icons::icon(icons::PLUS).size(11).color(action_color))
-        .on_press_maybe(flags.shows_actions().then_some(add_message))
-        .padding([1, 4])
-        .style(quiet_action_style);
+    let add_btn = crate::widgets::help::help(
+        button(icons::icon(icons::PLUS).size(11).color(action_color))
+            .on_press_maybe(flags.shows_actions().then_some(add_message))
+            .padding([1, 4])
+            .style(quiet_action_style),
+        "Add a clip to this track",
+    );
 
     let auto_btn = {
         let color = if automation_open {
@@ -312,6 +318,7 @@ pub fn view_track_header<'a>(
             .style(quiet_action_style)
     };
 
+    let auto_btn = crate::widgets::help::help(auto_btn, "Show the track's automation lanes");
     let kind_label = text(track.kind.label()).size(10).color(th::text_dim());
     let name_row = row![
         name_widget,
@@ -324,14 +331,38 @@ pub fn view_track_header<'a>(
     .height(Length::Fixed(NAME_ROW_HEIGHT))
     .align_y(iced::Alignment::Center);
 
-    let mute_btn = button(text("M").size(11))
-        .on_press(Message::set_track_mute(track.id))
-        .padding([3, 8])
-        .style(control_style::style(track.mute.then(th::mute_active)));
-    let solo_btn = button(text("S").size(11))
-        .on_press(Message::set_track_solo(track.id))
-        .padding([3, 8])
-        .style(control_style::style(track.solo.then(th::solo_active)));
+    let mute_btn = crate::widgets::help::help(
+        button(text("M").size(11))
+            .on_press(Message::set_track_mute(track.id))
+            .padding([3, 8])
+            .style(control_style::style(track.mute.then(th::mute_active))),
+        "Mute the track",
+    );
+    let solo_btn = crate::widgets::help::help(
+        button(text("S").size(11))
+            .on_press(Message::set_track_solo(track.id))
+            .padding([3, 8])
+            .style(control_style::style(track.solo.then(th::solo_active))),
+        "Solo the track",
+    );
+
+    // A MIDI track with an instrument can be armed for the keyboards.
+    let midi_arm_btn = track.is_playable_midi_target().then(|| {
+        let icon = if midi_armed {
+            icons::CIRCLE_DOT
+        } else {
+            icons::CIRCLE
+        };
+        let button = button(icons::icon(icon).size(11))
+            .on_press(Message::ToggleMidiTrackArm(track.id))
+            .width(Length::Fixed(25.0))
+            .padding([3, 6])
+            .style(control_style::style(midi_armed.then(th::danger)));
+        crate::widgets::help::help(
+            button,
+            "Arm: your MIDI keyboard plays this track, and Record captures it",
+        )
+    });
 
     let track_controls: Element<'_, Message> = if shows_audio_input(track) {
         let arm_icon = if armed {
@@ -339,11 +370,14 @@ pub fn view_track_header<'a>(
         } else {
             icons::CIRCLE
         };
-        let arm_btn = button(icons::icon(arm_icon).size(11))
-            .on_press(Message::ToggleAudioTrackArm(track.id))
-            .width(Length::Fixed(25.0))
-            .padding([3, 6])
-            .style(control_style::style(armed.then(th::danger)));
+        let arm_btn = crate::widgets::help::help(
+            button(icons::icon(arm_icon).size(11))
+                .on_press(Message::ToggleAudioTrackArm(track.id))
+                .width(Length::Fixed(25.0))
+                .padding([3, 6])
+                .style(control_style::style(armed.then(th::danger))),
+            "Arm the track for audio recording",
+        );
         let mut routes = Vec::new();
         for channel in 0..audio_input_channels {
             let route = AudioInputRoute::Mono { channel };
@@ -394,12 +428,7 @@ pub fn view_track_header<'a>(
             is_resample,
         );
         if is_resample {
-            input_controls_row(vec![
-                mute_btn.into(),
-                solo_btn.into(),
-                arm_btn.into(),
-                route,
-            ])
+            input_controls_row(vec![mute_btn, solo_btn, arm_btn, route])
         } else {
             let track_id = track.id;
             let monitor = compact_input_pick_list(
@@ -409,13 +438,7 @@ pub fn view_track_header<'a>(
                 42.0,
                 track.input_monitoring != InputMonitoring::Off,
             );
-            input_controls_row(vec![
-                mute_btn.into(),
-                solo_btn.into(),
-                arm_btn.into(),
-                route,
-                monitor,
-            ])
+            input_controls_row(vec![mute_btn, solo_btn, arm_btn, route, monitor])
         }
     } else if shows_midi_from(track) {
         let (entries, chosen) = crate::domains::midi_from::choices(source_tracks, track);
@@ -428,9 +451,15 @@ pub fn view_track_header<'a>(
             input_picker_width(routed, indent),
             routed,
         );
-        input_controls_row(vec![mute_btn.into(), solo_btn.into(), picker])
+        let mut controls: Vec<Element<'_, Message>> = vec![mute_btn, solo_btn];
+        controls.extend(midi_arm_btn);
+        controls.push(picker);
+        input_controls_row(controls)
     } else {
-        row![mute_btn, solo_btn].spacing(4).into()
+        row![mute_btn, solo_btn]
+            .push_maybe(midi_arm_btn)
+            .spacing(4)
+            .into()
     };
 
     // Row 3: Horizontal gain fader (spans width)
@@ -439,10 +468,12 @@ pub fn view_track_header<'a>(
         flags.heard_gain.unwrap_or(track.gain),
         track_color,
     );
-    let fader_canvas: Element<'_, Message> = canvas(fader)
-        .width(Length::Fill)
-        .height(Length::Fixed(FADER_HEIGHT))
-        .into();
+    let fader_canvas = crate::widgets::help::help(
+        canvas(fader)
+            .width(Length::Fill)
+            .height(Length::Fixed(FADER_HEIGHT)),
+        "Track volume · drag, double-click for 0 dB",
+    );
 
     // Row 4: Horizontal VU meter (spans width)
     let (meter_l, meter_r) = input_peaks.unwrap_or(output_peaks);

@@ -314,8 +314,11 @@ impl Hiss {
 }
 
 /// Silence after which the whole tape has passed the heads and been heard as
-/// silent. Tape hiss keeps a worn Echo working.
+/// silent. Tape hiss keeps a worn Echo working while the song plays.
 const REST_SECONDS: f32 = 10.0;
+/// With the song stopped, an output under this, 70 dB down, is only hiss and
+/// the last of a tail: the tape stops after [`REST_SECONDS`] of it.
+const IDLE_CEILING: f32 = 3e-4;
 /// A mix from which a tail still ringing shows in the output.
 const AUDIBLE_MIX: f32 = 0.01;
 
@@ -346,6 +349,9 @@ pub struct EchoEffect {
     wear_state: [f32; 2],
     hiss: Hiss,
     quiet: Quiet,
+    /// How long a stopped song has left nothing but hiss.
+    idle: Quiet,
+    playing: bool,
 }
 
 impl EchoEffect {
@@ -376,6 +382,8 @@ impl EchoEffect {
         filters.reset(1.0, 1.0);
         let mut echo = Self {
             quiet: Quiet::default(),
+            idle: Quiet::default(),
+            playing: false,
             sample_rate: rate,
             valid,
             targets,
@@ -422,6 +430,7 @@ impl EchoEffect {
         .clamp(descriptor.min, descriptor.max);
         if self.targets[index] != value {
             self.quiet.wake();
+            self.idle.wake();
         }
         self.targets[index] = target;
         let frames = self.ramp_frames();
@@ -450,6 +459,10 @@ impl AudioEffect for EchoEffect {
 
     fn set_audio_context(&mut self, context: vibez_core::audio_context::DeviceAudioContext) {
         self.quiet.tempo(context.bpm);
+        if context.playing && !self.playing {
+            self.idle.wake();
+        }
+        self.playing = context.playing;
         self.bpm = context.bpm;
     }
 
@@ -490,6 +503,10 @@ impl AudioEffect for EchoEffect {
         if self
             .quiet
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+            || !self.playing
+                && self
+                    .idle
+                    .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
             return;
         }
@@ -597,10 +614,17 @@ impl AudioEffect for EchoEffect {
             }
         }
         self.quiet.note(heard_nothing, buffer, channels);
+        self.idle.note_under(
+            IDLE_CEILING,
+            heard_nothing && !self.playing,
+            buffer,
+            channels,
+        );
     }
 
     fn reset(&mut self) {
         self.quiet.wake();
+        self.idle.wake();
         self.tapes.iter_mut().for_each(Tape::clear);
         self.diffusers.iter_mut().flatten().for_each(Allpass::clear);
         self.head = None;

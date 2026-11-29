@@ -23,7 +23,7 @@ fn render(engine: &mut AudioEngine, frames: usize) -> Vec<f32> {
     while left.len() < frames {
         let mut block = vec![0.0; 256 * 2];
         engine.process(&mut block, 2);
-        left.extend(block.chunks_exact(2).map(|frame| frame[0]));
+        left.extend(block.as_chunks::<2>().0.iter().map(|frame| frame[0]));
     }
     left.truncate(frames);
     left

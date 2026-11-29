@@ -20,6 +20,7 @@
 pub mod child;
 pub mod helper;
 mod late_notes;
+mod pipeline;
 pub mod protocol;
 pub mod remote_instance;
 pub mod sandbox;

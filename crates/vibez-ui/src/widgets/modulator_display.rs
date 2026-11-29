@@ -327,10 +327,10 @@ impl canvas::Program<Message> for EnvelopePlot {
                     return (canvas::event::Status::Captured, edit);
                 }
             }
-            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if state.drag.take().is_some() {
-                    return (canvas::event::Status::Captured, None);
-                }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.drag.take().is_some() =>
+            {
+                return (canvas::event::Status::Captured, None);
             }
             _ => {}
         }

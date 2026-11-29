@@ -338,11 +338,23 @@ impl App {
         };
         // The message takes what the rest leaves, cut off rather than
         // pushing the rest onto a second line.
+        // While a control is hovered, what it says takes the message's place.
+        // A drag keeps its own message, whatever it passes over.
+        let help = self
+            .state
+            .view
+            .help
+            .as_ref()
+            .filter(|_| !self.state.browser.drag_in_flight());
+        let (said, colour) = match help {
+            Some(help) => (help, th::text()),
+            None => (&self.state.status_text, th::text_dim()),
+        };
         let message = container(
-            text(&self.state.status_text)
+            text(said)
                 .shaping(crate::typography::USER_TEXT_SHAPING)
                 .size(STATUS_TEXT_SIZE)
-                .color(th::text_dim())
+                .color(colour)
                 .wrapping(text::Wrapping::None),
         )
         .width(Length::Fill)

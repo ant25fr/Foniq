@@ -1,7 +1,7 @@
 //! Keys and wheel of the hardware MIDI inputs play the configured MIDI
 //! target Track.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vibez_audio_io::midi_input::MidiEvent;
 use vibez_core::id::TrackId;
@@ -20,7 +20,17 @@ pub struct HardwareKeys {
     held: HashMap<(PortId, u8), TrackId>,
     /// The Track each port's wheel is holding away from rest.
     bent: HashMap<PortId, TrackId>,
+    /// Ports whose sustain pedal is down.
+    sustaining: HashSet<PortId>,
+    /// Keys let go while their pedal held them sounding.
+    sustained: HashSet<(PortId, u8)>,
 }
+
+/// "All sound off" and "all notes off", a controller's panic buttons.
+pub const SILENCE_CONTROLLERS: [u8; 2] = [120, 123];
+/// The controller number of the sustain pedal, down from half-way.
+pub const SUSTAIN_PEDAL: u8 = 64;
+const PEDAL_DOWN_FROM: u8 = 64;
 
 impl HardwareKeys {
     /// Plays a key-down on `target`, the configured MIDI target Track now,
@@ -38,6 +48,7 @@ impl HardwareKeys {
                 let Some(track_id) = target else {
                     return;
                 };
+                self.sustained.remove(&(port, pitch));
                 if let Some(previous) = self.held.insert((port, pitch), track_id) {
                     engine.send(EngineCommand::ExternalNoteOff {
                         track_id: previous,
@@ -51,7 +62,11 @@ impl HardwareKeys {
                 });
             }
             MidiEvent::NoteOff { pitch } => {
-                if let Some(track_id) = self.held.remove(&(port, pitch)) {
+                if self.sustaining.contains(&port) {
+                    if self.held.contains_key(&(port, pitch)) {
+                        self.sustained.insert((port, pitch));
+                    }
+                } else if let Some(track_id) = self.held.remove(&(port, pitch)) {
                     engine.send(EngineCommand::ExternalNoteOff { track_id, pitch });
                 }
             }
@@ -77,8 +92,42 @@ impl HardwareKeys {
                     self.bent.insert(port, track_id);
                 }
             }
+            MidiEvent::ControlChange {
+                cc: SUSTAIN_PEDAL,
+                value,
+            } => {
+                if value >= PEDAL_DOWN_FROM {
+                    self.sustaining.insert(port);
+                } else {
+                    self.lift_pedal(port, engine);
+                }
+            }
+            MidiEvent::ControlChange { cc, .. } if SILENCE_CONTROLLERS.contains(&cc) => {
+                self.release_port(port, engine);
+            }
             MidiEvent::ControlChange { .. } => {
-                // Controllers are mapped by the app (MIDI learn).
+                // Other controllers are mapped by the app (MIDI learn).
+            }
+        }
+    }
+
+    /// Releases what only the pedal of `port` still holds.
+    fn lift_pedal(&mut self, port: PortId, engine: &mut impl EngineHandle) {
+        self.sustaining.remove(&port);
+        let mut let_go: Vec<(PortId, u8)> = self
+            .sustained
+            .iter()
+            .filter(|(held, _)| *held == port)
+            .copied()
+            .collect();
+        let_go.sort_unstable();
+        for key in let_go {
+            self.sustained.remove(&key);
+            if let Some(track_id) = self.held.remove(&key) {
+                engine.send(EngineCommand::ExternalNoteOff {
+                    track_id,
+                    pitch: key.1,
+                });
             }
         }
     }
@@ -95,6 +144,8 @@ impl HardwareKeys {
     /// Releases everything `port` is holding, as it closes: its key-ups will
     /// never arrive.
     pub fn release_port(&mut self, port: PortId, engine: &mut impl EngineHandle) {
+        self.sustaining.remove(&port);
+        self.sustained.retain(|(held, _)| *held != port);
         let keys: Vec<(PortId, u8)> = self
             .held
             .keys()
@@ -146,6 +197,72 @@ mod tests {
 
     fn release(pitch: u8) -> MidiEvent {
         MidiEvent::NoteOff { pitch }
+    }
+
+    fn pedal(value: u8) -> MidiEvent {
+        MidiEvent::ControlChange {
+            cc: SUSTAIN_PEDAL,
+            value,
+        }
+    }
+
+    #[test]
+    fn the_pedal_holds_released_keys_until_it_comes_up() {
+        let a = TrackId::new();
+        let mut keys = HardwareKeys::default();
+        let mut engine = RecordingEngine::default();
+
+        keys.play(0, pedal(127), Some(a), &mut engine);
+        keys.play(0, press(C4), Some(a), &mut engine);
+        keys.play(0, press(C4 + 4), Some(a), &mut engine);
+        keys.play(0, release(C4), Some(a), &mut engine);
+        assert_eq!(notes(&engine).len(), 2, "still sounding");
+        // Struck again under the pedal, it is released then pressed.
+        keys.play(0, press(C4), Some(a), &mut engine);
+        keys.play(0, release(C4), Some(a), &mut engine);
+        keys.play(0, pedal(0), Some(a), &mut engine);
+
+        // The key still under a finger stays down.
+        assert_eq!(
+            notes(&engine)[2..],
+            [(a, C4, false), (a, C4, true), (a, C4, false)]
+        );
+        keys.play(0, release(C4 + 4), Some(a), &mut engine);
+        assert_eq!(notes(&engine).last(), Some(&(a, C4 + 4, false)));
+    }
+
+    #[test]
+    fn a_panic_button_releases_every_key_of_its_port() {
+        let a = TrackId::new();
+        for cc in SILENCE_CONTROLLERS {
+            let mut keys = HardwareKeys::default();
+            let mut engine = RecordingEngine::default();
+            keys.play(0, press(C4), Some(a), &mut engine);
+            keys.play(1, press(C4 + 1), Some(a), &mut engine);
+            keys.play(
+                0,
+                MidiEvent::ControlChange { cc, value: 0 },
+                Some(a),
+                &mut engine,
+            );
+            assert_eq!(notes(&engine).last(), Some(&(a, C4, false)), "{cc}");
+            assert_eq!(notes(&engine).len(), 3, "the other port plays on");
+        }
+    }
+
+    #[test]
+    fn closing_a_port_under_its_pedal_releases_everything() {
+        let a = TrackId::new();
+        let mut keys = HardwareKeys::default();
+        let mut engine = RecordingEngine::default();
+        keys.play(0, pedal(127), Some(a), &mut engine);
+        keys.play(0, press(C4), Some(a), &mut engine);
+        keys.play(0, release(C4), Some(a), &mut engine);
+        keys.release_port(0, &mut engine);
+        keys.play(0, press(C4), Some(a), &mut engine);
+        keys.play(0, release(C4), Some(a), &mut engine);
+        let ons_and_offs: Vec<bool> = notes(&engine).iter().map(|note| note.2).collect();
+        assert_eq!(ons_and_offs, [true, false, true, false]);
     }
 
     #[test]

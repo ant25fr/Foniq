@@ -590,6 +590,9 @@ impl Vst3GuiHandle {
         let attached: AttachedFn = unsafe { std::mem::transmute(*vtbl.add(4)) };
         let platform_type = parent.api().vst3_name();
         let hr = unsafe { attached(self.plug_view, parent.as_ptr(), platform_type.as_ptr()) };
+        if hr == 0 {
+            crate::vst3_host::editors::opened(self.edit_controller as usize);
+        }
         hr == 0
     }
 
@@ -614,6 +617,7 @@ impl Vst3GuiHandle {
         // in removed() and need the run loop alive to do it.
         self.frame = None;
         self.open = false;
+        crate::vst3_host::editors::closed(self.edit_controller as usize);
     }
 
     /// Create the IPlugView from IEditController and attach to window.

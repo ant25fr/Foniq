@@ -156,7 +156,9 @@ fn dithering_can_be_turned_off_or_shaped() {
         write_audio_file_dithered(&path, &quiet, ExportFormat::Wav, settings, "").unwrap();
         let bytes = std::fs::read(&path).unwrap();
         bytes[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| f64::from(i16::from_le_bytes([pair[0], pair[1]])))
             .collect::<Vec<_>>()
     };
@@ -167,7 +169,9 @@ fn dithering_can_be_turned_off_or_shaped() {
     let low = |steps: &[f64]| {
         let error: Vec<f64> = steps.iter().map(|step| step - 0.33).collect();
         error
-            .chunks_exact(64)
+            .as_chunks::<64>()
+            .0
+            .iter()
             .map(|run| run.iter().sum::<f64>().powi(2))
             .sum::<f64>()
     };

@@ -4,6 +4,9 @@
 //! Skipped unless a CLAP bundle is available: set `VIBEZ_TEST_CLAP` to a
 //! `.clap` path, or have Odin2 installed in the standard CLAP folder.
 
+#[path = "support/helper.rs"]
+mod helper;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -70,6 +73,7 @@ fn clap_plugin_loads_and_processes_inside_the_bridge() {
     };
 
     // The same path as the application: load, map the shared memory.
+    helper::install();
     let info = PluginInfo {
         id: PluginId {
             format: PluginFormat::Clap,

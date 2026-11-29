@@ -687,7 +687,10 @@ impl App {
         self.poll_plugin_loads();
         self.poll_plugin_windows();
         self.poll_late_plugins();
+        let now = std::time::Instant::now();
+        self.follow_midi_plugs(now);
         self.poll_midi_input();
+        self.settle_midi_recording(now);
         // Pump CLAP plugin timers and FDs (needed for JUCE event loop)
         vibez_plugin_host::poll_clap_events();
         let export_task = self.poll_export();

@@ -420,7 +420,7 @@ mod desk_fit_tests {
     #[test]
     fn the_mix_workspace_is_as_tall_as_its_desk_until_the_detail_panel_needs_the_room() {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1600.0;
+        app.state.view.window_width = 1700.0;
         app.state.view.window_height = 900.0;
         assert_eq!(app.mix_workspace_height(), app.mix_desk_height());
 
@@ -455,12 +455,12 @@ mod divider_tests {
     use crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT;
     use crate::state::Workspace;
 
-    /// Mix in a 1600 x 900 window, with the divider held: its work column
+    /// Mix in a 1700 x 900 window, with the divider held: its work column
     /// runs 814 px from the 52 px chrome row down to the gap above the
     /// status bar.
     fn dragging_in_mix() -> super::App {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1600.0;
+        app.state.view.window_width = 1700.0;
         app.state.view.window_height = 900.0;
         app.state.view.workspace = Workspace::Mix;
         let _ = app.update(Message::View(ViewMsg::BeginDetailPanelResize));

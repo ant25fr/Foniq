@@ -296,6 +296,11 @@ impl App {
                 track_id,
             },
         ));
+        // A dragged device lands on the rack itself.
+        let panel = match self.device_drop_target(track, panel.into()) {
+            Ok(target) => return target,
+            Err(panel) => mouse_area(panel),
+        };
         // Only while dragging, so an ordinary click's release still reaches
         // whatever the shell does with it.
         let drop =

@@ -232,12 +232,12 @@ mod tests {
         let mut fx = StereoWidenerEffect::new(48_000.0);
         fx.set_param(param::WIDTH, 0.0);
         let mut buf = vec![0.0_f32; 64];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             frame[0] = i as f32 * 0.1;
             frame[1] = 1.0 - i as f32 * 0.1;
         }
         fx.process(&mut buf, 2);
-        for frame in buf.chunks_exact(2) {
+        for frame in buf.as_chunks::<2>().0.iter() {
             assert!((frame[0] - frame[1]).abs() < 1e-6);
         }
     }
@@ -250,7 +250,7 @@ mod tests {
         fx.set_param(param::BASS_MONO, 200.0);
         // A slow (50 Hz) fully-panned signal: left only.
         let mut buf = vec![0.0_f32; sr as usize * 2];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             frame[0] = (i as f32 * std::f32::consts::TAU * 50.0 / sr).sin();
         }
         fx.process(&mut buf, 2);
@@ -258,7 +258,9 @@ mod tests {
         // signal (side removed), i.e. the output is mono for this input.
         let tail = &buf[(sr as usize / 2) * 2..];
         let max_side = tail
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|f| (f[0] - f[1]).abs())
             .fold(0.0_f32, f32::max);
         // A second-order high-pass at 200 Hz leaves 50 Hz down ~24 dB.
@@ -275,7 +277,7 @@ mod tests {
         let tone = |i: usize| (i as f32 * std::f32::consts::TAU * 300.0 / sr).sin() * 0.5;
         let frames = |from: usize, count: usize| {
             let mut buf = vec![0.0_f32; count * 2];
-            for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+            for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 frame[0] = tone(from + i);
                 frame[1] = -tone(from + i);
             }
@@ -284,7 +286,9 @@ mod tests {
         let mut settle = frames(0, 9_600);
         fx.process(&mut settle, 2);
         let step = |buf: &[f32]| {
-            buf.chunks_exact(2)
+            buf.as_chunks::<2>()
+                .0
+                .iter()
                 .map(|f| f[0])
                 .collect::<Vec<_>>()
                 .windows(2)
@@ -297,7 +301,7 @@ mod tests {
         fx.process(&mut after, 2);
         // The first frame is compared with the last settled one.
         let mut joined = vec![settle[settle.len() - 2], after[0]];
-        joined.extend(after.chunks_exact(2).map(|f| f[0]).skip(1));
+        joined.extend(after.as_chunks::<2>().0.iter().map(|f| f[0]).skip(1));
         let jump = joined
             .windows(2)
             .map(|w| (w[1] - w[0]).abs())

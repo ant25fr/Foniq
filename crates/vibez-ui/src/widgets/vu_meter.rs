@@ -3,7 +3,31 @@ use iced::widget::canvas;
 use iced::{Color, Rectangle, Renderer, Theme};
 
 use crate::theme;
-use crate::widgets::level_meter::{meter_colour, meter_share};
+use std::time::{Duration, Instant};
+
+use crate::widgets::level_meter::{meter_segments, meter_share};
+
+/// How long a held peak stays on the meter.
+const HOLD: Duration = Duration::from_millis(1_500);
+
+/// The highest peak lately heard, which the meter marks until a higher one
+/// comes or [`HOLD`] has passed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PeakHold(Option<(f32, Instant)>);
+
+impl PeakHold {
+    pub fn observe(&mut self, peak: f32, now: Instant) {
+        if peak > 0.0 && self.value(now).is_none_or(|held| peak >= held) {
+            self.0 = Some((peak, now));
+        }
+    }
+
+    pub fn value(&self, now: Instant) -> Option<f32> {
+        self.0
+            .filter(|(_, at)| now.saturating_duration_since(*at) < HOLD)
+            .map(|(peak, _)| peak)
+    }
+}
 
 /// Horizontal stereo VU meter for track headers and the control bar's
 /// output. Two bars stacked vertically (L on top, R below), growing left
@@ -14,9 +38,12 @@ pub struct HorizontalVuMeterWidget {
     pub track_color: Color,
     /// The channel clipped recently: a red witness stays lit at the end.
     pub clipped: bool,
+    /// The peak to mark on both bars.
+    pub held: Option<f32>,
 }
 
 const WITNESS_W: f32 = 5.0;
+const HELD_W: f32 = 1.5;
 
 impl HorizontalVuMeterWidget {
     pub fn new(peak_l: f32, peak_r: f32, track_color: Color) -> Self {
@@ -25,7 +52,13 @@ impl HorizontalVuMeterWidget {
             peak_r,
             track_color,
             clipped: false,
+            held: None,
         }
+    }
+
+    pub fn held(mut self, peak: Option<f32>) -> Self {
+        self.held = peak;
+        self
     }
 
     pub fn clipped(mut self, clipped: bool) -> Self {
@@ -63,12 +96,10 @@ impl canvas::Program<crate::message::Message> for HorizontalVuMeterWidget {
         let track_color = self.track_color;
 
         let draw_bar = |frame: &mut canvas::Frame, y: f32, level: f32| {
-            if level > 0.0 {
-                let bar_w = (meter_share(level) * max_width).clamp(0.0, max_width);
-                let color = meter_colour(level, track_color);
+            for (from, to, color) in meter_segments(level, track_color) {
                 frame.fill_rectangle(
-                    iced::Point::new(padding, y),
-                    iced::Size::new(bar_w, bar_height),
+                    iced::Point::new(padding + from * max_width, y),
+                    iced::Size::new((to - from) * max_width, bar_height),
                     color,
                 );
             }
@@ -79,6 +110,18 @@ impl canvas::Program<crate::message::Message> for HorizontalVuMeterWidget {
 
         draw_bar(&mut frame, top_y, self.peak_l);
         draw_bar(&mut frame, bottom_y, self.peak_r);
+        if let Some(held) = self.held.filter(|&held| meter_share(held) > 0.0) {
+            let x = padding + meter_share(held) * max_width - HELD_W;
+            frame.fill_rectangle(
+                iced::Point::new(x.max(padding), padding),
+                iced::Size::new(HELD_W, h - padding * 2.0),
+                if held >= 1.0 {
+                    theme::meter_red()
+                } else {
+                    theme::text()
+                },
+            );
+        }
         if self.clipped {
             frame.fill_rectangle(
                 iced::Point::new(w - WITNESS_W, 0.0),
@@ -88,5 +131,26 @@ impl canvas::Program<crate::message::Message> for HorizontalVuMeterWidget {
         }
 
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_peak_is_held_until_a_higher_one_or_its_time() {
+        let start = Instant::now();
+        let mut hold = PeakHold::default();
+        assert_eq!(hold.value(start), None);
+        hold.observe(0.5, start);
+        hold.observe(0.2, start + Duration::from_millis(100));
+        assert_eq!(hold.value(start + Duration::from_millis(1_400)), Some(0.5));
+        hold.observe(0.8, start + Duration::from_millis(200));
+        assert_eq!(hold.value(start + Duration::from_millis(1_600)), Some(0.8));
+        assert_eq!(hold.value(start + Duration::from_millis(1_700)), None);
+        // A silence leaves nothing to hold.
+        hold.observe(0.0, start + Duration::from_secs(5));
+        assert_eq!(hold.value(start + Duration::from_secs(5)), None);
     }
 }

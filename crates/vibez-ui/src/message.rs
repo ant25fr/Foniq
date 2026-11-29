@@ -206,6 +206,7 @@ pub enum Message {
     },
     /// Starts the master's loudness measure again.
     ResetLoudness,
+    ToggleLoudnessRestarts,
     EngineMetering {
         peak_l: f32,
         peak_r: f32,
@@ -219,6 +220,13 @@ pub enum Message {
 
     // Track controls
     ToggleAudioTrackArm(TrackId),
+    ToggleMidiTrackArm(TrackId),
+    /// Whether recorded MIDI notes are moved to a grid, and which.
+    ToggleRecordQuantize,
+    SetRecordGrid(crate::domains::midi_recording::RecordGrid),
+    /// The pointer entered a control, which says what it is, or left it.
+    ShowHelp(String),
+    HideHelp(String),
     SetAudioTrackInputRoute(TrackId, AudioInputRoute),
     /// Set or clear the track a MIDI track takes its played notes from.
     SetMidiFrom(TrackId, Option<TrackId>),
@@ -413,6 +421,8 @@ pub enum Message {
     /// Mouse-down on a device row (instrument, effect, plug-in) creates a
     /// pending tag drag at the globally tracked cursor.
     BeginPendingTaggableDrag(BrowserTaggable, String),
+    /// The device being dragged was released on a channel's rack.
+    DropDeviceOnRack(TrackId),
     /// The pointer was released on a device row; `click` runs when the
     /// pointer did not travel far enough to become a drag.
     TaggableDragReleased {
@@ -555,6 +565,7 @@ pub enum Message {
     RemovePluginScanPath(usize),
     ToggleScanDefaultPaths,
     ToggleSandboxPlugins,
+    ToggleBufferedSandbox,
     PluginRemoteGuiResult(
         PluginGuiKey,
         Result<bool, vibez_plugin_host::bridge::BridgeError>,
@@ -673,6 +684,8 @@ pub enum Message {
     SetExportBitDepth(vibez_core::wav_depth::WavBitDepth),
     SetExportDither(vibez_core::wav_depth::Dither),
     SetExportFormat(vibez_core::wav_depth::ExportFormat),
+    SetExportMp3Rate(vibez_core::wav_depth::Mp3Rate),
+    SetExportArtist(String),
     ExportDawProject,
     /// Write one WAV per track and return into a folder.
     /// Freeze a track, or unfreeze it when it is frozen.

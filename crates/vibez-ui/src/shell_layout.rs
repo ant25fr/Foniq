@@ -12,8 +12,10 @@ pub const STATUS_HEIGHT: f32 = 26.0;
 pub const DETAIL_PANEL_MIN_HEIGHT: f32 = 180.0;
 /// The detail card's height while it shows the devices, as Bitwig keeps its
 /// device panel: the cards are drawn at one size in every workspace instead of
-/// being stretched or squeezed. Only a window too short for it shrinks it.
-pub const DEVICE_PANEL_HEIGHT: f32 = 320.0;
+/// being stretched or squeezed. Only a window too short for it shrinks it. It
+/// is tall enough for the Wavetable and FM synths' overview, whose plots keep
+/// their shape there.
+pub const DEVICE_PANEL_HEIGHT: f32 = 440.0;
 
 /// A region's left edge and width, in window pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]

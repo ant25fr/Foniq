@@ -27,12 +27,18 @@ struct Section {
     hint: &'static str,
 }
 
-const SECTIONS: [Section; 8] = [
+const SECTIONS: [Section; 9] = [
     Section {
         tab: SettingsTab::Audio,
         label: "Audio",
         icon: icons::VOLUME_2,
-        hint: "Audio and MIDI hardware for this computer, never saved with a project.",
+        hint: "Audio hardware for this computer, never saved with a project.",
+    },
+    Section {
+        tab: SettingsTab::Midi,
+        label: "MIDI",
+        icon: icons::MUSIC,
+        hint: "Keyboards and controllers, and what they move.",
     },
     Section {
         tab: SettingsTab::Project,
@@ -166,6 +172,7 @@ impl App {
 
         let tab_body: Element<'_, Message> = match active {
             SettingsTab::Audio => self.view_settings_audio_tab(),
+            SettingsTab::Midi => self.view_settings_midi_tab(),
             SettingsTab::Project => self.view_settings_project_tab(),
             SettingsTab::Plugins => self.view_settings_plugins_tab(),
             SettingsTab::Warping => self.view_settings_warping_tab(),
@@ -244,6 +251,14 @@ impl App {
                         .into(),
                 ),
                 switch(settings.sandbox_plugins, Message::ToggleSandboxPlugins),
+            ),
+            setting_row(
+                "One extra buffer for sandboxed plugins",
+                Some(
+                    hint("Gives a heavy plugin more time to answer, for one audio buffer of delay, which is compensated. Applies to plugins loaded afterwards.")
+                        .into(),
+                ),
+                switch(settings.buffered_sandbox, Message::ToggleBufferedSandbox),
             ),
             setting_row(
                 "Extra folders",

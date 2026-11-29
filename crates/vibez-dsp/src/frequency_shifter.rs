@@ -289,7 +289,7 @@ mod tests {
         fx.set_param(param::MIX, 1.0);
         let n = sr as usize;
         let mut buf = vec![0.0_f32; n * 2];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = (i as f32 * std::f32::consts::TAU * 1_000.0 / sr).sin() * 0.5;
             frame[0] = s;
             frame[1] = s;
@@ -297,7 +297,9 @@ mod tests {
         fx.process(&mut buf, 2);
         for channel in 0..2 {
             let crossings = buf
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .skip(n / 2)
                 .map(|f| f[channel])
                 .collect::<Vec<_>>()

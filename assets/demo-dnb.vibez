@@ -1,4 +1,5 @@
 {
+  "demonstration": true,
   "reduced_latency_monitoring": false,
   "cue_markers": [
     {

@@ -55,6 +55,7 @@ pub struct Vst3PluginInstance {
     sample_rate: f64,
     latency_samples: u32,
     audio_context: Option<vibez_core::audio_context::DeviceAudioContext>,
+    sleep: super::sleep::Sleep,
     main_thread: std::thread::ThreadId,
     active: bool,
     processing: bool,
@@ -364,6 +365,9 @@ impl Vst3PluginInstance {
             eprintln!("vibez: no IEditController for {name}: plugin GUI unavailable");
         }
 
+        let generator = unsafe { super::scanner::subcategories(factory_ptr, &cid_bytes) }
+            .is_some_and(|all| all.split('|').any(|one| one.trim() == "Generator"));
+
         // Release factory
         type ReleaseFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
         let release: ReleaseFn = unsafe { std::mem::transmute(*factory_vtbl.add(2)) };
@@ -401,10 +405,15 @@ impl Vst3PluginInstance {
             sample_rate,
             latency_samples: 0,
             audio_context: None,
+            sleep: Default::default(),
             main_thread: std::thread::current().id(),
             active: false,
             processing: false,
         };
+
+        if generator {
+            instance.sleep.never_sleeps();
+        }
 
         if let Some(state) = saved_state {
             if !instance.load_state(state) {
@@ -500,6 +509,7 @@ impl PluginInstance for Vst3PluginInstance {
             self.processing_failed = true;
             self.configuration_failed = true;
         }
+        self.sleep.transport(context.playing);
         self.audio_context = Some(context);
     }
 
@@ -571,6 +581,7 @@ impl PluginInstance for Vst3PluginInstance {
     }
 
     fn load_state(&mut self, data: &[u8]) -> bool {
+        self.sleep.wake();
         unsafe { crate::state::vst3_set_state(self.component, self.controller, data) }
     }
 
@@ -631,6 +642,23 @@ impl PluginInstance for Vst3PluginInstance {
             return;
         }
 
+        // A plugin long without anything to do is left alone until it hears
+        // something or is changed.
+        self.take_editor_edits();
+        for event in &self.note_events {
+            self.sleep.key(event.pitch, event.on);
+        }
+        let nothing_in = self.note_events.is_empty()
+            && (!self.is_instrument || self.sleep.instrument_idle())
+            && silent(buffer)
+            && inputs
+                .iter()
+                .all(|input| !input.connected || silent(input.samples));
+        if self.sleep.rests(nothing_in) && !super::editors::is_open(self.controller as usize) {
+            buffer.fill(0.0);
+            return;
+        }
+
         crate::audio_ports::prepare_process_ports(
             &mut self.input_ports,
             &mut self.output_ports,
@@ -639,7 +667,6 @@ impl PluginInstance for Vst3PluginInstance {
             inputs,
             frames,
         );
-        self.take_editor_edits();
         self.live_queues.clear();
         for (id, value) in self.pending_params.drain(..) {
             if let Some(&index) = self.param_index.get(&id) {
@@ -707,6 +734,8 @@ impl PluginInstance for Vst3PluginInstance {
 
         if hr == 0 {
             crate::audio_ports::copy_process_output(&self.output_ports, buffer, channels, frames);
+            let nothing_out = silent(buffer) && self.note_output.notes().is_empty();
+            self.sleep.note(nothing_in, nothing_out, frames);
         } else {
             if !self.processing_failed {
                 self.processing_error = Some("VST3 process returned failure");
@@ -763,6 +792,8 @@ impl PluginInstance for Vst3PluginInstance {
         // VST3 exposes the processing boundary instead of a separate reset
         // entry point. The next render starts processing on this same thread.
         self.stop_processing();
+        self.sleep.release_keys();
+        self.sleep.wake();
     }
 
     fn is_instrument(&self) -> bool {
@@ -824,6 +855,9 @@ impl PluginInstance for Vst3PluginInstance {
             self.processing_failed = false;
             self.configuration_failed = false;
             self.latency_samples = unsafe { super::latency::query(self.processor) };
+            let tail = unsafe { super::latency::tail(self.processor) };
+            self.sleep
+                .prepare(self.sample_rate, tail, self.latency_samples);
             true
         } else {
             self.latency_samples = 0;
@@ -868,6 +902,11 @@ mod lifecycle;
 
 const NOT_PENDING: usize = usize::MAX;
 
+/// A level 180 dB under full scale or less is nothing.
+fn silent(samples: &[f32]) -> bool {
+    samples.iter().all(|sample| sample.abs() <= 1e-9)
+}
+
 impl Vst3PluginInstance {
     /// Queues a normalized value for the next block. A parameter changed
     /// twice before then keeps one entry with its latest value.
@@ -883,6 +922,9 @@ impl Vst3PluginInstance {
         } else {
             self.pending_slots[index] = self.pending_params.len();
             self.pending_params.push((id, value));
+        }
+        if self.param_values[index] != value as f32 {
+            self.sleep.wake();
         }
         self.param_values[index] = value as f32;
         true

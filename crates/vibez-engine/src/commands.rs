@@ -63,6 +63,8 @@ pub enum EngineCommand {
     SetMetronomeVolume(f32),
     /// Starts the master's loudness measure again.
     ResetLoudness,
+    /// Whether playing from a stop starts that measure again.
+    SetLoudnessRestarts(bool),
     /// Arrange's time signatures.
     SetMeterMap(vibez_core::meter::MeterMap),
     /// Add, edit or remove (`None`) one of a channel's modulators.
@@ -513,6 +515,11 @@ pub enum EngineCommand {
         track_id: TrackId,
         pitch: u8,
         velocity: u8,
+    },
+    /// Asks where the song is as the commands sent just before take effect,
+    /// to place a note being recorded. Answered by `MidiInputStamped`.
+    StampMidiInput {
+        token: u32,
     },
     /// Route a live note-off from an external MIDI source.
     ExternalNoteOff {

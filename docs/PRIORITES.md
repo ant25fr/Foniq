@@ -26,17 +26,17 @@
 | 20 | Ajout | Prise en charge d'ARA (ARA 2, type Melodyne) pour les plugins | Élevé | À faire |
 | 21 | Bitwig | Probabilité et répétitions par note | Moyen | Fait : probabilité (0 à 100 %) et 1 à 8 répétitions par note (voir BUGS.md) |
 | 22 | Bitwig | Repères d'arrangement | Faible à moyen | Fait : rangée de repères dans Arrange, Set/précédent/suivant, renommage |
-| 23 | Bitwig | Export 24 bits et 32 bits flottant | Faible | Fait : Export to WAV et Export Stems (sans dithering) |
+| 23 | Bitwig | Export 24 bits et 32 bits flottant | Faible | Fait : Export Audio et Export Stems, dithering au choix |
 | 24 | Bitwig | Tonalité du projet | Faible à moyen | Fait : champ KEY, suivi par le piano roll et l'effet Scale |
 | 25 | Bitwig | Saisie des notes pas à pas | Faible à moyen | Fait : bouton Step du piano roll, au contrôleur MIDI ou aux touches du clavier affiché |
 | 26 | Bitwig | Sauvegardes versionnées du projet | Faible | À faire |
-| 27 | Bitwig | Mesure LUFS sur le master | Moyen | Fait : momentané, court terme et intégré sur la tranche du master (sans crête vraie ni plage de dynamique) |
+| 27 | Bitwig | Mesure LUFS sur le master | Moyen | Fait : momentané, court terme, intégré, crête vraie et plage (LRA) sur la tranche du master |
 | 28 | Bitwig | Clips liés | Moyen à élevé | À faire |
 | 29 | Bitwig | Clips d'automation | Élevé | À faire |
 | 30 | Bitwig | Sampler multi-échantillons | Élevé | À faire |
 | 31 | Bitwig | Environnement modulaire | Très élevé | À faire |
 | 32 | Sandyne | Accordeur (effet Tuner) | Faible | À faire |
-| 33 | Sandyne | Export MP3 et FLAC | Faible à moyen | Fait : mixage et stems en FLAC 16/24 bits ou MP3 320 kbit/s (sans étiquettes) |
+| 33 | Sandyne | Export MP3 et FLAC | Faible à moyen | Fait : mixage et stems en FLAC 16/24 bits ou MP3 128 à 320 kbit/s, avec titre et artiste |
 | 34 | Sandyne | Écran d’accueil : projets récents et modèles de projet | Faible à moyen | À faire |
 | 35 | Sandyne | Appareils suivants : Vocoder, cabinet par réponse impulsionnelle, Vinyl, Humanizer et courbe de vélocité (MIDI) | Moyen | À faire |
 | 36 | Sandyne | Écriture d’automation en jouant les contrôles (modes Touch, Latch, Write) | Moyen | À faire |
@@ -46,9 +46,17 @@
 | 40 | Sandyne | Mixeur visuel : pistes placées sur un plan panoramique et niveau | Moyen | À faire |
 | 41 | Sandyne | Import de projets Reaper (.rpp) | Moyen à élevé | À faire |
 | 42 | Sandyne | Télécommande du transport et du mixeur depuis un navigateur | Moyen à élevé | À faire |
+| 43 | Ajout | Enregistrement MIDI en direct dans Arrange | Moyen | Fait : armement, bouton Record, pédale, boucle (notes seulement, voir BUGS.md ; non essayé avec un clavier) |
+| 44 | Ajout | Quantization à l'enregistrement MIDI | Faible | Fait : bouton Q et grille 1/4 à 1/32, triolets compris |
+| 45 | Ajout | Glisser un appareil du navigateur sur le rack | Faible | Fait |
+| 46 | Ajout | Aide au survol en bas à gauche, section MIDI des réglages | Faible | Fait |
+| 47 | Ajout | Enregistrer la molette, la pédale et les contrôleurs ; modulation et aftertouch vers les instruments | Moyen | À faire |
+| 48 | Ajout | Clavier d'ordinateur comme clavier MIDI dans Arrange | Faible | À faire |
+| 49 | Ajout | Décompte à l'enregistrement et notes visibles pendant la prise | Faible à moyen | À faire |
 
 ## Notes
 
+- **43 à 49** : issus des demandes du 29/11/2026.
 - **21 à 31** : issus de la comparaison avec Bitwig Studio 6, détaillée dans
   `COMPARAISON_BITWIG.md`. Les 21, 22, 24 et 25 sont faites.
 - **19, séparateur de stems** : faisable en Rust avec ONNX Runtime (étude dans

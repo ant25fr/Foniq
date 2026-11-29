@@ -37,7 +37,19 @@ impl Quiet {
 
     /// Counts a processed block, `output` being what the device made of it.
     pub(crate) fn note(&mut self, heard_nothing: bool, output: &[f32], channels: usize) {
-        if heard_nothing && Self::silence(output) {
+        self.note_under(NOTHING, heard_nothing, output, channels);
+    }
+
+    /// As [`Self::note`], for a device whose idle output stays at or under
+    /// `ceiling`, such as a noise of its own.
+    pub(crate) fn note_under(
+        &mut self,
+        ceiling: f32,
+        heard_nothing: bool,
+        output: &[f32],
+        channels: usize,
+    ) {
+        if heard_nothing && output.iter().all(|sample| sample.abs() <= ceiling) {
             self.frames = self
                 .frames
                 .saturating_add((output.len() / channels.max(1)) as u64);

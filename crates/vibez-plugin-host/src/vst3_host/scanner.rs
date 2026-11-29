@@ -167,6 +167,43 @@ impl PClassInfoRaw {
     }
 }
 
+/// The subcategory text of the class `cid`, where the factory gives one.
+///
+/// # Safety
+/// `factory` must be a valid IPluginFactory pointer.
+pub(super) unsafe fn subcategories(
+    factory: *mut std::ffi::c_void,
+    cid: &[u8; 16],
+) -> Option<String> {
+    use std::ffi::c_void;
+    let vtable = *(factory as *const *const *const c_void);
+    let query: unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> i32 =
+        std::mem::transmute(*vtable);
+    let mut factory2: *mut c_void = std::ptr::null_mut();
+    if query(
+        factory,
+        vst3::Steinberg::IPluginFactory2_iid.as_ptr().cast(),
+        &mut factory2,
+    ) != 0
+        || factory2.is_null()
+    {
+        return None;
+    }
+    let count: unsafe extern "system" fn(*mut c_void) -> i32 = std::mem::transmute(*vtable.add(4));
+    let vtable2 = *(factory2 as *const *const *const c_void);
+    let info: unsafe extern "system" fn(*mut c_void, i32, *mut PClassInfo2Raw) -> i32 =
+        std::mem::transmute(*vtable2.add(7));
+    let found = (0..count(factory)).find_map(|index| {
+        let mut class = PClassInfo2Raw::zeroed();
+        (info(factory2, index, &mut class) == 0 && class.cid == *cid)
+            .then(|| cstr_from_fixed(&class.subcategories))
+    });
+    let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+        std::mem::transmute(*vtable2.add(2));
+    release(factory2);
+    found
+}
+
 /// Raw PClassInfo2 matching the VST3 C layout. Its subcategories are the only
 /// portable way for a host to distinguish an instrument from an insert effect.
 #[repr(C)]

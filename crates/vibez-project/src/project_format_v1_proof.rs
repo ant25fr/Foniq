@@ -45,6 +45,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
 
     let track_id = track.id;
     let project = Project {
+        demonstration: false,
         time_signatures: Default::default(),
         reduced_latency_monitoring: false,
         midi_mappings: Vec::new(),

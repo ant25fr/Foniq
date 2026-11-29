@@ -5,7 +5,9 @@
 
 use std::time::{Duration, Instant};
 
-use vibez_core::effect::{AnalyzerMeter, DynamicsMeter, ANALYZER_BANDS, ANALYZER_FLOOR_DB};
+use vibez_core::effect::{
+    AnalyzerMeter, DynamicsMeter, ScopeMeter, ANALYZER_BANDS, ANALYZER_FLOOR_DB,
+};
 use vibez_core::id::EffectId;
 use vibez_engine::metering::MeterValues;
 
@@ -57,6 +59,8 @@ pub struct CardPanelState {
     pub dynamics: ReadingHistory<DynamicsReading>,
     /// An analyser's latest measures.
     pub analysis: Option<AnalyzerMeter>,
+    /// The input a shaping device has lately heard.
+    pub scope: Option<ScopeMeter>,
     /// Its spectra over the last seconds, for the views that show time.
     pub spectra: ReadingHistory<Spectrum>,
     pub last_meter_at: Option<Instant>,
@@ -79,6 +83,11 @@ impl CardPanelState {
         } else {
             self.spectra.push(now, meter.bands_db, SPECTRUM_HISTORY);
         }
+        self.last_meter_at = Some(now);
+    }
+
+    pub fn accept_scope(&mut self, meter: ScopeMeter, now: Instant) {
+        self.scope = Some(meter);
         self.last_meter_at = Some(now);
     }
 

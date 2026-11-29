@@ -359,7 +359,10 @@ impl App {
                 on_press: Message::View(ViewMsg::SwitchDetailTab(choice)),
             });
             let tab_bar = row![
-                crate::widgets::segment_group::switch(tabs),
+                crate::widgets::help::help(
+                    crate::widgets::segment_group::switch(tabs),
+                    "Clip edits the selected clip; Devices shows the track's rack",
+                ),
                 text(&track.name)
                     .shaping(crate::typography::USER_TEXT_SHAPING)
                     .size(12)
@@ -1431,7 +1434,7 @@ mod control_bar_rows_tests {
         app.state.view.workspace = Workspace::Arrange;
         app.state.view.window_height = 800.0;
         app.state.view.detail_panel_height = Some(800.0);
-        app.state.view.window_width = 1600.0;
+        app.state.view.window_width = 1700.0;
         let one_row = app.effective_detail_height();
         app.state.view.window_width = 1280.0;
         assert_eq!(

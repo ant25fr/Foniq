@@ -2826,7 +2826,9 @@ fn seek_audition_moves_the_playing_voice() {
 /// The largest step between two neighbouring frames of the left channel.
 fn largest_step(buffer: &[f32]) -> f32 {
     buffer
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|frame| frame[0])
         .collect::<Vec<_>>()
         .windows(2)

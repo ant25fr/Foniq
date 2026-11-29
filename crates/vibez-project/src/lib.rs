@@ -121,11 +121,16 @@ pub struct Project {
     /// Arrange lane height of every track resized away from the default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub track_heights: Vec<(TrackId, TrackHeight)>,
+    /// A demonstration shipped with the application: it opens as a new,
+    /// unnamed project, so nothing is ever written over it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub demonstration: bool,
 }
 
 impl Default for Project {
     fn default() -> Self {
         Self {
+            demonstration: false,
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
             cue_markers: Default::default(),
@@ -644,6 +649,7 @@ mod tests {
         let crossfade_peer = ClipId::new();
 
         let project = Project {
+            demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
@@ -733,6 +739,7 @@ mod tests {
     fn existing_project_document_roundtrips_semantically_unchanged() {
         let track = TrackInfo::new("Legacy Track");
         let project = Project {
+            demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
@@ -848,6 +855,7 @@ mod tests {
 
         let tid = TrackId::new();
         let project = Project {
+            demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
@@ -939,6 +947,7 @@ mod tests {
         });
 
         let project = Project {
+            demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),

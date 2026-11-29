@@ -107,7 +107,7 @@ fn a_pending_device_drag_becomes_a_tag_drag_past_the_threshold() {
     assert!(browser.drag_in_flight());
     assert_eq!(
         action.status.as_deref(),
-        Some("Moving FM Synth - choose a tag row to tag it")
+        Some("Moving FM Synth - drop it on a track's devices to add it, or on a tag row")
     );
     // A release elsewhere cancels the drag.
     let action = browser.update(BrowserMsg::EndDragSample);

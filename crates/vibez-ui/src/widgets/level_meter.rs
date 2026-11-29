@@ -49,13 +49,24 @@ pub fn meter_share(peak: f32) -> f32 {
     1.0 - scale_position(amplitude_to_db(peak))
 }
 
-/// The colour of a meter whose signal reaches `peak`, `quiet` below -12 dB.
-pub fn meter_colour(peak: f32, quiet: iced::Color) -> iced::Color {
-    match amplitude_to_db(peak) {
-        db if db > RED_FROM_DB => th::meter_red(),
-        db if db > YELLOW_FROM_DB => th::meter_yellow(),
-        _ => quiet,
-    }
+/// The stretches a horizontal meter reaching `peak` fills, as shares of its
+/// width: `quiet` below -12 dB, yellow to -3 dB, red above, each where its
+/// levels are.
+pub fn meter_segments(
+    peak: f32,
+    quiet: iced::Color,
+) -> impl Iterator<Item = (f32, f32, iced::Color)> {
+    let reach = meter_share(peak);
+    let yellow = 1.0 - scale_position(YELLOW_FROM_DB);
+    let red = 1.0 - scale_position(RED_FROM_DB);
+    [
+        (0.0, yellow, quiet),
+        (yellow, red, th::meter_yellow()),
+        (red, 1.0, th::meter_red()),
+    ]
+    .into_iter()
+    .filter(move |&(from, _, _)| reach > from)
+    .map(move |(from, to, color)| (from, reach.min(to), color))
 }
 
 pub fn scale_marks(height: f32) -> &'static [f32] {
@@ -189,6 +200,22 @@ mod tests {
         assert!(witness(&clipped_at, 1.0, start));
         assert!(witness(&clipped_at, 0.0, start + Duration::from_secs(2)));
         assert!(!witness(&clipped_at, 0.0, start + CLIP_HOLD));
+    }
+
+    #[test]
+    fn a_horizontal_meter_changes_colour_only_past_each_level() {
+        let quiet = iced::Color::WHITE;
+        let at = |db: f32| {
+            meter_segments(vibez_core::level::db_to_amplitude(db), quiet).collect::<Vec<_>>()
+        };
+        assert_eq!(meter_segments(0.0, quiet).count(), 0);
+        assert_eq!(at(-24.0).len(), 1);
+        assert_eq!(at(-6.0).len(), 2);
+        let full = at(0.0);
+        assert_eq!(full.len(), 3);
+        assert_eq!(full[0].2, quiet, "the low part keeps its colour");
+        assert_eq!(full[2].1, 1.0);
+        assert!(full.windows(2).all(|pair| pair[0].1 == pair[1].0));
     }
 
     #[test]

@@ -95,6 +95,14 @@ pub extern "C" fn fixture_editor_preset(value: f64) -> i32 {
     unsafe { handler.restartComponent(RestartFlags_::kParamValuesChanged) }
 }
 
+static PROCESS_CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many blocks the VST3 processors have been handed.
+#[no_mangle]
+pub extern "C" fn fixture_vst3_process_calls() -> u32 {
+    PROCESS_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The value the processor last received through its parameter changes.
 #[no_mangle]
 pub extern "C" fn fixture_processor_value() -> f64 {
@@ -362,6 +370,7 @@ impl IAudioProcessorTrait for Probe {
             }
             return kResultFalse;
         }
+        PROCESS_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let _call = crate::ProcessingCall::enter(&self.in_call);
         let data = &*data;
         if self.scenario == EDITOR_SCENARIO {

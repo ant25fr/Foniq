@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+use vibez_core::wav_depth::{Dither, ExportFormat, ExportSettings, Mp3Rate, WavBitDepth};
+
+use crate::export_tags::{tag_flac, tag_mp3, year_of, Tags};
 
 use crate::file_io::{DecodedAudio, FileIoError};
 
@@ -27,16 +29,23 @@ pub fn write_audio_file_as(
     write_audio_file_dithered(path, audio, format, (depth, Dither::default()), title)
 }
 
-/// Write `audio` to `path` as `format`, creating the folder if needed. `depth`
-/// sets the sample format of WAV and FLAC, dithered as `dither` asks when it
-/// holds integers; MP3 has none. `title` is written into an MP3's tag.
+/// Write `audio` to `path` as `format`, creating the folder if needed. The
+/// settings give the sample format of WAV and FLAC, dithered when it holds
+/// integers, the bit rate of MP3 and the artist. `title` and the artist are
+/// written into the tags of FLAC and MP3.
 pub fn write_audio_file_dithered(
     path: &Path,
     audio: &DecodedAudio,
     format: ExportFormat,
-    (depth, dither): (WavBitDepth, Dither),
+    settings: impl Into<ExportSettings>,
     title: &str,
 ) -> Result<(), FileIoError> {
+    let ExportSettings {
+        depth,
+        dither,
+        mp3_rate,
+        artist,
+    } = settings.into();
     let dithering = match (format, depth) {
         (ExportFormat::Mp3, _) | (ExportFormat::Wav, WavBitDepth::Float32) => None,
         (_, WavBitDepth::Int16) => Some(f32::from(i16::MAX)),
@@ -46,10 +55,18 @@ pub fn write_audio_file_dithered(
         .filter(|_| dither != Dither::Off)
         .map(|full_scale| dithered(audio, full_scale, dither == Dither::Shaped));
     let audio = dithered.as_ref().unwrap_or(audio);
+    let tags = Tags {
+        title,
+        artist: artist.trim(),
+        year: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|since| year_of(since.as_secs())),
+    };
     let bytes = match format {
         ExportFormat::Wav => return crate::wav_encode::write_wav_file_as(path, audio, depth),
-        ExportFormat::Flac => encode_flac(audio, depth)?,
-        ExportFormat::Mp3 => encode_mp3(audio, title)?,
+        ExportFormat::Flac => tag_flac(encode_flac(audio, depth)?, tags),
+        ExportFormat::Mp3 => tag_mp3(mp3_frames(audio, mp3_rate)?, tags),
     };
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -174,11 +191,20 @@ pub fn encode_flac(audio: &DecodedAudio, depth: WavBitDepth) -> Result<Vec<u8>, 
     Ok(sink.into_inner())
 }
 
-/// MP3 bytes at 320 kbit/s. Rates MP3 cannot carry are converted by the
-/// encoder.
+/// MP3 bytes at 320 kbit/s, tagged with `title`.
 pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoError> {
+    let tags = Tags {
+        title,
+        ..Tags::default()
+    };
+    Ok(tag_mp3(mp3_frames(audio, Mp3Rate::default())?, tags))
+}
+
+/// The frames of an MP3 at `rate`. Rates MP3 cannot carry are converted by
+/// the encoder.
+fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoError> {
     use mp3lame_encoder::{
-        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushNoGap, Id3Tag, MonoPcm, Quality,
+        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushNoGap, MonoPcm, Quality,
     };
 
     /// Frames handed to the encoder at a time.
@@ -186,6 +212,12 @@ pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoEr
     /// What the encoder may still hold when flushed.
     const FLUSH_BYTES: usize = 7_200;
 
+    let bitrate = match rate {
+        Mp3Rate::Kbps128 => Bitrate::Kbps128,
+        Mp3Rate::Kbps192 => Bitrate::Kbps192,
+        Mp3Rate::Kbps256 => Bitrate::Kbps256,
+        Mp3Rate::Kbps320 => Bitrate::Kbps320,
+    };
     let channels = heard(audio);
     let failed = |error: &dyn std::fmt::Debug| invalid(format!("MP3 encoding: {error:?}"));
     let mut builder = Builder::new().ok_or_else(|| invalid("MP3 encoder unavailable"))?;
@@ -195,26 +227,10 @@ pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoEr
     builder
         .set_sample_rate(audio.sample_rate)
         .map_err(|error| failed(&error))?;
-    builder
-        .set_brate(Bitrate::Kbps320)
-        .map_err(|error| failed(&error))?;
+    builder.set_brate(bitrate).map_err(|error| failed(&error))?;
     builder
         .set_quality(Quality::Best)
         .map_err(|error| failed(&error))?;
-    // The tag's text frames are Latin-1: a name beyond ASCII is left out
-    // rather than garbled.
-    if !title.is_empty() && title.is_ascii() {
-        builder
-            .set_id3_tag(Id3Tag {
-                title: title.as_bytes(),
-                artist: &[],
-                album: &[],
-                album_art: &[],
-                year: &[],
-                comment: &[],
-            })
-            .map_err(|error| failed(&error))?;
-    }
     let mut encoder = builder.build().map_err(|error| failed(&error))?;
     let mut bytes = Vec::new();
     for start in (0..audio.num_frames()).step_by(BLOCK) {

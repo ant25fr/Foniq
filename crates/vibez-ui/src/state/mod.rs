@@ -6,6 +6,7 @@ mod browser_results;
 mod browser_state;
 mod browser_tags;
 mod clip_drag;
+mod cpu_load;
 mod engine_held;
 mod project_tracks;
 mod same_channels;
@@ -178,6 +179,8 @@ pub enum BrowserDropTarget {
 /// View-domain state; none of it is part of the project itself.
 #[derive(Debug)]
 pub struct ViewState {
+    /// What the control under the pointer says of itself.
+    pub help: Option<String>,
     pub workspace: Workspace,
     pub detail_panel_tab: DetailPanelTab,
     /// The detail card's height in Arrange and Perform once its divider has
@@ -242,6 +245,7 @@ pub struct ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         Self {
+            help: None,
             workspace: Workspace::Perform,
             detail_panel_tab: DetailPanelTab::Clip,
             detail_panel_height: None,
@@ -610,6 +614,7 @@ impl Default for PianoRollState {
 pub enum SettingsTab {
     #[default]
     Audio,
+    Midi,
     Project,
     Plugins,
     Warping,
@@ -910,8 +915,12 @@ pub struct AppState {
     pub loudness: vibez_dsp::loudness::Loudness,
     pub peak_l: f32,
     pub peak_r: f32,
+    /// The output peak the control bar's meter marks.
+    pub output_hold: crate::widgets::vu_meter::PeakHold,
     /// Smoothed audio callback work as a percentage of its buffer deadline.
     pub audio_cpu_load_percent: f32,
+    /// What that figure is averaged from.
+    pub(crate) cpu_load: cpu_load::CpuLoad,
     /// Times the output ran dry, and when it last did.
     pub audio_dropouts: u32,
     pub audio_dropout_at: Option<std::time::Instant>,
@@ -949,6 +958,8 @@ pub struct AppState {
     pub audio_settings: crate::domains::audio_settings::AudioSettingsState,
     /// Runtime Audio Input arm, meter, and take buffer; never persisted or undone.
     pub audio_recording: crate::domains::audio_recording::AudioRecordingState,
+    /// The armed MIDI track and the take being played into it.
+    pub midi_recording: crate::domains::midi_recording::MidiRecordingState,
     pub confirm_project_track_deletion: bool,
     /// When a jump to a cue marker leaves, during playback.
     pub marker_jump: crate::domains::cue_markers::MarkerJump,
@@ -957,6 +968,12 @@ pub struct AppState {
     pub export_format: vibez_core::wav_depth::ExportFormat,
     pub export_bit_depth: vibez_core::wav_depth::WavBitDepth,
     pub export_dither: vibez_core::wav_depth::Dither,
+    pub export_mp3_rate: vibez_core::wav_depth::Mp3Rate,
+    pub export_artist: String,
+    pub loudness_restarts: bool,
+    /// Whether recorded notes are quantized, and the grid they go to.
+    pub record_quantize: bool,
+    pub record_grid: crate::domains::midi_recording::RecordGrid,
     /// Startup release check: preference, throttle, and pending notice.
     pub update_check: crate::update_check::UpdateCheckState,
     // Project domain slice: file menu, path, dirty flag, undo.
@@ -1003,7 +1020,9 @@ impl Default for AppState {
             loudness: Default::default(),
             peak_l: 0.0,
             peak_r: 0.0,
+            output_hold: Default::default(),
             audio_cpu_load_percent: 0.0,
+            cpu_load: Default::default(),
             audio_dropouts: 0,
             audio_dropout_at: None,
             status_text: "Ready — Add a track to get started".to_string(),
@@ -1025,11 +1044,17 @@ impl Default for AppState {
             settings_tab: SettingsTab::default(),
             audio_settings: crate::domains::audio_settings::AudioSettingsState::default(),
             audio_recording: crate::domains::audio_recording::AudioRecordingState::default(),
+            midi_recording: Default::default(),
             confirm_project_track_deletion: false,
             marker_jump: Default::default(),
             auto_save_enabled: true,
             export_format: Default::default(),
             export_dither: Default::default(),
+            export_mp3_rate: Default::default(),
+            export_artist: String::new(),
+            loudness_restarts: true,
+            record_quantize: false,
+            record_grid: Default::default(),
             export_bit_depth: Default::default(),
             update_check: crate::update_check::UpdateCheckState::default(),
             project: ProjectState::default(),
@@ -1133,12 +1158,19 @@ impl AppState {
     }
 
     pub fn update_audio_cpu_load(&mut self, measured_percent: Option<f32>) {
-        self.audio_cpu_load_percent =
-            if matches!(self.audio_stream_health, AudioStreamHealth::Running) {
-                measured_percent.unwrap_or(0.0)
-            } else {
-                0.0
-            };
+        let running = matches!(self.audio_stream_health, AudioStreamHealth::Running);
+        match measured_percent.filter(|_| running) {
+            Some(measured) => {
+                if let Some(shown) = self.cpu_load.take(measured, std::time::Instant::now()) {
+                    self.audio_cpu_load_percent = shown;
+                }
+            }
+            // Without a stream there is nothing to average.
+            None => {
+                self.cpu_load = Default::default();
+                self.audio_cpu_load_percent = 0.0;
+            }
+        }
     }
 
     pub fn position_seconds(&self) -> f64 {

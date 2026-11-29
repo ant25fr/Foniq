@@ -1,11 +1,13 @@
 //! The Duck card's plot: the gain the effect applies over one synced cycle,
-//! or over one sidechain hit, drawn from the effect's own curve.
+//! or over one sidechain hit, drawn from the effect's own curve over the input
+//! heard along the same span, faint as it came and brighter as it leaves.
 
 use iced::alignment::Horizontal;
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Point, Rectangle, Renderer, Theme};
-use vibez_dsp::duck::{self, param, trigger, DUCK_PARAMS, RATE_BEATS};
+use vibez_core::effect::{ScopeMeter, SCOPE_SLICES};
+use vibez_dsp::duck::{self, band, param, trigger, DUCK_PARAMS, RATE_BEATS};
 
 use crate::message::Message;
 use crate::theme as th;
@@ -15,6 +17,7 @@ pub struct DuckPlot<'a> {
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: iced::Color,
+    pub scope: Option<ScopeMeter>,
 }
 
 fn value(params: &[f32], index: usize) -> f32 {
@@ -58,6 +61,21 @@ fn gain_at(params: &[f32], bpm: f64, position: f32) -> f32 {
     1.0 - value(params, param::AMOUNT) * (1.0 - level)
 }
 
+/// Each slice of the input as it came and as the full band leaves it, both
+/// from 0 to 1. On the low band only part of it is lowered, which one level
+/// cannot say, so only the input is given.
+fn waveform(params: &[f32], bpm: f64, scope: &ScopeMeter) -> [(f32, Option<f32>); SCOPE_SLICES] {
+    let full_band = value(params, param::BAND).round() as usize == band::FULL;
+    std::array::from_fn(|slice| {
+        let heard = f32::from(scope.peaks[slice]) / 255.0;
+        let middle = (slice as f32 + 0.5) / SCOPE_SLICES as f32;
+        (
+            heard,
+            full_band.then(|| heard * gain_at(params, bpm, middle)),
+        )
+    })
+}
+
 impl canvas::Program<Message> for DuckPlot<'_> {
     type State = ();
 
@@ -89,6 +107,30 @@ impl canvas::Program<Message> for DuckPlot<'_> {
                     Point::new(LABEL_W - 4.0, level),
                     Horizontal::Right,
                 );
+            }
+        }
+        if let Some(scope) = &self.scope {
+            let width = plot.width / SCOPE_SLICES as f32;
+            let middle = plot.y + plot.height / 2.0;
+            for (slice, (heard, left)) in waveform(self.params, self.bpm, scope)
+                .into_iter()
+                .enumerate()
+            {
+                let x = plot.x + slice as f32 * width;
+                let mut bar = |level: f32, color: iced::Color| {
+                    let height = level * plot.height;
+                    if height >= 0.5 {
+                        frame.fill_rectangle(
+                            Point::new(x, middle - height / 2.0),
+                            iced::Size::new((width - 0.5).max(1.0), height),
+                            color,
+                        );
+                    }
+                };
+                bar(heard, th::with_alpha(th::text_dim(), 0.28));
+                if let Some(left) = left {
+                    bar(left, th::with_alpha(self.accent, 0.45));
+                }
             }
         }
         let span = span_seconds(self.params, self.bpm);
@@ -158,6 +200,22 @@ mod tests {
         assert!((span_seconds(&params, 120.0) - 0.5).abs() < 1e-6);
         params[param::RATE] = 0.0;
         assert!((span_seconds(&params, 120.0) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_waveform_is_lowered_by_the_curve_over_the_full_band_only() {
+        let scope = ScopeMeter {
+            peaks: [255; SCOPE_SLICES],
+            head: 0,
+        };
+        let mut params = params();
+        let drawn = waveform(&params, 120.0, &scope);
+        assert!(drawn.iter().all(|&(heard, _)| heard == 1.0));
+        assert!(drawn[2].1.unwrap() < drawn[SCOPE_SLICES - 1].1.unwrap());
+        params[param::BAND] = band::LOW as f32;
+        assert!(waveform(&params, 120.0, &scope)
+            .iter()
+            .all(|&(_, left)| left.is_none()));
     }
 
     #[test]

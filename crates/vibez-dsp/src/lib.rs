@@ -35,3 +35,4 @@ pub mod spyglass;
 pub mod stereo_widener;
 pub mod tape;
 pub mod time_stretch;
+mod true_peak;

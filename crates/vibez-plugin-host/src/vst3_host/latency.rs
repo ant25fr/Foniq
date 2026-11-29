@@ -10,3 +10,10 @@ pub(super) unsafe fn query(processor: *mut c_void) -> u32 {
     let get: GetLatency = std::mem::transmute(*vtable.add(6));
     get(processor)
 }
+
+/// The samples of sound the processor says may follow its input.
+pub(super) unsafe fn tail(processor: *mut c_void) -> u32 {
+    let vtable = *(processor as *const *const *const c_void);
+    let get: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vtable.add(10));
+    get(processor)
+}

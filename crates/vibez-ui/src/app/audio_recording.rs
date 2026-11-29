@@ -49,6 +49,12 @@ impl App {
             }
             self.state.status_text = format!("{name} disarmed");
         } else {
+            if self.state.midi_recording.is_busy() {
+                self.state.status_text = "Stop recording before changing the armed track".into();
+                return Task::none();
+            }
+            // One track is armed at a time.
+            self.state.midi_recording.armed = None;
             let previous_monitor = self.state.audio_recording.monitor_track;
             self.state.audio_recording.arm(track_id);
             self.state.audio_recording.monitor_track = Some(track_id);

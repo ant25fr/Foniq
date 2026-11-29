@@ -97,6 +97,8 @@ pub struct AudioEngine {
     metronome_volume: f32,
     /// Measures the master's loudness, before the audition bus and the click.
     loudness: vibez_dsp::loudness::LoudnessMeter,
+    /// Whether playing from a stop starts the loudness measure again.
+    loudness_restarts: bool,
     /// Arrange's time signatures, which the metronome counts.
     meter: vibez_core::meter::MeterMap,
     /// The render slice in progress, when the block is split.
@@ -332,6 +334,7 @@ impl AudioEngine {
             offline_stems: Vec::new(),
             metronome_volume: 1.0,
             loudness: vibez_dsp::loudness::LoudnessMeter::new(DEFAULT_SAMPLE_RATE),
+            loudness_restarts: true,
             meter: Default::default(),
             tempo_slice: None,
             tempo_advance: None,

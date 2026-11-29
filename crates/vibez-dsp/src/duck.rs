@@ -2,10 +2,11 @@
 //! of the song or each time a sidechain signal crosses a threshold.
 
 use vibez_core::audio_context::DeviceAudioContext;
-use vibez_core::effect::{EffectType, ParamDescriptor};
+use vibez_core::effect::{EffectType, ParamDescriptor, ScopeMeter, SCOPE_SLICES};
 use vibez_core::routing::{ExternalInputBlock, ExternalInputDescriptor, ExternalInputId};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const TRIGGER: usize = 0;
@@ -41,6 +42,10 @@ pub const CURVE_NAMES: [&str; 6] = ["Round", "Punch", "Smooth", "Late", "Linear"
 
 const SIDECHAIN: ExternalInputId = ExternalInputId(0);
 const CHANNELS: usize = 2;
+/// Silence after which a triggered dip, at its longest, is over.
+const REST_SECONDS: f32 = 3.0;
+/// Frames of a rest played out in the gain, many times its glide.
+const WALKED_FRAMES: usize = 256;
 /// The detector's fall, short enough to hear two kicks a sixteenth apart.
 const DETECTOR_SECONDS: f32 = 0.01;
 /// How far under the threshold the detector must fall to fire again.
@@ -79,6 +84,13 @@ pub static DUCK_PARAMS: &[ParamDescriptor] = &[
 ];
 
 const DISCRETE: [usize; 4] = [param::TRIGGER, param::RATE, param::CURVE, param::BAND];
+
+fn empty_scope() -> ScopeMeter {
+    ScopeMeter {
+        peaks: [0; SCOPE_SLICES],
+        head: 0,
+    }
+}
 
 /// How far the level has come back, from 0 (fully ducked) to 1, a share
 /// `progress` of the way through the recovery.
@@ -164,6 +176,10 @@ pub struct DuckEffect {
     level: f32,
     gain: f32,
     split: [HighPass; CHANNELS],
+    quiet: Quiet,
+    scope: ScopeMeter,
+    /// Frames since the sidechain last fired.
+    since_hit: u64,
 }
 
 impl DuckEffect {
@@ -190,11 +206,51 @@ impl DuckEffect {
             level: 1.0,
             gain: 1.0,
             split: Default::default(),
+            quiet: Quiet::default(),
+            scope: empty_scope(),
+            since_hit: u64::MAX,
         }
     }
 
     fn choice(&self, index: usize) -> usize {
         self.params[index].round().max(0.0) as usize
+    }
+
+    /// Writes `peak` in the slice a share `position` of the way across.
+    fn watch(&mut self, position: f32, peak: f32) {
+        let slice = ((position * SCOPE_SLICES as f32) as usize).min(SCOPE_SLICES - 1);
+        let level = (peak.min(1.0) * 255.0).round() as u8;
+        if usize::from(self.scope.head) == slice {
+            self.scope.peaks[slice] = self.scope.peaks[slice].max(level);
+        } else {
+            // A slice entered again starts its measure over.
+            self.scope.head = slice as u8;
+            self.scope.peaks[slice] = level;
+        }
+    }
+
+    /// Places this frame's input along the plot: on the synced cycle, or
+    /// along the envelope a hit started.
+    fn watch_frame(&mut self, by_signal: bool, beat: f64, peak: f32) {
+        if by_signal {
+            let span = (self.params[param::ATTACK]
+                + self.params[param::HOLD]
+                + self.params[param::RELEASE])
+                * 0.001
+                * self.sample_rate;
+            if (self.since_hit as f64) < f64::from(span) {
+                self.watch(self.since_hit as f32 / span, peak);
+            }
+            self.since_hit = self.since_hit.saturating_add(1);
+        } else if self.playing {
+            let cycle = RATE_BEATS[self.choice(param::RATE).min(RATE_BEATS.len() - 1)];
+            self.watch((beat / cycle).rem_euclid(1.0) as f32, peak);
+        }
+    }
+
+    /// Share of the way to its target the gain goes each frame.
+    fn glide(&self) -> f32 {
+        1.0 - (-1.0 / (GLIDE_SECONDS * self.sample_rate)).exp()
     }
 
     fn frames(&self, index: usize) -> f32 {
@@ -209,6 +265,7 @@ impl DuckEffect {
         if above && self.armed {
             self.armed = false;
             self.stage = Stage::Attack;
+            self.since_hit = 0;
         } else if self.envelope < threshold * 10f32.powf(-REARM_DB / 20.0) {
             self.armed = true;
         }
@@ -244,6 +301,31 @@ impl DuckEffect {
         self.level
     }
 
+    /// Follows the song over `frames` of rest and leaves the gain where the
+    /// last of them would.
+    fn rest(&mut self, frames: usize) {
+        self.scope = empty_scope();
+        self.since_hit = u64::MAX;
+        self.split = Default::default();
+        self.envelope = 0.0;
+        self.armed = true;
+        self.stage = Stage::Idle;
+        self.level = 1.0;
+        // The last frames are walked, so the glide arrives where it would.
+        let walked = frames.min(WALKED_FRAMES);
+        let by_signal = self.choice(param::TRIGGER) == trigger::SIDECHAIN;
+        if self.playing && !by_signal {
+            self.beat += (frames - walked) as f64 * self.bpm / 60.0 / f64::from(self.sample_rate);
+        }
+        let amount = self.params[param::AMOUNT];
+        let glide = self.glide();
+        for _ in 0..walked {
+            let level = if by_signal { 1.0 } else { self.synced() };
+            let target = 1.0 - amount * (1.0 - level);
+            self.gain += (target - self.gain) * glide;
+        }
+    }
+
     /// The synced envelope at the current song position, which it advances.
     fn synced(&mut self) -> f32 {
         if !self.playing {
@@ -265,6 +347,10 @@ impl DuckEffect {
 impl AudioEffect for DuckEffect {
     fn supports_level_meter(&self) -> bool {
         true
+    }
+
+    fn take_scope(&mut self) -> Option<ScopeMeter> {
+        Some(self.scope)
     }
 
     fn external_inputs(&self) -> &[ExternalInputDescriptor] {
@@ -312,6 +398,9 @@ impl AudioEffect for DuckEffect {
             self.level = 1.0;
             self.armed = true;
         }
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
         self.params[index] = value;
         true
     }
@@ -337,8 +426,17 @@ impl AudioEffect for DuckEffect {
         let sidechain = inputs
             .iter()
             .find(|input| input.id == SIDECHAIN && input.connected && input.channels > 0);
+        let heard_nothing =
+            Quiet::silence(buffer) && sidechain.is_none_or(|input| Quiet::silence(input.samples));
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            self.rest(buffer.len() / channels);
+            return;
+        }
         let fall = (-1.0 / (DETECTOR_SECONDS * self.sample_rate)).exp();
-        let glide = 1.0 - (-1.0 / (GLIDE_SECONDS * self.sample_rate)).exp();
+        let glide = self.glide();
         let split = (std::f32::consts::PI
             * (self.params[param::CROSSOVER] / self.sample_rate).min(0.45))
         .tan();
@@ -347,6 +445,10 @@ impl AudioEffect for DuckEffect {
         let amount = self.params[param::AMOUNT];
         let finite = |sample: f32| if sample.is_finite() { sample } else { 0.0 };
         for (index, frame) in buffer.chunks_exact_mut(channels).enumerate() {
+            let beat = self.beat;
+            let heard = frame
+                .iter()
+                .fold(0.0, |top: f32, s| top.max(finite(*s).abs()));
             let level = if by_signal {
                 let peak = match sidechain {
                     Some(input) => input
@@ -366,6 +468,7 @@ impl AudioEffect for DuckEffect {
             } else {
                 self.synced()
             };
+            self.watch_frame(by_signal, beat, heard);
             let target = 1.0 - amount * (1.0 - level);
             self.gain += (target - self.gain) * glide;
             for (channel, sample) in frame.iter_mut().enumerate() {
@@ -386,9 +489,13 @@ impl AudioEffect for DuckEffect {
                 *sample = dry - ducked * (1.0 - self.gain);
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
+        self.scope = empty_scope();
+        self.since_hit = u64::MAX;
         self.envelope = 0.0;
         self.armed = true;
         self.stage = Stage::Idle;
@@ -510,6 +617,35 @@ mod tests {
         };
         assert!(run(40.0) < 0.15, "{}", run(40.0));
         assert!(run(5_000.0) > 0.95, "{}", run(5_000.0));
+    }
+
+    #[test]
+    fn the_scope_lays_the_input_along_the_cycle() {
+        let mut fx = DuckEffect::new(RATE);
+        fx.set_audio_context(context(0, true));
+        // A beat at 120 BPM, loud for its first quarter only.
+        let mut buffer = vec![0.0; 24_000];
+        buffer[..6_000].fill(0.5);
+        buffer[100] = f32::NAN;
+        fx.process(&mut buffer, 1);
+        let scope = fx.take_scope().unwrap();
+        assert_eq!(usize::from(scope.head), SCOPE_SLICES - 1);
+        assert!(scope.peaks[..23].iter().all(|&peak| peak == 128));
+        assert!(scope.peaks[25..].iter().all(|&peak| peak == 0));
+    }
+
+    #[test]
+    fn the_scope_starts_with_each_hit_of_the_sidechain() {
+        let mut fx = DuckEffect::new(RATE);
+        fx.set_param(param::TRIGGER, trigger::SIDECHAIN as f32);
+        let mut quiet = vec![0.01; 4_800];
+        fx.process(&mut quiet, 1);
+        assert_eq!(fx.take_scope().unwrap(), empty_scope(), "no hit yet");
+        let mut hit = vec![0.8; 480];
+        fx.process(&mut hit, 1);
+        let scope = fx.take_scope().unwrap();
+        assert!(scope.peaks[0] > 200, "{scope:?}");
+        assert!(usize::from(scope.head) < 8);
     }
 
     #[test]

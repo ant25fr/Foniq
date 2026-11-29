@@ -3,12 +3,35 @@
 ## État à la fin de la journée
 
 - Compilation du workspace, Clippy (les deux commandes de l'intégration continue)
-  et contrôle du formatage réussis ; le code se vérifie aussi pour macOS Apple
-  Silicon (types seulement).
-- Tests : 3897 réussis, 4 ignorés, aucun échec.
-- **Rien n'est validé dans git.**
+  et contrôle du formatage réussis. La vérification des types pour macOS Apple
+  Silicon date du premier envoi (49ccf52f).
+- Tests : 3959 réussis, 4 ignorés, aucun échec.
+- Le travail du jour est validé sur `main` en deux fois : 49ccf52f, puis la
+  version 0.8.0 avec tout ce qui suit.
 - Rien n'a été écouté par l'assistant. L'application n'a été vue que sur un
   affichage séparé (Xephyr), avec Odin2 pour les éditeurs de plugins.
+
+## Après le premier envoi sur `main`
+
+- Panneau des appareils porté à 440 px (graphes de Wavetable déformés à 320).
+- Repos de Filter, Microshift, Pitch Shifter, Bitcrush, Duck, des effets VST3,
+  et du souffle de l'Echo à l'arrêt.
+- Intégration continue sous Rust 1.100 : Clippy corrigé (vérifié avec 1.100.1)
+  et tests du pont réparés (module `vibez-plugin-host` retesté avec 1.100.1).
+- Entrée dessinée sur la carte Duck ; vu-mètre de sortie à zones et crête
+  tenue ; démos ouvertes comme de nouveaux projets (la démo réécrite a été
+  remise d'aplomb, copie dans `target/demo-dnb.avant-correctif.vibez`).
+- Exports : débit MP3, titre et artiste ; crête vraie et LRA ; Density du
+  Maximizer avec anticipation ; repos VST3 affiné ; option d'un tampon de plus
+  pour les plugins isolés.
+- Enregistrement MIDI en direct (armement, pédale, rebranchement), section
+  MIDI des réglages, appareils glissés sur le rack, aide au survol, charge CPU
+  lissée.
+- Quantization à l'enregistrement MIDI (bouton Q, grille) ; la barre de
+  contrôle passe sur une rangée à partir de 1700 px.
+- Au 29/11, aucune entrée MIDI n'était activée dans les réglages : activer le
+  clavier dans Settings > MIDI.
+- À faire : relancer la publication du site (GitHub Pages).
 
 ## Fonctions ajoutées
 

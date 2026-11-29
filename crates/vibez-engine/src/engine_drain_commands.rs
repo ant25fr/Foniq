@@ -254,6 +254,16 @@ impl AudioEngine {
                 }
             }
             EngineCommand::ResetLoudness => self.loudness.reset(),
+            EngineCommand::StampMidiInput { token } => {
+                // The position heard, behind the one rendered by whatever
+                // delay compensation holds the output back.
+                let held_back = u64::from(self.routing.compensation.output_latency);
+                let position = self.transport.position().saturating_sub(held_back);
+                let _ = self
+                    .event_tx
+                    .push(EngineEvent::MidiInputStamped { token, position });
+            }
+            EngineCommand::SetLoudnessRestarts(restarts) => self.loudness_restarts = restarts,
             EngineCommand::SetMeterMap(meter) => {
                 self.meter = meter;
             }

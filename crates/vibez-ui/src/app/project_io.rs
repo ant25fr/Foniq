@@ -57,6 +57,7 @@ impl App {
         self.input_bridge.set_resample_source(None);
         self._input_stream = None;
         self.state.audio_recording = Default::default();
+        self.state.midi_recording = Default::default();
         self.state.transport.reset_to_song_start();
         self.send_command(EngineCommand::Stop);
         self.send_command(EngineCommand::Seek(0));
@@ -382,6 +383,11 @@ impl App {
             export_format: self.state.export_format,
             export_bit_depth: self.state.export_bit_depth,
             export_dither: self.state.export_dither,
+            export_mp3_rate: self.state.export_mp3_rate,
+            export_artist: self.state.export_artist.clone(),
+            loudness_restarts: self.state.loudness_restarts,
+            record_quantize: self.state.record_quantize,
+            record_grid: self.state.record_grid,
             interface_scale: self.interface_scale,
             colour_strength: crate::theme::colour_strength(),
             check_for_updates: self.state.update_check.enabled,
@@ -444,6 +450,7 @@ impl App {
             .collect();
 
         Project {
+            demonstration: false,
             reduced_latency_monitoring: self.state.project_tracks.reduced_latency_monitoring,
             midi_mappings: self.state.project_tracks.midi_mappings.clone(),
             cue_markers: self.state.project_tracks.cue_markers.clone(),
@@ -1083,9 +1090,12 @@ impl App {
             .perform
             .sync_project_tracks(&self.state.project_tracks.tracks);
         // An imported DAWproject is a new unsaved Vibez project, not a file
-        // Save could write back to.
+        // Save could write back to; so is a demonstration, which is to stay
+        // as it was shipped.
         let imported = vibez_project::dawproject::is_dawproject(&loaded.path);
-        self.state.project.current_path = (!imported).then(|| loaded.path.clone());
+        let demonstration = loaded.project.demonstration;
+        self.state.project.current_path =
+            (!imported && !demonstration).then(|| loaded.path.clone());
         self.state.project.dirty = imported;
         self.save_runtime.reset_document();
         let provenance_suffix = remote_provenance
@@ -1100,6 +1110,11 @@ impl App {
                 loaded.warnings.len()
             )
         };
+
+        if demonstration {
+            self.state.status_text =
+                "Opened a demonstration as a new project: Save keeps your own copy".into();
+        }
 
         // A hand-edited or imported file may scatter a group's tracks.
         Arc::make_mut(&mut self.state.project_tracks).gather_groups();

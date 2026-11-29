@@ -50,3 +50,20 @@ async fn assert_every_track_is_heard(file: &str) {
         );
     }
 }
+
+/// Opening a demonstration never lets a save, automatic or not, write over it.
+#[tokio::test]
+async fn a_demo_project_opens_as_a_new_one() {
+    for file in ["demo.vibez", "demo-dnb.vibez"] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets")
+            .join(file);
+        let loaded = super::load_project_async(path, 48_000).await.unwrap();
+        assert!(loaded.project.demonstration, "{file}");
+        let mut app = super::test_support::app();
+        app.rebuild_from_loaded_project(loaded);
+        assert_eq!(app.state.project.current_path, None, "{file}");
+        assert!(!app.state.project.dirty);
+        assert!(!app.project_from_state().demonstration, "a copy is yours");
+    }
+}

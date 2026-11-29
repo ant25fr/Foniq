@@ -472,8 +472,8 @@ fn each_side_of_a_stereo_frame_sounds_as_it_would_alone() {
     effect.process(&mut stereo[..3_000], 3);
     effect.set_param(16, 2.0);
     effect.process(&mut stereo[3_000..], 3);
-    for (n, frame) in stereo.chunks_exact(3).enumerate() {
-        assert_eq!(frame, [alone[0][n], alone[1][n], 0.25], "frame {n}");
+    for (n, frame) in stereo.as_chunks::<3>().0.iter().enumerate() {
+        assert_eq!(*frame, [alone[0][n], alone[1][n], 0.25], "frame {n}");
     }
 }
 

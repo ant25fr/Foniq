@@ -8,6 +8,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const SEMITONES: usize = 0;
@@ -113,6 +114,19 @@ impl Voice {
         out
     }
 
+    /// Moves the grains over `frames` of rest, in which the history is all
+    /// silence.
+    fn rest(&mut self, frames: usize, hop: f64) {
+        self.buf.fill(0.0);
+        self.hop = hop;
+        self.written += frames as u64;
+        self.t += frames as f64;
+        // A grain that has just ended is replaced at the next sample.
+        let ended = ((self.t - 1.0) / hop).floor().max(0.0);
+        self.start += ended * hop;
+        self.t -= ended * hop;
+    }
+
     fn clear(&mut self) {
         self.buf.fill(0.0);
         self.written = 0;
@@ -125,6 +139,7 @@ pub struct PitchShifterEffect {
     params: [f32; param::COUNT],
     voices: Vec<Voice>,
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl PitchShifterEffect {
@@ -138,6 +153,7 @@ impl PitchShifterEffect {
             params: std::array::from_fn(|index| PITCH_SHIFTER_PARAMS[index].default),
             voices: vec![Voice::new(sample_rate), Voice::new(sample_rate)],
             sample_rate,
+            quiet: Quiet::default(),
         }
     }
 }
@@ -172,7 +188,11 @@ impl AudioEffect for PitchShifterEffect {
         if !value.is_finite() {
             return false;
         }
-        self.params[index] = value.clamp(descriptor.min, descriptor.max);
+        let value = value.clamp(descriptor.min, descriptor.max);
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
+        self.params[index] = value;
         true
     }
 
@@ -189,6 +209,22 @@ impl AudioEffect for PitchShifterEffect {
         let ratio = 2.0_f64.powf((semitones + fine / 100.0) / 12.0);
         let hop =
             (self.params[param::GRAIN] as f64 * 0.001 * self.sample_rate as f64 * 0.5).max(8.0);
+        // Silence for longer than the history leaves nothing to read.
+        let history = self
+            .voices
+            .first()
+            .map_or(0.0, |voice| voice.buf.len() as f32 / self.sample_rate);
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, history + 0.1, self.sample_rate)
+        {
+            let frames = buffer.len() / channels;
+            for voice in self.voices.iter_mut().take(channels) {
+                voice.rest(frames, hop);
+            }
+            return;
+        }
         let voices = &mut self.voices;
         for frame in buffer.chunks_exact_mut(channels) {
             // Channels past the second stay dry: they have no voice.
@@ -203,9 +239,11 @@ impl AudioEffect for PitchShifterEffect {
                 }
             }
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         for voice in &mut self.voices {
             voice.clear();
         }
@@ -255,7 +293,9 @@ mod tests {
             buf[1] = 1.0;
             fx.process(&mut buf, 2);
             let peak = buf
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .enumerate()
                 .max_by(|a, b| a.1[0].abs().total_cmp(&b.1[0].abs()))
                 .map(|(i, _)| i)
@@ -274,14 +314,14 @@ mod tests {
         fx.set_param(param::SEMITONES, 12.0);
         let input_hz = 100.0;
         let mut buf = vec![0.0_f32; sr as usize * 2];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = (i as f32 * std::f32::consts::TAU * input_hz / sr).sin() * 0.8;
             frame[0] = s;
             frame[1] = s;
         }
         fx.process(&mut buf, 2);
         let tail = &buf[(sr as usize / 2) * 2..];
-        let samples: Vec<f32> = tail.chunks_exact(2).map(|f| f[0]).collect();
+        let samples: Vec<f32> = tail.as_chunks::<2>().0.iter().map(|f| f[0]).collect();
         let crossings = samples
             .windows(2)
             .filter(|w| w[0] <= 0.0 && w[1] > 0.0)

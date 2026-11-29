@@ -55,7 +55,7 @@ impl AudioEngine {
                 }
             }
         }
-        if !self.transport.is_playing() {
+        if !self.transport.is_playing() && self.loudness_restarts {
             self.loudness.reset();
         }
         self.routing.clear_history();

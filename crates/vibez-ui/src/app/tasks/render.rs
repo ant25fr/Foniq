@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use vibez_core::track::MediaSourceRef;
-use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+use vibez_core::wav_depth::{Dither, ExportFormat, ExportSettings, WavBitDepth};
 
 /// A bounce or freeze is played again inside the project, so it keeps levels
 /// above full scale.
@@ -13,7 +13,7 @@ pub(in crate::app) async fn export_async(
     request: vibez_engine::render::BounceRequest,
     plugins: vibez_engine::render::OfflinePlugins,
     path: PathBuf,
-    samples: (WavBitDepth, Dither),
+    samples: ExportSettings,
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<vibez_engine::render::OfflinePlugins>,
 ) -> Result<PathBuf, String> {
@@ -36,7 +36,7 @@ async fn render_async(
     request: vibez_engine::render::BounceRequest,
     mut plugins: vibez_engine::render::OfflinePlugins,
     path: PathBuf,
-    (format, samples): (ExportFormat, (WavBitDepth, Dither)),
+    (format, samples): (ExportFormat, ExportSettings),
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<vibez_engine::render::OfflinePlugins>,
 ) -> Result<vibez_engine::render::BounceResult, String> {
@@ -118,7 +118,7 @@ pub(in crate::app) async fn bounce_async(
         request,
         plugins,
         wav_path.clone(),
-        (ExportFormat::Wav, (BOUNCE_DEPTH, Dither::default())),
+        (ExportFormat::Wav, (BOUNCE_DEPTH, Dither::default()).into()),
         progress,
         plugin_return,
     )
@@ -243,7 +243,7 @@ mod export_tests {
             request,
             vibez_engine::render::OfflinePlugins::default(),
             destination.clone(),
-            (WavBitDepth::Int16, Dither::default()),
+            (WavBitDepth::Int16, Dither::default()).into(),
             progress,
             plugin_return,
         )

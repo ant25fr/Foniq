@@ -102,6 +102,18 @@ impl App {
     }
 
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        // Hovering changes nothing else, whatever is going on.
+        let message = match message {
+            Message::ShowHelp(help) => {
+                crate::widgets::help::hovered(&mut self.state.view.help, help, true);
+                return Task::none();
+            }
+            Message::HideHelp(help) => {
+                crate::widgets::help::hovered(&mut self.state.view.help, help, false);
+                return Task::none();
+            }
+            message => message,
+        };
         let message = match message {
             Message::SectionTimeline(edit) => {
                 if super::update_timeline::section_timeline_claims_focus(
@@ -234,6 +246,22 @@ impl App {
             return Task::none();
         }
         if let Message::Transport(transport) = &message {
+            if self.state.midi_recording.is_recording() {
+                match audio_recording_transport_guard(
+                    crate::domains::audio_recording::AudioRecordingPhase::Recording,
+                    transport,
+                ) {
+                    // The take ends where the song is, then the transport
+                    // does as asked.
+                    AudioRecordingTransportGuard::StopRecording => self.stop_midi_recording(),
+                    AudioRecordingTransportGuard::BlockTimelineChange => {
+                        self.state.status_text =
+                            "Stop recording before changing position, loop, or tempo".into();
+                        return Task::none();
+                    }
+                    AudioRecordingTransportGuard::Pass => {}
+                }
+            }
             if self.state.perform.clip_record.is_active()
                 && audio_recording_transport_guard(
                     crate::domains::audio_recording::AudioRecordingPhase::Recording,
@@ -1011,6 +1039,7 @@ impl App {
             | Message::RemovePluginScanPath(..)
             | Message::ToggleScanDefaultPaths
             | Message::ToggleSandboxPlugins
+            | Message::ToggleBufferedSandbox
             | Message::AddPluginToTrack(..)
             | Message::PluginLoadError(..)
             | Message::OpenPluginGui(..)
@@ -1046,6 +1075,7 @@ impl App {
             | Message::ToggleBrowserRowAudition(..)
             | Message::BeginPendingBrowserDrag(..)
             | Message::BeginPendingTaggableDrag(..)
+            | Message::DropDeviceOnRack(..)
             | Message::TaggableDragReleased { .. }
             | Message::PreviewLocalEntry(..)
             | Message::StopBrowserPreview
@@ -1149,6 +1179,14 @@ impl App {
             }
             Message::SetExportBitDepth(depth) => {
                 self.state.export_bit_depth = depth;
+                self.persist_ui_settings();
+            }
+            Message::SetExportMp3Rate(rate) => {
+                self.state.export_mp3_rate = rate;
+                self.persist_ui_settings();
+            }
+            Message::SetExportArtist(artist) => {
+                self.state.export_artist = artist;
                 self.persist_ui_settings();
             }
             Message::SetExportFormat(format) => {
@@ -1324,6 +1362,13 @@ impl App {
             Message::DesktopPointerProbed { x, under } => {
                 return self.on_desktop_pointer_probed(x, under);
             }
+            Message::ToggleLoudnessRestarts => {
+                self.state.loudness_restarts = !self.state.loudness_restarts;
+                self.send_command(EngineCommand::SetLoudnessRestarts(
+                    self.state.loudness_restarts,
+                ));
+                self.persist_ui_settings();
+            }
             Message::ResetLoudness => {
                 self.state.loudness = Default::default();
                 self.send_command(EngineCommand::ResetLoudness);
@@ -1354,6 +1399,24 @@ impl App {
             Message::ToggleAudioTrackArm(track_id) => {
                 return self.toggle_audio_track_arm(track_id);
             }
+            // Taken before anything else looks at the message.
+            Message::ShowHelp(_) | Message::HideHelp(_) => {}
+            Message::ToggleRecordQuantize => {
+                self.state.record_quantize = !self.state.record_quantize;
+                self.state.status_text = if self.state.record_quantize {
+                    format!("Record quantization on · {}", self.state.record_grid)
+                } else {
+                    "Record quantization off".into()
+                };
+                self.persist_ui_settings();
+            }
+            Message::SetRecordGrid(grid) => {
+                self.state.record_grid = grid;
+                self.persist_ui_settings();
+            }
+            Message::ToggleMidiTrackArm(track_id) => {
+                return self.toggle_midi_track_arm(track_id);
+            }
             Message::SetAudioTrackInputRoute(track_id, route) => {
                 return self.set_audio_track_input_route(track_id, route);
             }
@@ -1361,7 +1424,7 @@ impl App {
             Message::SetAudioTrackMonitoring(track_id, monitoring) => {
                 return self.set_audio_track_monitoring(track_id, monitoring);
             }
-            Message::ToggleAudioRecording => return self.toggle_audio_recording(),
+            Message::ToggleAudioRecording => return self.toggle_recording(),
             Message::AudioRecordingFinalized(result) => {
                 return self.finish_audio_recording(result);
             }

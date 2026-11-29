@@ -14,6 +14,11 @@ pub trait AudioEffect: Send {
         None
     }
 
+    /// The input heard along the span this device shapes, for its plot.
+    fn take_scope(&mut self) -> Option<vibez_core::effect::ScopeMeter> {
+        None
+    }
+
     /// Native devices opt in so hosted adapters cannot be mistaken for a
     /// built-in merely because they share its fallback effect type.
     fn supports_level_meter(&self) -> bool {

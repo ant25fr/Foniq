@@ -293,28 +293,36 @@ impl<'a> Param<'a> {
     }
 
     /// The value with a small knob beside it.
+    /// `control`, saying how this parameter's knob is used.
+    fn helped(&self, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        crate::widgets::help::help(control, crate::widgets::help::knob_help(self.name()))
+    }
+
     pub fn value_knob(&self) -> Element<'a, Message> {
+        self.helped(self.value_and_knob())
+    }
+
+    fn value_and_knob(&self) -> iced::widget::Row<'a, Message> {
         row![
             self.value_entry(),
             canvas(self.knob()).width(SMALL_KNOB).height(SMALL_KNOB),
         ]
         .spacing(2)
         .align_y(Alignment::Center)
-        .into()
     }
 
     /// Name, value and small knob on one line, for the shortest cards.
     pub fn line_item(&self) -> Element<'a, Message> {
-        row![
+        let control = row![
             text(self.name())
                 .size(LABEL_SIZE)
                 .color(th::text_dim())
                 .wrapping(text::Wrapping::None),
-            self.value_knob(),
+            self.value_and_knob(),
         ]
         .spacing(4)
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+        self.helped(control)
     }
 
     /// The value with its unit, as [`Self::value_entry`] shows it.
@@ -372,7 +380,7 @@ impl<'a> Param<'a> {
 
     /// Knob, name and value stacked, as most device controls read.
     pub fn column(&self, knob_size: f32) -> Element<'a, Message> {
-        column![
+        let control = column![
             canvas(self.knob()).width(knob_size).height(knob_size),
             text(self.name())
                 .size(LABEL_SIZE)
@@ -381,14 +389,14 @@ impl<'a> Param<'a> {
             self.value_entry(),
         ]
         .spacing(2)
-        .align_x(Alignment::Center)
-        .into()
+        .align_x(Alignment::Center);
+        self.helped(control)
     }
 
     /// Name on the left, value and knob on the right, for narrow panels
     /// that list one parameter per line.
     pub fn row(&self, knob_size: f32) -> Element<'a, Message> {
-        row![
+        let control = row![
             text(self.name())
                 .size(LABEL_SIZE)
                 .color(th::text_dim())
@@ -398,8 +406,8 @@ impl<'a> Param<'a> {
             canvas(self.knob()).width(knob_size).height(knob_size),
         ]
         .spacing(6)
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+        self.helped(control)
     }
 }
 

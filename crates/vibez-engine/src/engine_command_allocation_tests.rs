@@ -54,11 +54,13 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetMetronome(_)
         | C::SetMetronomeVolume(_)
         | C::ResetLoudness
+        | C::SetLoudnessRestarts(..)
         | C::SetMeterMap(_)
         | C::SetModulator { .. }
         | C::SetModulationLink { .. }
         | C::SetSendPreFader { .. }
         | C::ExternalPitchBend { .. }
+        | C::StampMidiInput { .. }
         | C::SetProjectSwing(_)
         | C::BeginClipPerformance
         | C::ArmClipRecord { .. }
@@ -499,6 +501,9 @@ fn cases() -> Vec<Case> {
         case!("SetMetronome", false, |_| C::SetMetronome(true)),
         case!("SetMetronomeVolume", false, |_| C::SetMetronomeVolume(0.5)),
         case!("ResetLoudness", false, |_| C::ResetLoudness),
+        case!("SetLoudnessRestarts", false, |_| C::SetLoudnessRestarts(
+            false
+        )),
         case!("SetMeterMap", false, |_| C::SetMeterMap(Default::default())),
         case!("SetModulator", false, |_| C::SetModulator {
             track_id: TrackId::MASTER,
@@ -511,6 +516,7 @@ fn cases() -> Vec<Case> {
             link: 0,
             value: None,
         }),
+        case!("StampMidiInput", false, |_| C::StampMidiInput { token: 1 }),
         case!("ExternalPitchBend", false, |f| C::ExternalPitchBend {
             track_id: f.synth,
             semitones: 1.0,

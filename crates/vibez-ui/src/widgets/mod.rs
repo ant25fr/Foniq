@@ -52,6 +52,7 @@ pub mod gate_device;
 pub mod gate_display;
 pub mod group_frame;
 pub mod group_lane;
+pub(crate) mod help;
 pub(crate) mod hint;
 pub mod instrument_bands;
 pub mod knob;

@@ -226,6 +226,14 @@ pub enum EngineEvent {
         meter: vibez_core::effect::DynamicsMeter,
     },
 
+    /// The input a shaping device has lately heard, for its plot.
+    EffectScope {
+        track_id: TrackId,
+        effect_id: vibez_core::id::EffectId,
+        generation: u64,
+        meter: vibez_core::effect::ScopeMeter,
+    },
+
     /// An analyser's latest measures.
     EffectAnalysis {
         track_id: TrackId,
@@ -354,6 +362,11 @@ pub enum EngineEvent {
     AuditionStarted,
     /// Current frame inside the active Browser Audition source.
     AuditionPosition(u64),
+    /// The song position at which a `StampMidiInput` took effect.
+    MidiInputStamped {
+        token: u32,
+        position: u64,
+    },
 }
 
 /// The clock an event's consumer follows. `docs/PATTERNS.md` states the rule.
@@ -422,6 +435,7 @@ impl EngineEvent {
             | Self::EffectMeter { .. }
             | Self::EffectDynamics { .. }
             | Self::EffectAnalysis { .. }
+            | Self::EffectScope { .. }
             | Self::TrackNoteActivity(_)
             | Self::ClipQueued { .. }
             | Self::ClipEventsDropped { .. }
@@ -438,7 +452,8 @@ impl EngineEvent {
             | Self::AuditionStopped
             | Self::AuditionQueued
             | Self::AuditionStarted
-            | Self::AuditionPosition(_) => TimeDomain::Untimed,
+            | Self::AuditionPosition(_)
+            | Self::MidiInputStamped { .. } => TimeDomain::Untimed,
         }
     }
 }
@@ -582,6 +597,16 @@ impl PartialEq for EngineEvent {
             | (Self::AuditionQueued, Self::AuditionQueued)
             | (Self::AuditionStarted, Self::AuditionStarted) => true,
             (Self::AuditionPosition(left), Self::AuditionPosition(right)) => left == right,
+            (
+                Self::MidiInputStamped {
+                    token: left_token,
+                    position: left_position,
+                },
+                Self::MidiInputStamped {
+                    token: right_token,
+                    position: right_position,
+                },
+            ) => left_token == right_token && left_position == right_position,
             // Ownership and failure notifications retain their existing non-comparable policy.
             _ => false,
         }

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use vibez_core::id::TrackId;
 use vibez_core::midi::InstrumentKind;
 use vibez_core::midi_file::{timeline_notes, MidiExportTrack};
-use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+use vibez_core::wav_depth::{ExportFormat, ExportSettings};
 use vibez_engine::render::{BounceMode, BounceRequest, OfflinePlugins};
 
 use super::*;
@@ -81,7 +81,7 @@ pub(super) async fn stems_async(
     folder: PathBuf,
     stems: Vec<(TrackId, String)>,
     format: ExportFormat,
-    samples: (WavBitDepth, Dither),
+    samples: ExportSettings,
     progress: Arc<std::sync::atomic::AtomicU8>,
     plugin_return: std::sync::mpsc::Sender<OfflinePlugins>,
 ) -> Result<PathBuf, String> {
@@ -110,7 +110,7 @@ pub(super) async fn stems_async(
                     &free_path(&folder, name, format),
                     &audio,
                     format,
-                    samples,
+                    samples.clone(),
                     name,
                 )
                 .map_err(|error| format!("could not write stem {name}: {error}"))?;

@@ -89,6 +89,17 @@ fn audio_cpu_indicator(
     with_hint(control, hint)
 }
 
+/// What the output meter says under the pointer: the peak it holds.
+fn output_hint(held: Option<f32>) -> String {
+    match held {
+        Some(peak) => format!(
+            "Output peak: {:+.1} dBFS",
+            vibez_core::level::amplitude_to_db(peak)
+        ),
+        None => "Output level".into(),
+    }
+}
+
 fn snap_button<'a>(
     content: impl Into<Element<'a, Message>>,
     on: bool,
@@ -104,15 +115,16 @@ fn snap_button<'a>(
 
 impl App {
     pub(super) fn view_control_status(&self) -> Element<'_, Message> {
-        let meter: Element<'_, Message> = canvas(
+        let now = std::time::Instant::now();
+        let held = self.state.output_hold.value(now);
+        let meter = canvas(
             HorizontalVuMeterWidget::new(self.state.peak_l, self.state.peak_r, th::meter_green())
-                .clipped(
-                    self.track_clipped(vibez_core::id::TrackId::MASTER, std::time::Instant::now()),
-                ),
+                .clipped(self.track_clipped(vibez_core::id::TrackId::MASTER, now))
+                .held(held),
         )
         .width(Length::Fixed(OUTPUT_METER_WIDTH))
-        .height(Length::Fixed(OUTPUT_METER_HEIGHT))
-        .into();
+        .height(Length::Fixed(OUTPUT_METER_HEIGHT));
+        let meter = with_hint(meter, output_hint(held));
         let health = column![
             audio_stream_indicator(&self.state.audio_stream_health),
             audio_cpu_indicator(
@@ -126,7 +138,11 @@ impl App {
 
         let health = container(health).id(container::Id::new(AUDIO_HEALTH_ID));
 
-        row![self.view_snap_group(), meter, health]
+        let snap = crate::widgets::help::help(
+            self.view_snap_group(),
+            "Snap to the grid, its size, and triplets",
+        );
+        row![snap, meter, health]
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
@@ -203,7 +219,7 @@ mod tests {
                 kind: vibez_core::scale::ScaleKind::HarmonicMinor,
             });
         // One row from its narrowest, then two rows.
-        for width in [1600.0, 1700.0, 1599.0, 1280.0, 960.0] {
+        for width in [1700.0, 1920.0, 1699.0, 1280.0, 960.0] {
             app.state.view.window_width = width;
             app.state.view.window_height = 900.0;
             let bounds =

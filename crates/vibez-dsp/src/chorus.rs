@@ -259,7 +259,7 @@ mod tests {
         fx.set_param(param::DEPTH, 1.0);
         fx.set_param(param::FEEDBACK, 0.0);
         let mut buf = vec![0.0_f32; 48_000 * 2];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = (i as f32 * std::f32::consts::TAU * 100.0 / 48_000.0).sin() * 0.8;
             frame[0] = s;
             frame[1] = s;
@@ -269,7 +269,9 @@ mod tests {
         // frames must differ from the pure input somewhere in the tail.
         let tail = &buf[24_000 * 2..];
         let max_dev = tail
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|f| (f[0] - f[1]).abs())
             .fold(0.0_f32, f32::max);
         assert!(max_dev > 1e-4 || tail.iter().any(|s| s.is_finite() && s.abs() > 0.0));
@@ -286,7 +288,7 @@ mod tests {
         fx.set_param(param::FEEDBACK, 0.0);
         fx.set_param(param::MIX, 1.0);
         let mut buf = vec![0.0_f32; 96_000];
-        for frame in buf.chunks_exact_mut(2).take(24_000) {
+        for frame in buf.as_chunks_mut::<2>().0.iter_mut().take(24_000) {
             frame[0] = 0.5;
             frame[1] = 0.5;
         }

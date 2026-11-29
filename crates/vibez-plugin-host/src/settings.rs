@@ -18,6 +18,18 @@ pub struct PluginSettings {
     /// subprocess so a crashing or hanging plugin cannot take the DAW down.
     #[serde(default = "default_sandbox_plugins")]
     pub sandbox_plugins: bool,
+    /// Give each sandboxed plugin one more audio buffer to answer, at the
+    /// cost of that much delay.
+    #[serde(default)]
+    pub buffered_sandbox: bool,
+}
+
+/// How a plugin about to load is to be run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hosting {
+    pub sandbox: bool,
+    /// Frames of extra delay given to a sandboxed plugin; zero for none.
+    pub extra_frames: u32,
 }
 
 fn default_sandbox_plugins() -> bool {
@@ -32,11 +44,20 @@ impl Default for PluginSettings {
             cache: Vec::new(),
             cache_revision: CURRENT_CACHE_REVISION,
             sandbox_plugins: default_sandbox_plugins(),
+            buffered_sandbox: false,
         }
     }
 }
 
 impl PluginSettings {
+    /// How to run a plugin loaded while audio plays in buffers of `frames`.
+    pub fn hosting(&self, frames: u32) -> Hosting {
+        Hosting {
+            sandbox: self.sandbox_plugins,
+            extra_frames: if self.buffered_sandbox { frames } else { 0 },
+        }
+    }
+
     pub fn cache_needs_refresh(&self) -> bool {
         self.cache_revision < CURRENT_CACHE_REVISION
     }

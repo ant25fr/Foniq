@@ -6,7 +6,7 @@
 
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
-use crate::{butterworth_filter::ButterworthFilter, effect::AudioEffect};
+use crate::{butterworth_filter::ButterworthFilter, effect::AudioEffect, quiet::Quiet};
 
 #[path = "bitcrush_clock.rs"]
 mod clock;
@@ -99,6 +99,11 @@ pub static BITCRUSH_PARAMS: &[ParamDescriptor] = &[
     },
 ];
 
+/// Silence after which the holds, the ramps and the filter have settled.
+const REST_SECONDS: f32 = 1.0;
+/// Silence of a stopped song after which dither falls quiet too.
+const IDLE_SECONDS: f32 = 10.0;
+
 /// The sample held for `scaled`, a level counted in quantizer steps of
 /// `step`, rounded the way `rounding` says.
 fn held(scaled: f64, step: f64, rounding: u32) -> f32 {
@@ -145,6 +150,10 @@ pub struct BitcrushEffect {
     source_frames: u64,
     processed_channels: usize,
     lanes: Lanes,
+    quiet: Quiet,
+    /// How long a stopped song has brought nothing to a dithering crusher.
+    idle: Quiet,
+    playing: bool,
 }
 
 impl BitcrushEffect {
@@ -182,6 +191,9 @@ impl BitcrushEffect {
             source_frames: 0,
             processed_channels: 0,
             lanes: Lanes::new(Configuration::from_params(&params)),
+            quiet: Quiet::default(),
+            idle: Quiet::default(),
+            playing: false,
         }
     }
 
@@ -225,6 +237,10 @@ impl BitcrushEffect {
                 self.post_lp.configure(self.sample_rate, value, false);
             }
         }
+        if *target != value {
+            self.quiet.wake();
+            self.idle.wake();
+        }
         self.lanes.edit(index, value, automated || !self.started);
         *target = value;
         true
@@ -248,6 +264,13 @@ impl AudioEffect for BitcrushEffect {
 
     fn effect_type(&self) -> EffectType {
         EffectType::Bitcrush
+    }
+
+    fn set_audio_context(&mut self, context: vibez_core::audio_context::DeviceAudioContext) {
+        if context.playing && !self.playing {
+            self.idle.wake();
+        }
+        self.playing = context.playing;
     }
 
     fn param_descriptors(&self) -> &'static [ParamDescriptor] {
@@ -281,6 +304,34 @@ impl AudioEffect for BitcrushEffect {
         }
         self.processed_channels = ch;
         self.started = true;
+        // Rounding down makes a whole step of the faintest negative sample,
+        // so only true zeros count then.
+        let rounds_down = self.params[param::ROUNDING] == 1.0;
+        let silent = if rounds_down {
+            buffer.iter().all(|&sample| sample == 0.0)
+        } else {
+            Quiet::silence(buffer)
+        };
+        // Dither is a noise of its own: it plays on while the song does, and
+        // stops [`IDLE_SECONDS`] into the silence of a stopped one.
+        let dithering = self.params[param::DITHER] != 0.0;
+        let heard_nothing = !dithering && silent;
+        let idle = dithering && silent && !self.playing;
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+            || self.idle.rests(idle, IDLE_SECONDS, self.sample_rate)
+        {
+            self.lanes.rest(
+                self.jitter.value(),
+                self.source_frames,
+                frames as u64,
+                &self.random,
+            );
+            self.post_lp.reset();
+            self.source_frames = self.source_frames.wrapping_add(frames as u64);
+            return;
+        }
         for frame in 0..frames {
             if let Some(value) = self.drive.advance(self.params[param::DRIVE_DB]) {
                 self.drive_gain = 10.0_f64.powf(f64::from(value) / 20.0);
@@ -325,9 +376,14 @@ impl AudioEffect for BitcrushEffect {
             }
             self.source_frames = self.source_frames.wrapping_add(1);
         }
+        self.quiet.note(heard_nothing, buffer, channels);
+        // Whatever noise it gives counts as idling.
+        self.idle.note_under(f32::INFINITY, idle, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
+        self.idle.wake();
         self.source_frames = 0;
         self.processed_channels = 0;
         self.lanes = Lanes::new(Configuration::from_params(&self.params));

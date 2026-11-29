@@ -36,7 +36,8 @@ fn after_a_gap(effect: &mut dyn AudioEffect, seconds: f32, kept_awake: bool) -> 
         let mut gap = [0.0; 960];
         effect.process(&mut gap, 2);
     }
-    let mut again = sound(4_800);
+    // Longer than the longest delay of any device.
+    let mut again = sound(14_400);
     effect.process(&mut again, 2);
     KEPT_AWAKE.set(false);
     again
@@ -47,7 +48,12 @@ fn same_after_resting(mut build: impl FnMut() -> Box<dyn AudioEffect>) {
     let worked = after_a_gap(build().as_mut(), 30.0, true);
     assert!(rested.iter().any(|sample| sample.abs() > 0.01));
     for (index, (a, b)) in rested.iter().zip(&worked).enumerate() {
-        assert!((a - b).abs() < 1e-4, "sample {index}: {a} != {b}");
+        assert!(
+            (a - b).abs() < 1e-4,
+            "{:?} {} sample {index}: {a} != {b}",
+            build().effect_type(),
+            build().get_param(0)
+        );
     }
 }
 
@@ -225,4 +231,143 @@ fn the_other_effects_rest_without_changing_what_is_heard() {
     same_after_resting(|| Box::new(RingModulatorEffect::new(RATE)));
     same_after_resting(|| Box::new(StereoWidenerEffect::new(RATE)));
     same_after_resting(|| Box::new(TapeEffect::new(RATE)));
+}
+
+#[test]
+fn the_last_effects_rest_without_changing_what_is_heard() {
+    use crate::bitcrush::{param as crush, BitcrushEffect};
+    use crate::filter::{param as filter, FilterEffect};
+    use crate::microshift::MicroshiftEffect;
+    use crate::pitch_shifter::{param as pitch, PitchShifterEffect};
+
+    same_after_resting(|| Box::new(FilterEffect::new(RATE)));
+    // The oscillator and the pace of its updates must have kept time.
+    same_after_resting(|| {
+        let mut effect = FilterEffect::new(RATE);
+        effect.set_param(filter::MOD_SOURCE, 1.0);
+        effect.set_param(filter::DEPTH, 3.0);
+        effect.set_param(filter::RATE, 2.3);
+        effect.set_param(filter::RESONANCE, 4.0);
+        Box::new(effect)
+    });
+    same_after_resting(|| {
+        let mut effect = FilterEffect::new(RATE);
+        effect.set_param(filter::MOD_SOURCE, 2.0);
+        effect.set_param(filter::DEPTH, 3.0);
+        Box::new(effect)
+    });
+    same_after_resting(|| Box::new(MicroshiftEffect::new(RATE)));
+    same_after_resting(|| {
+        let mut effect = PitchShifterEffect::new(RATE);
+        effect.set_param(pitch::SEMITONES, 7.0);
+        Box::new(effect)
+    });
+    // The sample clock and its random draws go on.
+    for jitter in [0.0, 0.7] {
+        same_after_resting(|| {
+            let mut effect = BitcrushEffect::with_sample_rate(RATE);
+            effect.set_param(crush::SR_REDUCE, 7.0);
+            effect.set_param(crush::JITTER, jitter);
+            effect.set_param(crush::POST_LP_ENABLED, 1.0);
+            Box::new(effect)
+        });
+    }
+}
+
+#[test]
+fn a_ducker_resting_stays_on_the_beat() {
+    use crate::duck::{param, trigger, DuckEffect};
+    use vibez_core::audio_context::DeviceAudioContext;
+
+    for by in [trigger::SYNC, trigger::SIDECHAIN] {
+        let play = |kept_awake| {
+            KEPT_AWAKE.set(kept_awake);
+            let mut effect = DuckEffect::new(RATE);
+            effect.set_param(param::TRIGGER, by as f32);
+            let mut heard = Vec::new();
+            // Sound, ten seconds of silence, then sound again.
+            for block in 0..1_200 {
+                effect.set_audio_context(DeviceAudioContext {
+                    musical_sample: block * 480,
+                    continuous_sample: block * 480,
+                    sample_rate: 48_000,
+                    bpm: 127.0,
+                    playing: true,
+                });
+                let silent = (10..1_100).contains(&block);
+                let mut buffer = if silent { vec![0.0; 960] } else { sound(480) };
+                effect.process(&mut buffer, 2);
+                if block >= 1_100 {
+                    heard.extend(buffer);
+                }
+            }
+            KEPT_AWAKE.set(false);
+            heard
+        };
+        let (rested, worked) = (play(false), play(true));
+        for (index, (a, b)) in rested.iter().zip(&worked).enumerate() {
+            assert!((a - b).abs() < 1e-4, "{by}: sample {index}: {a} != {b}");
+        }
+    }
+}
+
+#[test]
+fn a_dithered_crusher_keeps_its_noise_only_while_the_song_plays() {
+    use crate::bitcrush::{param, BitcrushEffect};
+    use vibez_core::audio_context::DeviceAudioContext;
+
+    // Whether noise still leaves half a minute into a silence.
+    let noisy = |playing| {
+        let mut effect = BitcrushEffect::with_sample_rate(RATE);
+        effect.set_param(param::BITS, 4.0);
+        effect.set_param(param::DITHER, 1.0);
+        effect.set_audio_context(DeviceAudioContext {
+            musical_sample: 0,
+            continuous_sample: 0,
+            sample_rate: 48_000,
+            bpm: 120.0,
+            playing,
+        });
+        for _ in 0..300 {
+            effect.process(&mut [0.0; 9_600], 2);
+        }
+        let mut last = [0.0; 9_600];
+        effect.process(&mut last, 2);
+        last.iter().any(|&sample| sample != 0.0)
+    };
+    assert!(noisy(true));
+    assert!(!noisy(false));
+}
+
+#[test]
+fn a_worn_echo_stops_its_tape_only_with_the_song_stopped() {
+    use crate::echo::{param, EchoEffect};
+    use vibez_core::audio_context::DeviceAudioContext;
+
+    // The peak of what a worn Echo gives half a minute into a silence.
+    let hiss = |playing| {
+        let mut effect = EchoEffect::new(RATE);
+        effect.set_param(param::WEAR, 0.5);
+        effect.set_audio_context(DeviceAudioContext {
+            musical_sample: 0,
+            continuous_sample: 0,
+            sample_rate: 48_000,
+            bpm: 120.0,
+            playing,
+        });
+        effect.process(&mut sound(4_800), 2);
+        let mut block = [0.0; 960];
+        for _ in 0..30 * 100 {
+            block = [0.0; 960];
+            effect.process(&mut block, 2);
+        }
+        let idle = block.iter().fold(0.0_f32, |top, s| top.max(s.abs()));
+        // Sound is heard again at once.
+        let mut again = sound(48_000);
+        effect.process(&mut again, 2);
+        assert!(again.iter().any(|sample| sample.abs() > 0.1));
+        idle
+    };
+    assert!(hiss(true) > 0.0, "the hiss plays on with the song");
+    assert_eq!(hiss(false), 0.0);
 }

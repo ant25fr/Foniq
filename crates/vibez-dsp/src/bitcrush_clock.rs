@@ -43,6 +43,29 @@ impl Clock {
         acquired
     }
 
+    /// Advances over `frames` starting at `from`, going from one acquisition
+    /// to the next, with the same draws as frame by frame.
+    pub(super) fn skip(
+        &mut self,
+        divider: u32,
+        jitter: f32,
+        from: u64,
+        frames: u64,
+        random: &Random,
+    ) {
+        let mut done = 0;
+        while done < frames {
+            self.advance(divider, jitter, from.wrapping_add(done), random);
+            done += 1;
+            if self.counter != 0 {
+                let idle = u64::from(self.interval - self.counter).min(frames - done);
+                // Less than an interval, so it fits and wraps at most to zero.
+                self.counter = (self.counter + idle as u32) % self.interval;
+                done += idle;
+            }
+        }
+    }
+
     fn update_interval(&mut self) {
         self.interval = (f64::from(self.divider) * (1.0 + self.offset))
             .round()

@@ -160,7 +160,7 @@ mod tests {
         fx.set_param(param::MIX, 1.0);
         let input_hz = 100.0;
         let mut buf = vec![0.0_f32; sr as usize * 2];
-        for (i, frame) in buf.chunks_exact_mut(2).enumerate() {
+        for (i, frame) in buf.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = (i as f32 * std::f32::consts::TAU * input_hz / sr).sin() * 0.8;
             frame[0] = s;
             frame[1] = s;
@@ -169,7 +169,9 @@ mod tests {
         // 100 Hz ring-modulated at 1 kHz yields 900 Hz and 1100 Hz, and no
         // 100 Hz left; compare Goertzel power at the three frequencies.
         let tail: Vec<f32> = buf[(sr as usize / 2) * 2..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|f| f[0])
             .collect();
         let power = |hz: f64| {

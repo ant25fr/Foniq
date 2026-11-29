@@ -806,6 +806,7 @@ fn demo() -> Project {
     }
 
     Project {
+        demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),
         cue_markers,

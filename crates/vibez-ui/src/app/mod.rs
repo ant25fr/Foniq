@@ -283,6 +283,7 @@ mod views_quick_add;
 mod views_settings;
 mod views_settings_appearance;
 mod views_settings_audio;
+mod views_settings_midi;
 mod views_settings_perform;
 mod views_settings_project;
 mod views_settings_rows;
@@ -492,6 +493,11 @@ impl App {
             export_format: ui_settings.export_format,
             export_bit_depth: ui_settings.export_bit_depth,
             export_dither: ui_settings.export_dither,
+            export_mp3_rate: ui_settings.export_mp3_rate,
+            export_artist: ui_settings.export_artist.clone(),
+            loudness_restarts: ui_settings.loudness_restarts,
+            record_quantize: ui_settings.record_quantize,
+            record_grid: ui_settings.record_grid,
             update_check: crate::update_check::UpdateCheckState {
                 enabled: ui_settings.check_for_updates,
                 last_check_unix: ui_settings.last_update_check_unix,
@@ -664,6 +670,9 @@ impl App {
         // Inform the engine of the actual hardware clock and project tempo.
         app.apply_engine_sample_rate(app.state.transport.sample_rate);
         app.send_command(EngineCommand::SetBpm(app.state.transport.bpm));
+        app.send_command(EngineCommand::SetLoudnessRestarts(
+            app.state.loudness_restarts,
+        ));
         app.send_command(EngineCommand::SetMetronomeVolume(
             app.state.transport.metronome_volume,
         ));
@@ -1060,8 +1069,10 @@ mod midi_effect_devices;
 mod midi_input;
 pub(crate) mod midi_mapping;
 mod midi_ports;
+mod midi_recording;
 mod modulator_devices;
 mod rack_chains;
+mod rack_drop;
 mod stem_export;
 mod step_input;
 mod track_freeze;

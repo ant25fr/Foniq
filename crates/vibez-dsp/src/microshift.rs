@@ -4,6 +4,7 @@
 use vibez_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::quiet::Quiet;
 
 pub mod param {
     pub const DETUNE_CENTS: usize = 0;
@@ -12,6 +13,8 @@ pub mod param {
     pub const COUNT: usize = 3;
 }
 
+/// Silence after which the delay lines hold nothing, longer than they are.
+const REST_SECONDS: f32 = 0.5;
 /// Span a read head travels before it wraps round.
 const WINDOW_SECONDS: f32 = 0.04;
 const MAX_DELAY_MS: f32 = 30.0;
@@ -44,8 +47,9 @@ pub static MICROSHIFT_PARAMS: &[ParamDescriptor] = &[
 
 struct Voice {
     line: Vec<f32>,
-    /// Where the head is across the window, from 0 to 1.
-    position: f32,
+    /// Where the head is across the window, from 0 to 1; kept finely so it
+    /// does not stray however long it runs.
+    position: f64,
 }
 
 pub struct MicroshiftEffect {
@@ -57,6 +61,7 @@ pub struct MicroshiftEffect {
     /// at once.
     started: bool,
     sample_rate: f32,
+    quiet: Quiet,
 }
 
 impl MicroshiftEffect {
@@ -79,6 +84,7 @@ impl MicroshiftEffect {
             write: 0,
             started: false,
             sample_rate,
+            quiet: Quiet::default(),
         };
         effect.reset();
         effect
@@ -102,12 +108,12 @@ impl MicroshiftEffect {
         state.line[self.write] = input;
         let mut output = 0.0;
         for head in [0.0_f32, 0.5] {
-            let position = (state.position + head).fract();
+            let position = (state.position as f32 + head).fract();
             let weight = (std::f32::consts::PI * position).sin().powi(2);
             output += weight * Self::read(&state.line, self.write, offset + position * window);
         }
         // A head closing in on the write point reads faster than real time.
-        state.position = (state.position + (1.0 - ratio) / window).rem_euclid(1.0);
+        state.position = (state.position + f64::from((1.0 - ratio) / window)).rem_euclid(1.0);
         output
     }
 }
@@ -136,7 +142,11 @@ impl AudioEffect for MicroshiftEffect {
         if !value.is_finite() {
             return false;
         }
-        self.params[index] = value.clamp(descriptor.min, descriptor.max);
+        let value = value.clamp(descriptor.min, descriptor.max);
+        if self.params[index] != value {
+            self.quiet.wake();
+        }
+        self.params[index] = value;
         true
     }
 
@@ -158,6 +168,23 @@ impl AudioEffect for MicroshiftEffect {
             self.delay_ms = delay_target;
             self.started = true;
         }
+        let heard_nothing = Quiet::silence(buffer);
+        if self
+            .quiet
+            .rests(heard_nothing, REST_SECONDS, self.sample_rate)
+        {
+            // The heads go on across their window.
+            let frames = buffer.len() / channels;
+            let window = WINDOW_SECONDS * self.sample_rate;
+            for (voice, ratio) in self.voices.iter_mut().zip([up, down]) {
+                let moved = f64::from((1.0 - ratio) / window) * frames as f64;
+                voice.position = (voice.position + moved).rem_euclid(1.0);
+                voice.line.fill(0.0);
+            }
+            self.write = (self.write + frames) % length;
+            self.delay_ms = delay_target;
+            return;
+        }
         for frame in buffer.chunks_exact_mut(channels) {
             self.delay_ms += (delay_target - self.delay_ms) * smoothing;
             let left = finite(frame[0]);
@@ -172,13 +199,15 @@ impl AudioEffect for MicroshiftEffect {
             }
             self.write = (self.write + 1) % length;
         }
+        self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
+        self.quiet.wake();
         for (index, voice) in self.voices.iter_mut().enumerate() {
             voice.line.fill(0.0);
             // The two voices wrap at different moments.
-            voice.position = 0.25 * index as f32;
+            voice.position = 0.25 * index as f64;
         }
         self.write = 0;
         self.started = false;
@@ -202,7 +231,9 @@ mod tests {
             .collect();
         fx.process(&mut buffer, 2);
         buffer[19_200..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|frame| (frame[0], frame[1]))
             .unzip()
     }

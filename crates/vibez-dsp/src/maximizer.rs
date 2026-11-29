@@ -7,7 +7,11 @@
 //! The limiting is [`crate::limiter`]'s. Density is an upward compressor
 //! ahead of it: half of the distance below the threshold is made up, scaled
 //! by the setting, up to [`BOOST_MAX_DB`], and fading out towards the noise
-//! floor.
+//! floor. It hears [`LOOKAHEAD_MS`] ahead, so its gain has come down by the
+//! time a peak arrives; the gain moves too slowly to fold the spectrum.
+//!
+//! Channels past the second are taken two by two, each pair with a gain and a
+//! limiter of its own, so all leave at the same time under the ceiling.
 
 use vibez_core::effect::{DynamicsMeter, EffectType, ParamDescriptor};
 
@@ -63,8 +67,15 @@ pub static MAXIMIZER_PARAMS: &[ParamDescriptor] = &[
 pub const BOOST_MAX_DB: f32 = 12.0;
 /// Below the first level nothing is lifted; the lift is whole from the second.
 const FLOOR_DB: (f32, f32) = (-60.0, -48.0);
-const ATTACK_MS: f32 = 5.0;
+/// How far ahead Density hears.
+pub const LOOKAHEAD_MS: f32 = 5.0;
+/// Quick enough to arrive within the lookahead.
+const ATTACK_MS: f32 = LOOKAHEAD_MS / 4.0;
 const RELEASE_MS: f32 = 150.0;
+/// The most pairs of channels the device carries.
+const PAIRS: usize = 4;
+/// Frames of an extra pair handled at a time.
+const CHUNK: usize = 256;
 
 /// The gain Density gives a signal following `level_db`, under a threshold.
 pub fn boost_db(level_db: f32, threshold_db: f32, density: f32) -> f32 {
@@ -77,15 +88,110 @@ fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }
 
-pub struct MaximizerEffect {
-    params: [f32; param::COUNT],
+/// The delay Density's gain is applied after, and the highest level between
+/// what leaves it and what has just come in.
+struct Lookahead {
+    frames: Vec<[f32; 2]>,
+    at: usize,
+    /// The levels still able to be the highest, oldest and largest first.
+    peaks: std::collections::VecDeque<(u64, f32)>,
+    heard: u64,
+}
+
+impl Lookahead {
+    fn new(length: usize) -> Self {
+        Self {
+            frames: vec![[0.0; 2]; length],
+            at: 0,
+            peaks: std::collections::VecDeque::with_capacity(length + 2),
+            heard: 0,
+        }
+    }
+
+    /// Takes a frame and its level; gives the frame that leaves and the
+    /// highest level from it to the newest.
+    fn push(&mut self, frame: [f32; 2], peak: f32) -> ([f32; 2], f32) {
+        while self.peaks.back().is_some_and(|&(_, level)| level <= peak) {
+            self.peaks.pop_back();
+        }
+        self.peaks.push_back((self.heard, peak));
+        let length = self.frames.len() as u64;
+        while self
+            .peaks
+            .front()
+            .is_some_and(|&(when, _)| when + length < self.heard)
+        {
+            self.peaks.pop_front();
+        }
+        self.heard += 1;
+        let out = std::mem::replace(&mut self.frames[self.at], frame);
+        self.at = (self.at + 1) % self.frames.len();
+        (out, self.peaks.front().map_or(peak, |&(_, level)| level))
+    }
+
+    fn reset(&mut self) {
+        self.frames.fill([0.0; 2]);
+        self.at = 0;
+        self.peaks.clear();
+        self.heard = 0;
+    }
+}
+
+/// Everything one pair of channels goes through.
+struct Pair {
     limiter: LimiterEffect,
-    attack: f32,
-    release: f32,
+    lookahead: Lookahead,
     envelope: f32,
     threshold: ScalarRamp,
     density: ScalarRamp,
     matched: ScalarRamp,
+}
+
+impl Pair {
+    /// Processes one or two interleaved channels.
+    fn process(&mut self, buffer: &mut [f32], channels: usize, attack: f32, release: f32) {
+        for frame in buffer.chunks_exact_mut(channels) {
+            let threshold = self.threshold.next_frame();
+            let density = self.density.next_frame();
+            let peak = frame
+                .iter()
+                .filter(|sample| sample.is_finite())
+                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            let given = [frame[0], frame.get(1).copied().unwrap_or(0.0)];
+            let (leaving, ahead) = self.lookahead.push(given, peak);
+            let coefficient = if ahead > self.envelope {
+                attack
+            } else {
+                release
+            };
+            self.envelope = ahead + (self.envelope - ahead) * coefficient;
+            let gain = if density > 0.0 {
+                let level = 20.0 * self.envelope.max(1e-6).log10();
+                db_to_gain(boost_db(level, threshold, density))
+            } else {
+                1.0
+            };
+            for (sample, leaving) in frame.iter_mut().zip(leaving) {
+                *sample = leaving * gain;
+            }
+        }
+        self.limiter.process(buffer, channels);
+        for frame in buffer.chunks_exact_mut(channels) {
+            let gain = self.matched.next_frame();
+            if gain != 1.0 {
+                for sample in frame {
+                    *sample *= gain;
+                }
+            }
+        }
+    }
+}
+
+pub struct MaximizerEffect {
+    params: [f32; param::COUNT],
+    pairs: Vec<Pair>,
+    attack: f32,
+    release: f32,
     sample_rate: f32,
     quiet: Quiet,
 }
@@ -100,15 +206,20 @@ impl MaximizerEffect {
         let coefficient = |ms: f32| (-1.0 / (ms * 0.001 * sample_rate)).exp();
         let params: [f32; param::COUNT] =
             std::array::from_fn(|index| MAXIMIZER_PARAMS[index].default);
-        let mut maximizer = Self {
-            params,
+        let length = ((LOOKAHEAD_MS * 0.001 * sample_rate).round() as usize).max(1);
+        let pair = || Pair {
             limiter: LimiterEffect::new(sample_rate),
-            attack: coefficient(ATTACK_MS),
-            release: coefficient(RELEASE_MS),
+            lookahead: Lookahead::new(length),
             envelope: 0.0,
             threshold: ScalarRamp::new(params[param::THRESHOLD_DB]),
             density: ScalarRamp::new(params[param::DENSITY]),
             matched: ScalarRamp::new(1.0),
+        };
+        let mut maximizer = Self {
+            params,
+            pairs: (0..PAIRS).map(|_| pair()).collect(),
+            attack: coefficient(ATTACK_MS),
+            release: coefficient(RELEASE_MS),
             sample_rate,
             quiet: Quiet::default(),
         };
@@ -118,7 +229,7 @@ impl MaximizerEffect {
         maximizer
     }
 
-    /// Hands the limiter its share of a setting.
+    /// Hands the limiters their share of a setting.
     fn forward(&mut self, index: usize, value: f32, automated: bool) {
         use limiter::param as of;
         let (target, value) = match index {
@@ -130,10 +241,12 @@ impl MaximizerEffect {
             param::TRUE_PEAK => (of::TRUE_PEAK, value),
             _ => return,
         };
-        if automated {
-            self.limiter.set_automated_param(target, value);
-        } else {
-            self.limiter.set_param(target, value);
+        for pair in &mut self.pairs {
+            if automated {
+                pair.limiter.set_automated_param(target, value);
+            } else {
+                pair.limiter.set_param(target, value);
+            }
         }
     }
 
@@ -164,13 +277,16 @@ impl MaximizerEffect {
         }
         self.params[index] = value;
         let frames = RAMP_FRAMES as usize;
-        match index {
-            param::THRESHOLD_DB => self.threshold.edit(value, automated, frames),
-            param::DENSITY => self.density.edit(value, automated, frames),
-            _ => {}
-        }
-        if matches!(index, param::THRESHOLD_DB | param::GAIN_MATCH) {
-            self.matched.edit(self.match_gain(), automated, frames);
+        let matched = self.match_gain();
+        for pair in &mut self.pairs {
+            match index {
+                param::THRESHOLD_DB => pair.threshold.edit(value, automated, frames),
+                param::DENSITY => pair.density.edit(value, automated, frames),
+                _ => {}
+            }
+            if matches!(index, param::THRESHOLD_DB | param::GAIN_MATCH) {
+                pair.matched.edit(matched, automated, frames);
+            }
         }
         self.forward(index, value, automated);
         true
@@ -183,15 +299,16 @@ impl AudioEffect for MaximizerEffect {
     }
 
     fn take_dynamics_meter(&mut self) -> Option<DynamicsMeter> {
-        self.limiter.take_dynamics_meter()
+        self.pairs[0].limiter.take_dynamics_meter()
     }
 
     fn activation_sample_rate(&self) -> Option<u32> {
-        self.limiter.activation_sample_rate()
+        self.pairs[0].limiter.activation_sample_rate()
     }
 
     fn latency_samples(&self) -> u32 {
-        self.limiter.latency_samples()
+        let pair = &self.pairs[0];
+        pair.limiter.latency_samples() + pair.lookahead.frames.len() as u32
     }
 
     fn effect_type(&self) -> EffectType {
@@ -220,38 +337,34 @@ impl AudioEffect for MaximizerEffect {
         }
         // The limiter's rest covers Density's follower, which is quicker.
         let heard_nothing = Quiet::silence(buffer);
-        let hold = self.limiter.rest_seconds();
+        let hold = self.pairs[0].limiter.rest_seconds();
         if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
             return;
         }
-        let heard = channels.min(2);
-        for frame in buffer.chunks_exact_mut(channels) {
-            let threshold = self.threshold.next_frame();
-            let density = self.density.next_frame();
-            let peak = frame[..heard]
-                .iter()
-                .filter(|sample| sample.is_finite())
-                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-            let coefficient = if peak > self.envelope {
-                self.attack
-            } else {
-                self.release
-            };
-            self.envelope = peak + (self.envelope - peak) * coefficient;
-            if density > 0.0 {
-                let level = 20.0 * self.envelope.max(1e-6).log10();
-                let gain = db_to_gain(boost_db(level, threshold, density));
-                for sample in &mut frame[..heard] {
-                    *sample *= gain;
+        let (attack, release) = (self.attack, self.release);
+        if channels <= 2 {
+            self.pairs[0].process(buffer, channels, attack, release);
+        } else {
+            let frames = buffer.len() / channels;
+            for (index, pair) in self.pairs.iter_mut().enumerate() {
+                let first = index * 2;
+                if first >= channels {
+                    break;
                 }
-            }
-        }
-        self.limiter.process(buffer, channels);
-        for frame in buffer.chunks_exact_mut(channels) {
-            let gain = self.matched.next_frame();
-            if gain != 1.0 {
-                for sample in &mut frame[..heard] {
-                    *sample *= gain;
+                // A channel left over goes alone.
+                let width = (channels - first).min(2);
+                let mut taken = [0.0f32; CHUNK * 2];
+                for start in (0..frames).step_by(CHUNK) {
+                    let count = CHUNK.min(frames - start);
+                    let part = &mut buffer[start * channels..(start + count) * channels];
+                    let run = &mut taken[..count * width];
+                    for (own, all) in run.chunks_exact_mut(width).zip(part.chunks_exact(channels)) {
+                        own.copy_from_slice(&all[first..first + width]);
+                    }
+                    pair.process(run, width, attack, release);
+                    for (own, all) in run.chunks_exact(width).zip(part.chunks_exact_mut(channels)) {
+                        all[first..first + width].copy_from_slice(own);
+                    }
                 }
             }
         }
@@ -260,8 +373,11 @@ impl AudioEffect for MaximizerEffect {
 
     fn reset(&mut self) {
         self.quiet.wake();
-        self.envelope = 0.0;
-        self.limiter.reset();
+        for pair in &mut self.pairs {
+            pair.envelope = 0.0;
+            pair.lookahead.reset();
+            pair.limiter.reset();
+        }
     }
 }
 

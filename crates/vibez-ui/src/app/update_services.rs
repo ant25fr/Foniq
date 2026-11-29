@@ -53,7 +53,12 @@ impl App {
                 let _ = self.state.plugin_settings.save();
             }
             Message::SelectSettingsTab(tab) => {
+                let opened = self.state.settings_tab != tab;
                 self.state.settings_tab = tab;
+                // The page lists the ports present as it opens.
+                if opened && tab == crate::state::SettingsTab::Midi {
+                    return self.on_rescan_midi_inputs();
+                }
             }
             Message::BeginShortcutCapture(action) => {
                 // Clicking the row of the action being captured cancels.
@@ -126,6 +131,13 @@ impl App {
                     !self.state.plugin_settings.scan_default_paths;
                 let _ = self.state.plugin_settings.save();
             }
+            Message::ToggleBufferedSandbox => {
+                self.state.plugin_settings.buffered_sandbox =
+                    !self.state.plugin_settings.buffered_sandbox;
+                let _ = self.state.plugin_settings.save();
+                self.state.status_text =
+                    "Plugin buffering applies to plugins loaded from now on".into();
+            }
             Message::ToggleSandboxPlugins => {
                 self.state.plugin_settings.sandbox_plugins =
                     !self.state.plugin_settings.sandbox_plugins;
@@ -177,9 +189,12 @@ impl App {
                             .plugin_load_requests
                             .begin(PluginGuiKey::Instrument { track_id });
                         let tx = self.plugin_instrument_tx.clone();
-                        let sandbox = self.state.plugin_settings.sandbox_plugins;
+                        let hosting = self
+                            .state
+                            .plugin_settings
+                            .hosting(self.state.audio_settings.buffer_size);
                         std::thread::spawn(move || {
-                            match load_plugin_instrument_bg(&info, sample_rate, None, sandbox) {
+                            match load_plugin_instrument_bg(&info, sample_rate, None, hosting) {
                                 Ok(mut result) => {
                                     result.load_token = token;
                                     result.track_id = track_id;
@@ -197,9 +212,12 @@ impl App {
                             effect_id,
                         });
                         let tx = self.plugin_effect_tx.clone();
-                        let sandbox = self.state.plugin_settings.sandbox_plugins;
+                        let hosting = self
+                            .state
+                            .plugin_settings
+                            .hosting(self.state.audio_settings.buffer_size);
                         std::thread::spawn(move || {
-                            match load_plugin_effect_bg(&info, sample_rate, None, sandbox) {
+                            match load_plugin_effect_bg(&info, sample_rate, None, hosting) {
                                 Ok(mut result) => {
                                     result.load_token = token;
                                     result.track_id = track_id;
@@ -461,6 +479,7 @@ impl App {
                     });
                 return self.apply_browser_action(action);
             }
+            Message::DropDeviceOnRack(track_id) => return self.drop_device_on_rack(track_id),
             Message::TaggableDragReleased { item, click } => {
                 // A real drag is dropped by the global release on the hovered
                 // tag row; only a plain click runs the row's action.

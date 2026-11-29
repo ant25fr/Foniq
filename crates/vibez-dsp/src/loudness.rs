@@ -5,7 +5,11 @@
 //!
 //! The first two channels are measured, each at unit weight. The integrated
 //! figure keeps the 400 ms blocks as a histogram of [`BIN_LU`] steps, so a
-//! session of any length costs the same.
+//! session of any length costs the same. The loudness range, after EBU Tech
+//! 3342, keeps the short-term figures the same way, and the true peak is the
+//! highest level reached between samples.
+
+use crate::true_peak::TruePeak;
 
 /// What a reading says where there is nothing to measure.
 pub const SILENCE_LUFS: f32 = f32::NEG_INFINITY;
@@ -15,6 +19,11 @@ const ABSOLUTE_GATE: f64 = -70.0;
 /// And those this far under the mean of the rest.
 const RELATIVE_GATE: f64 = -10.0;
 const BIN_LU: f64 = 0.1;
+/// Short-term figures this far under the mean of the rest are left out of the
+/// range, which spans these shares of what remains.
+const RANGE_GATE: f64 = -20.0;
+const RANGE_FROM: f64 = 0.10;
+const RANGE_TO: f64 = 0.95;
 /// From the absolute gate up to +10 LUFS.
 const BINS: usize = 800;
 /// Steps of 100 ms: four make a momentary block, thirty a short-term one.
@@ -26,6 +35,11 @@ pub struct Loudness {
     pub momentary: f32,
     pub short_term: f32,
     pub integrated: f32,
+    /// How far the short-term loudness ranges, in LU; `None` until 3 s of
+    /// the programme were heard.
+    pub range: Option<f32>,
+    /// The highest level reached between samples, in dBTP.
+    pub true_peak: f32,
 }
 
 impl Default for Loudness {
@@ -34,6 +48,8 @@ impl Default for Loudness {
             momentary: SILENCE_LUFS,
             short_term: SILENCE_LUFS,
             integrated: SILENCE_LUFS,
+            range: None,
+            true_peak: SILENCE_LUFS,
         }
     }
 }
@@ -108,6 +124,12 @@ pub struct LoudnessMeter {
     run: usize,
     counts: [u32; BINS],
     powers: [f64; BINS],
+    /// The short-term figures, counted and summed like the blocks.
+    short_counts: [u32; BINS],
+    short_powers: [f64; BINS],
+    oversampled: TruePeak,
+    /// The highest of its levels, linear.
+    peak: f32,
     reading: Loudness,
 }
 
@@ -123,6 +145,10 @@ impl LoudnessMeter {
             run: 0,
             counts: [0; BINS],
             powers: [0.0; BINS],
+            short_counts: [0; BINS],
+            short_powers: [0.0; BINS],
+            oversampled: TruePeak::new(),
+            peak: 0.0,
             reading: Loudness::default(),
         };
         meter.set_sample_rate(sample_rate);
@@ -148,6 +174,10 @@ impl LoudnessMeter {
         self.run = 0;
         self.counts = [0; BINS];
         self.powers = [0.0; BINS];
+        self.short_counts = [0; BINS];
+        self.short_powers = [0.0; BINS];
+        self.oversampled.reset();
+        self.peak = 0.0;
         self.reading = Loudness::default();
     }
 
@@ -176,6 +206,10 @@ impl LoudnessMeter {
                 let weighted = self.stages[1].run(channel, shelved);
                 self.energy += weighted * weighted;
             }
+            let between = self.oversampled.next(&frame[..frame.len().min(2)]);
+            if integrate {
+                self.peak = self.peak.max(between);
+            }
             self.filled += 1;
             if self.filled == self.step {
                 self.close_step(integrate);
@@ -202,10 +236,10 @@ impl LoudnessMeter {
         self.filled = 0;
         let momentary = self.mean_of_last(MOMENTARY_STEPS);
         if integrate {
-            self.run = (self.run + 1).min(MOMENTARY_STEPS);
+            self.run = (self.run + 1).min(SHORT_STEPS);
         }
         // A block counts once all of it was measured for the whole.
-        if let Some(power) = momentary.filter(|_| self.run == MOMENTARY_STEPS) {
+        if let Some(power) = momentary.filter(|_| self.run >= MOMENTARY_STEPS) {
             let loudness = lufs(power);
             if loudness > ABSOLUTE_GATE {
                 let bin = (((loudness - ABSOLUTE_GATE) / BIN_LU) as usize).min(BINS - 1);
@@ -215,9 +249,50 @@ impl LoudnessMeter {
             }
         }
         self.reading.momentary = momentary.map_or(SILENCE_LUFS, |power| lufs(power) as f32);
-        self.reading.short_term = self
-            .mean_of_last(SHORT_STEPS)
-            .map_or(SILENCE_LUFS, |power| lufs(power) as f32);
+        let short = self.mean_of_last(SHORT_STEPS);
+        if let Some(power) = short.filter(|_| self.run >= SHORT_STEPS) {
+            let loudness = lufs(power);
+            if loudness > ABSOLUTE_GATE {
+                let bin = (((loudness - ABSOLUTE_GATE) / BIN_LU) as usize).min(BINS - 1);
+                self.short_counts[bin] = self.short_counts[bin].saturating_add(1);
+                self.short_powers[bin] += power;
+                self.reading.range = self.range().map(|range| range as f32);
+            }
+        }
+        self.reading.short_term = short.map_or(SILENCE_LUFS, |power| lufs(power) as f32);
+        self.reading.true_peak = if self.peak > 0.0 {
+            20.0 * self.peak.log10()
+        } else {
+            SILENCE_LUFS
+        };
+    }
+
+    /// The span of the short-term figures between [`RANGE_FROM`] and
+    /// [`RANGE_TO`] of those above the gate.
+    fn range(&self) -> Option<f64> {
+        let heard: u64 = self.short_counts.iter().map(|&n| u64::from(n)).sum();
+        if heard == 0 {
+            return None;
+        }
+        let mean = self.short_powers.iter().sum::<f64>() / heard as f64;
+        let gate = lufs(mean) + RANGE_GATE;
+        let first = (((gate - ABSOLUTE_GATE) / BIN_LU).max(0.0) as usize).min(BINS - 1);
+        let kept: u64 = self.short_counts[first..]
+            .iter()
+            .map(|&n| u64::from(n))
+            .sum();
+        let at = |share: f64| {
+            let rank = (share * kept.saturating_sub(1) as f64).round() as u64;
+            let mut passed = 0;
+            self.short_counts[first..]
+                .iter()
+                .position(|&n| {
+                    passed += u64::from(n);
+                    passed > rank
+                })
+                .map_or(0.0, |bin| bin as f64 * BIN_LU)
+        };
+        (kept > 0).then(|| at(RANGE_TO) - at(RANGE_FROM))
     }
 
     fn integrated(&self) -> f64 {

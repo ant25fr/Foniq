@@ -49,14 +49,15 @@ fn category_row<'a>(
         .center_y(CATEGORY_ROW_H)
         .padding([0, 7])
         .width(Length::Fill);
-    mouse_area(body)
+    let says = format!("{name} · click to add it to the selected track, or drag it onto a rack");
+    let row = mouse_area(body)
         .on_press(Message::BeginPendingTaggableDrag(taggable.clone(), name))
         .on_release(Message::TaggableDragReleased {
             item: taggable.clone(),
             click: on_press.map(Box::new),
         })
-        .on_right_press(Message::BrowserTaggableRightPressed(taggable))
-        .into()
+        .on_right_press(Message::BrowserTaggableRightPressed(taggable));
+    crate::widgets::help::help(row, says)
 }
 
 /// The small badge under a plugin's name: its format and what it can be.

@@ -61,3 +61,31 @@ fn what_is_not_counted_leaves_the_whole_alone() {
     meter.reset();
     assert_eq!(meter.reading(), Loudness::default());
 }
+
+#[test]
+fn the_range_spans_the_quiet_and_loud_parts() {
+    // EBU Tech 3342's first case: 20 s at -20 LUFS, then 20 s at -30, read
+    // 10 LU apart.
+    let mut meter = LoudnessMeter::new(48_000);
+    meter.process(&sine(48_000, -20.0, 2.0), 2, true);
+    assert_eq!(meter.reading().range, None, "too short to say");
+    meter.process(&sine(48_000, -20.0, 18.0), 2, true);
+    meter.process(&sine(48_000, -30.0, 20.0), 2, true);
+    let range = meter.reading().range.unwrap();
+    assert!((range - 10.0).abs() <= 1.0, "{range}");
+}
+
+#[test]
+fn the_true_peak_holds_the_highest_level_of_what_counts() {
+    let mut meter = LoudnessMeter::new(48_000);
+    meter.process(&sine(48_000, 0.0, 0.5), 2, false);
+    assert_eq!(meter.reading().true_peak, SILENCE_LUFS, "stopped");
+    // The reading between samples reaches back a few of them.
+    meter.process(&[0.0; 200], 2, false);
+    meter.process(&sine(48_000, -6.0, 1.0), 2, true);
+    meter.process(&sine(48_000, -20.0, 1.0), 2, true);
+    let peak = meter.reading().true_peak;
+    assert!((peak + 6.0).abs() < 0.3, "{peak}");
+    meter.reset();
+    assert_eq!(meter.reading().true_peak, SILENCE_LUFS);
+}

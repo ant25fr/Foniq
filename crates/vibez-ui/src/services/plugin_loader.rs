@@ -122,12 +122,13 @@ pub(crate) fn load_plugin_effect_bg(
     info: &PluginInfo,
     sample_rate: f64,
     saved_state: Option<Vec<u8>>,
-    sandbox: bool,
+    hosting: vibez_plugin_host::settings::Hosting,
 ) -> Result<PluginLoadResult, String> {
-    if sandbox {
+    if hosting.sandbox {
         match vibez_plugin_host::bridge::load_remote(info, false, sample_rate, saved_state.clone())
         {
-            Ok((remote_inst, child)) => {
+            Ok((mut remote_inst, child)) => {
+                remote_inst.set_extra_delay(hosting.extra_frames);
                 return Ok(PluginLoadResult {
                     load_token: Default::default(),
                     track_id: TrackId::default(), // filled in by caller
@@ -213,11 +214,12 @@ pub(crate) fn load_plugin_instrument_bg(
     info: &PluginInfo,
     sample_rate: f64,
     saved_state: Option<Vec<u8>>,
-    sandbox: bool,
+    hosting: vibez_plugin_host::settings::Hosting,
 ) -> Result<PluginInstrumentLoadResult, String> {
-    if sandbox {
+    if hosting.sandbox {
         match vibez_plugin_host::bridge::load_remote(info, true, sample_rate, saved_state.clone()) {
-            Ok((remote_inst, child)) => {
+            Ok((mut remote_inst, child)) => {
+                remote_inst.set_extra_delay(hosting.extra_frames);
                 return Ok(PluginInstrumentLoadResult {
                     load_token: Default::default(),
                     track_id: TrackId::default(), // filled in by caller
@@ -300,7 +302,7 @@ pub(crate) fn spawn_device_reloads(
     effect_tx: std::sync::mpsc::Sender<PluginLoadResult>,
     instrument_tx: std::sync::mpsc::Sender<PluginInstrumentLoadResult>,
     sample_rate: f64,
-    sandbox: bool,
+    hosting: vibez_plugin_host::settings::Hosting,
 ) {
     std::thread::spawn(move || {
         use base64::Engine;
@@ -333,7 +335,7 @@ pub(crate) fn spawn_device_reloads(
 
         for (token, track_id, effect_id, chain_pos, dev) in effect_requests {
             let info = scan_info(&dev, vibez_plugin_host::PluginCategory::Effect);
-            match load_plugin_effect_bg(&info, sample_rate, decode(&dev), sandbox) {
+            match load_plugin_effect_bg(&info, sample_rate, decode(&dev), hosting) {
                 Ok(mut result) => {
                     result.device_ref = dev;
                     result.load_token = token;
@@ -349,7 +351,7 @@ pub(crate) fn spawn_device_reloads(
         }
         for (token, track_id, dev) in instrument_requests {
             let info = scan_info(&dev, vibez_plugin_host::PluginCategory::Instrument);
-            match load_plugin_instrument_bg(&info, sample_rate, decode(&dev), sandbox) {
+            match load_plugin_instrument_bg(&info, sample_rate, decode(&dev), hosting) {
                 Ok(mut result) => {
                     result.device_ref = dev;
                     result.load_token = token;

@@ -415,6 +415,7 @@ impl App {
                             .unwrap_or_default(),
                         input_channels,
                         armed: self.state.audio_recording.armed_track == Some(track.id),
+                        midi_armed: self.state.midi_recording.armed == Some(track.id),
                         clipped: if input_target {
                             self.state
                                 .audio_recording

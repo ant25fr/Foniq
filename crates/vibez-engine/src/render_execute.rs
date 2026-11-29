@@ -273,7 +273,9 @@ pub(super) fn render_with_stems(
             let first = first_stem_frame + latency as usize;
             let mut channels = vec![vec![0.0; frames]; CHANNELS];
             for (frame, values) in samples
-                .chunks_exact(CHANNELS)
+                .as_chunks::<CHANNELS>()
+                .0
+                .iter()
                 .skip(first)
                 .take(frames)
                 .enumerate()

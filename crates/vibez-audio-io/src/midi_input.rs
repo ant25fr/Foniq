@@ -19,6 +19,7 @@
 //! `ExternalNoteOff`.
 
 use std::sync::mpsc::{self, Receiver};
+use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
 
@@ -52,7 +53,8 @@ pub struct MidiInputHandle {
     // down the listener thread on drop.
     _conn: MidiInputConnection<()>,
     pub port_name: String,
-    pub rx: Receiver<MidiEvent>,
+    /// Each event with the moment it reached this process.
+    pub rx: Receiver<(Instant, MidiEvent)>,
 }
 
 /// Enumerate MIDI input ports visible to the OS right now. The names
@@ -67,6 +69,26 @@ pub fn list_midi_input_ports() -> Result<Vec<String>, String> {
         }
     }
     Ok(names)
+}
+
+/// A port's name without the numbers ALSA appends to it, which change each
+/// time the device is plugged in again.
+pub fn stable_port_name(name: &str) -> &str {
+    match name.rsplit_once(' ') {
+        Some((stable, numbers))
+            if numbers.split_once(':').is_some_and(|(client, port)| {
+                !client.is_empty()
+                    && !port.is_empty()
+                    && client
+                        .bytes()
+                        .chain(port.bytes())
+                        .all(|b| b.is_ascii_digit())
+            }) =>
+        {
+            stable
+        }
+        _ => name,
+    }
 }
 
 /// Open the MIDI input port whose name matches `target_name`. The
@@ -93,7 +115,7 @@ pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
     let resolved_name = input
         .port_name(&port)
         .unwrap_or_else(|_| target_name.to_string());
-    let (tx, rx) = mpsc::channel::<MidiEvent>();
+    let (tx, rx) = mpsc::channel::<(Instant, MidiEvent)>();
 
     let conn = input
         .connect(
@@ -103,7 +125,7 @@ pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
                 if let Some(event) = parse_midi_message(message) {
                     // If the receiver is gone the send silently fails;
                     // the listener thread exits on next drop.
-                    let _ = tx.send(event);
+                    let _ = tx.send((Instant::now(), event));
                 }
             },
             (),
@@ -157,6 +179,17 @@ fn parse_midi_message(message: &[u8]) -> Option<MidiEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_port_keeps_its_name_across_replugging() {
+        let name = "Keystation 49:Keystation 49 MIDI 1";
+        assert_eq!(stable_port_name(&format!("{name} 24:0")), name);
+        assert_eq!(stable_port_name(&format!("{name} 128:1")), name);
+        // Names without such numbers are left whole.
+        for plain in ["IAC Driver Bus 1", "MPK mini 3", "a 1:b", "x :0", ""] {
+            assert_eq!(stable_port_name(plain), plain);
+        }
+    }
 
     #[test]
     fn parses_note_on() {

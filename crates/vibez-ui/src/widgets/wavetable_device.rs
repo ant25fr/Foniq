@@ -382,6 +382,17 @@ mod tests {
     };
 
     #[test]
+    fn a_full_card_in_the_device_panel_shows_the_overview() {
+        // What the panel keeps for itself above a card's body.
+        const CHROME: f32 = 112.0;
+        let body = Size::new(FULL_W, crate::shell_layout::DEVICE_PANEL_HEIGHT - CHROME);
+        assert!(matches!(
+            arrange(body, WavetablePage::Oscillators),
+            Form::Overview(_)
+        ));
+    }
+
+    #[test]
     fn the_default_panel_shows_a_band_with_room_for_knobs() {
         for width in [COMPACT_W, MEDIUM_W, FULL_W, MAX_W] {
             for page in WavetablePage::ALL {

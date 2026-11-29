@@ -148,7 +148,10 @@ pub fn view_mixer_strip<'a>(
     let (gain, pan) = displayed_mix(track, &view);
     let mut left = column![
         container(legend("EQ")).height(TITLE_H),
-        strip_eq::view_strip_eq(track)
+        crate::widgets::help::help(
+            strip_eq::view_strip_eq(track),
+            "Console EQ of the channel · drag a knob, double-click for the default"
+        )
     ]
     .spacing(GAP)
     .width(EQ_W);
@@ -178,7 +181,10 @@ pub fn view_mixer_strip<'a>(
         let knob = KnobWidget::new(track.id, pan, track_color);
         foot = foot.push(
             row![
-                canvas(knob).width(PAN_H).height(PAN_H),
+                crate::widgets::help::help(
+                    canvas(knob).width(PAN_H).height(PAN_H),
+                    "Pan · drag, double-click to centre"
+                ),
                 text(format!("PAN {}", format_pan(pan)))
                     .font(PERFORM_LABEL)
                     .size(8.5)
@@ -190,13 +196,18 @@ pub fn view_mixer_strip<'a>(
         );
         let mut buttons = row![].spacing(3).height(BUTTONS_H);
         if role == StripRole::Track {
-            buttons = buttons.push(chip(
-                "SEL",
-                26.0,
-                view.selected.then(th::accent),
-                Message::Arrangement(
-                    crate::domains::arrangement::ArrangementMsg::ToggleChannelSelection(track.id),
+            buttons = buttons.push(crate::widgets::help::help(
+                chip(
+                    "SEL",
+                    26.0,
+                    view.selected.then(th::accent),
+                    Message::Arrangement(
+                        crate::domains::arrangement::ArrangementMsg::ToggleChannelSelection(
+                            track.id,
+                        ),
+                    ),
                 ),
+                "Select the channel, to group or act on several",
             ));
         }
         if role == StripRole::Bus && track.is_group {
@@ -211,25 +222,34 @@ pub fn view_mixer_strip<'a>(
             ));
         }
         if role == StripRole::Track {
-            buttons = buttons.push(chip(
-                "FRZ",
-                26.0,
-                track.frozen_clip.is_some().then(th::accent),
-                Message::ToggleTrackFreeze(track.id),
+            buttons = buttons.push(crate::widgets::help::help(
+                chip(
+                    "FRZ",
+                    26.0,
+                    track.frozen_clip.is_some().then(th::accent),
+                    Message::ToggleTrackFreeze(track.id),
+                ),
+                "Freeze the track into audio to save processing",
             ));
         }
         buttons = buttons
-            .push(chip(
-                "S",
-                BUTTONS_H,
-                track.solo.then(th::solo_active),
-                Message::set_track_solo(track.id),
+            .push(crate::widgets::help::help(
+                chip(
+                    "S",
+                    BUTTONS_H,
+                    track.solo.then(th::solo_active),
+                    Message::set_track_solo(track.id),
+                ),
+                "Solo the channel",
             ))
-            .push(chip(
-                "M",
-                BUTTONS_H,
-                track.mute.then(th::mute_active),
-                Message::set_track_mute(track.id),
+            .push(crate::widgets::help::help(
+                chip(
+                    "M",
+                    BUTTONS_H,
+                    track.mute.then(th::mute_active),
+                    Message::set_track_mute(track.id),
+                ),
+                "Mute the channel",
             ));
         foot = foot.push(buttons);
     }
@@ -247,7 +267,10 @@ pub fn view_mixer_strip<'a>(
     };
     let fader_column = column![
         row![
-            canvas(fader).width(Length::Fill).height(Length::Fill),
+            crate::widgets::help::help(
+                canvas(fader).width(Length::Fill).height(Length::Fill),
+                "Channel volume · drag, double-click for 0 dB"
+            ),
             canvas(meter)
                 .width(Length::Fixed(METER_W))
                 .height(Length::Fill),
@@ -333,29 +356,44 @@ fn displayed_mix(track: &ProjectTrack, view: &MixerStripView<'_>) -> (f32, f32) 
     (gain, pan)
 }
 
-/// Momentary, short-term and integrated loudness. A click starts the
-/// measure again.
+/// Momentary, short-term and integrated loudness, beside the true peak and
+/// the loudness range. A click starts the measure again.
 fn loudness_readout<'a>(loudness: vibez_dsp::loudness::Loudness) -> Element<'a, Message> {
-    let line = |name: &'static str, value: f32| {
+    let line = |name: &'static str, value: String, color: iced::Color| {
         row![
             text(name)
                 .font(PERFORM_LABEL)
                 .size(8.5)
                 .color(th::text_muted())
                 .width(Length::Fill),
-            text(format_lufs(value))
-                .font(PERFORM_TECH)
-                .size(10)
-                .color(th::text()),
+            text(value).font(PERFORM_TECH).size(9.5).color(color),
         ]
         .height(LOUDNESS_LINE_H)
         .align_y(iced::Alignment::Center)
     };
-    let readout = column![
-        line("LUFS M", loudness.momentary),
-        line("S", loudness.short_term),
-        line("I", loudness.integrated),
+    let lufs = |name, value| line(name, format_lufs(value), th::text());
+    // A peak over full scale would clip a converter or a lossy encoder.
+    let peak = line(
+        "TP",
+        format_lufs(loudness.true_peak),
+        if loudness.true_peak > 0.0 {
+            th::meter_red()
+        } else {
+            th::text()
+        },
+    );
+    let range = loudness
+        .range
+        .map_or_else(|| "-".to_string(), |range| format!("{range:.1}"));
+    let readout = row![
+        column![
+            lufs("M", loudness.momentary),
+            lufs("S", loudness.short_term),
+            lufs("I", loudness.integrated),
+        ],
+        column![peak, line("LRA", range, th::text()),],
     ]
+    .spacing(COLUMN_GAP * 2.0)
     .width(EQ_W);
     button(readout)
         .on_press(Message::ResetLoudness)
@@ -541,10 +579,16 @@ fn view_sends<'a>(
                     .color(th::text_dim())
                     .wrapping(text::Wrapping::None)
                     .width(Length::Fill),
-                    pre_fader_switch(track, bus.id, colour),
-                    canvas(EffectKnobWidget::for_send(track.id, bus.id, amount, colour))
-                        .width(SEND_KNOB)
-                        .height(SEND_KNOB),
+                    crate::widgets::help::help(
+                        pre_fader_switch(track, bus.id, colour),
+                        "Whether the send leaves before or after the fader"
+                    ),
+                    crate::widgets::help::help(
+                        canvas(EffectKnobWidget::for_send(track.id, bus.id, amount, colour))
+                            .width(SEND_KNOB)
+                            .height(SEND_KNOB),
+                        format!("Send to {}", bus.name)
+                    ),
                 ]
                 .spacing(5)
                 .height(SEND_ROW_H)

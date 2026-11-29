@@ -320,6 +320,8 @@ pub struct BrowserState {
     pub pending_taggable: Option<PendingTaggableDrag>,
     /// The device (instrument / effect / plug-in) an active drag carries.
     pub tag_drag: Option<BrowserTaggable>,
+    /// The channel whose device rack a dragged device is over.
+    pub rack_hover: Option<vibez_core::id::TrackId>,
     /// The device row clicked last, and when: a double-click adds one device.
     pub last_device_click: Option<(BrowserTaggable, std::time::Instant)>,
     /// Transient: the track a multi-row empty-area drop's group created, so
@@ -470,6 +472,7 @@ impl Default for BrowserState {
             drag_extra: Vec::new(),
             pending_taggable: None,
             tag_drag: None,
+            rack_hover: None,
             last_device_click: None,
             drop_batches: Default::default(),
             last_drop_batch: 0,
@@ -1146,6 +1149,7 @@ impl BrowserState {
         self.pending_drag = None;
         self.pending_taggable = None;
         self.tag_drag = None;
+        self.rack_hover = None;
         self.drag_source = None;
         self.drag_extra.clear();
         self.drag_label = None;
@@ -1158,6 +1162,10 @@ impl BrowserState {
     /// it hovers previews it.
     pub fn drag_detail(&self, project_bpm: f64) -> Option<String> {
         let label = self.drag_label.as_ref()?;
+        // A device has no import mode or length.
+        if self.tag_drag.is_some() {
+            return Some(label.clone());
+        }
         if self.drag_media() == Some(crate::domains::browser::DragMedia::Midi) {
             return Some(format!("{label} · MIDI"));
         }

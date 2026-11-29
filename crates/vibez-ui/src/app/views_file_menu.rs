@@ -16,7 +16,7 @@ use crate::icons;
 use crate::message::{MenuOverlay, Message};
 use crate::theme as th;
 use crate::widgets::device_controls::toggle;
-use vibez_core::wav_depth::{Dither, ExportFormat, WavBitDepth};
+use vibez_core::wav_depth::{Dither, ExportFormat, Mp3Rate, WavBitDepth};
 
 use super::*;
 
@@ -95,15 +95,46 @@ impl App {
         ]
         .spacing(2)
         .align_y(iced::Alignment::Center);
+        // FLAC holds no float samples: it offers the integer ones, and the
+        // float choice, kept for WAV, shows there as the 24 bits it writes.
+        let flac = self.state.export_format == ExportFormat::Flac;
+        let shown = match self.state.export_bit_depth {
+            WavBitDepth::Float32 if flac => WavBitDepth::Int24,
+            depth => depth,
+        };
         for depth in WavBitDepth::ALL {
+            if flac && depth == WavBitDepth::Float32 {
+                continue;
+            }
             depths = depths.push(toggle(
                 text(depth.label()).size(10).into(),
-                depth == self.state.export_bit_depth,
+                depth == shown,
                 Message::SetExportBitDepth(depth),
                 th::accent(),
             ));
         }
         let depth_row = container(depths)
+            .padding([0, 16])
+            .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill);
+
+        // MP3 has a bit rate in their place.
+        let mut rates = row![
+            text("kbit/s").size(11).color(th::text_dim()),
+            horizontal_space(),
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        for rate in Mp3Rate::ALL {
+            rates = rates.push(toggle(
+                text(rate.label()).size(10).into(),
+                rate == self.state.export_mp3_rate,
+                Message::SetExportMp3Rate(rate),
+                th::accent(),
+            ));
+        }
+        let rate_row = container(rates)
             .padding([0, 16])
             .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
             .align_y(iced::Alignment::Center)
@@ -221,7 +252,11 @@ impl App {
             .push(save_btn)
             .push(save_as_btn)
             .push(format_row)
-            .push_maybe((self.state.export_format != ExportFormat::Mp3).then_some(depth_row))
+            .push(if self.state.export_format == ExportFormat::Mp3 {
+                rate_row
+            } else {
+                depth_row
+            })
             .push_maybe(integers.then_some(dither_row))
             .push(export_btn)
             .push(export_stems_btn)

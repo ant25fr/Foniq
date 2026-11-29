@@ -1,9 +1,10 @@
 //! The control bar's transport buttons and recessed position display.
 
-use iced::widget::{button, canvas, column, container, row, text, text_input};
+use iced::widget::{button, canvas, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Length, Size};
 use vibez_core::time::MusicalTime;
 
+use crate::domains::midi_recording::RecordGrid;
 use crate::domains::perform::PerformMsg;
 use crate::domains::transport::TransportMsg;
 
@@ -28,6 +29,9 @@ const BPM_INPUT_WIDTH: f32 = 40.0;
 const METRONOME_BUTTON_WIDTH: f32 = 42.0;
 const SWING_WIDTH: f32 = 86.0;
 const SIGNATURE_WIDTH: f32 = 36.0;
+const QUANTIZE_BUTTON_WIDTH: f32 = 28.0;
+/// Room for "1/16T" and the menu's arrow.
+const QUANTIZE_GRID_WIDTH: f32 = 60.0;
 
 /// What the position display reads.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,13 +79,15 @@ fn transport_button<'a>(
     width: f32,
     lit: Option<iced::Color>,
     message: Message,
+    says: &'static str,
 ) -> Element<'a, Message> {
-    style::segment_button(
+    let button = style::segment_button(
         icons::icon(icon).size(14),
         Size::new(width, TRANSPORT_BUTTON_HEIGHT),
         lit,
         message,
-    )
+    );
+    crate::widgets::help::help(button, says)
 }
 
 /// One field of the display: a value over its label.
@@ -116,12 +122,14 @@ impl App {
                 TRANSPORT_BUTTON_WIDTH,
                 None,
                 Message::Transport(TransportMsg::SeekToBeat(0.0)),
+                "Back to the start of the song",
             ),
             transport_button(
                 icons::STOP,
                 TRANSPORT_BUTTON_WIDTH,
                 None,
                 Message::Transport(TransportMsg::Stop),
+                "Stop · the song returns to where it started",
             ),
             transport_button(
                 icons::PLAY,
@@ -132,30 +140,42 @@ impl App {
                 } else {
                     TransportMsg::Play
                 }),
+                "Play or stop · Space",
             ),
             transport_button(
                 icons::CIRCLE,
                 TRANSPORT_BUTTON_WIDTH,
-                self.state.audio_recording.is_recording().then(th::danger),
+                (self.state.audio_recording.is_recording()
+                    || self.state.midi_recording.is_recording())
+                .then(th::danger),
                 Message::ToggleAudioRecording,
+                "Record into the armed track: audio, or the notes played on a MIDI keyboard",
             ),
+            self.view_record_quantize(),
             transport_button(
                 icons::REPEAT,
                 TRANSPORT_BUTTON_WIDTH,
                 self.state.transport.loop_enabled.then(th::accent),
                 Message::Transport(TransportMsg::ToggleArrangementLoop),
+                "Loop the marked region of Arrange",
             ),
-            style::segment_button(
-                text("Click").size(11),
-                Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
-                self.state.transport.metronome.then(th::accent),
-                Message::Transport(TransportMsg::ToggleMetronome),
+            crate::widgets::help::help(
+                style::segment_button(
+                    text("Click").size(11),
+                    Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                    self.state.transport.metronome.then(th::accent),
+                    Message::Transport(TransportMsg::ToggleMetronome),
+                ),
+                "Metronome on or off",
             ),
-            style::segment_button(
-                text("Map").size(11),
-                Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
-                self.midi_learn.active.then(th::accent),
-                Message::MidiMap(super::midi_mapping::MidiMapMsg::ToggleLearn),
+            crate::widgets::help::help(
+                style::segment_button(
+                    text("Map").size(11),
+                    Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                    self.midi_learn.active.then(th::accent),
+                    Message::MidiMap(super::midi_mapping::MidiMapMsg::ToggleLearn),
+                ),
+                "MIDI learn: click, move a control, then move your controller",
             ),
         ]
         .spacing(2);
@@ -163,6 +183,37 @@ impl App {
             .padding(style::GROUP_INSET)
             .style(style::group)
             .into()
+    }
+
+    /// The Q switch of record quantization and the grid it uses, beside
+    /// the record button.
+    fn view_record_quantize(&self) -> Element<'_, Message> {
+        let switch = style::segment_button(
+            text("Q").size(13),
+            Size::new(QUANTIZE_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+            self.state.record_quantize.then(th::accent),
+            Message::ToggleRecordQuantize,
+        );
+        let grid = pick_list(
+            RecordGrid::ALL,
+            Some(self.state.record_grid),
+            Message::SetRecordGrid,
+        )
+        .width(Length::Fixed(QUANTIZE_GRID_WIDTH))
+        .padding([6, 4])
+        .text_size(11)
+        .style(style::group_pick_list)
+        .menu_style(style::group_pick_list_menu);
+        row![
+            crate::widgets::help::help(
+                switch,
+                "Record quantization: move the notes of a MIDI take onto the grid",
+            ),
+            crate::widgets::help::help(grid, "Grid of record quantization"),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .into()
     }
 
     fn view_position_display(&self) -> Element<'_, Message> {
@@ -181,13 +232,22 @@ impl App {
             style::display_divider(),
             display_field(time, readout.time_label, TIME_WIDTH),
             style::display_divider(),
-            self.view_bpm_field(),
+            crate::widgets::help::help(
+                self.view_bpm_field(),
+                "Tempo · drag, type or nudge it; Tap sets it by tapping"
+            ),
             style::display_divider(),
-            self.view_signature_field(),
+            crate::widgets::help::help(
+                self.view_signature_field(),
+                "Time signature · type one such as 7/8 and press Enter"
+            ),
             style::display_divider(),
-            self.view_key_field(),
+            crate::widgets::help::help(
+                self.view_key_field(),
+                "Key of the project, followed by the piano roll and Scale effects"
+            ),
             style::display_divider(),
-            self.view_swing_field(),
+            crate::widgets::help::help(self.view_swing_field(), "Swing applied to generated notes"),
         ]
         .height(Length::Fill)
         .align_y(Alignment::Center);

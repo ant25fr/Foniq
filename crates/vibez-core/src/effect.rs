@@ -163,6 +163,19 @@ pub struct AnalyzerMeter {
     pub bands_db: [f32; ANALYZER_BANDS],
 }
 
+/// Slices a drawn input is cut into.
+pub const SCOPE_SLICES: usize = 96;
+
+/// The input a device shaping it over time has lately heard, laid out along
+/// the span it shapes: a cycle of the song or a triggered envelope.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScopeMeter {
+    /// The peak of each slice, 255 being full scale or more.
+    pub peaks: [u8; SCOPE_SLICES],
+    /// The slice being written.
+    pub head: u8,
+}
+
 /// Attenuation is positive dB from the wet gain computer before makeup/mix.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DynamicsMeter {

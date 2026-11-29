@@ -288,7 +288,7 @@ mod tests {
             fx.reset();
             let mut buffer = sine(1_000.0, 96_000);
             fx.process(&mut buffer, 2);
-            let left: Vec<f32> = buffer.chunks_exact(2).map(|f| f[0]).collect();
+            let left: Vec<f32> = buffer.as_chunks::<2>().0.iter().map(|f| f[0]).collect();
             let crossings: Vec<f32> = (4_800..left.len() - 1)
                 .filter(|&i| left[i] <= 0.0 && left[i + 1] > 0.0)
                 .map(|i| i as f32 - left[i] / (left[i + 1] - left[i]))

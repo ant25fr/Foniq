@@ -143,6 +143,7 @@ impl<'a> DuckView<'a> {
                             params: &self.effect.params,
                             bpm: self.bpm,
                             accent: self.accent(),
+                            scope: self.panel.scope,
                         })
                         .width(Length::Fill)
                         .height(Length::Fill),
