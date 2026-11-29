@@ -7,7 +7,7 @@
   Silicon date du premier envoi (49ccf52f).
 - Tests : 3959 réussis, 4 ignorés, aucun échec.
 - Le travail du jour est validé sur `main` en deux fois : 49ccf52f, puis la
-  version 0.8.0 avec tout ce qui suit.
+  version 0.8.1 avec tout ce qui suit (la v0.8.0 reste telle quelle).
 - Rien n'a été écouté par l'assistant. L'application n'a été vue que sur un
   affichage séparé (Xephyr), avec Odin2 pour les éditeurs de plugins.
 
