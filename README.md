@@ -1,10 +1,10 @@
-# vibez
+# Foniq
 
 A free and open source DAW for electronic music, written in Rust.
 
 [Download the latest release](https://github.com/ant25fr/Vybe/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
 
-vibez is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
+foniq is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
@@ -121,7 +121,7 @@ more room.
 
 ## Status
 
-v0.6.8, and still early.
+v0.9.0, and still early.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
 Projects save to a self-contained versioned `.vzp` container, but breaking
