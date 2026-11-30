@@ -101,7 +101,7 @@ fn temporary_export_path(destination: &std::path::Path) -> PathBuf {
     let file_name = destination
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "vibez-export.wav".to_string());
+        .unwrap_or_else(|| "foniq-export.wav".to_string());
     destination.with_file_name(format!(".{file_name}.{nonce}.part"))
 }
 

@@ -20,13 +20,13 @@ use super::*;
 
 /// The narrowest window, in interface pixels, that holds the whole bar in
 /// one row without its groups touching.
-const ONE_ROW_MIN_WIDTH: f32 = 1700.0;
+const ONE_ROW_MIN_WIDTH: f32 = 1730.0;
 const BAR_PADDING: f32 = 10.0;
 
 /// Where the File and Edit menus open, under their buttons.
 pub(super) const MENU_TOP: f32 = 42.0;
-pub(super) const FILE_MENU_LEFT: f32 = 68.0;
-pub(super) const EDIT_MENU_LEFT: f32 = 110.0;
+pub(super) const FILE_MENU_LEFT: f32 = 100.0;
+pub(super) const EDIT_MENU_LEFT: f32 = 142.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ControlBarRows {
@@ -97,12 +97,9 @@ impl App {
     }
 
     fn view_control_bar_menus(&self) -> Element<'_, Message> {
+        let logo = crate::widgets::foniq_logo::bar_logo();
         // Every text of the bar names a bundled face: its width must not
         // follow the machine's own font.
-        let logo = text("vibez")
-            .font(typography::PERFORM_LABEL)
-            .size(18)
-            .color(th::accent());
         let menu = |label: &'static str, message: Message, says: &'static str| {
             let button = button(text(label).font(typography::PERFORM_DISPLAY).size(12))
                 .on_press(message)
@@ -220,8 +217,8 @@ mod tests {
 
     #[test]
     fn the_control_bar_is_one_row_when_it_fits_and_two_when_it_does_not() {
-        assert_eq!(control_bar_rows(1700.0), ControlBarRows::One);
-        assert_eq!(control_bar_rows(1699.0), ControlBarRows::Two);
+        assert_eq!(control_bar_rows(1730.0), ControlBarRows::One);
+        assert_eq!(control_bar_rows(1729.0), ControlBarRows::Two);
         assert_eq!(control_bar_rows(960.0), ControlBarRows::Two);
     }
 }

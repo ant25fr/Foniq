@@ -77,8 +77,8 @@ impl App {
         Task::perform(
             async {
                 let handle = rfd::AsyncFileDialog::new()
-                    .set_title("Open Vibez Project")
-                    .add_filter("Vibez Project", &["vzp", "vibez", "json"])
+                    .set_title("Open FONIQ Project")
+                    .add_filter("FONIQ Project", &["vzp", "vibez", "json"])
                     .add_filter("DAWproject", &["dawproject"])
                     .pick_file()
                     .await;
@@ -119,9 +119,9 @@ impl App {
         Task::perform(
             async {
                 let handle = rfd::AsyncFileDialog::new()
-                    .set_title("Save Vibez Project")
+                    .set_title("Save FONIQ Project")
                     .set_file_name("Untitled.vzp")
-                    .add_filter("Vibez Project Format V1", &["vzp"])
+                    .add_filter("FONIQ Project Format V1", &["vzp"])
                     .save_file()
                     .await;
                 handle.map(|file| file.path().to_path_buf())

@@ -8,8 +8,8 @@ fn main() {
     let mut resource = winresource::WindowsResource::new();
     resource
         .set_icon("assets/icon/vibez.ico")
-        .set("FileDescription", "vibez DAW")
-        .set("ProductName", "vibez")
+        .set("FileDescription", "FONIQ DAW")
+        .set("ProductName", "FONIQ")
         .set("OriginalFilename", "vibez.exe");
     resource
         .compile()

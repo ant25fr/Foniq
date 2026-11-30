@@ -396,7 +396,7 @@ impl App {
         let content = content
             .push(quiet(format!("Theme: {}", self.state.current_theme_name)))
             .push(self.view_project_save_status())
-            .push(quiet(format!("Vibez {}", env!("CARGO_PKG_VERSION"))))
+            .push(quiet(format!("FONIQ {}", env!("CARGO_PKG_VERSION"))))
             .push_maybe(project_file);
 
         container(content)

@@ -17,6 +17,7 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
+| Le nom FONIQ n'est appliqué qu'à l'application et aux noms affichés des paquets : README, site, captures, vidéo, noms des fichiers publiés, exécutables, dossiers de réglages et extensions restent « vibez » | `README.md`, `site/`, `release.yml` | Confirmé |
 | Le README annonce encore un seul port MIDI et omet des instruments et des effets (Plucked String, Analog Drums, entre autres) | `README.md` | Confirmé |
 | La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer, ou au prochain envoi qui touche `site/` | Probablement un incident de GitHub |
 
@@ -24,6 +25,8 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
+| FONIQ : menu File et menu Edit alignés sous leurs boutons, logo sur un thème clair | `views_control_bar.rs`, `widgets/foniq_logo.rs` |
+| FONIQ : icône et nom sous macOS et Linux, remplacement des raccourcis par l'installateur Windows | `packaging/` |
 | Tests macOS sur GitHub après la correction des deux tests de molette (30/11/2026), reproduite sous Windows en simulant le modificateur de macOS | `widgets/timeline/minimap_tests.rs`, `app/wheel_zoom_view_tests.rs` |
 | La vidéo et le texte « under-it-all » du site montrent la v0.6.0 : à retourner avec la version actuelle | `site/index.html` |
 | macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
@@ -268,6 +271,16 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 30/11/2026 : l'application devient FONIQ
+
+| Changement | Où |
+|---|---|
+| Nouvelle icône (Q à queue ambre sur le disque), mot-symbole dans la barre de contrôle, fenêtre About et noms affichés | `assets/icon/`, `widgets/foniq_logo.rs`, `widgets/about_banner.rs` |
+| La barre passe sur deux rangées sous 1730 px au lieu de 1700 : le logo plus large rognait la charge CPU (trouvé par un test) | `views_control_bar.rs` |
+
+Vu à l'écran sous Windows : barre de titre, logo, barre sur une rangée et nom en
+bas de fenêtre ; la bannière About dans un aperçu à part.
 
 ### 30/11/2026 : échec de la CI sur GitHub
 

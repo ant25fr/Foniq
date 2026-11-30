@@ -50,7 +50,7 @@ impl std::fmt::Display for DrumKitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedVersion(version) => {
-                write!(f, "This kit is from a newer Vibez (format {version})")
+                write!(f, "This kit is from a newer FONIQ (format {version})")
             }
             Self::InvalidName(name) => write!(f, "A kit or pad name is not valid: {name:?}"),
             Self::PadOutOfRange(pad) => write!(f, "The kit names pad {pad}, which the rack lacks"),

@@ -228,7 +228,7 @@ mod tests {
         // on the width of the machine's own font, so a far wider one than
         // any sans serif stands in too.
         for default in [iced::Font::DEFAULT, iced::Font::MONOSPACE] {
-            for width in [1700.0, 1920.0, 1699.0, 1280.0, 960.0] {
+            for width in [1730.0, 1920.0, 1729.0, 1280.0, 960.0] {
                 app.state.view.window_width = width;
                 app.state.view.window_height = 900.0;
                 let bounds = super::super::view_harness::container_bounds_in(

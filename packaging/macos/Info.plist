@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>vibez</string>
+    <string>FONIQ</string>
     <key>CFBundleDisplayName</key>
-    <string>vibez</string>
+    <string>FONIQ</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.ant25fr.vybe</string>
     <key>CFBundleVersion</key>
@@ -23,6 +23,6 @@
     <key>LSMinimumSystemVersion</key>
     <string>11.0</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>vibez uses audio input devices for recording and monitoring.</string>
+    <string>FONIQ uses audio input devices for recording and monitoring.</string>
 </dict>
 </plist>

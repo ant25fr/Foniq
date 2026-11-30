@@ -7,12 +7,12 @@
 
 [Setup]
 AppId={{8F2C1B6A-4E1D-4C6B-9A57-3D2E9C4B7F10}
-AppName=vibez
+AppName=FONIQ
 AppVersion={#MyAppVersion}
 AppPublisher=Alex Wanyoike
 AppPublisherURL=https://github.com/ant25fr/Vybe
 DefaultDirName={autopf}\vibez
-DefaultGroupName=vibez
+DefaultGroupName=FONIQ
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
 OutputBaseFilename=vibez-setup
@@ -36,9 +36,14 @@ Source: "..\..\assets\demo.vibez"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-dnb.vibez"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Shortcuts left by versions installed under the former name.
+Type: files; Name: "{group}\vibez.lnk"
+Type: files; Name: "{autodesktop}\vibez.lnk"
+
 [Icons]
-Name: "{group}\vibez"; Filename: "{app}\vibez.exe"
-Name: "{autodesktop}\vibez"; Filename: "{app}\vibez.exe"; Tasks: desktopicon
+Name: "{group}\FONIQ"; Filename: "{app}\vibez.exe"
+Name: "{autodesktop}\FONIQ"; Filename: "{app}\vibez.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\vibez.exe"; Description: "Launch vibez"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\vibez.exe"; Description: "Launch FONIQ"; Flags: nowait postinstall skipifsilent

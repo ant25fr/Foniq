@@ -31,7 +31,7 @@ impl BrowserState {
         if !vibez_core::audio_format::is_supported_audio_path(&path)
             && !vibez_core::midi_file::is_midi_file_path(&path)
         {
-            return Some(format!("Vibez can't import {name}"));
+            return Some(format!("FONIQ can't import {name}"));
         }
         self.cancel_media_drag();
         self.drag_source = Some(MediaSourceRef::LocalFile { path });

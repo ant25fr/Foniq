@@ -123,7 +123,7 @@ fn test_make_clap_host_fields() {
 
     // Verify name string
     let name = unsafe { CStr::from_ptr(host.name) };
-    assert_eq!(name, c"vibez");
+    assert_eq!(name, c"FONIQ");
 }
 
 // ── host_get_extension tests ──

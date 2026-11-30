@@ -1,11 +1,13 @@
 //! The banner of the graphic charter (`docs/charte-graphique/img.png`),
-//! drawn as shapes for the About dialog: the name over the application's
-//! function, a pulse of rings and the track colours.
+//! drawn as shapes for the About dialog: the wordmark over the application's
+//! function, the Q in a pulse of rings and the track colours.
 
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas;
 use iced::{border, mouse, Color, Point, Rectangle, Renderer, Size, Theme};
 
+use super::foniq_logo::{draw_wordmark, fill_outlines, outline_path};
+use super::foniq_shapes::{Q_RING, Q_SIZE, Q_TAIL};
 use crate::message::Message;
 use crate::typography;
 
@@ -19,13 +21,23 @@ const BAR_Y: f32 = 258.0;
 const CORNER: f32 = 22.0;
 const CENTRE: Point = Point::new(721.0, 130.0);
 /// Radii of the quiet rings; the loud one sits at [`ACCENT_RING`].
-const RINGS: [f32; 6] = [36.0, 59.0, 82.0, 105.0, 151.0, 174.0];
-const ACCENT_RING: f32 = 128.0;
+const RINGS: [f32; 3] = [151.0, 174.0, 196.0];
+const ACCENT_RING: f32 = 126.0;
+/// The ring and dot at the heart of the Q.
+const HEART_RING: f32 = 27.0;
+const HEART_DOT: f32 = 7.5;
+const Q_WIDTH: f32 = 178.0;
+/// The gap the Q cuts into the rings under it.
+const Q_GAP: f32 = 14.0;
+const WORD_ORIGIN: Point = Point::new(41.0, 148.0);
+const WORD_WIDTH: f32 = 390.0;
 
 pub const GROUND: Color = rgb(16, 18, 20);
 const PANEL: Color = rgb(40, 42, 45);
 const RING: Color = rgb(86, 88, 91);
-pub const ACCENT: Color = rgb(253, 135, 30);
+/// The amber of the application's icon.
+pub const ACCENT: Color = rgb(198, 124, 51);
+const INK: Color = rgb(237, 237, 237);
 const SUBTITLE: Color = rgb(175, 177, 180);
 const BAR: [Color; 8] = [
     rgb(237, 117, 110),
@@ -99,7 +111,9 @@ impl canvas::Program<Message> for AboutBanner {
         // The rings are cut to the panel here: a clipped frame would be
         // painted under the fills above on the GPU renderer.
         let loud = (ACCENT_RING, ACCENT, 6.0);
-        for (radius, color, width) in RINGS.map(|r| (r, RING, 2.0)).into_iter().chain([loud]) {
+        let heart = (HEART_RING, RING, 3.0);
+        let quiet = RINGS.map(|r| (r, RING, 2.0)).into_iter();
+        for (radius, color, width) in quiet.chain([loud, heart]) {
             let path = canvas::Path::new(|path| {
                 for arc in arcs_within_panel(radius) {
                     path.move_to(at(arc[0].x, arc[0].y));
@@ -115,8 +129,25 @@ impl canvas::Program<Message> for AboutBanner {
                     .with_width(width * s),
             );
         }
+        let q_scale = Q_WIDTH * s / Q_SIZE.0;
+        let q_origin = at(
+            CENTRE.x - Q_WIDTH / 2.0,
+            CENTRE.y - Q_WIDTH * Q_SIZE.1 / Q_SIZE.0 / 2.0,
+        );
+        for outlines in [Q_RING, Q_TAIL] {
+            frame.stroke(
+                &outline_path(outlines, q_origin, q_scale),
+                canvas::Stroke::default()
+                    .with_color(PANEL)
+                    .with_width(Q_GAP * s)
+                    .with_line_join(canvas::LineJoin::Round),
+            );
+            fill_outlines(&mut frame, outlines, q_origin, q_scale, PANEL);
+        }
+        fill_outlines(&mut frame, Q_RING, q_origin, q_scale, INK);
+        fill_outlines(&mut frame, Q_TAIL, q_origin, q_scale, ACCENT);
         frame.fill(
-            &canvas::Path::circle(at(CENTRE.x, CENTRE.y), 12.0 * s),
+            &canvas::Path::circle(at(CENTRE.x, CENTRE.y), HEART_DOT * s),
             ACCENT,
         );
 
@@ -171,13 +202,19 @@ impl canvas::Program<Message> for AboutBanner {
                 ..canvas::Text::default()
             });
         };
-        write("vibez", 181.0, 110.0, typography::PERFORM_DISPLAY, ACCENT);
         write(
             "Digital Audio Workstation",
             250.0,
             15.0,
             typography::PERFORM_LABEL,
             SUBTITLE,
+        );
+        draw_wordmark(
+            &mut frame,
+            at(WORD_ORIGIN.x, WORD_ORIGIN.y),
+            WORD_WIDTH * s,
+            INK,
+            ACCENT,
         );
         vec![frame.into_geometry()]
     }
@@ -189,9 +226,9 @@ mod tests {
 
     #[test]
     fn rings_are_cut_where_they_leave_the_panel() {
-        // The smallest ring is whole, the largest loses its top and bottom.
-        assert_eq!(arcs_within_panel(RINGS[0]).len(), 1);
-        let outer = arcs_within_panel(RINGS[5]);
+        // The accent ring is whole, the largest loses its top and bottom.
+        assert_eq!(arcs_within_panel(ACCENT_RING).len(), 1);
+        let outer = arcs_within_panel(RINGS[2]);
         assert!(outer.len() > 1);
         assert!(outer.iter().flatten().all(|p| p.y >= TOP && p.y <= BAR_Y));
     }

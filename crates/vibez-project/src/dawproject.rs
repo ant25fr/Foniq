@@ -471,7 +471,7 @@ pub fn export(
     }
     let xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n\
-         <Project version=\"1.0\"><Application name=\"Vibez\" version=\"{}\"/>\
+         <Project version=\"1.0\"><Application name=\"FONIQ\" version=\"{}\"/>\
          <Transport><Tempo max=\"999\" min=\"20\" unit=\"bpm\" value=\"{}\" id=\"{tempo_id}\"/>\
          <TimeSignature denominator=\"{}\" numerator=\"{}\" id=\"{signature_id}\"/></Transport>\
          <Structure>{structure}</Structure>\

@@ -132,7 +132,7 @@ struct App {
 
 pub fn run() -> iced::Result {
     // Raw 64x64 RGBA (assets/icon/vibez-64.rgba, generated from
-    // assets/icon/vibez.svg) so the window icon needs no image
+    // assets/icon/vibez-small.svg) so the window icon needs no image
     // decoder in the dependency tree.
     let icon = iced::window::icon::from_rgba(
         include_bytes!("../../../../assets/icon/vibez-64.rgba").to_vec(),

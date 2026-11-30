@@ -1434,7 +1434,7 @@ mod control_bar_rows_tests {
         app.state.view.workspace = Workspace::Arrange;
         app.state.view.window_height = 800.0;
         app.state.view.detail_panel_height = Some(800.0);
-        app.state.view.window_width = 1700.0;
+        app.state.view.window_width = 1730.0;
         let one_row = app.effective_detail_height();
         app.state.view.window_width = 1280.0;
         assert_eq!(

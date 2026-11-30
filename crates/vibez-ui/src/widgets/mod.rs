@@ -47,6 +47,8 @@ pub(crate) mod fitted_label;
 pub mod flat_stack;
 pub mod fm_device;
 pub mod fm_display;
+pub mod foniq_logo;
+pub mod foniq_shapes;
 pub mod gain_device;
 pub mod gate_device;
 pub mod gate_display;

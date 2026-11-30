@@ -50,7 +50,7 @@ const SECTIONS: [Section; 9] = [
         tab: SettingsTab::Plugins,
         label: "Plugins",
         icon: icons::PLUG,
-        hint: "Where Vibez looks for VST3 and CLAP plugins.",
+        hint: "Where FONIQ looks for VST3 and CLAP plugins.",
     },
     Section {
         tab: SettingsTab::Warping,
@@ -68,7 +68,7 @@ const SECTIONS: [Section; 9] = [
         tab: SettingsTab::Appearance,
         label: "Appearance",
         icon: icons::PALETTE,
-        hint: "How Vibez looks. Changes apply at once and are saved for you, not in the project.",
+        hint: "How FONIQ looks. Changes apply at once and are saved for you, not in the project.",
     },
     Section {
         tab: SettingsTab::Shortcuts,
@@ -81,7 +81,7 @@ const SECTIONS: [Section; 9] = [
         tab: SettingsTab::Updates,
         label: "Updates",
         icon: icons::ROTATE_CW,
-        hint: "Whether Vibez looks for a newer release, and what it found.",
+        hint: "Whether FONIQ looks for a newer release, and what it found.",
     },
 ];
 

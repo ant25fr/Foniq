@@ -24,7 +24,7 @@ use clap_sys::plugin::clap_plugin;
 use clap_sys::version::CLAP_VERSION;
 
 /// Name exposed to plugins as the host name.
-const HOST_NAME: &CStr = c"vibez";
+const HOST_NAME: &CStr = c"FONIQ";
 const HOST_VENDOR: &CStr = c"vibez-daw";
 const HOST_URL: &CStr = c"https://github.com/ant25fr/Vybe";
 const HOST_VERSION: &CStr = c"0.1.0";

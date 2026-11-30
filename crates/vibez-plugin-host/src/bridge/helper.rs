@@ -530,7 +530,7 @@ fn open_gui(width: u32, height: u32) -> Result<BridgeResponse, String> {
     }
     // The plugin's own size wins over the requested one.
     let size = gui.get_size().unwrap_or((width.max(320), height.max(240)));
-    if !platform::ensure_window(size.0, size.1, "vibez plugin (sandboxed)") {
+    if !platform::ensure_window(size.0, size.1, "FONIQ plugin (sandboxed)") {
         gui.destroy();
         GUI.with(|g| *g.borrow_mut() = Some(gui));
         return Err("cannot create the plugin window".to_string());

@@ -7,7 +7,7 @@ use vibez_core::device_preset::DevicePreset;
 pub(in crate::app) async fn load_device_preset_dialog() -> Result<Option<DevicePreset>, String> {
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title("Load Device Preset")
-        .add_filter("Vibez Device Preset", &["vzpreset"])
+        .add_filter("FONIQ Device Preset", &["vzpreset"])
         .pick_file()
         .await
     else {
@@ -42,7 +42,7 @@ pub(in crate::app) async fn save_device_preset_dialog(
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title("Save Device Preset")
         .set_file_name(format!("{file_name}.vzpreset"))
-        .add_filter("Vibez Device Preset", &["vzpreset"])
+        .add_filter("FONIQ Device Preset", &["vzpreset"])
         .save_file()
         .await
     else {

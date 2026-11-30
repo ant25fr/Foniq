@@ -452,7 +452,7 @@ unsafe extern "system" fn host_get_name(_this: *mut HostApp, name: *mut u16) -> 
         return K_INVALID_ARGUMENT;
     }
     // String128: UTF-16, 128 code units max including terminator.
-    for (i, ch) in "vibez".encode_utf16().enumerate() {
+    for (i, ch) in "FONIQ".encode_utf16().enumerate() {
         *name.add(i) = ch;
     }
     *name.add(5) = 0;

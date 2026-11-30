@@ -243,7 +243,7 @@ impl App {
             }
         });
 
-        let about_btn = make_menu_btn("About vibez", icons::CIRCLE_DOT, Message::OpenAbout);
+        let about_btn = make_menu_btn("About FONIQ", icons::CIRCLE_DOT, Message::OpenAbout);
 
         let menu_content = column![new_btn]
             .spacing(FILE_MENU_ITEM_SPACING)

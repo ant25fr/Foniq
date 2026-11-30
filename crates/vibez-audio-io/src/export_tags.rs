@@ -77,7 +77,7 @@ pub fn tag_flac(mut flac: Vec<u8>, tags: Tags<'_>) -> Vec<u8> {
         body.extend((text.len() as u32).to_le_bytes());
         body.extend(text.as_bytes());
     };
-    put("vibez");
+    put("FONIQ");
     body.extend((comments.len() as u32).to_le_bytes());
     for comment in &comments {
         body.extend((comment.len() as u32).to_le_bytes());

@@ -31,7 +31,7 @@ pub(super) fn project_display_name(current_path: Option<&Path>) -> String {
 pub(super) fn window_title(current_path: Option<&Path>, dirty: bool) -> String {
     let name = project_display_name(current_path);
     let marker = if dirty { DIRTY_MARKER } else { "" };
-    format!("vibez - {name}{marker}")
+    format!("FONIQ - {name}{marker}")
 }
 
 /// What a window close request should do.
@@ -63,7 +63,7 @@ mod tests {
     fn a_saved_project_titles_with_its_file_stem_not_its_path() {
         assert_eq!(
             window_title(Some(Path::new("/home/alex/music/Night Drive.vzp")), false),
-            "vibez - Night Drive"
+            "FONIQ - Night Drive"
         );
         assert_eq!(
             project_display_name(Some(Path::new("/home/alex/music/Night Drive.vzp"))),
@@ -73,30 +73,30 @@ mod tests {
 
     #[test]
     fn a_never_saved_project_titles_as_untitled() {
-        assert_eq!(window_title(None, false), "vibez - Untitled");
+        assert_eq!(window_title(None, false), "FONIQ - Untitled");
     }
 
     #[test]
     fn unsaved_changes_append_the_dirty_marker_for_named_and_untitled_projects() {
         assert_eq!(
             window_title(Some(Path::new("/tmp/Night Drive.vzp")), true),
-            "vibez - Night Drive *"
+            "FONIQ - Night Drive *"
         );
-        assert_eq!(window_title(None, true), "vibez - Untitled *");
+        assert_eq!(window_title(None, true), "FONIQ - Untitled *");
     }
 
     #[test]
     fn the_dirty_marker_disappears_once_the_project_is_saved() {
         let path = Path::new("/tmp/Night Drive.vzp");
-        assert_eq!(window_title(Some(path), true), "vibez - Night Drive *");
-        assert_eq!(window_title(Some(path), false), "vibez - Night Drive");
+        assert_eq!(window_title(Some(path), true), "FONIQ - Night Drive *");
+        assert_eq!(window_title(Some(path), false), "FONIQ - Night Drive");
     }
 
     #[test]
     fn a_path_without_an_extension_still_titles_with_its_name() {
         assert_eq!(
             window_title(Some(Path::new("/tmp/scratch")), false),
-            "vibez - scratch"
+            "FONIQ - scratch"
         );
     }
 

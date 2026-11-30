@@ -64,7 +64,7 @@ impl App {
                     .size(18)
                     .color(th::text()),
                 text(destination).size(11).color(th::text_dim()),
-                text("Discarding closes vibez and loses every edit since the last save.")
+                text("Discarding closes FONIQ and loses every edit since the last save.")
                     .size(10)
                     .color(th::text_dim()),
                 row![horizontal_space(), cancel, discard, save].spacing(8),

@@ -53,7 +53,7 @@ fn a_file_vibez_cannot_import_starts_no_drag() {
     assert_eq!(browser.drag_source, None);
     assert_eq!(
         action.status.as_deref(),
-        Some("Vibez can't import notes.pdf")
+        Some("FONIQ can't import notes.pdf")
     );
 }
 

@@ -197,7 +197,7 @@ impl App {
             .as_ref()
             .and_then(|path| path.file_stem())
             .map_or_else(
-                || "vibez-export.mid".to_string(),
+                || "foniq-export.mid".to_string(),
                 |name| format!("{}.mid", name.to_string_lossy()),
             );
         Task::perform(

@@ -14,18 +14,20 @@ En cas d'écart entre ce document et le code, le code fait foi : corriger l'un d
 
 ## 1. Identité
 
-- Nom : **vibez**, toujours en minuscules, y compris en début de phrase dans l'interface.
+- Nom : **FONIQ**, en capitales. Les crates, les exécutables, les dossiers de réglages et les extensions de fichiers gardent l'ancien nom, `vibez`.
 - Nature : DAW libre pour la musique électronique, organisée en **Perform**, **Arrange** et **Mix**.
-- Mot-symbole : « vibez » dans la couleur d'accent, en 18 px, en haut à gauche de la barre de contrôle.
-- Icône : sillons concentriques (disque), un sillon accentué. Deux dessins : `assets/icon/vibez.svg` (sept sillons) et `assets/icon/vibez-small.svg` (quatre sillons épais, petites tailles).
+- Mot-symbole : le tracé de `assets/icon/FONIQ.svg` (jamais une police), 72 px de large en haut à gauche de la barre de contrôle, dans la couleur du texte, la queue du Q dans la couleur d'accent du thème.
+- Icône : le Q de `assets/icon/Q.svg`, queue ambre, sur le disque à sillons. Deux dessins : `assets/icon/vibez.svg` (trois sillons, un anneau et un point au cœur du Q) et `assets/icon/vibez-small.svg` (le Q seul, 64 px et moins).
+- `FONIQ.svg` et `Q.svg` ne dessinent que les contours : les formes pleines viennent de leur bord extérieur (`widgets/foniq_shapes.rs`).
 
 | Couleur de l'icône | Valeur | Rôle |
 |---|---|---|
 | Fond | `#17161a` | carré arrondi, rayon 112 sur 480 |
-| Sillons | `#cfc9bd` | opacité 0,42 (grand) ou 0,5 (petit) |
-| Sillon accentué | `#c67c33` | un seul |
+| Anneau du Q | `#ededed` | |
+| Queue du Q et point | `#c67c33` | |
+| Sillons | `#cfc9bd` | opacité 0,30, 0,42 pour l'anneau du cœur |
 
-Ne pas recolorer, déformer ou redessiner l'icône. Son orange `#c67c33` est plus sourd que l'accent de Charcoal (`#fc871e`) : les deux sont des valeurs distinctes.
+Ne pas recolorer, déformer ou redessiner l'icône. Son orange `#c67c33`, repris par la fenêtre About, est plus sourd que l'accent de Charcoal (`#fc871e`) : les deux sont des valeurs distinctes.
 
 ## 2. Principes
 
@@ -34,7 +36,7 @@ Ne pas recolorer, déformer ou redessiner l'icône. Son orange `#c67c33` est plu
 3. **Plat et rempli.** Les contrôles sont des aplats sans bordure ; l'état actif est un aplat de couleur avec encre sombre.
 4. **Le graphe montre le DSP.** Une courbe est calculée par le code audio ou d'après lui, jamais décorative.
 5. **Rien ne défile dans une carte.** Quand la place manque, la mise en page se replie.
-6. **Conventions d'Ableton Live et de Bitwig** pour les gestes et le comportement ; l'apparence reste celle de vibez. Aucune ressource protégée copiée.
+6. **Conventions d'Ableton Live et de Bitwig** pour les gestes et le comportement ; l'apparence reste celle de FONIQ. Aucune ressource protégée copiée.
 
 ## 3. Couleur
 

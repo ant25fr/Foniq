@@ -5,7 +5,7 @@ Structure et apparence des écrans. Dimensions en pixels logiques.
 ## Fenêtre
 
 ```
-┌ Barre de contrôle (52) : vibez · File · Edit · Perform/Arrange/Mix · transport · afficheur · grille · sortie · CPU ┐
+┌ Barre de contrôle (52) : FONIQ · File · Edit · Perform/Arrange/Mix · transport · afficheur · grille · sortie · CPU ┐
 │ ┌ Browser ┐ 8 ┌ Espace de travail (carte) ───────────────────────────────┐ │
 │ │         │   └──────────────────────────────────────────────────────────┘ │
 │ │         │ 8 ┌ Détail : Clip / Devices (180 minimum) ────────────────────┐ │
@@ -22,7 +22,7 @@ Structure et apparence des écrans. Dimensions en pixels logiques.
 - Commandes regroupées en **groupes de segments** : carte `bg_surface`, filet, rayon 8, retrait 2 ; segments rayon 6. Segment actif : fond `control`, encre colorée (lecture en `success`, boucle et aimant en `accent`).
 - Afficheur de position (hauteur 38) : mesure.temps.double-croche en grand Plex Mono, temps, tempo, signature (`SIG`), swing ; sous automation, le tempo est en lecture seule et sa légende `BPM AUTO` en accent ; légendes de 8 px en majuscules ; séparateurs d'un filet. Les valeurs éditables ressemblent à du texte jusqu'au focus (bordure `accent_dim`).
 - Les trois vues forment un `segment_group::switch` ; le choix actif passe en semi-gras condensé.
-- Sous 1440 px de large, la barre passe sur deux rangées.
+- Sous 1730 px de large, la barre passe sur deux rangées.
 
 ## Browser
 

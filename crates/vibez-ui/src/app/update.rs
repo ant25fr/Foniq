@@ -1203,7 +1203,7 @@ impl App {
                     .as_ref()
                     .and_then(|p| p.file_stem())
                     .map(|n| format!("{}.{extension}", n.to_string_lossy()))
-                    .unwrap_or_else(|| format!("vibez-export.{extension}"));
+                    .unwrap_or_else(|| format!("foniq-export.{extension}"));
                 return Task::perform(
                     async move {
                         let handle = rfd::AsyncFileDialog::new()
