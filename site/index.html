@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>vibez | Free and open source DAW</title>
-<meta name="description" content="vibez is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<title>FONIQ | Free and open source DAW</title>
+<meta name="description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
 <meta name="theme-color" content="#0c0d10">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://ant25fr.github.io/Vybe/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ant25fr.github.io/Vybe/">
-<meta property="og:title" content="vibez | Free and open source DAW">
-<meta property="og:description" content="vibez is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<meta property="og:title" content="FONIQ | Free and open source DAW">
+<meta property="og:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
 <meta property="og:image" content="https://ant25fr.github.io/Vybe/images/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="vibez | Free and open source DAW">
-<meta name="twitter:description" content="vibez is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<meta name="twitter:title" content="FONIQ | Free and open source DAW">
+<meta name="twitter:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
 <meta name="twitter:image" content="https://ant25fr.github.io/Vybe/images/og.png">
 <style>
 /* ============================================================
-   vibez landing page. Direction A (Console), with the pad hero
+   FONIQ landing page. Direction A (Console), with the pad hero
    and keyboard model from direction B folded in.
    Hand written, no dependencies, single file.
    ============================================================ */
@@ -68,7 +68,7 @@ body {
   max-width: 1240px; margin: 0 auto; padding: 0 28px;
   display: flex; align-items: center; gap: 14px; height: 52px;
 }
-.wordmark { font-weight: 700; letter-spacing: -.02em; font-size: 19px; }
+.wordmark { width: 92px; height: auto; flex: none; }
 .ver {
   font-family: var(--mono); font-size: 11px; color: var(--dim);
   border: 1px solid var(--line); padding: 2px 6px; border-radius: 3px;
@@ -105,6 +105,7 @@ h1 {
   font-size: clamp(64px, 9vw, 112px); line-height: .9;
   letter-spacing: -.06em; font-weight: 700; margin: 0;
 }
+.logo { display: block; width: min(100%, 560px); height: auto; }
 .strap {
   margin: 22px 0 0; color: var(--blue); font-size: clamp(22px, 2.7vw, 34px);
   line-height: 1.1; letter-spacing: -.035em; font-weight: 600;
@@ -253,6 +254,22 @@ h3.sub2 em {
   padding: 3px 8px; border-radius: 3px;
 }
 
+/* ---------- device cards ----------
+   Every card was captured at the same height, so growing each figure by its
+   pixel width lines a row up without cropping. */
+.devrow { display: flex; gap: 14px; align-items: flex-start; margin-top: 14px; }
+.devrow figure {
+  flex: var(--w) 1 0; min-width: 0; margin: 0; border: 1px solid var(--line);
+  border-radius: 6px; overflow: hidden; background: var(--panel);
+}
+.devrow img { width: 100%; height: auto; }
+.devrow figcaption {
+  font-size: 14px; line-height: 1.5; color: var(--dim); padding: 9px 14px;
+  border-top: 1px solid var(--line);
+}
+.devrow figcaption b { color: var(--text); font-weight: 600; margin-right: 4px; }
+@media (max-width: 760px) { .devrow { flex-direction: column; } .devrow figure { flex: none; width: 100%; } }
+
 /* ---------- keyboard model ----------
    Real ANSI geometry. Each row is a 60 column grid where 4 columns is one
    key unit, so the 1.25u / 1.5u / 1.75u / 2.25u stagger of a physical
@@ -381,7 +398,7 @@ footer .for-mum { flex-basis: 100%; }
 <body>
 <header class="rail">
   <div class="rail-in">
-    <span class="wordmark">vibez</span>
+    <svg class="wordmark" viewBox="0 0 299.32 50.16" role="img" aria-label="FONIQ"><path fill="currentColor" fill-rule="evenodd" d="M93.27,49.89C81.63,48.57 72.85,42.02 69.52,32.17C68.69,29.73 68.67,29.53 68.67,25.16C68.67,20.75 68.69,20.61 69.56,18.09C72.74,8.83 80.81,2.33 91.55,0.38C94.65,-0.18 107.11,-0.10 110.20,0.50C116.90,1.81 122.38,4.67 126.47,8.99C128.54,11.18 129.55,12.65 130.85,15.37C132.60,19.04 132.93,20.56 132.93,25.02C132.93,29.40 132.56,31.32 131.11,34.45C127.41,42.46 120.18,47.78 110.61,49.53C107.92,50.02 96.53,50.25 93.27,49.89ZM260.75,50.00C260.31,49.94 259.00,49.77 257.84,49.61C255.21,49.26 250.72,47.79 248.44,46.54C243.55,43.84 239.85,40.10 237.61,35.63C234.08,28.55 234.08,21.77 237.60,14.71C241.19,7.52 248.24,2.47 257.44,0.50C259.32,0.10 260.91,0.02 267.23,0.03C274.06,0.04 275.03,0.10 277.53,0.64C288.19,2.96 295.82,9.54 298.60,18.82C299.23,20.92 299.32,21.63 299.32,25.02C299.32,28.14 299.21,29.26 298.75,30.96C298.09,33.39 296.22,37.42 295.65,37.64C295.29,37.78 293.56,36.33 289.08,32.14L287.50,30.66L287.95,28.80C289.86,20.87 285.31,13.78 276.83,11.49C275.08,11.01 273.79,10.91 268.23,10.80C261.19,10.67 259.52,10.83 256.16,11.95C249.40,14.21 245.22,20.67 246.30,27.18C247.04,31.66 249.89,35.44 254.04,37.42C257.08,38.87 259.40,39.33 264.67,39.51L269.12,39.66L273.74,44.04C276.45,46.62 278.33,48.59 278.28,48.83C278.14,49.56 275.12,49.92 268.16,50.02C264.52,50.07 261.18,50.06 260.75,50.00ZM0.00,34.82L0.00,20.26L28.05,20.26L56.09,20.26L56.09,25.55L56.09,30.85L33.47,30.85L10.85,30.85L10.79,40.04L10.72,49.23L5.36,49.31L0.00,49.38ZM141.82,25.03L141.82,0.68L144.53,0.69L147.24,0.69L150.94,3.22C152.98,4.61 155.78,6.52 157.16,7.46C158.54,8.40 161.10,10.15 162.85,11.34C170.59,16.64 182.91,25.00 188.25,28.58L194.07,32.49L194.14,16.59L194.21,0.68L199.63,0.68L205.05,0.68L205.05,25.03L205.05,49.37L202.37,49.37L199.69,49.37L194.90,46.15C184.67,39.28 176.08,33.47 169.73,29.16C166.09,26.69 160.77,23.07 157.89,21.13L152.67,17.59L152.60,33.41L152.53,49.23L147.17,49.31L141.82,49.38ZM216.16,49.17C216.16,49.06 216.14,38.14 216.11,24.89L216.07,0.82L221.47,0.82L226.88,0.82L226.88,25.02L226.88,49.23L221.52,49.31C218.58,49.35 216.16,49.29 216.16,49.17ZM0.21,12.18C-0.04,11.93 0.52,9.94 1.27,8.39C2.23,6.41 4.91,3.61 6.81,2.59C7.65,2.15 9.23,1.53 10.32,1.23C12.25,0.69 12.81,0.68 38.12,0.68L63.95,0.68L64.12,3.50C64.34,7.06 64.34,9.53 64.13,11.10L63.96,12.32L32.16,12.32C14.66,12.32 0.29,12.26 0.21,12.18ZM109.67,38.93C112.91,38.28 116.29,36.49 118.27,34.38C125.79,26.33 121.73,14.51 110.41,11.50C108.80,11.07 107.16,10.91 102.92,10.77C92.35,10.44 88.02,11.49 83.87,15.40C80.94,18.17 79.50,21.55 79.56,25.55C79.67,32.80 85.42,38.25 94.06,39.29C97.22,39.67 107.11,39.44 109.67,38.93Z"/><path fill="#c67c33" d="M282.75,48.11C281.56,46.98 276.63,42.32 271.79,37.75C266.95,33.19 263.00,29.29 263.00,29.09C263.00,28.79 264.29,28.73 270.21,28.73L277.43,28.73L280.48,31.57C295.69,45.77 299.24,49.19 299.24,49.65C299.24,50.14 298.97,50.16 292.08,50.16L284.92,50.16Z"/></svg>
     <span class="ver">__VERSION__</span>
     <nav>
       <a href="#watch">Watch</a>
@@ -389,6 +406,7 @@ footer .for-mum { flex-basis: 100%; }
       <a href="#keys">Pads</a>
       <a href="#arrange">Capture</a>
       <a href="#mix">Mix</a>
+      <a href="#devices">Instruments &amp; effects</a>
       <a href="#download">Download</a>
     </nav>
   </div>
@@ -401,12 +419,12 @@ footer .for-mum { flex-basis: 100%; }
       <p class="eyebrow">Free and open source</p>
       <div class="hero-grid">
         <div>
-          <h1>vibez</h1>
+          <h1><svg class="logo" viewBox="0 0 299.32 50.16" role="img" aria-label="FONIQ"><path fill="currentColor" fill-rule="evenodd" d="M93.27,49.89C81.63,48.57 72.85,42.02 69.52,32.17C68.69,29.73 68.67,29.53 68.67,25.16C68.67,20.75 68.69,20.61 69.56,18.09C72.74,8.83 80.81,2.33 91.55,0.38C94.65,-0.18 107.11,-0.10 110.20,0.50C116.90,1.81 122.38,4.67 126.47,8.99C128.54,11.18 129.55,12.65 130.85,15.37C132.60,19.04 132.93,20.56 132.93,25.02C132.93,29.40 132.56,31.32 131.11,34.45C127.41,42.46 120.18,47.78 110.61,49.53C107.92,50.02 96.53,50.25 93.27,49.89ZM260.75,50.00C260.31,49.94 259.00,49.77 257.84,49.61C255.21,49.26 250.72,47.79 248.44,46.54C243.55,43.84 239.85,40.10 237.61,35.63C234.08,28.55 234.08,21.77 237.60,14.71C241.19,7.52 248.24,2.47 257.44,0.50C259.32,0.10 260.91,0.02 267.23,0.03C274.06,0.04 275.03,0.10 277.53,0.64C288.19,2.96 295.82,9.54 298.60,18.82C299.23,20.92 299.32,21.63 299.32,25.02C299.32,28.14 299.21,29.26 298.75,30.96C298.09,33.39 296.22,37.42 295.65,37.64C295.29,37.78 293.56,36.33 289.08,32.14L287.50,30.66L287.95,28.80C289.86,20.87 285.31,13.78 276.83,11.49C275.08,11.01 273.79,10.91 268.23,10.80C261.19,10.67 259.52,10.83 256.16,11.95C249.40,14.21 245.22,20.67 246.30,27.18C247.04,31.66 249.89,35.44 254.04,37.42C257.08,38.87 259.40,39.33 264.67,39.51L269.12,39.66L273.74,44.04C276.45,46.62 278.33,48.59 278.28,48.83C278.14,49.56 275.12,49.92 268.16,50.02C264.52,50.07 261.18,50.06 260.75,50.00ZM0.00,34.82L0.00,20.26L28.05,20.26L56.09,20.26L56.09,25.55L56.09,30.85L33.47,30.85L10.85,30.85L10.79,40.04L10.72,49.23L5.36,49.31L0.00,49.38ZM141.82,25.03L141.82,0.68L144.53,0.69L147.24,0.69L150.94,3.22C152.98,4.61 155.78,6.52 157.16,7.46C158.54,8.40 161.10,10.15 162.85,11.34C170.59,16.64 182.91,25.00 188.25,28.58L194.07,32.49L194.14,16.59L194.21,0.68L199.63,0.68L205.05,0.68L205.05,25.03L205.05,49.37L202.37,49.37L199.69,49.37L194.90,46.15C184.67,39.28 176.08,33.47 169.73,29.16C166.09,26.69 160.77,23.07 157.89,21.13L152.67,17.59L152.60,33.41L152.53,49.23L147.17,49.31L141.82,49.38ZM216.16,49.17C216.16,49.06 216.14,38.14 216.11,24.89L216.07,0.82L221.47,0.82L226.88,0.82L226.88,25.02L226.88,49.23L221.52,49.31C218.58,49.35 216.16,49.29 216.16,49.17ZM0.21,12.18C-0.04,11.93 0.52,9.94 1.27,8.39C2.23,6.41 4.91,3.61 6.81,2.59C7.65,2.15 9.23,1.53 10.32,1.23C12.25,0.69 12.81,0.68 38.12,0.68L63.95,0.68L64.12,3.50C64.34,7.06 64.34,9.53 64.13,11.10L63.96,12.32L32.16,12.32C14.66,12.32 0.29,12.26 0.21,12.18ZM109.67,38.93C112.91,38.28 116.29,36.49 118.27,34.38C125.79,26.33 121.73,14.51 110.41,11.50C108.80,11.07 107.16,10.91 102.92,10.77C92.35,10.44 88.02,11.49 83.87,15.40C80.94,18.17 79.50,21.55 79.56,25.55C79.67,32.80 85.42,38.25 94.06,39.29C97.22,39.67 107.11,39.44 109.67,38.93Z"/><path fill="#c67c33" d="M282.75,48.11C281.56,46.98 276.63,42.32 271.79,37.75C266.95,33.19 263.00,29.29 263.00,29.09C263.00,28.79 264.29,28.73 270.21,28.73L277.43,28.73L280.48,31.57C295.69,45.77 299.24,49.19 299.24,49.65C299.24,50.14 298.97,50.16 292.08,50.16L284.92,50.16Z"/></svg></h1>
           <p class="strap">Perform. Arrange. Mix.</p>
         </div>
         <div class="hero-copy">
           <p class="sub">
-            vibez is a free and open source DAW built around Perform, Arrange and Mix. Jam out a
+            FONIQ is a free and open source DAW built around Perform, Arrange and Mix. Jam out a
             tune, polish the arrangement and finally focus on the mix.
           </p>
           <div class="cta">
@@ -422,8 +440,8 @@ footer .for-mum { flex-basis: 100%; }
     <section class="showreel" id="watch" aria-labelledby="showreel-title">
       <div class="showreel-head">
         <div>
-          <p class="hint"><i></i> vibez in use</p>
-          <h2 id="showreel-title">Watch vibez at work.</h2>
+          <p class="hint"><i></i> FONIQ in use</p>
+          <h2 id="showreel-title">Watch FONIQ at work.</h2>
         </div>
         <p class="lede">
           This is under-it-all, built live in the clip launcher with Track Mutes and Capture,
@@ -439,7 +457,7 @@ footer .for-mum { flex-basis: 100%; }
         <div class="video-frame">
           <iframe
             src="https://www.youtube-nocookie.com/embed/7NR65r6sl3c"
-            title="Vibez v0.6.0"
+            title="FONIQ, then named FONIQ (v0.6.0)"
             loading="lazy"
             referrerpolicy="strict-origin-when-cross-origin"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -448,7 +466,7 @@ footer .for-mum { flex-basis: 100%; }
         </div>
         <div class="monitor-foot">
           <a href="https://youtu.be/7NR65r6sl3c">Watch on YouTube &nearr;</a>
-          <span>Made with vibez</span>
+          <span>Made with FONIQ</span>
         </div>
       </div>
     </section>
@@ -502,12 +520,12 @@ footer .for-mum { flex-basis: 100%; }
         <li><b>Record <kbd>F4</kbd></b><span>Record a take with a count-in, into the selected Section or the selected clip cell.</span></li>
       </ul>
       <figure class="shot">
-        <img src="images/band-perform.webp" alt="The Perform workspace: a 16 pad grid of named Sections with Peak playing, the Section editor beside it, the sample Browser on the left and the Deep Chords Sampler and EQ below" width="1100">
-        <figcaption>Perform &middot; Sections mode &middot; Peak playing &middot; the Deep Chords Sampler and EQ below</figcaption>
+        <img src="images/band-perform.webp" alt="The Perform workspace: a 16 pad grid of named Sections with Drop II playing, the Section editor beside it, the Browser on the left and the Reese Wavetable Synth below" width="1100">
+        <figcaption>Perform &middot; Sections mode &middot; Drop II playing &middot; the Reese Wavetable Synth below</figcaption>
       </figure>
       <figure class="shot">
-        <img src="images/band-clips.webp" alt="The clip launcher: a column of clips per track with eight clips playing, and a warped percussion loop open in the clip editor" width="1100" loading="lazy">
-        <figcaption>Perform &middot; clip launcher &middot; eight clips playing &middot; a warped percussion loop in the editor</figcaption>
+        <img src="images/band-clips.webp" alt="The clip launcher: a column of clips per track with nine clips playing, and the kick and snare clip open in the piano roll" width="1100" loading="lazy">
+        <figcaption>Perform &middot; clip launcher &middot; nine clips playing &middot; the Two Step clip in the piano roll</figcaption>
       </figure>
     </section>
   </div>
@@ -539,8 +557,8 @@ footer .for-mum { flex-basis: 100%; }
         <li><b>Autosave</b><span>Projects are saved to a versioned, self-contained file, with autosave working in the background.</span></li>
       </ul>
       <figure class="shot">
-        <img src="images/band-arrange.webp" alt="A full arrangement playing, with an Echo feedback automation lane under the Pad track and the Pad device rack below" width="1100">
-        <figcaption>Arrange &middot; a 280 bar arrangement playing &middot; Echo feedback automation on Pad &middot; Surge XT, EQ and Echo in its rack</figcaption>
+        <img src="images/band-arrange.webp" alt="A drum and bass arrangement playing, with markers and track groups, and the Analog Drums and EQ of the kick and snare track below" width="1100">
+        <figcaption>Arrange &middot; a 104 bar arrangement playing &middot; Analog Drums and EQ in the rack</figcaption>
       </figure>
     </div>
   </section>
@@ -556,12 +574,106 @@ footer .for-mum { flex-basis: 100%; }
         The Mix view is laid out like an analogue desk. Every channel has a four-band EQ, named
         sends to its returns, and a fader with a proper dB scale beside an LED meter. Select a few
         channels and move them together. The master behaves like a normal channel too. The device
-        rack follows the selected channel and hosts vibez instruments, VST3 plugins and CLAP plugins.
+        rack follows the selected channel and hosts FONIQ instruments, VST3 plugins and CLAP plugins.
       </p>
       <figure class="shot">
-        <img src="images/band-mix.webp" alt="The Mix workspace: channel strips with four band EQs, faders and meters, the master channel, and the Vox device rack below" width="1100">
-        <figcaption>Mix &middot; nine channels and the master &middot; the Vox Drum Rack and EQ in the rack</figcaption>
+        <img src="images/band-mix.webp" alt="The Mix workspace: group and track channel strips with four band EQs, sends, faders and meters, and the master channel with its loudness readout" width="1100">
+        <figcaption>Mix &middot; groups, tracks and sends &middot; loudness in LUFS on the master</figcaption>
       </figure>
+    </section>
+
+    <section class="band" id="devices">
+      <div class="band-head">
+        <span class="stripe" style="background: var(--chords)"></span>
+        <h2>Seven instruments, ready to play.</h2>
+        <span class="role">Built in</span>
+      </div>
+      <p class="lede">
+        FONIQ has its own synths, samplers and drums, written in Rust for the app. Each one shows
+        what it is doing: waveforms, filter curves and envelopes sit above the controls. VST3 and
+        CLAP plugins load into the same rack.
+      </p>
+      <div class="devrow">
+        <figure style="--w: 1100">
+          <img src="images/inst-wavetable.webp" alt="The Wavetable Synth card with its stacked wavetable display, filter, envelopes and LFO" width="1100" height="369" loading="lazy">
+          <figcaption><b>Wavetable Synth.</b> Two oscillators morph through band-limited wavetables, with warp, unison, drive, a resonant filter, two envelopes and an LFO.</figcaption>
+        </figure>
+        <figure style="--w: 390">
+          <img src="images/inst-pluck.webp" alt="The Plucked String card with its envelope, loop filter and strings" width="390" height="369" loading="lazy">
+          <figcaption><b>Plucked String.</b> A Karplus-Strong string with damping and inharmonic stretch.</figcaption>
+        </figure>
+      </div>
+      <div class="devrow">
+        <figure style="--w: 1100">
+          <img src="images/inst-subtractive.webp" alt="The Subtractive Synth card with two oscillator shapes, the filter curve and the envelope" width="1100" height="369" loading="lazy">
+          <figcaption><b>Subtractive Synth.</b> Two band-limited oscillators, sub and noise into a resonant filter. Poly, mono or legato.</figcaption>
+        </figure>
+      </div>
+      <div class="devrow">
+        <figure style="--w: 1100">
+          <img src="images/inst-fm.webp" alt="The FM Synth card with its algorithm diagram, operator table and envelope" width="1100" height="369" loading="lazy">
+          <figcaption><b>FM Synth.</b> Four operators, eight algorithms, and four controls that move the whole sound at once.</figcaption>
+        </figure>
+        <figure style="--w: 560">
+          <img src="images/inst-analog.webp" alt="The Analog Drums card with decay bars, eight pads and their controls" width="560" height="369" loading="lazy">
+          <figcaption><b>Analog Drums.</b> Eight drum voices synthesized from oscillators and noise.</figcaption>
+        </figure>
+      </div>
+      <div class="devrow">
+        <figure style="--w: 680">
+          <img src="images/inst-sampler.webp" alt="The Sampler card showing a percussion loop waveform and its amplitude envelope" width="680" height="369" loading="lazy">
+          <figcaption><b>Sampler.</b> One sample across the keyboard, with zones, reverse, crossfaded loops, a filter and envelopes.</figcaption>
+        </figure>
+        <figure style="--w: 680">
+          <img src="images/inst-drumrack.webp" alt="The Drum Rack card with its pad grid and the selected pad waveform" width="680" height="369" loading="lazy">
+          <figcaption><b>Drum Rack.</b> 64 pads in four banks, a full Sampler on each, choke groups and 808 and 909 kits.</figcaption>
+        </figure>
+      </div>
+
+      <h3 class="sub2">Effects and DSP <em>28 devices</em></h3>
+      <p class="lede">
+        The effects are built in too, and run in the same real-time engine, which neither
+        allocates nor locks in the audio callback. Every device has presets, and you can drag one
+        from the Browser straight onto the rack.
+      </p>
+      <div class="devrow">
+        <figure style="--w: 901">
+          <img src="images/fx-echo.webp" alt="The Echo card showing its repeats and the wow and flutter curve" width="901" height="369" loading="lazy">
+          <figcaption><b>Echo.</b> A tape-style delay with wow, flutter, wear and diffusion inside the feedback loop.</figcaption>
+        </figure>
+        <figure style="--w: 679">
+          <img src="images/fx-reverb.webp" alt="The Reverb card showing its impulse response" width="679" height="369" loading="lazy">
+          <figcaption><b>Reverb.</b> Pre-delay, width, cuts and freeze, with the impulse response drawn.</figcaption>
+        </figure>
+      </div>
+      <div class="devrow">
+        <figure style="--w: 922">
+          <img src="images/fx-compressor.webp" alt="The Compressor card with its transfer curve and gain reduction display" width="922" height="369" loading="lazy">
+          <figcaption><b>Compressor.</b> Transfer curve, gain reduction history and a sidechain input.</figcaption>
+        </figure>
+        <figure style="--w: 681">
+          <img src="images/fx-phaser.webp" alt="The Phaser card with its frequency response and LFO" width="681" height="369" loading="lazy">
+          <figcaption><b>Phaser.</b> The notches and the LFO that sweeps them, side by side.</figcaption>
+        </figure>
+      </div>
+      <div class="devrow">
+        <figure style="--w: 999">
+          <img src="images/fx-saturator.webp" alt="The Saturator card with its transfer curve and harmonic spectrum" width="999" height="369" loading="lazy">
+          <figcaption><b>Saturator.</b> A choice of curves, oversampling and the harmonics it adds, on screen.</figcaption>
+        </figure>
+        <figure style="--w: 641">
+          <img src="images/fx-maximizer.webp" alt="The Maximizer card with its input and gain reduction display" width="641" height="369" loading="lazy">
+          <figcaption><b>Maximizer.</b> Loudness in one gesture, under a lookahead true-peak limiter.</figcaption>
+        </figure>
+      </div>
+      <ul class="grid2">
+        <li><b>Dynamics</b><span>Compressor, Limiter, Maximizer, Multiband Dynamics, Gate and Duck, which pumps along a drawn curve on the beat or from a sidechain.</span></li>
+        <li><b>Tone and drive</b><span>EQ, Filter, Drive, Saturator, Bitcrush, Tape and Exciter.</span></li>
+        <li><b>Space and time</b><span>Delay, Echo and Reverb.</span></li>
+        <li><b>Movement and pitch</b><span>Chorus, Flanger, Phaser, Auto-Pan, Pitch Shifter, Frequency Shifter, Ring Modulator and Microshift.</span></li>
+        <li><b>Utility</b><span>Gain, Stereo Widener, the Spyglass analyser and the Effect Rack: four parallel chains under eight macros.</span></li>
+        <li><b>Before and around them</b><span>Chord, Scale and Arpeggiator MIDI effects, plus LFO, envelope and random modulators for volume, pan and built-in devices.</span></li>
+      </ul>
     </section>
 
     <section class="band" id="keys">
@@ -698,7 +810,7 @@ footer .for-mum { flex-basis: 100%; }
     <section class="band">
       <div class="band-head">
         <span class="stripe" style="background: var(--kick)"></span>
-        <h2>Why I built vibez.</h2>
+        <h2>Why I built FONIQ.</h2>
         <span class="role">Alexander Wanyoike</span>
       </div>
       <p class="lede">
@@ -707,8 +819,8 @@ footer .for-mum { flex-basis: 100%; }
       </p>
       <p class="lede">
         A lot of Perform came from using my MPC2000XL. After a while the pads and sequences felt
-        normal, so sequences became Sections in vibez. The Mix view came from working with analogue
-        mixers and liking the layout of an SSL channel strip. I built vibez because I wanted to use
+        normal, so sequences became Sections in FONIQ. The Mix view came from working with analogue
+        mixers and liking the layout of an SSL channel strip. I built FONIQ because I wanted to use
         it myself. It is open source because I want to share it with people who make music in a
         similar way.
       </p>
@@ -717,21 +829,21 @@ footer .for-mum { flex-basis: 100%; }
     <section class="band">
       <div class="band-head">
         <span class="stripe" style="background: var(--chords)"></span>
-        <h2>vibez is in alpha.</h2>
+        <h2>FONIQ is in alpha.</h2>
         <span class="role">Alpha &middot; __VERSION__</span>
       </div>
       <p class="lede">
-        vibez is free software, released under the GPL and developed in public. It is still alpha
+        FONIQ is free software, released under the GPL and developed in public. It is still alpha
         software. Project files can change between releases, and some features are still partial.
       </p>
       <div class="hgrid">
         <div class="hcell">
           <span class="tag part">Today</span>
-          <p><b>Linux leads development.</b> macOS and Windows build and pass CI on every change, but receive less hands-on testing.</p>
+          <p><b>Linux leads development.</b> macOS and Windows are built and tested by CI, but receive less hands-on testing.</p>
         </div>
         <div class="hcell">
           <span class="tag part">Partial</span>
-          <p><b>MIDI input.</b> Play notes into the selected instrument track from one port at a time. Full controller mapping is still to come.</p>
+          <p><b>MIDI controllers.</b> Several inputs, MIDI learn and live recording with quantize. Controller movements are not recorded yet, pitch bend does not reach plugins or the Drum Rack, and hardware testing is limited.</p>
         </div>
         <div class="hcell">
           <span class="tag miss">Not yet</span>
@@ -748,7 +860,7 @@ footer .for-mum { flex-basis: 100%; }
       </div>
       <p class="lede">
         These builds are not code signed yet. macOS and Windows will warn you the first time you
-        open vibez.
+        open FONIQ.
       </p>
 
       <div class="dlgrid">
@@ -759,14 +871,14 @@ footer .for-mum { flex-basis: 100%; }
           </header>
           <p class="arch">x86_64</p>
           <div class="dllinks">
-            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-linux-x86_64.AppImage"><span>AppImage</span><span class="sz">18 MB</span></a>
-            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-linux-x86_64.deb"><span>.deb</span><span class="sz">12 MB</span></a>
-            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-linux-x86_64.tar.gz"><span>.tar.gz</span><span class="sz">19 MB</span></a>
+            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-linux-x86_64.AppImage"><span>AppImage</span><span class="sz">18 MB</span></a>
+            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-linux-x86_64.deb"><span>.deb</span><span class="sz">12 MB</span></a>
+            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-linux-x86_64.tar.gz"><span>.tar.gz</span><span class="sz">19 MB</span></a>
           </div>
           <p class="dlnote">
             Make the AppImage executable first:
-            <code class="cmdblock">chmod +x vibez-__VERSION__-linux-x86_64.AppImage
-./vibez-__VERSION__-linux-x86_64.AppImage</code>
+            <code class="cmdblock">chmod +x foniq-__VERSION__-linux-x86_64.AppImage
+./foniq-__VERSION__-linux-x86_64.AppImage</code>
           </p>
         </div>
 
@@ -777,13 +889,13 @@ footer .for-mum { flex-basis: 100%; }
           </header>
           <p class="arch">Apple silicon and Intel</p>
           <div class="dllinks">
-            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-macos-arm64.dmg"><span>Apple silicon</span><span class="sz">16 MB</span></a>
-            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-macos-x86_64.dmg"><span>Intel</span><span class="sz">17 MB</span></a>
+            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-macos-arm64.dmg"><span>Apple silicon</span><span class="sz">16 MB</span></a>
+            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-macos-x86_64.dmg"><span>Intel</span><span class="sz">17 MB</span></a>
           </div>
           <p class="dlnote">
-            vibez is not notarised with Apple, so macOS will refuse to open it. After dragging it
+            FONIQ is not notarised with Apple, so macOS will refuse to open it. After dragging it
             to Applications, clear the quarantine flag:
-            <code class="cmdblock">xattr -dr com.apple.quarantine /Applications/vibez.app</code>
+            <code class="cmdblock">xattr -dr com.apple.quarantine /Applications/FONIQ.app</code>
             You can also allow it under System Settings, then Privacy &amp; Security, after the
             first blocked attempt.
           </p>
@@ -796,8 +908,8 @@ footer .for-mum { flex-basis: 100%; }
           </header>
           <p class="arch">x86_64</p>
           <div class="dllinks">
-            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-windows-x86_64-setup.exe"><span>Installer</span><span class="sz">12 MB</span></a>
-            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/vibez-__VERSION__-windows-x86_64.zip"><span>Portable .zip</span><span class="sz">15 MB</span></a>
+            <a class="dllink primary" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-windows-x86_64-setup.exe"><span>Installer</span><span class="sz">12 MB</span></a>
+            <a class="dllink" href="https://github.com/ant25fr/Vybe/releases/download/__VERSION__/foniq-__VERSION__-windows-x86_64.zip"><span>Portable .zip</span><span class="sz">15 MB</span></a>
           </div>
           <p class="dlnote">
             The installer is unsigned, so SmartScreen will show a blue warning. Choose
@@ -845,41 +957,41 @@ cd Vybe &amp;&amp; cargo run --release</code>
   tick();
 
   /* the pad grid: same default mapping as the app */
-  /* Every image below is a crop from the running __VERSION__ build on the
-     under-it-all project, framed on the control the pad is about. */
+  /* Every image below is a crop from the running __VERSION__ build on a version
+     of the Drum and Bass demo project, framed on the control the pad is about. */
   var PADS = [
-    { k: '1', n: 'Sections',        m: 'Perform \u00b7 F1', s: 'images/sections.webp', c: 'Perform \u00b7 Sections mode \u00b7 Peak playing',
+    { k: '1', n: 'Sections',        m: 'Perform \u00b7 F1', s: 'images/sections.webp', c: 'Perform \u00b7 Sections mode \u00b7 Drop II playing',
       d: 'Put one musical idea on a pad. The next Section can be a small variation or a different tune altogether.' },
-    { k: '2', n: 'Track Mutes',     m: 'Perform \u00b7 F2', s: 'images/trackmutes.webp', c: 'Perform \u00b7 Track Mutes \u00b7 Vox and Pad muted',
+    { k: '2', n: 'Track Mutes',     m: 'Perform \u00b7 F2', s: 'images/trackmutes.webp', c: 'Perform \u00b7 Track Mutes \u00b7 Crash and Sub muted',
       d: 'The same grid now controls the tracks. Bring drums, bass and chords in and out while the music keeps moving.' },
-    { k: '3', n: 'Instrument',      m: 'Perform \u00b7 F3', s: 'images/instrument.webp', c: 'Perform \u00b7 Instrument mode \u00b7 Vox across 16 pads, F#2 held',
+    { k: '3', n: 'Instrument',      m: 'Perform \u00b7 F3', s: 'images/instrument.webp', c: 'Perform \u00b7 Instrument mode \u00b7 Reese across 16 pads',
       d: 'The 16 pads become a playable instrument for the selected track, so you can play a part in rather than draw it. Hold Shift to see the targets.' },
-    { k: '4', n: 'Capture',         m: 'Perform into Arrange \u00b7 F5', s: 'images/capture.webp', c: 'Arrange \u00b7 a captured take, Peak then Breakdown',
+    { k: '4', n: 'Capture',         m: 'Perform into Arrange \u00b7 F5', s: 'images/capture.webp', c: 'Arrange \u00b7 Intro, Build and Drop I as clips under their markers',
       d: 'Record the jam into Arrange. Section changes, live notes, mutes and automation are saved as clips and automation you can edit.' },
     { k: 'Q', n: 'Section Record',  m: 'Perform \u00b7 F4', s: 'images/sectionrec.webp', c: 'Perform \u00b7 Section Record \u00b7 one bar count-in and Overdub',
       d: 'Record into a Section with a count-in. Use Overdub to add notes or Replace to record over them.' },
-    { k: 'W', n: 'Swing',           m: 'Perform \u00b7 per project, track or clip', s: 'images/swing.webp', c: 'Perform \u00b7 the Hat clip swung at 1/16, 57% from its track',
+    { k: 'W', n: 'Swing',           m: 'Perform \u00b7 per project, track or clip', s: 'images/swing.webp', c: 'Perform \u00b7 the Hats clip swung at 1/16, 66% from its track',
       d: 'Modelled on the MPC2000XL. Set it per project, per track, or per clip, and automate it.' },
-    { k: 'E', n: 'Note Repeat',     m: 'Perform \u00b7 hold N', s: 'images/noterepeat.webp', c: 'Perform \u00b7 Note Repeat held on N at 1/16',
+    { k: 'E', n: 'Note Repeat',     m: 'Perform \u00b7 hold N', s: 'images/noterepeat.webp', c: 'Perform \u00b7 Note Repeat latched at 1/16',
       d: 'Hold N and a held pad repeats at the chosen rate, following the swing setting. N is reserved, so no pad can be rebound to it.' },
     { k: 'R', n: 'Full Level',      m: 'Perform \u00b7 Instrument mode', s: 'images/fulllevel.webp', c: 'Perform \u00b7 Full Level pinned to velocity 127',
       d: 'Pin every pad to maximum velocity while you play a part in.' },
-    { k: 'A', n: '16 Levels',       m: 'Perform \u00b7 Instrument mode', s: 'images/sixteenlevels.webp', c: 'Perform \u00b7 16 Levels spread across pitch from B2',
+    { k: 'A', n: '16 Levels',       m: 'Perform \u00b7 Instrument mode', s: 'images/sixteenlevels.webp', c: 'Perform \u00b7 16 Levels on pitch, waiting for a source pad',
       d: 'Spread one sound across all sixteen pads, so the grid becomes a controller for velocity or pitch across a chosen range.' },
-    { k: 'S', n: 'Quantized launch', m: 'Perform \u00b7 per Section', s: 'images/quantize.webp', c: 'Perform \u00b7 launch quantize on the Deep Chords Section',
+    { k: 'S', n: 'Quantized launch', m: 'Perform \u00b7 per Section', s: 'images/quantize.webp', c: 'Perform \u00b7 launch quantize on the Drop II Section',
       d: 'Choose immediate, one beat, one bar or the end of the Section. The next Section starts on that boundary.' },
     { k: 'D', n: 'Banks',           m: 'Perform \u00b7 [ and ]', s: 'images/banks.webp', c: 'Perform \u00b7 bank 1, ordered top left',
       d: 'Square brackets move between banks of sixteen. A project can have more Sections than the sixteen pads shown on screen.' },
-    { k: 'F', n: 'Piano roll',      m: 'Arrange \u00b7 B', s: 'images/pianoroll.webp', c: 'Arrange \u00b7 piano roll on a captured Deep Chords clip',
+    { k: 'F', n: 'Piano roll',      m: 'Arrange \u00b7 B', s: 'images/pianoroll.webp', c: 'Clip editor \u00b7 the Two Step clip in the piano roll',
       d: 'Draw and select modes, multi-note editing, velocity, quantize, and adaptive snap grids. Arrow keys nudge and transpose.' },
-    { k: 'Z', n: 'Automation',      m: 'Arrange', s: 'images/automation.webp', c: 'Arrange \u00b7 an Echo feedback lane under the Pad track',
+    { k: 'Z', n: 'Automation',      m: 'Arrange', s: 'images/automation.webp', c: 'Arrange \u00b7 a volume lane under the Reese track',
       d: 'Automate track, mixer, device and plugin parameters. Track mutes recorded during a performance appear here as editable lanes.' },
-    { k: 'X', n: 'Warping',         m: 'Browser and Arrange', s: 'images/warping.webp', c: 'Clip editor \u00b7 a percussion loop warped to 120 BPM \u00b7 28 transients',
+    { k: 'X', n: 'Warping',         m: 'Browser and Arrange', s: 'images/warping.webp', c: 'Clip editor \u00b7 a percussion loop warped to 172 BPM',
       d: 'Preview a loop against the playing track. Warp detects its tempo, fits it to the project BPM and keeps it there when the tempo changes.' },
     { k: 'C', n: 'Channel EQ',      m: 'Mix', s: 'images/channeleq.webp', c: 'Mix \u00b7 every channel with its own four band EQ',
       d: 'Every channel has a four band EQ and named sends to the returns. Returns and the master use the same channel strip.' },
-    { k: 'V', n: 'Device rack',     m: 'Mix', s: 'images/devicerack.webp', c: 'Mix \u00b7 the Drum Rack on the Vox channel, a Sampler on every pad',
-      d: 'The rack holds vibez\u2019s own synths, sampler, drum rack and effects. It also loads VST3 and CLAP plugins with their native interfaces. Plugin scanning runs in a separate process, so a broken plugin does not crash vibez.' }
+    { k: 'V', n: 'Device rack',     m: 'Mix', s: 'images/devicerack.webp', c: 'Mix \u00b7 Analog Drums and EQ on the Kick and Snare channel',
+      d: 'The rack holds FONIQ\u2019s own synths, sampler, drum rack and effects. It also loads VST3 and CLAP plugins with their native interfaces. Plugin scanning runs in a separate process, so a broken plugin does not crash FONIQ.' }
   ];
   var HUES = ['var(--kick)', 'var(--chords)', 'var(--chat)', 'var(--clap)'];
   var RGBA = ['rgba(204,127,61,.16)', 'rgba(188,174,64,.16)', 'rgba(82,164,96,.16)', 'rgba(63,149,164,.16)'];
@@ -920,7 +1032,7 @@ cd Vybe &amp;&amp; cargo run --release</code>
     document.getElementById('pp-cap').textContent = entry.data.c;
     var img = document.getElementById('pp-img');
     img.src = entry.data.s;
-    img.alt = entry.data.n + ' in vibez';
+    img.alt = entry.data.n + ' in FONIQ';
   }
   pick('1');
 
