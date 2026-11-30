@@ -90,33 +90,33 @@ fn is_pan(msg: &Message) -> bool {
 /// The y bands of the Arrange view at 1200x800: overview ~110-144,
 /// ruler+lanes ~144-560, detail panel (open clip editor) below.
 #[test]
-fn ctrl_wheel_zooms_overview_ruler_lanes_and_clip_editor() {
+fn command_wheel_zooms_overview_ruler_lanes_and_clip_editor() {
     let (mut app, _id, _clip) = arrange_with_open_clip();
     // The app tracks held modifiers from keyboard events; set them directly.
-    app.state.view.held_modifiers = iced::keyboard::Modifiers::CTRL;
+    app.state.view.held_modifiers = iced::keyboard::Modifiers::COMMAND;
 
     let overview = messages_at(&app, 120.0);
     assert!(
         overview.iter().any(is_zoom),
-        "ctrl+wheel over the overview must zoom, got {overview:?}"
+        "command+wheel over the overview must zoom, got {overview:?}"
     );
 
     let lanes = messages_at(&app, 200.0);
     assert!(
         lanes.iter().any(is_zoom),
-        "ctrl+wheel over the lanes must zoom, got {lanes:?}"
+        "command+wheel over the lanes must zoom, got {lanes:?}"
     );
 
     let ruler = messages_at(&app, 150.0);
     assert!(
         ruler.iter().any(is_zoom),
-        "ctrl+wheel over the ruler must zoom, got {ruler:?}"
+        "command+wheel over the ruler must zoom, got {ruler:?}"
     );
 
     let clip_editor = messages_at(&app, 650.0);
     assert!(
         clip_editor.iter().any(is_zoom),
-        "ctrl+wheel over the open clip editor must zoom, got {clip_editor:?}"
+        "command+wheel over the open clip editor must zoom, got {clip_editor:?}"
     );
 }
 
@@ -179,10 +179,10 @@ fn a_rebound_wheel_binding_drives_the_zoom_everywhere() {
     );
 
     // Ctrl+wheel no longer zooms once rebound away.
-    app.state.view.held_modifiers = iced::keyboard::Modifiers::CTRL;
+    app.state.view.held_modifiers = iced::keyboard::Modifiers::COMMAND;
     let lanes = messages_at(&app, 200.0);
     assert!(
         !lanes.iter().any(is_zoom),
-        "ctrl+wheel must no longer zoom after the rebind, got {lanes:?}"
+        "command+wheel must no longer zoom after the rebind, got {lanes:?}"
     );
 }

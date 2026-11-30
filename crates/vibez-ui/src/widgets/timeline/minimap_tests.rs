@@ -158,7 +158,7 @@ fn wheel(
 }
 
 #[test]
-fn ctrl_wheel_zooms_around_the_cursor() {
+fn command_wheel_zooms_around_the_cursor() {
     let mut minimap = minimap();
     let mut state = MinimapInteractionState::default();
     let up = iced::mouse::ScrollDelta::Lines { x: 0.0, y: 3.0 };
@@ -167,7 +167,7 @@ fn ctrl_wheel_zooms_around_the_cursor() {
         &mut minimap,
         &mut state,
         up,
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         150.0,
     );
     match message {
@@ -183,7 +183,7 @@ fn ctrl_wheel_zooms_around_the_cursor() {
         &mut minimap,
         &mut state,
         down,
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         200.0,
     );
     match message {
@@ -218,7 +218,7 @@ fn plain_wheel_pans_instead_of_zooming() {
         &mut minimap,
         &mut state,
         up,
-        iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
         150.0,
     );
     assert!(
@@ -256,7 +256,7 @@ fn a_rebound_wheel_combo_is_the_one_that_zooms() {
         &mut minimap,
         &mut state,
         up,
-        iced::keyboard::Modifiers::CTRL,
+        iced::keyboard::Modifiers::COMMAND,
         150.0,
     );
     assert!(

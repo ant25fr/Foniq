@@ -24,7 +24,7 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
-| Tests macOS sur GitHub après la correction de la barre de contrôle (annulés sur 7bbaa18c) ; Linux passe | `views_control_bar.rs` |
+| Tests macOS sur GitHub après la correction des deux tests de molette (30/11/2026), reproduite sous Windows en simulant le modificateur de macOS | `widgets/timeline/minimap_tests.rs`, `app/wheel_zoom_view_tests.rs` |
 | La vidéo et le texte « under-it-all » du site montrent la v0.6.0 : à retourner avec la version actuelle | `site/index.html` |
 | macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
 | Enregistrement MIDI avec un vrai clavier : calage des notes à l'oreille et à différents tampons, boucle, pédale, débranchement puis rebranchement | `app/midi_recording.rs`, `midi_ports.rs` |
@@ -275,6 +275,7 @@ Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réus
 |---|---|
 | `Test (windows-latest)` ne compilait plus : deux tests propres à Windows envoyaient la requête `Reset`, passée en mémoire partagée | `bridge/child.rs` |
 | Avertissements de compilation : champ `repository` inutilisé, import et `mut` inutiles sous Windows, dépendances Unix déclarées pour tous les systèmes, durée de vie dans la copie de `cpal` | `Cargo.toml`, `vibez-plugin-host`, `third_party/cpal-alsa` |
+| Sous macOS, deux tests du zoom à la molette tenaient Ctrl alors que le raccourci y est Cmd : l'application était correcte, les tests tiennent maintenant le modificateur du système | `minimap_tests.rs`, `wheel_zoom_view_tests.rs` |
 
 Testée sous Windows (3955 réussis, 4 ignorés) ; pas encore vue verte sur GitHub.
 
