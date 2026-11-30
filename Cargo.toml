@@ -105,6 +105,7 @@ version.workspace = true
 description = "A small open-source DAW for electronic music"
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 vibez-ui = { workspace = true }

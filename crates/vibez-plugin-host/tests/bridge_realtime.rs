@@ -5,6 +5,7 @@
 mod support;
 
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use support::allocation::count_activity;

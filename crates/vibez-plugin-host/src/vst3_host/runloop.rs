@@ -95,6 +95,8 @@ impl RunLoopRegistry {
     /// each handler until it has been called. UI thread only.
     fn take_due(&mut self) -> Vec<DueCallback> {
         let now = Instant::now();
+        // Only Unix adds descriptor callbacks after the timers.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut due: Vec<DueCallback> = self
             .timers
             .iter_mut()

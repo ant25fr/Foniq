@@ -588,7 +588,6 @@ fn close_gui() {
 
 #[cfg(windows)]
 mod platform {
-    use std::cell::Cell;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use windows_sys::Win32::Foundation::{

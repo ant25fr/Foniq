@@ -17,14 +17,15 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
-| La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer | Probablement un incident de GitHub |
+| Le README annonce encore un seul port MIDI et omet des instruments et des effets (Plucked String, Analog Drums, entre autres) | `README.md` | Confirmé |
+| La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer, ou au prochain envoi qui touche `site/` | Probablement un incident de GitHub |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
-| Intégration continue sous Linux, macOS et Windows après la correction de la barre de contrôle ; la cause de l'échec macOS est supposée être la même que sous Linux, son journal n'ayant pas été lu | `views_control_bar.rs` |
-| Le texte du site « vibez is in alpha » annonce encore un seul port MIDI à la fois et pas de mapping complet | `site/index.html` |
+| Tests macOS sur GitHub après la correction de la barre de contrôle (annulés sur 7bbaa18c) ; Linux passe | `views_control_bar.rs` |
+| La vidéo et le texte « under-it-all » du site montrent la v0.6.0 : à retourner avec la version actuelle | `site/index.html` |
 | macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
 | Enregistrement MIDI avec un vrai clavier : calage des notes à l'oreille et à différents tampons, boucle, pédale, débranchement puis rebranchement | `app/midi_recording.rs`, `midi_ports.rs` |
 | Option « One extra buffer » avec un plugin lourd du commerce, et repos d'un VST3 du commerce, éditeur ouvert et fermé | `bridge/pipeline.rs`, `vst3_host/sleep.rs` |
@@ -267,6 +268,25 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 30/11/2026 : échec de la CI sur GitHub
+
+| Effet | Où |
+|---|---|
+| `Test (windows-latest)` ne compilait plus : deux tests propres à Windows envoyaient la requête `Reset`, passée en mémoire partagée | `bridge/child.rs` |
+| Avertissements de compilation : champ `repository` inutilisé, import et `mut` inutiles sous Windows, dépendances Unix déclarées pour tous les systèmes, durée de vie dans la copie de `cpal` | `Cargo.toml`, `vibez-plugin-host`, `third_party/cpal-alsa` |
+
+Testée sous Windows (3955 réussis, 4 ignorés) ; pas encore vue verte sur GitHub.
+
+### 29/11/2026 : instruments, effets et captures du site
+
+| Effet | Où |
+|---|---|
+| Le site ne présentait ni les instruments ni les effets intégrés : nouvelle section avec les sept instruments, six cartes d'effets et la liste des 28 | `site/index.html` |
+| Les captures dataient d'une ancienne version : toutes refaites sur la 0.8.1 à partir de la démo Drum and Bass, image de partage comprise, avec leurs légendes | `site/images/` |
+| Le texte « vibez is in alpha » annonçait un seul port MIDI et aucun mapping | `site/index.html` |
+
+Page vue en local, en 1280 px et au format téléphone. Pas encore publiée.
 
 ### 29/11/2026 : barre de contrôle et police de la machine
 

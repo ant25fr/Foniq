@@ -519,7 +519,7 @@ mod tests {
     fn dead_child_reports_dead() {
         // cmd /c exit 3: spawns, writes nothing, exits immediately.
         let child = BridgeChild::spawn_command(Path::new("cmd"), &["/c", "exit 3"]).unwrap();
-        let result = child.request(BridgeRequest::Reset, Duration::from_millis(500));
+        let result = child.request(BridgeRequest::GetParams, Duration::from_millis(500));
         assert!(matches!(
             result,
             Err(BridgeError::Dead) | Err(BridgeError::Timeout)
@@ -536,7 +536,7 @@ mod tests {
         let child =
             BridgeChild::spawn_command(Path::new("cmd"), &["/c", "ping -n 30 127.0.0.1 >nul"])
                 .unwrap();
-        let result = child.request(BridgeRequest::Reset, Duration::from_millis(300));
+        let result = child.request(BridgeRequest::GetParams, Duration::from_millis(300));
         assert!(matches!(result, Err(BridgeError::Timeout)));
         assert!(child.is_crashed());
     }

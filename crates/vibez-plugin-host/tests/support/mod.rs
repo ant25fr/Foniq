@@ -1,5 +1,8 @@
 //! Temporary CLAP and VST3 installs of the routing fixture plugin for integration tests.
 
+// Each test binary uses its own part of this module.
+#![allow(dead_code)]
+
 mod fixture_library;
 
 use std::path::PathBuf;
