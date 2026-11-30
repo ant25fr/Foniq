@@ -1,6 +1,6 @@
-# Charte graphique vibez
+# Charte graphique foniq
 
-Référence de l'apparence de vibez : l'application, les instruments et les effets (DSP). Relevée dans le code le 26/11/2026 (version 0.6.8, branche `dev`, modifications locales comprises).
+Référence de l'apparence de foniq : l'application, les instruments et les effets (DSP). Relevée dans le code le 26/11/2026 (version 0.6.8, branche `dev`, modifications locales comprises).
 
 En cas d'écart entre ce document et le code, le code fait foi : corriger l'un des deux dans le même changement.
 
@@ -14,7 +14,7 @@ En cas d'écart entre ce document et le code, le code fait foi : corriger l'un d
 
 ## 1. Identité
 
-- Nom : **FONIQ**, en capitales. Les crates, les exécutables, les dossiers de réglages et les extensions de fichiers gardent l'ancien nom, `vibez`.
+- Nom : **FONIQ**, en capitales. Les crates, les exécutables, les dossiers de réglages et les extensions de fichiers gardent l'ancien nom, `foniq`.
 - Nature : DAW libre pour la musique électronique, organisée en **Perform**, **Arrange** et **Mix**.
 - Mot-symbole : le tracé de `assets/icon/FONIQ.svg` (jamais une police), 72 px de large en haut à gauche de la barre de contrôle, dans la couleur du texte, la queue du Q dans la couleur d'accent du thème.
 - Icône : le Q de `assets/icon/Q.svg`, queue ambre, sur le disque à sillons. Deux dessins : `assets/icon/foniq-icon.svg` (trois sillons, un anneau et un point au cœur du Q) et `assets/icon/foniq-small.svg` (le Q seul, 64 px et moins).
@@ -40,7 +40,7 @@ Ne pas recolorer, déformer ou redessiner l'icône. Son orange `#c67c33`, repris
 
 ## 3. Couleur
 
-Toute couleur vient de la palette courante (`crates/vibez-ui/src/theme.rs`, accesseurs `th::…`). Les thèmes se changent à l'exécution.
+Toute couleur vient de la palette courante (`crates/foniq-ui/src/theme.rs`, accesseurs `th::…`). Les thèmes se changent à l'exécution.
 
 ### Rôles (valeurs Charcoal, thème par défaut)
 

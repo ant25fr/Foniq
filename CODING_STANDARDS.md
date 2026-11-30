@@ -9,8 +9,8 @@ here once or summarised with a link to its canonical home in
 ## 1. Tooling enforces these, so reviews skip them
 
 [CI](.github/workflows/ci.yml) runs `cargo fmt --all -- --check`,
-`cargo clippy --workspace --all-targets --exclude vibez-plugin-host -- -D warnings`,
-`cargo clippy -p vibez-plugin-host -- -D warnings` (exclusion explained in the
+`cargo clippy --workspace --all-targets --exclude foniq-plugin-host -- -D warnings`,
+`cargo clippy -p foniq-plugin-host -- -D warnings` (exclusion explained in the
 [README](README.md#contributing)) and `cargo test --workspace` on Linux, macOS
 and Windows. Do not report formatting or anything Clippy flags.
 
@@ -18,16 +18,16 @@ and Windows. Do not report formatting or anything Clippy flags.
 
 - Placement follows the [crate map](docs/ARCHITECTURE.md#crate-map) and
   [domains and one router](docs/ARCHITECTURE.md#the-ui-domains-and-one-router).
-  State math and domain logic live in `crates/vibez-ui/src/domains/`; the
+  State math and domain logic live in `crates/foniq-ui/src/domains/`; the
   router (`app/update.rs`, `app/actions.rs`) only routes, applies `Action`s and
   runs async Tasks; views and widgets only render and emit messages.
 - Domains never touch iced, spawn tasks or reach into another domain's state,
   and talk outward only through `EngineHandle`, `Ctx` and `Action`
   ([pattern 1](docs/PATTERNS.md#1-the-action-pipeline-mvu),
   [pattern 3](docs/PATTERNS.md#3-ports-and-adapters-enginehandle)).
-- Crates depend downward. `vibez-core` depends on no vibez crate; dsp,
+- Crates depend downward. `foniq-core` depends on no foniq crate; dsp,
   instruments, project and dropbox depend only on core; the engine adds dsp
-  and instruments; audio-io and plugin-host sit on the engine; only `vibez-ui`
+  and instruments; audio-io and plugin-host sit on the engine; only `foniq-ui`
   depends on iced. New crates are cut along dependency direction, never size.
 - Reviews cite the named patterns, among them value objects
   ([4](docs/PATTERNS.md#4-value-objects-own-invariants)), staleness guards
@@ -112,7 +112,7 @@ one of the docs above.
 
 DSP and engine code that follows an open-source implementation names the
 project, the file or algorithm, and its licence in the `//!` header (see
-`crates/vibez-dsp/src/auto_pan.rs`). No separate provenance documents.
+`crates/foniq-dsp/src/auto_pan.rs`). No separate provenance documents.
 
 ## 10. Project format stays backward compatible
 
@@ -121,8 +121,8 @@ the old behaviour so they sound the same, and use `skip_serializing_if` at
 their default where practical. A new persisted property is a value object
 ([pattern 4](docs/PATTERNS.md#4-value-objects-own-invariants)). Tests cover the
 legacy default and a save and reopen through a real project file, legacy JSON
-and the `.vzp` container where both apply
-(`crates/vibez-project/src/compensation_project_tests.rs`).
+and the `.fon` container where both apply
+(`crates/foniq-project/src/compensation_project_tests.rs`).
 
 ## 11. Tests prove the claims
 
@@ -148,7 +148,7 @@ an optional `## Tech Debt`, in that order, and meets the
 
 ## 14. UI changes are looked at
 
-Tests and the dev gallery (`cargo run -p vibez-ui --example <device>
+Tests and the dev gallery (`cargo run -p foniq-ui --example <device>
 --features dev-gallery`) do not prove a layout. UI changes are checked in the
 running app with real audio, in both themes, at narrow widths, minimum panel
 height and interface scales 0.75 and 1.5. The PR states what was looked at.

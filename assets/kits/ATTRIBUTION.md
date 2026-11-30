@@ -58,5 +58,5 @@ Matthew Dolan, MIT license, preserved as `909/DETROIT-LICENSE`. Its author
 describes self-recorded equipment emulating the TR-909, so it is not claimed
 to be an original TR-909 capture.
 
-These asset licenses and credits are in addition to Vibez's GPL-3.0 code
+These asset licenses and credits are in addition to FONIQ's GPL-3.0 code
 license.

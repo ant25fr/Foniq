@@ -8,7 +8,7 @@ foniq is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
-[![Watch vibez v0.6.0: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
+[![Watch foniq v0.6.0: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
 
 ![Perform: launching Sections from the pad grid, with the Browser and a Sampler](docs/perform-sections.png)
 
@@ -38,9 +38,8 @@ same editor you use in Arrange, then launch it from a pad grid.
 ![The clip launcher: a column of clips per track, with the selected clip's waveform below](docs/perform-clips.png)
 
 The pad grid works from the computer keyboard, so you do not need a MIDI
-controller to start. MIDI input can play notes into the selected instrument
-track from one port at a time. Multiple ports and generic `.vdc` controller
-mapping are still to come.
+controller to start. A controller plays the selected instrument track, or the
+armed one, through as many input ports as you enable.
 
 ## Arrange
 
@@ -97,12 +96,14 @@ more room.
   Ctrl+A, and their faders, pans, sends, mutes and solos move as one
 - **Buses, returns and sends**, and a real master channel rather than a
   summing shortcut
-- **Built-in instruments**: subtractive, wavetable and FM synths, a sampler, and
-  a drum rack with four banks of 16 pads, a Sampler on every pad, and 808 and
-  909 kits
+- **Built-in instruments**: subtractive, wavetable and FM synths, a plucked
+  string, synthesised analog drums, a sampler, and a drum rack with four banks
+  of 16 pads, a Sampler on every pad, and 808 and 909 kits
 - **Built-in effects**: EQ, filter, delay, echo, reverb, drive, saturator,
-  bitcrush, compressor, true-peak limiter, maximizer, auto-pan, gate, phaser,
-  gain, and the Spyglass analyser
+  tape, exciter, bitcrush, compressor, multiband dynamics, true-peak limiter,
+  maximizer, ducking, gate, auto-pan, phaser, chorus, flanger, microshift,
+  stereo widener, pitch shifter, ring modulator, frequency shifter, gain, the
+  Spyglass analyser, and effect racks with macros and parallel chains
 - **Plugin hosting**: VST3 and CLAP instruments and effects with native GUIs,
   sandboxed plugin scanning, and state persisted in your project
 
@@ -114,8 +115,10 @@ more room.
   audition, automatic tempo sync, looping and a waveform playhead
 - **Project save/load and autosave**, with undo, redo and WAV, FLAC or MP3
   export from the master bus, whose loudness is metered in LUFS
-- **Partial MIDI support**: one input port at a time, notes only, into the
-  selected instrument track. More is planned for later versions
+- **MIDI**: several input ports, notes with the sustain pedal and the pitch
+  wheel, recording and step input, and MIDI learn to put controllers on mixer
+  and device parameters. Only notes are recorded; the modulation wheel,
+  aftertouch and program changes do not reach instruments yet
 - Real-time safe audio engine: lock-free and allocation-free in the audio
   callback
 
@@ -124,7 +127,8 @@ more room.
 v0.9.0, and still early.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
-Projects save to a self-contained versioned `.vzp` container, but breaking
+Projects save to a self-contained versioned `.fon` container (earlier `.vzp`
+and `.vibez` projects still open), but breaking
 format changes are still possible: treat this as a working alpha rather than a
 stability promise.
 
@@ -152,24 +156,24 @@ Then:
 cargo run --release
 ```
 
-Open `assets/demo.vibez` (File, then Open) to hear and see something immediately.
-`assets/demo-dnb.vibez` is a longer dark Drum and Bass piece using only the
+Open `assets/demo.fon` (File, then Open) to hear and see something immediately.
+`assets/demo-dnb.fon` is a longer dark Drum and Bass piece using only the
 built-in instruments and effects.
 
 ## Architecture
 
-vibez is a Cargo workspace:
+foniq is a Cargo workspace:
 
 | Crate | Purpose |
 |-------|---------|
-| `vibez-core` | Shared types: tracks, clips, MIDI, IDs, Perform primitives |
-| `vibez-engine` | Real-time audio engine (lock-free, allocation-free callback) |
-| `vibez-audio-io` | Device I/O via cpal, realtime thread priority |
-| `vibez-dsp` | Effects and time-stretching |
-| `vibez-instruments` | Built-in synth, sampler, drum rack |
-| `vibez-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
-| `vibez-project` | Project file format: self-contained `.vzp`, legacy JSON |
-| `vibez-ui` | The app: iced GUI, domain modules, message router |
+| `foniq-core` | Shared types: tracks, clips, MIDI, IDs, Perform primitives |
+| `foniq-engine` | Real-time audio engine (lock-free, allocation-free callback) |
+| `foniq-audio-io` | Device I/O via cpal, realtime thread priority |
+| `foniq-dsp` | Effects and time-stretching |
+| `foniq-instruments` | Built-in synth, sampler, drum rack |
+| `foniq-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
+| `foniq-project` | Project file format: self-contained `.fon`, legacy JSON |
+| `foniq-ui` | The app: iced GUI, domain modules, message router |
 
 The UI is organized into domain modules (transport, arrangement, perform, piano
 roll, devices, browser, project, view), each owning its own state and messages
@@ -184,7 +188,7 @@ projects, and warping work, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Issues and pull requests are welcome. CI must stay green on Linux, macOS, and
 Windows: `cargo test --workspace`, and Clippy with `-D warnings` over
-`--all-targets`, so lints apply to test code too. `vibez-plugin-host` is
+`--all-targets`, so lints apply to test code too. `foniq-plugin-host` is
 deliberately excluded from `--all-targets`; its tests drive the VST3 vtable ABI
 where a redundant-looking cast can be load-bearing on another target.
 
@@ -193,7 +197,7 @@ where a redundant-looking cast can be load-bearing on another target.
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
 Windows ASIO builds link Steinberg's ASIO SDK under its GPLv3 option, which is
-compatible with Vibez's GPL-3.0-or-later licence. The release build downloads
+compatible with FONIQ's GPL-3.0-or-later licence. The release build downloads
 one checksum-pinned copy from Steinberg's official SDK endpoint. ASIO is a
 trademark of Steinberg Media Technologies GmbH.
 

@@ -1,11 +1,11 @@
-# vibez architecture
+# foniq architecture
 
-How vibez is put together and why. For build instructions and the feature
+How foniq is put together and why. For build instructions and the feature
 list, see the [README](../README.md).
 
 ## The big picture
 
-vibez is two real-time worlds connected by lock-free queues. The UI thread
+foniq is two real-time worlds connected by lock-free queues. The UI thread
 (iced) never blocks the audio thread, and the audio thread never allocates,
 locks, or does I/O. Everything slow (file decode, plugin loading, network,
 plugin scanning) happens on background threads or in subprocesses and reports
@@ -47,20 +47,20 @@ without waiting for that tick.
 
 | Crate | Purpose |
 |-------|---------|
-| `vibez-core` | Shared types: tracks, clips, MIDI, IDs |
-| `vibez-engine` | Real-time audio engine (lock-free, allocation-free callback) |
-| `vibez-audio-io` | Device I/O via cpal, realtime thread priority |
-| `vibez-dsp` | Effects and time-stretching |
-| `vibez-instruments` | Built-in synth, sampler, drum rack |
-| `vibez-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
-| `vibez-project` | Project file format (JSON) |
-| `vibez-ui` | The app: iced GUI, domain modules, services |
+| `foniq-core` | Shared types: tracks, clips, MIDI, IDs |
+| `foniq-engine` | Real-time audio engine (lock-free, allocation-free callback) |
+| `foniq-audio-io` | Device I/O via cpal, realtime thread priority |
+| `foniq-dsp` | Effects and time-stretching |
+| `foniq-instruments` | Built-in synth, sampler, drum rack |
+| `foniq-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
+| `foniq-project` | Project file format (JSON) |
+| `foniq-ui` | The app: iced GUI, domain modules, services |
 
 ## The UI: domains and one router
 
 The UI follows the Elm architecture (iced's native model) with one twist:
 instead of a single giant `update`, state and logic are split into **domain
-modules** under `crates/vibez-ui/src/domains/`. Each domain owns:
+modules** under `crates/foniq-ui/src/domains/`. Each domain owns:
 
 - a **state slice** (for example `ArrangementState` holds Arrange Timeline
   Content and editor selection), stored on the app state
@@ -96,7 +96,7 @@ the returned action, and the recorded engine commands.
 
 Anything asynchronous (file dialogs, decoding, saving, bounce renders) stays
 in the router layer as iced Tasks in topic modules under
-`crates/vibez-ui/src/app/`; the results come back as messages and the state
+`crates/foniq-ui/src/app/`; the results come back as messages and the state
 math happens in the domains. Replaceable router work uses one `TrackedRequest`
 lifecycle for monotonic tokens, stale-result rejection, cancellation, optional
 iced task abortion, and abort-on-drop. Remote import, Remote materialization,
@@ -253,7 +253,7 @@ at the shared Arrange/Section event read, and never baked into prepared Section
 content. Shortened sources drop mapped onsets beyond their boundary, and mapped
 note-offs are clamped to the next same-pitch onset.
 While transport plays, the first repeated hit comes from the active musical
-grid and an Immediate Section transition establishes a new grid origin. Vibez
+grid and an Immediate Section transition establishes a new grid origin. FONIQ
 deliberately extends MPC Note Repeat to stopped transport: the first pad sounds
 immediately as step zero, later pads share that anchor, and the anchor clears
 when the final repeated pad stops. Tempo and rate changes reschedule future hits
@@ -327,7 +327,7 @@ document's common timeline traversal for media collection, hydration and ID
 discovery. Clip Project containers use document version 2 inside the unchanged
 SQLite container schema. Section Projects keep document version 1. Earlier
 builds reject version 2 instead of silently discarding unfamiliar Clip data.
-Clip projects can only be saved as `.vzp`; legacy Clip JSON remains readable
+Clip projects can only be saved as `.fon`; legacy Clip JSON remains readable
 for migration, but saving it requires Save As to a container.
 
 Clip Projects support independent Audio/MIDI playback and Capture. Each engine
@@ -418,7 +418,7 @@ used by its shared editor and saved timeline. One-shot playback stops at the
 clip end. Recording into an existing one-shot cycles for the take and preserves
 its saved playback mode when recording finishes.
 
-Recorded Clip audio is embedded in `.vzp` containers. Clip projects cannot be
+Recorded Clip audio is embedded in `.fon` containers. Clip projects cannot be
 saved as legacy JSON because older readers would silently discard their slots.
 Legacy Section projects still preserve generated media in a sibling directory.
 
@@ -796,7 +796,7 @@ Third-party plugins are the least trustworthy code in the process, so they
 are handled in three stages:
 
 1. **Scanning** runs in a separate `foniq-plugin-scan` subprocess. A plugin
-   that crashes during a scan kills the subprocess, not vibez. VST3 scanning
+   that crashes during a scan kills the subprocess, not foniq. VST3 scanning
    reads `IPluginFactory2::getClassInfo2` subcategories so `Instrument`
    components enter the Track instrument slot while `Fx` components remain
    inserts.
@@ -831,9 +831,9 @@ waits at most for the duration of the block (never under 2 ms). A block
 answered late is silent, and nothing more is sent until it comes back. After
 five seconds without an answer, with no control request under way, the bridge
 is given up and a watch thread kills it. A render instead waits for the plugin
-(`BridgeChild::set_offline`). Linux waits on a futex; Windows and macOS poll
-with short naps. In the live callback the wait is what remains of the block's
-deadline (`vibez-core/src/audio_deadline.rs`), so late plugins share it.
+(`BridgeChild::set_offline`). Linux waits on a futex; Windows on a named event,
+with a high-resolution timer for the limit; macOS polls with short naps. In the live callback the wait is what remains of the block's
+deadline (`foniq-core/src/audio_deadline.rs`), so late plugins share it.
 
 A reply also says whether the plugin asked to be restarted (a new latency, for
 instance). `RemotePluginInstance` then asks for the same handoff as a plugin in
@@ -903,13 +903,13 @@ rendering into slices.
 
 ### Loudness and export
 
-`vibez-dsp/src/loudness.rs` measures momentary, short-term and gated integrated
+`foniq-dsp/src/loudness.rs` measures momentary, short-term and gated integrated
 loudness after ITU-R BS.1770-4 in fixed storage; the integrated figure keeps a
 histogram, so its cost does not grow. The engine feeds it the master before the
 audition bus and the metronome, counts towards the whole only while the
 transport plays, starts again at Play from stopped, and reports each 100 ms.
 
-Exports render once, to floating point, then `vibez-audio-io/src/export_encode.rs`
+Exports render once, to floating point, then `foniq-audio-io/src/export_encode.rs`
 writes WAV, FLAC (16 or 24 bits) or MP3 (320 kbit/s). Integer WAV and FLAC
 are dithered; exact digital silence is left alone. Bounce and Freeze stay in
 32-bit float WAV, since their audio plays again inside the project.
@@ -917,7 +917,7 @@ are dithered; exact digital silence is left alone. Bounce and Freeze stay in
 ### Effect Rack and follow actions
 
 An Effect Rack is one built-in effect holding parallel chains of built-in
-effects (`vibez-core/src/rack.rs`, `vibez-dsp/src/rack.rs`). Its own parameters
+effects (`foniq-core/src/rack.rs`, `foniq-dsp/src/rack.rs`). Its own parameters
 are the macros and the chain volumes and switches, so automation, modulation and
 MIDI mapping reach them like any other device. Inner knobs are sent as encoded
 parameter indices; any change of chains, devices or mappings builds a new rack
@@ -930,7 +930,7 @@ quantized launch, so the engine needs nothing new and Capture records it.
 
 ## Projects, undo, and warping
 
-- Projects are JSON (`vibez-project`): Project Tracks remain in the existing
+- Projects are JSON (`foniq-project`): Project Tracks remain in the existing
   `tracks`/`master`/`buses` fields. The canonical document contains Arrange
   Timeline Content plus an ordered Section store, with each Section carrying
   its properties and Timeline Content. Arrange audio and note clips stay
@@ -944,9 +944,24 @@ quantized launch, so the engine needs nothing new and Capture records it.
 - Save, load, media collection and hydration, unresolved-media preservation,
   ID discovery, and runtime projection consume the document's single timeline
   traversal. A media source referenced by Arrange and Sections is embedded once
-  in the `.vzp` container. Only Arrange content is replayed to the engine until
+  in the `.fon` container. Only Arrange content is replayed to the engine until
   Section launch/playback is implemented.
-- Every Audio Clip on a timeline has saved media. Audio Vibez renders
+- An Audio Clip's `stretch` (`ClipStretch`) holds a length ratio and a
+  `StretchMode`; every mode but Re-Pitch leaves the pitch alone
+  (`foniq-dsp/src/stretch_modes.rs`). The stretch handle and marker preview a
+  drag in widget state and send one edit on release. The buffer is rendered off the UI thread from the original audio,
+  over Warp and Transpose, and rendered again on load; the Clip's geometry is in
+  frames of that buffer.
+- Projects are saved as `.fon` containers (`foniq_project::is_container_path`);
+  `.vzp` containers and older JSON files still open.
+- Settings and themes live in the `foniq` folder of the system's configuration
+  directory, first filled by a copy of the former `vibez` one (`app_folder`).
+- Settings, themes, drum kits and JSON projects are written with
+  `foniq_core::saved_file::replace_file` (a sibling file renamed over the old
+  one). A settings file that cannot be read is first copied to `*.rejected`.
+- Taking another project goes through `request_replacement`, which asks about
+  unsaved edits.
+- Every Audio Clip on a timeline has saved media. Audio FONIQ renders
   itself (recorded takes, joined and quantized Clips) is encoded and staged
   as Project Media off the UI thread before its Clip is inserted, because
   save, reopen and sample-rate conversion all rebuild Clips from their media.

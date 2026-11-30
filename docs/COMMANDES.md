@@ -33,7 +33,7 @@ cargo run --release --bin foniq
 Ouvrir directement un projet :
 
 ```bash
-cargo run --release --bin foniq -- assets/demo-dnb.vibez
+cargo run --release --bin foniq -- assets/demo-dnb.fon
 ```
 
 Afficher la version :
@@ -60,13 +60,13 @@ cargo check --workspace --all-targets
 Une seule crate :
 
 ```bash
-cargo check -p vibez-ui --all-targets
+cargo check -p foniq-ui --all-targets
 ```
 
 Les trois exécutables livrés (application, scanner et pont des plugins) :
 
 ```bash
-cargo build --release -p vibez --bins
+cargo build --release -p foniq --bins
 ```
 
 ## Tester
@@ -90,32 +90,32 @@ Retrouver les échecs dans ce journal :
 grep -E "FAILED|panicked|^error" target/tests.log
 ```
 
-Une crate (`vibez-core`, `vibez-dsp`, `vibez-instruments`, `vibez-engine`,
-`vibez-audio-io`, `vibez-plugin-host`, `vibez-project`, `vibez-ui`) :
+Une crate (`foniq-core`, `foniq-dsp`, `foniq-instruments`, `foniq-engine`,
+`foniq-audio-io`, `foniq-plugin-host`, `foniq-project`, `foniq-ui`) :
 
 ```bash
-cargo test -p vibez-dsp
+cargo test -p foniq-dsp
 ```
 
 Les tests dont le nom contient un mot (plusieurs mots après `--`) :
 
 ```bash
-cargo test -p vibez-ui --lib -- midi settings
+cargo test -p foniq-ui --lib -- midi settings
 ```
 
 Un fichier de tests d'intégration :
 
 ```bash
-cargo test -p vibez-plugin-host --test bridge_realtime
+cargo test -p foniq-plugin-host --test bridge_realtime
 ```
 
 Avec l'affichage de ce que les tests écrivent :
 
 ```bash
-cargo test -p vibez-dsp loudness -- --nocapture
+cargo test -p foniq-dsp loudness -- --nocapture
 ```
 
-`vibez-ui` est la plus longue à tester.
+`foniq-ui` est la plus longue à tester.
 
 ### Tests avec de vrais plugins
 
@@ -123,7 +123,7 @@ Le test du pont avec un plugin CLAP utilise Odin2 s'il est installé, ou le
 plugin désigné ; sinon il passe sans rien vérifier :
 
 ```bash
-VIBEZ_TEST_CLAP=/usr/lib/clap/Odin2.clap cargo test -p vibez-plugin-host --test bridge_clap
+FONIQ_TEST_CLAP=/usr/lib/clap/Odin2.clap cargo test -p foniq-plugin-host --test bridge_clap
 ```
 
 Deux tests de routage sont ignorés par défaut. Ils demandent LSP Plugins (CLAP)
@@ -131,11 +131,11 @@ et ZL Equalizer (VST3), ou Surge XT dans les deux formats ; remplacer les
 chemins :
 
 ```bash
-VIBEZ_LSP_CLAP=/chemin/lsp.clap VIBEZ_ZL_VST3=/chemin/zl.vst3 cargo test -p vibez-plugin-host --test installed_routing -- --ignored installed_effects
+FONIQ_LSP_CLAP=/chemin/lsp.clap FONIQ_ZL_VST3=/chemin/zl.vst3 cargo test -p foniq-plugin-host --test installed_routing -- --ignored installed_effects
 ```
 
 ```bash
-VIBEZ_SURGE_CLAP=/chemin/surge.clap VIBEZ_SURGE_VST3=/chemin/surge.vst3 cargo test -p vibez-plugin-host --test installed_routing -- --ignored installed_instruments
+FONIQ_SURGE_CLAP=/chemin/surge.clap FONIQ_SURGE_VST3=/chemin/surge.vst3 cargo test -p foniq-plugin-host --test installed_routing -- --ignored installed_instruments
 ```
 
 ## Style et analyse
@@ -152,15 +152,15 @@ Vérifier le formatage, comme l'intégration continue :
 cargo fmt --all -- --check
 ```
 
-Clippy, en deux commandes comme l'intégration continue (`vibez-plugin-host`
+Clippy, en deux commandes comme l'intégration continue (`foniq-plugin-host`
 n'est volontairement pas analysé avec ses tests) :
 
 ```bash
-cargo clippy --workspace --all-targets --exclude vibez-plugin-host -- -D warnings
+cargo clippy --workspace --all-targets --exclude foniq-plugin-host -- -D warnings
 ```
 
 ```bash
-cargo clippy -p vibez-plugin-host -- -D warnings
+cargo clippy -p foniq-plugin-host -- -D warnings
 ```
 
 ## Vérifier avec le Rust de GitHub
@@ -180,7 +180,7 @@ CARGO_TARGET_DIR=target/ci CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo +
 ```
 
 ```bash
-CARGO_TARGET_DIR=target/ci cargo +1.100.1 clippy --workspace --all-targets --exclude vibez-plugin-host -- -D warnings
+CARGO_TARGET_DIR=target/ci cargo +1.100.1 clippy --workspace --all-targets --exclude foniq-plugin-host -- -D warnings
 ```
 
 Libérer la place ensuite :
@@ -195,56 +195,56 @@ Régénérer les démonstrations. **Ces commandes réécrivent les fichiers livr
 dans `assets/`.**
 
 ```bash
-cargo run -p vibez-ui --example make_demo
+cargo run -p foniq-ui --example make_demo
 ```
 
 ```bash
-cargo run -p vibez-ui --example make_dnb_demo
+cargo run -p foniq-ui --example make_dnb_demo
 ```
 
 Coût d'un effet ou d'un instrument, en part d'un cœur :
 
 ```bash
-cargo run --release -p vibez-dsp --example effect_cost -- Compressor
+cargo run --release -p foniq-dsp --example effect_cost -- Compressor
 ```
 
 ```bash
-cargo run --release -p vibez-instruments --example instrument_cost -- Sampler
+cargo run --release -p foniq-instruments --example instrument_cost -- Sampler
 ```
 
 Précision de la détection des transitoires, d'après un fichier d'annotations :
 
 ```bash
-cargo run -p vibez-audio-io --example transient_benchmark -- manifest.json
+cargo run -p foniq-audio-io --example transient_benchmark -- manifest.json
 ```
 
 Scanner un dossier de plugins, ou sonder un plugin VST3 :
 
 ```bash
-cargo run -p vibez-plugin-host --example scan_dir -- --sandboxed /usr/lib/vst3
+cargo run -p foniq-plugin-host --example scan_dir -- --sandboxed /usr/lib/vst3
 ```
 
 ```bash
-cargo run -p vibez-plugin-host --example vst3_probe -- /chemin/plugin.vst3
+cargo run -p foniq-plugin-host --example vst3_probe -- /chemin/plugin.vst3
 ```
 
 Écrire un projet vide :
 
 ```bash
-cargo run -p vibez-project --example empty_project -- /tmp/vide.vzp
+cargo run -p foniq-project --example empty_project -- /tmp/vide.fon
 ```
 
 Galeries de cartes d'appareils, pour les captures d'écran (`eq_device`,
 `wavetable_device`, etc., ou `device_cards`) :
 
 ```bash
-cargo run -p vibez-ui --features dev-gallery --example eq_device
+cargo run -p foniq-ui --features dev-gallery --example eq_device
 ```
 
 Mesurer le coût de dessin des voies d'Arrange :
 
 ```bash
-VIBEZ_LANE_TIMING=1 cargo run --release --bin foniq
+FONIQ_LANE_TIMING=1 cargo run --release --bin foniq
 ```
 
 ## Paquets
@@ -253,7 +253,7 @@ Paquet Debian, après la compilation de publication (installer l'outil une fois
 avec `cargo install cargo-deb`) :
 
 ```bash
-cargo deb -p vibez --no-build
+cargo deb -p foniq --no-build
 ```
 
 L'AppImage, l'archive, les images macOS et l'installateur Windows sont

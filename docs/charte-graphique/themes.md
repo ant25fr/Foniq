@@ -1,6 +1,6 @@
 # Thèmes
 
-Vingt thèmes intégrés (`crates/vibez-ui/src/themes.rs`) : 18 sombres et 2 clairs. Charcoal est le défaut. Ils sont construits en OKLCH à partir d'une teinte de base, d'un accent et de 8 couleurs de piste.
+Vingt thèmes intégrés (`crates/foniq-ui/src/themes.rs`) : 18 sombres et 2 clairs. Charcoal est le défaut. Ils sont construits en OKLCH à partir d'une teinte de base, d'un accent et de 8 couleurs de piste.
 
 ## Surfaces et texte
 
@@ -108,7 +108,7 @@ Rapports calculés selon WCAG 2. « Allumé » = libellé `bg_dark` sur un aplat
 
 ## Thèmes personnels (`.vzt`)
 
-Fichier JSON dans le dossier de configuration `vibez/themes`. Couleurs en `#rrggbb` ou `#rrggbbaa`, 8 `track_colors` exactement. `control`, `clip_style` et `lane_style` sont facultatifs. Un champ obligatoire manquant fait ignorer le fichier avec un avertissement.
+Fichier JSON dans le dossier de configuration `foniq/themes`. Couleurs en `#rrggbb` ou `#rrggbbaa`, 8 `track_colors` exactement. `control`, `clip_style` et `lane_style` sont facultatifs. Un champ obligatoire manquant fait ignorer le fichier avec un avertissement.
 
 Champs : `name`, `bg_dark`, `bg_surface`, `bg_elevated`, `bg_hover`, `control`, `text`, `text_dim`, `text_muted`, `accent`, `accent_dim`, `border`, `border_light`, `divider`, `success`, `danger`, `playhead`, `meter_green`, `meter_yellow`, `meter_red`, `display_bg`, `knob_arc`, `knob_body`, `knob_body_engaged`, `knob_track`, `fader_handle`, `track_colors`, `eq_lf`, `eq_lmf`, `eq_hmf`, `eq_hf`, `clip_body`, `clip_border`, `waveform`, `ruler_line`, `grid_bar`, `grid_beat`, `grid_sub`, `piano_white_row`, `piano_black_row`, `piano_octave_line`, `piano_grid`, `piano_white_key`, `piano_black_key`, `piano_key_label`, `clip_style`, `lane_style`.
 

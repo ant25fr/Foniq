@@ -19,7 +19,7 @@ The existing JSON production save/load path remains unchanged.
 Run:
 
 ```sh
-cargo run --release -p vibez-project --bin project-format-v1-proof -- /tmp/vibez-card-01-measurement
+cargo run --release -p foniq-project --bin project-format-v1-proof -- /tmp/foniq-card-01-measurement
 ```
 
 The deterministic fixture contains:
@@ -68,7 +68,7 @@ sidecar remained after commit or recovery.
 
 ## Automated evidence
 
-`cargo test -p vibez-project` passes 17 tests: 14 existing JSON-path tests and
+`cargo test -p foniq-project` passes 17 tests: 14 existing JSON-path tests and
 3 proof integration tests. The proof tests cover:
 
 - complete document, media, and provenance round-trip;

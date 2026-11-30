@@ -43,7 +43,7 @@ effect at a block boundary without recreating the receiving device.
 
 ## Graph and processing
 
-`vibez-core::routing` describes source/sum, individual effect, after-effects and
+`foniq-core::routing` describes source/sum, individual effect, after-effects and
 after-fader nodes. Main, auxiliary, send and mix edges share one dependency
 graph. The selectors and prepared engine graph use the same validation. Actual
 cycles are excluded; a same-track Before Effects route remains valid.
@@ -90,14 +90,14 @@ the main-thread export lifecycle.
 Run the deterministic host and engine coverage without audio hardware:
 
 ```sh
-cargo test -p vibez-engine
-cargo test -p vibez-plugin-host --test routing
+cargo test -p foniq-engine
+cargo test -p foniq-plugin-host --test routing
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
-`vibez-routing-fixture` builds loadable CLAP and VST3 modules using their SDK
+`foniq-routing-fixture` builds loadable CLAP and VST3 modules using their SDK
 bindings. The tests exercise the production loaders and renderer, independent
 mono/stereo inputs, unsupported declarations, bus activation, all source taps,
 muted/solo sources and exact note-frame delivery across both instrument formats.
@@ -109,14 +109,14 @@ Optional independent-plugin checks use environment paths and remain ignored in
 ordinary CI:
 
 ```sh
-VIBEZ_LSP_CLAP=/path/to/lsp-plugins.clap \
-VIBEZ_ZL_VST3=/path/to/ZL-Compressor.vst3 \
-cargo test -p vibez-plugin-host --test installed_routing \
+FONIQ_LSP_CLAP=/path/to/lsp-plugins.clap \
+FONIQ_ZL_VST3=/path/to/ZL-Compressor.vst3 \
+cargo test -p foniq-plugin-host --test installed_routing \
   independently_installed_effects -- --ignored --nocapture
 
-VIBEZ_SURGE_CLAP=/path/to/Surge-XT.clap \
-VIBEZ_SURGE_VST3=/path/to/Surge-XT.vst3 \
-cargo test -p vibez-plugin-host --test installed_routing \
+FONIQ_SURGE_CLAP=/path/to/Surge-XT.clap \
+FONIQ_SURGE_VST3=/path/to/Surge-XT.vst3 \
+cargo test -p foniq-plugin-host --test installed_routing \
   independently_installed_instruments -- --ignored --nocapture
 ```
 

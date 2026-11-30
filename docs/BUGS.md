@@ -13,25 +13,37 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
+Ce qui reste ne se corrige pas dans le code seul.
+
 ### Intégration continue
 
 | Effet | Piste | Statut |
 |---|---|---|
-| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889). Le journal ne nomme pas le test. Non reproduit sur ce poste : 8 passages complets et 31 passages ciblés (30/11/2026) | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; relancer la tâche, puis lancer les tests avec `--test-threads=1 --nocapture` si cela se répète | Probablement intermittent |
+| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889), sans nommer le test. Non reproduit sur ce poste ; les passages suivants sur GitHub ont réussi | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Cause inconnue, trace désormais conservée |
+| Des tâches macOS arm64 sont annulées faute d'exécuteur chez GitHub | « Re-run failed jobs » ; rien à changer dans le dépôt | Manque de capacité de GitHub |
 
 ### Distribution
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le README parle encore de vibez ; les crates, les dossiers de réglages, les extensions et les démos gardent ce nom | `README.md` | Confirmé |
-| La vidéo du site montre la v0.6.0, sous l'ancien nom | `site/index.html` | Confirmé |
-| Le README annonce encore un seul port MIDI et omet des instruments et des effets (Plucked String, Analog Drums, entre autres) | `README.md` | Confirmé |
-| La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer, ou au prochain envoi qui touche `site/` | Probablement un incident de GitHub |
+| La version 0.9.0 n'a que six paquets sur sept : l'image macOS arm64 manque. La publication du site la réclame et échoue : le site en ligne garde le titre « vibez » (vérifié le 30/11/2026) | [run 46414708279](https://github.com/ant25fr/Vybe/actions/runs/46414708279), « Re-run failed jobs » avec un compte du dépôt ; la publication du site suit | Confirmé |
+| La vidéo du site et du README montre la v0.6.0, sous l'ancien nom ; le site le dit désormais | Tourner une vidéo avec la version actuelle | À refaire |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
+| Poignée d'étirement d'Arrange (coin inférieur droit) : prise à la souris, aperçu, résultat à l'oreille, et gêne éventuelle avec le redimensionnement du bord droit | `widgets/timeline/stretch_handle.rs` |
+| Bouton « TIMESTRETCH » : repère de l'éditeur audio, clip bouclé, inversé ou avec des marqueurs de warp ; liste des modèles | `widgets/audio_stretch_marker.rs`, `app/views_audio_clip.rs` |
+| Écoute des six modèles (Complex, Complex Pro, Beats, Tones, Texture, Re-Pitch) à 50, 150 et 200 %, seuls et avec une transposition | `foniq-dsp/src/stretch_modes.rs` |
+| Quantification audio d'un clip bouclé, inversé ou warpé : résultat à l'oreille ; « Re-warp all » avec des Sections et un lanceur, puis un seul Annuler | `app/audio_tasks.rs`, `app/media_import.rs` |
+| Export DAWproject d'un projet avec warp, étirement, fondus et inversion, relu par Bitwig ; export MIDI avec tempo automatisé et changement de mesure relu par un autre logiciel | `dawproject.rs`, `app/daw_export.rs`, `midi_file.rs` |
+| Étape « Keep crash dumps » et pièce jointe `windows-crash-dumps` de l'intégration continue : jamais exécutées | `.github/workflows/ci.yml` |
+| Premier envoi sur GitHub depuis le renommage : le code propre à Linux et macOS (dont `bridge/wait.rs`) n'a été que relu | [CI](https://github.com/ant25fr/Vybe/actions) |
+| Ouvrir un projet ou en créer un avec des modifications : la boîte « Save / Discard / Cancel », avec et sans fichier déjà enregistré | `app/update_project.rs`, `app/views_close_confirm.rs` |
+| Enregistrer un kit de batterie sur un dossier déjà rempli : la question native « Replace Drum Kit Files? » | `app/drum_kits.rs` |
+| Settings > Shortcuts : réassigner les deux gestes de copie à la souris (Ctrl ou Alt avec un bouton), Échap, Reset | `app/views_settings_shortcuts.rs`, `shortcuts.rs` |
+| Copie avec Ctrl + clic droit et Ctrl + glisser sur un clip, plusieurs clips sélectionnés, d'une piste à l'autre, et dans une Section | `widgets/timeline/clips/copy_drag.rs`, `leave_copies` |
 | Dossiers de plugins : ajouter puis retirer un dossier dans l'application, avec un VST3 du commerce en un seul fichier | `app/plugins.rs`, `scanner.rs` |
 | FONIQ : menu File et menu Edit alignés sous leurs boutons, logo sur un thème clair | `views_control_bar.rs`, `widgets/foniq_logo.rs` |
 | FONIQ 0.9.0 : installer chaque paquet publié et lancer l'application (scan et plugins isolés compris, avec les nouveaux noms d'exécutables) | `release.yml`, `packaging/` |
@@ -45,7 +57,11 @@ code ; sinon « Probable ».
 | Charge avec la démo Drum and Bass sur le bureau réel : avant le repos des cinq derniers effets, 48 % affichés sur le drop et 63 % d'un cœur pour le fil de l'interface en affichage logiciel ; ni la charge ni la part de l'interface n'ont été remesurées | `vibez-engine`, interface |
 | Pont des plugins : export depuis l'application avec un plugin, et un plugin vraiment lourd | `bridge/shm.rs`, `remote_instance.rs` |
 | Pont des plugins sous Windows : l'environnement filtré du processus isolé, jamais compilé ni essayé ; vérifier qu'un plugin s'y charge | `bridge/child.rs`, `sandbox.rs` |
-| Pont des plugins sous Windows et macOS : ni compilé ni essayé depuis la réécriture ; l'attente y interroge la mémoire au lieu d'un futex | `bridge/wait.rs` |
+| Pont des plugins sous macOS : l'attente interroge toujours la mémoire par petites siestes ; sa charge n'y a pas été mesurée. Sous Linux, le passage de `wait.rs` à `Signal` n'est pas compilé sur ce poste | `bridge/wait.rs` |
+| Kickstart 2 isolé, dans l'application, à ton réglage de tampon : charge affichée avec la correction | `bridge/wait_windows.rs` |
+| Timestretch : écoute à 50, 150 et 200 % (batterie et voix), champ « STRETCH % » et boutons « :2 » et « ×2 » dans la rangée Warp | `app/views_audio_clip.rs`, `warp.rs` |
+| Extension `.fon` : enregistrer, rouvrir, et voir comment l'Explorateur Windows traite ces fichiers (extension aussi utilisée par ses anciennes polices) | `foniq-project/src/extension.rs` |
+| Reprise des réglages au premier lancement : le dossier `%APPDATA%\vibez` est copié vers `%APPDATA%\foniq` | `foniq-core/src/app_folder.rs` |
 | Écoute de Duck, calé sur le temps et déclenché par sidechain, en lecture et à l'export | `vibez-dsp/src/duck.rs` |
 | Écoute de Tape, Exciter, Microshift, Maximizer et Analog Drums ; cartes Duck et Maximizer en thème clair ; loudness affichée pendant la lecture d'un vrai morceau | `vibez-dsp`, `analog_drums.rs` |
 | Écoute des glissements de fader, de send et du fondu de solo ; reprise d'une automation avec un contrôleur MIDI | `mixer/glide.rs`, `app/automation_takeover.rs` |
@@ -96,6 +112,33 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Réponse audio de mauvaise taille du pont | Sans objet depuis la mémoire partagée : la taille est fixée par la demande |
 
 ## 3. Limites connues
+
+### Quantification et exports DAWproject
+
+| Effet | Piste | Statut |
+|---|---|---|
+| La quantification écrit dans le nouveau son la boucle, l'inversion et le warp : le clip obtenu n'est plus bouclé ni inversé en tant que réglage ; gain, fondus et couleur restent réglables | `app/audio_tasks.rs`, `played_audio.rs` | Choix |
+| DAWproject : un clip warpé, étiré, transposé, inversé, avec gain ou fondus est exporté comme un WAV rendu de sa longueur : sa boucle et ses réglages ne se retrouvent pas dans l'autre logiciel | `app/daw_export.rs` | Choix, le format ne les dit pas tous |
+| Ces rendus sont gardés en mémoire le temps de l'export | `dawproject.rs`, `ExportMedia` | Limite connue |
+| « Re-warp all » ne traite pas les clips des voies de prises | `app/media_import.rs` | Limite connue |
+| MIDI : un tempo automatisé est écrit en paliers d'au plus un quart de temps | `app/stem_export.rs`, `midi_export_timing` | Choix |
+
+### Timestretch des clips audio
+
+| Effet | Piste | Statut |
+|---|---|---|
+| De 25 à 400 %. Le son n'est calculé qu'au relâchement : pendant le geste, seule la forme d'onde suit, sans écoute | `stretch_handle.rs`, `audio_stretch_marker.rs` | Choix de conception |
+| Les modèles portent les noms de Live sans en reprendre les algorithmes : Complex et Complex Pro viennent de Signalsmith, les autres sont plus simples, sans réglages (grain, découpage, formants) | `stretch_modes.rs` | Limite connue |
+| Complex Pro ne diffère de Complex que par une analyse plus fine et le maintien des formants sous transposition | `time_stretch.rs`, `signalsmith_fine` | Limite connue |
+| Beats découpe aux attaques détectées à la sensibilité par défaut, pas aux marqueurs de transitoires du clip | `stretch_modes.rs`, `beats` | Limite connue |
+| Re-Pitch applique la transposition avant de changer la vitesse ; Live désactive la transposition dans ce mode | `stretch_modes.rs` | Écart avec Live |
+| Tirer de nouveau une poignée avant la fin du rendu précédent peut donner un pourcentage décalé | `stretch_handle.rs` | Probable |
+| Un seul repère, à la fin de l'audio ou de la boucle : il étire tout le clip, sans points intermédiaires (les marqueurs de warp en jouent le rôle) | `audio_stretch_marker.rs` | Limite connue |
+| La poignée prend le coin inférieur droit du clip, qui redimensionnait auparavant | `stretch_handle.rs` | Choix |
+| Un geste de copie réglé sur Alt ignore aussi l'aimantation, qu'Alt suspend pendant un glissement | `shortcuts.rs`, `drag_steps.rs` | Limite connue |
+| Un geste de copie demande Ctrl (Cmd sur macOS) ou Alt : un clic simple ou avec Maj reste une sélection | `shortcuts.rs`, `KeyCombo::pointer` | Choix |
+| Le rendu se fait en arrière-plan : annuler, rétablir ou enregistrer avant son arrivée peut laisser un pourcentage affiché que la longueur du clip ne suit pas encore | `domains/arrangement/audio_clip_inspector.rs` | Probable |
+| Un clip raccourci puis rallongé ne rend pas aux clips voisins ce qu'il avait recouvert ; Annuler le fait | `overwrite.rs` | Choix, comme tout clip allongé |
 
 ### Maximizer, loudness et formats d'export
 
@@ -276,10 +319,147 @@ Le 29/11/2026 : surveillance des dossiers du navigateur, fenêtres des éditeurs
 de plugins sous X11 (isolées ou non), molette le long de la timeline, liens de
 distribution.
 
+Le 30/11/2026, recherche d'ensemble, par sondages dans le code et non fichier par
+fichier : ouverture, nouveau projet et enregistrement ; préférences et
+raccourcis ; exports DAWproject, MIDI et audio ; suppression d'une piste ;
+quantification audio, warp et étirement ; gestes de la timeline ; chargement des
+kits ; routeur des messages (marquage et annulation). Le moteur audio, les DSP,
+le pont des plugins, l'enregistrement et Perform n'ont eu qu'un survol par
+recherche de motifs : ils restent à relire.
+
 ## 5. Historique des corrections
 
-Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
-4 ignorés, aucun échec (29/11/2026).
+Du plus récent au plus ancien. Dernier lancement complet des tests : @TESTS@ réussis,
+@IGNORED@ ignorés, aucun échec (30/11/2026).
+
+### 30/11/2026 : ouverture de projet, kits, intégration continue et distribution
+
+| Effet corrigé | Où |
+|---|---|
+| Une modification faite pendant le chargement d'un projet était remplacée : la question est reposée ; un chargement quitté pour un nouveau projet est abandonné | `app/update_project.rs`, `may_take_loaded_project` |
+| La carte de la batterie prenait le nom d'un kit avant son enregistrement, même refusé ou en échec | `app/drum_kits.rs`, `finish_drum_kit_save` |
+| Un plantage sur l'exécuteur Windows ne laissait rien à lire : une trace et les programmes de test sont joints | `.github/workflows/ci.yml` |
+| Le README annonçait un seul port MIDI et omettait des instruments et des effets | `README.md` |
+| Le site nommait `assets/demo.vibez` et présentait la vidéo comme celle de FONIQ | `site/index.html` |
+
+L'entrée sur la publication du site en échec sur 11763733 est close : des
+versions ont été publiées depuis, et l'échec actuel a la cause notée plus haut.
+2196 tests dans `foniq-ui` et Clippy réussissent. Pas de compilation complète ni
+de release.
+
+### 30/11/2026 : quantification, exports, pistes et tempo
+
+| Effet corrigé | Où |
+|---|---|
+| Un clip supprimé ou modifié pendant sa quantification audio réapparaissait ou était remplacé : le résultat est abandonné, sans étape d'annulation | `app/media_import.rs`, `quantize_applies` |
+| La quantification perdait fondus, couleur, boucle et inversion, abandonnait le son avant la première attaque et pouvait lire au-delà du clip : elle part de ce que le clip joue | `played_audio.rs`, `app/audio_tasks.rs`, `media_ops.rs` |
+| « Re-warp all » ignorait les Sections et le lanceur, et créait une étape d'annulation par clip | `app/media_import.rs` |
+| DAWproject : warp, étirement, transposition, gain, fondus et inversion étaient perdus ou faux | `app/daw_export.rs`, `dawproject.rs` |
+| DAWproject : marqueur de départ des clips de notes (écrit et relu) ; durée, fréquence et canaux des FLAC et MP3 | `dawproject.rs` |
+| MIDI : automation du tempo et signatures écrites | `midi_file.rs`, `write_timed` |
+| Les liaisons MIDI d'une piste ou d'un retour supprimé partent avec lui (Annuler les rend) | `domains/arrangement/project_tracks.rs` |
+| Un tempo hors limites lu dans un projet est borné pour l'interface comme pour le moteur | `app/project_io.rs` |
+| Les tests de l'interface lisaient et réécrivaient le vrai `plugins.json` | `state/mod.rs`, `ui_settings.rs`, `plugin_settings_path` |
+
+Non confirmé : l'aperçu d'étirement d'un clip inversé. À la relecture, la forme
+d'onde étirée avant d'être retournée donne bien ce que le clip inversé étiré
+jouera, les bornes retournées grandissant dans le même rapport ; entrée retirée
+sans correction ni essai à l'écran.
+
+Tests ciblés réussis (2192 dans `foniq-ui`, ceux de `foniq-core` et
+`foniq-project`), Clippy aussi. Pas de compilation complète ni de release.
+
+### 30/11/2026 : pertes de travail et de réglages
+
+| Effet corrigé | Où |
+|---|---|
+| Ouvrir un projet ou en créer un nouveau abandonnait les modifications sans rien demander : la même question qu'à la fermeture est posée, et Save mène ensuite au projet choisi | `app/update_project.rs`, `app/views_close_confirm.rs` |
+| Une valeur illisible dans `ui.json` remettait tout à zéro : les autres sont gardées, l'ancien fichier est copié en `ui.json.rejected` et la barre d'état le dit | `ui_settings.rs`, `load_reporting` |
+| Un raccourci d'une action inconnue rendait le fichier illisible : il est seul ignoré (par les versions à partir de celle-ci) | `shortcuts.rs`, `known_overrides` |
+| Un `plugins.json` illisible est copié en `plugins.json.rejected` avant d'être remplacé | `foniq-plugin-host/src/settings.rs` |
+| Réglages, plugins, thèmes, kits et projets JSON sont écrits à côté puis renommés : une coupure laisse l'ancien fichier entier | `foniq-core/src/saved_file.rs` |
+| Un échec d'enregistrement de `plugins.json` est affiché | `app/plugins.rs`, `save_plugin_settings` |
+| Enregistrer un kit sur des fichiers existants demande confirmation | `app/drum_kits.rs` |
+
+Tests de non-régression ajoutés ; la boîte de confirmation des kits n'a que le
+compte des fichiers sous test. 2178 tests dans `foniq-ui`, ceux de
+`foniq-project` et d'écriture des fichiers réussissent, Clippy aussi. Pas de
+compilation complète ni de release.
+
+### 30/11/2026 : copie de clips réglable et trois défauts
+
+| Changement ou effet | Où |
+|---|---|
+| Les deux gestes de copie d'un clip se réassignent dans Settings > Shortcuts (Ctrl ou Alt avec le bouton gauche ou droit) | `shortcuts.rs`, `app/views_settings_shortcuts.rs` |
+| Donner à une action le raccourci par défaut d'une autre ne marchait pas si l'autre venait avant dans la liste : elle le perd désormais, jusqu'à Reset | `shortcuts.rs`, `set_binding` |
+| Le modèle Texture plantait sur un son d'un seul échantillon | `stretch_modes.rs`, `texture` |
+| Appuyer sur un second bouton pendant le glissement d'un clip le remplaçait : les clips déplacés n'étaient jamais posés | `widgets/timeline/clips.rs` |
+
+Les trois défauts ont leur test. 2168 tests dans `foniq-ui` et ceux des modèles
+d'étirement réussissent, Clippy aussi (hors `foniq-plugin-host --all-targets`,
+non couvert par l'intégration continue). Pas de compilation complète ni de
+release.
+
+### 30/11/2026 : étirement à la souris, modèles et copie de clips
+
+| Changement | Où |
+|---|---|
+| Poignée dans le coin inférieur droit d'un clip audio d'Arrange et des Sections : aperçu pendant le geste, une seule étape d'annulation, Échap abandonne | `widgets/timeline/stretch_handle.rs` |
+| Bouton « TIMESTRETCH » et liste des modèles dans le clip ; repère à glisser sur la forme d'onde | `app/views_audio_clip.rs`, `widgets/audio_stretch_marker.rs` |
+| Six modèles d'étirement, enregistrés avec le clip ; Complex, celui d'avant, reste le défaut | `foniq-core/src/clip_stretch.rs`, `foniq-dsp/src/stretch_modes.rs` |
+| Copie d'un clip : Ctrl + clic droit (glisser pour placer, simple clic pour dupliquer à la suite) ou Ctrl + glisser à gauche, comme pour les notes | `widgets/timeline/clips/copy_drag.rs` |
+
+Clippy (les deux commandes de l'intégration continue pour `foniq-ui` et ses
+dépendances) et les tests ciblés passent : 2161 dans `foniq-ui`. À la demande,
+aucune compilation complète ni tous les tests en fin de session.
+
+### 30/11/2026 : les tests écrivaient dans les vrais réglages
+
+| Effet | Où |
+|---|---|
+| Lancer les tests réécrivait `ui.json` (des fichiers temporaires se retrouvaient dans les fichiers récents du navigateur) : les tests de l'interface gardent leurs réglages et thèmes dans un dossier temporaire | `ui_settings.rs`, `themes.rs` |
+
+Les entrées déjà écrites dans ton `ui.json` y restent. La liste des plugins
+(`plugins.json`) est lue par les tests mais n'a pas été modifiée par ceux de ce
+jour.
+
+### 30/11/2026 : charge d'un plugin isolé sous Windows (Kickstart 2)
+
+| Effet | Où |
+|---|---|
+| Le thread audio et le processus isolé s'attendaient en interrogeant la mémoire par siestes ; ils utilisent désormais un évènement nommé, avec un minuteur haute résolution pour la limite | `bridge/wait_windows.rs`, `bridge/shm.rs` |
+
+Mesuré avec Kickstart 2, tampon de 512 à 48 kHz, 16 cœurs : dans le processus,
+0,6 à 0,8 % du temps réel. Isolé, attente du thread audio de 11 % (1,18 ms par
+bloc) à 1,6 % (0,17 ms) ; processus isolé de 3,4 à 6 % d'un cœur à environ
+1 à 3,4 %. Le coût du plugin lui-même n'était pas en cause. Mesures faites avec
+une sonde temporaire, pas dans l'application.
+
+### 30/11/2026 : timestretch des clips audio
+
+| Changement | Où |
+|---|---|
+| « STRETCH % » dans l'inspecteur du clip : la durée change sans la hauteur, par-dessus le warp et la transposition ; enregistré dans le projet ; un clip allongé recouvre ce qu'il atteint | `clip_stretch.rs`, `warp.rs`, `audio_clip_inspector.rs` |
+
+Corrigés avant livraison, avec leurs tests : une transposition faite pendant le
+rendu perdait l'étirement, et un clip bouclé étiré perdait ses répétitions. Un
+clip d'une piste gelée refuse l'étirement.
+
+### 30/11/2026 : projets `.fon` et nom foniq (première étape)
+
+| Changement | Où |
+|---|---|
+| Les projets s'enregistrent en `.fon` ; `.vzp`, `.vibez` et `.json` s'ouvrent toujours, et un `.vzp` ouvert se réenregistre sous son nom. Démos en `demo.fon` et `demo-dnb.fon` | `foniq-project/src/extension.rs`, `assets/` |
+| Crates, dossiers, paquet racine, variables d'environnement, noms internes et documentation passent de `vibez` à `foniq` ; les réglages et thèmes sont copiés une fois vers le dossier `foniq` | `crates/foniq-*`, `app_folder.rs` |
+
+Restent volontairement sous l'ancien nom : la lecture de `.vibez`, le
+remplacement du paquet Debian `vibez`, le retrait des anciens fichiers par
+l'installateur Windows, ce fichier et le mémo (historique). Les extensions
+`.vzp`, `.vzpreset` et `.vzt` restent lues ou écrites comme avant.
+
+Clippy 1.100 : deux signalements corrigés (une conversion inutile dans
+`bridge/helper.rs`, sous Windows seulement ; la taille de `ClipboardClip`,
+acceptée avec une explication).
 
 ### 30/11/2026 : exécutables et paquets au nom de FONIQ (0.9.0)
 

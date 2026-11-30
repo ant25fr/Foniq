@@ -1,12 +1,12 @@
 # Audio format support
 
-Vibez uses one import contract for Local Browser results, native audio
+FONIQ uses one import contract for Local Browser results, native audio
 pickers, Audition, Arrange/device import, and Project Media reopen.
 
 The executable source of truth is
-`vibez_core::audio_format::SUPPORTED_AUDIO_FORMATS`. The Symphonia features in
+`foniq_core::audio_format::SUPPORTED_AUDIO_FORMATS`. The Symphonia features in
 the workspace `Cargo.toml` must match this matrix, and fixture tests in
-`vibez-audio-io/tests/audio_format_matrix.rs` prove the shipped decoder rather
+`foniq-audio-io/tests/audio_format_matrix.rs` prove the shipped decoder rather
 than assuming that an extension is sufficient.
 
 | UI label | Extensions | Container | Supported codec |
@@ -18,7 +18,7 @@ than assuming that an extension is sufficient.
 | OGG | `.ogg` | Ogg | Vorbis |
 | M4A | `.m4a` | ISO MP4/M4A | AAC |
 
-An extension only makes a Source Entry eligible for decoding. Vibez probes and
+An extension only makes a Source Entry eligible for decoding. FONIQ probes and
 decodes the actual bytes before Audition or import. Unsupported containers,
 unsupported codecs inside a recognized container, empty audio, and corrupt
 input return a recoverable error before a clip or Project Media reference is

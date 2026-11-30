@@ -6,7 +6,7 @@ aucun modèle n'a été téléchargé ni exécuté.
 
 ## Réponse
 
-Oui, un séparateur de stems en Rust est faisable dans vibez. Il ne s'agit pas de
+Oui, un séparateur de stems en Rust est faisable dans foniq. Il ne s'agit pas de
 réécrire StemDeck : seul un petit morceau nous concerne, et il se refait sur
 ONNX Runtime sans Python. Le point à trancher avant de coder est la **licence
 des poids du modèle**.
@@ -16,17 +16,17 @@ des poids du modèle**.
 Une application web en Python (FastAPI) et JavaScript, emballée avec Tauri, sous
 **AGPL-3.0**. La séparation elle-même est faite par des bibliothèques tierces :
 
-| Partie | Dans StemDeck | Utile pour vibez |
+| Partie | Dans StemDeck | Utile pour foniq |
 |---|---|---|
 | Séparation en 6 stems | Demucs `htdemucs_6s` (PyTorch) | Oui |
 | Voix principale et chœurs | `audio-separator`, modèle UVR MDX-Net (ONNX) | Plus tard |
 | Téléchargement YouTube | yt-dlp | Non (et risque juridique) |
 | Paroles | Whisper | Non |
 | Tempo, sections, identification | librosa, beat-this, All-In-One, MusicBrainz | Non |
-| Lecteur, mixeur, prises, vidéo | Interface web | Non, vibez les remplace |
+| Lecteur, mixeur, prises, vidéo | Interface web | Non, foniq les remplace |
 
 Le code utile de StemDeck (`app/pipeline/separate.py`, `demucs_worker.py`) sert
-surtout à piloter un processus Python : il n'y a rien à traduire. vibez est sous
+surtout à piloter un processus Python : il n'y a rien à traduire. foniq est sous
 GPL-3.0-or-later ; recopier du code AGPL ajouterait ses obligations à la partie
 concernée. **Écrire notre propre code et ne rien copier.**
 
@@ -75,8 +75,8 @@ Qualité : l'auteur de Demucs juge la guitare correcte et le piano de
 
 ## Intégration proposée
 
-- Crate `vibez-stems` (STFT, découpage, modèle) sans dépendance à l'interface.
-- Binaire à part `vibez-stem-worker`, comme le pont de plugins : un manque de
+- Crate `foniq-stems` (STFT, découpage, modèle) sans dépendance à l'interface.
+- Binaire à part `foniq-stem-worker`, comme le pont de plugins : un manque de
   mémoire ou un plantage ne touche pas le projet ni l'audio.
 - Clic droit sur un clip audio : « Séparer les stems », comme dans Live 12.3 ;
   progression et annulation.

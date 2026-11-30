@@ -37,8 +37,8 @@ ouverte : le signaler à l'utilisateur, ne pas tuer le processus sans accord.
 cargo test -p <crate> --lib
 ```
 
-`vibez-ui` prend environ cinq minutes : le lancer quand `crates/vibez-ui`,
-`crates/vibez-core` ou `crates/vibez-engine` ont changé.
+`foniq-ui` prend environ cinq minutes : le lancer quand `crates/foniq-ui`,
+`crates/foniq-core` ou `crates/foniq-engine` ont changé.
 
 ## 3. Rapporter
 

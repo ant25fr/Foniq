@@ -79,9 +79,9 @@ so a device's negotiated block-size promise must cover those calls.
 Project and monitoring coverage can run without sound hardware:
 
 ```sh
-cargo test -p vibez-project compensation
-cargo test -p vibez-ui compensation
-cargo clippy -p vibez-project -p vibez-ui --all-targets -- -D warnings
+cargo test -p foniq-project compensation
+cargo test -p foniq-ui compensation
+cargo clippy -p foniq-project -p foniq-ui --all-targets -- -D warnings
 cargo fmt --all -- --check
 ```
 
@@ -94,11 +94,11 @@ sample rate changes; they do not measure sound-card round-trip latency.
 Native timing coverage uses the real engine and loadable format fixtures:
 
 ```sh
-cargo test -p vibez-engine compensation
-cargo test -p vibez-engine independent_clip_wraps
-cargo test -p vibez-engine render
-cargo test -p vibez-plugin-host --test latency
-cargo test -p vibez-plugin-host --test compensation
+cargo test -p foniq-engine compensation
+cargo test -p foniq-engine independent_clip_wraps
+cargo test -p foniq-engine render
+cargo test -p foniq-plugin-host --test latency
+cargo test -p foniq-plugin-host --test compensation
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```

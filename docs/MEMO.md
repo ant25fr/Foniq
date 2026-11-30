@@ -11,6 +11,32 @@ Plugins).
   repart après un changement de dossier. Non essayé dans l'application ; détail
   dans [BUGS.md](BUGS.md).
 
+## Demandes : timestretch, `.fon`, nom foniq, CPU avec Kickstart
+
+- Timestretch : champ « STRETCH % » (25 à 400) dans la rangée Warp du clip.
+- Projets en `.fon` ; les anciens s'ouvrent toujours. Windows réserve aussi
+  `.fon` à ses anciennes polices : un double-clic peut proposer le mauvais
+  programme.
+- `vibez` renommé en `foniq` dans le code ; réglages copiés, l'ancien dossier
+  reste.
+- Kickstart : la charge mesurée venait de l'attente entre l'application et le
+  processus isolé, pas du plugin. Corrigé sous Windows ; mesures dans
+  [BUGS.md](BUGS.md).
+- À faire : relancer la tâche en échec de la version 0.9.0 (image macOS arm64),
+  [run 46414708279](https://github.com/ant25fr/Vybe/actions/runs/46414708279).
+- Rien n'est validé ni poussé, rien n'a été écouté.
+
+## Demandes : étirement à la souris et copie de clips
+
+- Arrange : poignée dans le coin inférieur droit d'un clip audio.
+- Clip : bouton « TIMESTRETCH », liste des modèles, repère à glisser sur la
+  forme d'onde.
+- Copie : Ctrl + clic droit sur un clip (glisser, ou simple clic pour dupliquer
+  à la suite). Dans le piano roll, le geste existant est Ctrl + glisser à
+  gauche ; il marche aussi sur les clips.
+- Consigne : pas de compilation en fin de session. Le hook
+  `.claude/hooks/compile-on-stop.sh` compile tout de même à chaque arrêt.
+
 ---
 
 # Mémo du 29/11/2026

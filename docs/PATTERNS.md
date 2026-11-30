@@ -1,4 +1,4 @@
-# The Vibez pattern language
+# The FONIQ pattern language
 
 This is the map of the house conventions. `ARCHITECTURE.md` explains what the
 pieces are; this document explains the recurring shapes they are built from,
@@ -556,7 +556,7 @@ each such site opts in. Fixed interface strings keep the default.
    (`commit_sensitivity_input`), then dispatches
    `detect_clip_transients_async` via `spawn_blocking`, capturing
    `expected_audio` (pattern 5).
-2. Detection runs the aubio-port pipeline in vibez-core; the genuine-attack
+2. Detection runs the aubio-port pipeline in foniq-core; the genuine-attack
    check is a predicate *inside* peak acceptance so rejected candidates never
    claim the refractory — which is what makes the sensitivity knob monotone.
 3. Completion arrives as `Message::ClipTransientsDetected`; the handler
