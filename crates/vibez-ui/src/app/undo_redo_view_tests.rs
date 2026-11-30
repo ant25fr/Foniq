@@ -85,6 +85,13 @@ fn undo_redo_buttons_sit_between_workspace_switch_and_transport() {
 }
 
 #[test]
+fn the_q_sign_leaves_the_click_to_its_button() {
+    let app = app_with_edit();
+    // The sign fills the button: the press must reach what is under it.
+    assert!(find_x(&app, |m| matches!(m, Message::ToggleRecordQuantize)).is_some());
+}
+
+#[test]
 fn undo_button_is_disabled_without_history() {
     let mut app = app();
     app.state.view.window_width = 1730.0;

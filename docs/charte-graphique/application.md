@@ -21,6 +21,7 @@ Structure et apparence des écrans. Dimensions en pixels logiques.
 - Posée directement sur le cadre, hauteur 52.
 - Commandes regroupées en **groupes de segments** : carte `bg_surface`, filet, rayon 8, retrait 2 ; segments rayon 6. Segment actif : fond `control`, encre colorée (lecture en `success`, boucle et aimant en `accent`).
 - Afficheur de position (hauteur 38) : mesure.temps.double-croche en grand Plex Mono, temps, tempo, signature (`SIG`), swing ; sous automation, le tempo est en lecture seule et sa légende `BPM AUTO` en accent ; légendes de 8 px en majuscules ; séparateurs d'un filet. Les valeurs éditables ressemblent à du texte jusqu'au focus (bordure `accent_dim`).
+- Quantification d'enregistrement : le Q de FONIQ (15 px, `foniq_logo::q_sign`, tracé affiné d'environ 20 %) à la place d'une lettre, d'une seule encre comme les autres icônes : atténuée éteint, `accent` activé.
 - Les trois vues forment un `segment_group::switch` ; le choix actif passe en semi-gras condensé.
 - Sous 1730 px de large, la barre passe sur deux rangées.
 

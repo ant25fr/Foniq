@@ -188,10 +188,12 @@ impl App {
     /// The Q switch of record quantization and the grid it uses, beside
     /// the record button.
     fn view_record_quantize(&self) -> Element<'_, Message> {
+        let size = Size::new(QUANTIZE_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT);
+        let lit = self.state.record_quantize.then(th::accent);
         let switch = style::segment_button(
-            text("Q").font(typography::PERFORM_DISPLAY).size(13),
-            Size::new(QUANTIZE_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
-            self.state.record_quantize.then(th::accent),
+            crate::widgets::foniq_logo::q_sign(size, lit),
+            size,
+            lit,
             Message::ToggleRecordQuantize,
         );
         let grid = pick_list(

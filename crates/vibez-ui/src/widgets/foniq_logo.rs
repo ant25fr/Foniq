@@ -1,9 +1,11 @@
 //! The FONIQ wordmark and Q, filled from their outlines.
 
 use iced::widget::canvas::{self, fill, path::Builder, Fill, Frame, Path};
-use iced::{mouse, Color, Element, Length, Point, Rectangle, Renderer, Theme};
+use iced::{mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
-use super::foniq_shapes::{Segment, WORD_LETTERS, WORD_SIZE, WORD_TAIL};
+use super::foniq_shapes::{
+    Segment, Q_SIZE, Q_THIN_RING, Q_THIN_TAIL, WORD_LETTERS, WORD_SIZE, WORD_TAIL,
+};
 use crate::message::Message;
 use crate::theme as th;
 
@@ -87,10 +89,56 @@ pub fn bar_logo<'a>() -> Element<'a, Message> {
         .into()
 }
 
+/// Width of the Q on a control bar button.
+const Q_ICON_W: f32 = 15.0;
+
+/// The Q as a button's sign, inked like the other transport controls: dim
+/// when off, brighter under the pointer, in the `lit` colour when on.
+struct QSign {
+    lit: Option<Color>,
+}
+
+impl canvas::Program<Message> for QSign {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let ink = self.lit.unwrap_or(if cursor.is_over(bounds) {
+            th::text()
+        } else {
+            th::text_dim()
+        });
+        let scale = Q_ICON_W / Q_SIZE.0;
+        let origin = Point::new(
+            (bounds.width - Q_ICON_W) / 2.0,
+            (bounds.height - Q_SIZE.1 * scale) / 2.0,
+        );
+        for outlines in [Q_THIN_RING, Q_THIN_TAIL] {
+            fill_outlines(&mut frame, outlines, origin, scale, ink);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// The Q filling a button of `size`, so the pointer lights it anywhere on it.
+pub fn q_sign<'a>(size: Size, lit: Option<Color>) -> Element<'a, Message> {
+    canvas::Canvas::new(QSign { lit })
+        .width(Length::Fixed(size.width))
+        .height(Length::Fixed(size.height))
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::foniq_shapes::{Q_RING, Q_SIZE, Q_TAIL};
+    use crate::widgets::foniq_shapes::{Q_RING, Q_TAIL};
 
     /// Where a step ends; a curve's control points may lie outside the shape.
     fn end(segment: Segment) -> (f32, f32) {
@@ -106,6 +154,8 @@ mod tests {
             (WORD_TAIL, WORD_SIZE),
             (Q_RING, Q_SIZE),
             (Q_TAIL, Q_SIZE),
+            (Q_THIN_RING, Q_SIZE),
+            (Q_THIN_TAIL, Q_SIZE),
         ] {
             for outline in outlines {
                 assert!(matches!(outline[0], Segment::Move(..)));
