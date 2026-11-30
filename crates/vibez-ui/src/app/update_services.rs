@@ -124,12 +124,14 @@ impl App {
                 if index < self.state.plugin_settings.extra_scan_paths.len() {
                     self.state.plugin_settings.extra_scan_paths.remove(index);
                     let _ = self.state.plugin_settings.save();
+                    return self.rescan_plugins();
                 }
             }
             Message::ToggleScanDefaultPaths => {
                 self.state.plugin_settings.scan_default_paths =
                     !self.state.plugin_settings.scan_default_paths;
                 let _ = self.state.plugin_settings.save();
+                return self.rescan_plugins();
             }
             Message::ToggleBufferedSandbox => {
                 self.state.plugin_settings.buffered_sandbox =

@@ -1004,6 +1004,8 @@ pub struct AppState {
     // Plugin hosting
     pub plugin_settings: PluginSettings,
     pub plugin_scan_in_progress: bool,
+    /// The scan folders changed while a scan ran.
+    pub plugin_scan_queued: bool,
     pub plugin_scan_status: String,
 }
 
@@ -1072,6 +1074,7 @@ impl Default for AppState {
             theme_save_name: String::new(),
             plugin_settings: PluginSettings::load(),
             plugin_scan_in_progress: false,
+            plugin_scan_queued: false,
             plugin_scan_status: String::new(),
         }
     }

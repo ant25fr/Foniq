@@ -8,55 +8,13 @@ use crate::settings::PluginSettings;
 /// Scan for plugins based on the current settings.
 pub fn scan_plugins(settings: &PluginSettings) -> Vec<PluginInfo> {
     let mut results = Vec::new();
-    let mut scan_dirs = Vec::new();
-
-    if settings.scan_default_paths {
-        scan_dirs.extend(paths::all_default_scan_paths());
-    }
-    scan_dirs.extend(settings.extra_scan_paths.clone());
-
-    // Deduplicate paths
-    scan_dirs.sort();
-    scan_dirs.dedup();
-
-    for dir in &scan_dirs {
-        if dir.exists() && dir.is_dir() {
-            scan_directory(dir, &mut results);
+    for (path, format) in collect_plugin_paths(settings) {
+        match format {
+            PluginFormat::Clap => scan_clap_file(&path, &mut results),
+            PluginFormat::Vst3 => scan_vst3_plugin(&path, &mut results),
         }
     }
-
     results
-}
-
-fn scan_directory(dir: &Path, results: &mut Vec<PluginInfo>) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(e) => e,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-
-        if path.is_dir() {
-            // VST3 bundles are directories ending in .vst3
-            if let Some(ext) = path.extension() {
-                if ext == "vst3" {
-                    scan_vst3_bundle(&path, results);
-                    continue;
-                }
-            }
-            if path.extension().is_some_and(|ext| ext == "clap") {
-                scan_clap_file(&path, results);
-                continue;
-            }
-            // Recurse into subdirectories (one level for organization folders)
-            scan_directory(&path, results);
-        } else if let Some(ext) = path.extension() {
-            if ext == "clap" {
-                scan_clap_file(&path, results);
-            }
-        }
-    }
 }
 
 fn scan_clap_file(path: &Path, results: &mut Vec<PluginInfo>) {
@@ -68,7 +26,7 @@ fn scan_clap_file(path: &Path, results: &mut Vec<PluginInfo>) {
     }
 }
 
-fn scan_vst3_bundle(path: &Path, results: &mut Vec<PluginInfo>) {
+fn scan_vst3_plugin(path: &Path, results: &mut Vec<PluginInfo>) {
     match crate::vst3_host::scanner::scan_vst3(path) {
         Ok(infos) => results.extend(infos),
         Err(e) => {
@@ -266,9 +224,17 @@ fn collect_from_directory(dir: &Path, paths_out: &mut Vec<(PathBuf, PluginFormat
         } else if let Some(ext) = path.extension() {
             if ext == "clap" {
                 paths_out.push((path, PluginFormat::Clap));
+            } else if is_single_file_vst3(ext) {
+                paths_out.push((path, PluginFormat::Vst3));
             }
         }
     }
+}
+
+/// Windows also ships a VST3 as one `.vst3` library instead of a bundle
+/// folder. Elsewhere a plugin is always a folder.
+fn is_single_file_vst3(extension: &std::ffi::OsStr) -> bool {
+    cfg!(windows) && extension.eq_ignore_ascii_case("vst3")
 }
 
 #[cfg(test)]
@@ -290,5 +256,30 @@ mod tests {
         let paths = collect_plugin_paths(&settings);
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(paths, vec![(bundle, PluginFormat::Clap)]);
+    }
+
+    #[test]
+    fn collects_vst3_bundles_and_on_windows_single_files() {
+        let root = std::env::temp_dir().join(format!("vibez-vst3-scan-{}", std::process::id()));
+        let bundle = root.join("Vendor/Bundled.vst3");
+        let inside = bundle.join("Contents/x86_64-win");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::write(inside.join("Bundled.vst3"), []).unwrap();
+        let single = root.join("Single.VST3");
+        std::fs::write(&single, []).unwrap();
+        std::fs::write(root.join("Unrelated.dll"), []).unwrap();
+        let settings = PluginSettings {
+            extra_scan_paths: vec![root.clone()],
+            scan_default_paths: false,
+            ..Default::default()
+        };
+        let mut paths = collect_plugin_paths(&settings);
+        paths.sort_by(|a, b| a.0.cmp(&b.0));
+        std::fs::remove_dir_all(root).unwrap();
+        let mut expected = vec![(bundle, PluginFormat::Vst3)];
+        if cfg!(windows) {
+            expected.insert(0, (single, PluginFormat::Vst3));
+        }
+        assert_eq!(paths, expected);
     }
 }

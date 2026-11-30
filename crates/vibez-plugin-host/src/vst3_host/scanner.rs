@@ -225,8 +225,14 @@ impl PClassInfo2Raw {
     }
 }
 
-/// Find the actual shared library module inside a .vst3 bundle.
+/// Find the shared library of a `.vst3` plugin: inside its bundle folder, or
+/// on Windows the file itself when the plugin is a single library.
 pub(crate) fn find_vst3_module(bundle_path: &Path) -> Result<std::path::PathBuf, String> {
+    #[cfg(target_os = "windows")]
+    if bundle_path.is_file() {
+        return Ok(bundle_path.to_path_buf());
+    }
+
     #[cfg(target_os = "linux")]
     {
         let arch_dir = bundle_path.join("Contents").join("x86_64-linux");

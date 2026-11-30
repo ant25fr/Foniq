@@ -34,7 +34,17 @@ impl App {
             )
         };
         let _ = self.state.plugin_settings.save();
+        if std::mem::take(&mut self.state.plugin_scan_queued) {
+            return self.handle_scan_plugins();
+        }
         Task::none()
+    }
+
+    /// Scan again because the folders to look in changed. A scan already
+    /// running read the former list, so another follows it.
+    pub(super) fn rescan_plugins(&mut self) -> Task<Message> {
+        self.state.plugin_scan_queued = self.state.plugin_scan_in_progress;
+        self.handle_scan_plugins()
     }
 
     pub(super) fn handle_scan_plugins(&mut self) -> Task<Message> {
@@ -85,8 +95,26 @@ impl App {
             if !self.state.plugin_settings.extra_scan_paths.contains(&path) {
                 self.state.plugin_settings.extra_scan_paths.push(path);
                 let _ = self.state.plugin_settings.save();
+                return self.rescan_plugins();
             }
         }
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_folder_change_scans_now_or_after_the_running_scan() {
+        let mut app = super::super::test_support::app();
+        app.state.plugin_scan_in_progress = false;
+
+        // The tasks are dropped unrun: no folder is read.
+        let _ = app.rescan_plugins();
+        assert!(app.state.plugin_scan_in_progress);
+        assert!(!app.state.plugin_scan_queued);
+
+        let _ = app.rescan_plugins();
+        assert!(app.state.plugin_scan_queued);
     }
 }
