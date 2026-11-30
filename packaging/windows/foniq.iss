@@ -1,5 +1,5 @@
-; Inno Setup script for the vibez installer.
-; Built in CI with: ISCC /DMyAppVersion=<version> vibez.iss
+; Inno Setup script for the FONIQ installer.
+; Built in CI with: ISCC /DMyAppVersion=<version> foniq.iss
 
 #ifndef MyAppVersion
 #define MyAppVersion "0.0.0"
@@ -11,15 +11,15 @@ AppName=FONIQ
 AppVersion={#MyAppVersion}
 AppPublisher=Alex Wanyoike
 AppPublisherURL=https://github.com/ant25fr/Vybe
-DefaultDirName={autopf}\vibez
+DefaultDirName={autopf}\FONIQ
 DefaultGroupName=FONIQ
 DisableProgramGroupPage=yes
 LicenseFile=..\..\LICENSE
-OutputBaseFilename=vibez-setup
+OutputBaseFilename=foniq-setup
 ; Emit next to the repo root so CI picks it up without /O quoting games
 OutputDir=..\..
-SetupIconFile=..\..\assets\icon\vibez.ico
-UninstallDisplayIcon={app}\vibez.exe
+SetupIconFile=..\..\assets\icon\foniq.ico
+UninstallDisplayIcon={app}\foniq.exe
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -29,21 +29,24 @@ ArchitecturesAllowed=x64compatible
 Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "Additional icons:"; Flags: unchecked
 
 [Files]
-Source: "..\..\target\release\vibez.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\target\release\vibez-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\target\release\vibez-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\foniq.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\foniq-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\foniq-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo.vibez"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-dnb.vibez"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
-; Shortcuts left by versions installed under the former name.
+; Programs and shortcuts left by versions installed under the former name.
+Type: files; Name: "{app}\vibez.exe"
+Type: files; Name: "{app}\vibez-plugin-scan.exe"
+Type: files; Name: "{app}\vibez-plugin-bridge.exe"
 Type: files; Name: "{group}\vibez.lnk"
 Type: files; Name: "{autodesktop}\vibez.lnk"
 
 [Icons]
-Name: "{group}\FONIQ"; Filename: "{app}\vibez.exe"
-Name: "{autodesktop}\FONIQ"; Filename: "{app}\vibez.exe"; Tasks: desktopicon
+Name: "{group}\FONIQ"; Filename: "{app}\foniq.exe"
+Name: "{autodesktop}\FONIQ"; Filename: "{app}\foniq.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\vibez.exe"; Description: "Launch FONIQ"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\foniq.exe"; Description: "Launch FONIQ"; Flags: nowait postinstall skipifsilent

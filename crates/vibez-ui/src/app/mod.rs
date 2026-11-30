@@ -131,11 +131,11 @@ struct App {
 }
 
 pub fn run() -> iced::Result {
-    // Raw 64x64 RGBA (assets/icon/vibez-64.rgba, generated from
-    // assets/icon/vibez-small.svg) so the window icon needs no image
+    // Raw 64x64 RGBA (assets/icon/foniq-64.rgba, generated from
+    // assets/icon/foniq-small.svg) so the window icon needs no image
     // decoder in the dependency tree.
     let icon = iced::window::icon::from_rgba(
-        include_bytes!("../../../../assets/icon/vibez-64.rgba").to_vec(),
+        include_bytes!("../../../../assets/icon/foniq-64.rgba").to_vec(),
         64,
         64,
     )
@@ -159,11 +159,11 @@ pub fn run() -> iced::Result {
                 ..Default::default()
             };
             // WM_CLASS / app_id: lets docks and taskbars match the
-            // window to a vibez.desktop entry instead of guessing.
+            // window to a foniq.desktop entry instead of guessing.
             // The field only exists in the Linux settings variant.
             #[cfg(target_os = "linux")]
             {
-                settings.platform_specific.application_id = "vibez".to_string();
+                settings.platform_specific.application_id = "foniq".to_string();
             }
             settings
         })

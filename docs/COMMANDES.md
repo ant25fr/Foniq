@@ -21,25 +21,25 @@ Sous Windows, installer le SDK ASIO dans la même session PowerShell que Cargo :
 ## Lancer l'application
 
 ```bash
-cargo run --bin vibez
+cargo run --bin foniq
 ```
 
 En version optimisée (plus fluide, compilation plus longue) :
 
 ```bash
-cargo run --release --bin vibez
+cargo run --release --bin foniq
 ```
 
 Ouvrir directement un projet :
 
 ```bash
-cargo run --release --bin vibez -- assets/demo-dnb.vibez
+cargo run --release --bin foniq -- assets/demo-dnb.vibez
 ```
 
 Afficher la version :
 
 ```bash
-cargo run --bin vibez -- --version
+cargo run --bin foniq -- --version
 ```
 
 ## Compiler
@@ -244,7 +244,7 @@ cargo run -p vibez-ui --features dev-gallery --example eq_device
 Mesurer le coût de dessin des voies d'Arrange :
 
 ```bash
-VIBEZ_LANE_TIMING=1 cargo run --release --bin vibez
+VIBEZ_LANE_TIMING=1 cargo run --release --bin foniq
 ```
 
 ## Paquets

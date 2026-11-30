@@ -7,13 +7,13 @@
 //! DAW. The parent treats a non-zero / signal exit as "plugin is bad,
 //! skip it" and keeps scanning.
 //!
-//! Shared by two identical `vibez-plugin-scan` binaries: one in this
+//! Shared by two identical `foniq-plugin-scan` binaries: one in this
 //! crate (for `cargo run -p vibez-plugin-host` workflows) and one in
 //! the root `vibez` package, which exists so a plain `cargo build`
 //! of the app also puts the helper next to the `vibez` executable.
 //! Without it the sandboxed scan silently falls back to in-process.
 //!
-//!   vibez-plugin-scan <clap|vst3> <path>
+//!   foniq-plugin-scan <clap|vst3> <path>
 
 use std::path::PathBuf;
 
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 pub fn run() -> u8 {
     let mut args = std::env::args().skip(1);
     let (Some(format), Some(path)) = (args.next(), args.next()) else {
-        eprintln!("usage: vibez-plugin-scan <clap|vst3> <path>");
+        eprintln!("usage: foniq-plugin-scan <clap|vst3> <path>");
         return 2;
     };
     let path = PathBuf::from(path);

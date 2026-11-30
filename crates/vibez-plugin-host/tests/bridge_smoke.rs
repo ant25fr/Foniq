@@ -1,4 +1,4 @@
-//! Smoke test for the `vibez-plugin-bridge` subprocess: it must answer
+//! Smoke test for the `foniq-plugin-bridge` subprocess: it must answer
 //! control requests, refuse to load a nonexistent plugin WITHOUT dying,
 //! refuse shared audio memory it cannot map, and exit cleanly on Quit. A real crashing plugin would kill the bridge process;
 //! the parent side treats that as "device bypassed" (see bridge/child.rs).
@@ -15,12 +15,12 @@ fn spawn_bridge() -> (
     std::process::ChildStdin,
     mpsc::Receiver<(u8, u64, Vec<u8>)>,
 ) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_vibez-plugin-bridge"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_foniq-plugin-bridge"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn vibez-plugin-bridge");
+        .expect("spawn foniq-plugin-bridge");
     let stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
     let (tx, rx) = mpsc::channel();

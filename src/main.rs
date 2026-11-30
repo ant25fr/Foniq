@@ -33,7 +33,7 @@ fn main() -> iced::Result {
         .skip(1)
         .any(|arg| arg == "--version" || arg == "-V")
     {
-        println!("vibez {}", env!("CARGO_PKG_VERSION"));
+        println!("foniq {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
 

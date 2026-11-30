@@ -1,4 +1,4 @@
-//! Control protocol between the DAW and a `vibez-plugin-bridge` subprocess.
+//! Control protocol between the DAW and a `foniq-plugin-bridge` subprocess.
 //! Audio, notes and parameter changes cross shared memory instead.
 //!
 //! One framed stream in each direction over the child's stdin/stdout:

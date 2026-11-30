@@ -15,9 +15,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
-    <string>vibez</string>
+    <string>foniq</string>
     <key>CFBundleIconFile</key>
-    <string>vibez</string>
+    <string>foniq</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>LSMinimumSystemVersion</key>

@@ -1,6 +1,6 @@
 //! Out-of-process plugin sandboxing.
 //!
-//! Each external plugin instance runs inside its own `vibez-plugin-bridge`
+//! Each external plugin instance runs inside its own `foniq-plugin-bridge`
 //! subprocess (see [`helper`]). The DAW controls it over framed stdin/stdout
 //! (see [`protocol`]) through [`BridgeChild`], exchanges audio, notes and
 //! parameter changes with it through shared memory (see `shm`), and

@@ -56,7 +56,7 @@ jobs:
       - uses: ./.github/actions/setup-asio-sdk
         if: runner.os == 'Windows'
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked --bin vibez
+      - run: cargo build --release --locked --bin foniq
 
       # dirs::config_dir() is a known folder on Windows that no variable
       # redirects, so there the settings are fresh only because the runner
@@ -84,7 +84,7 @@ jobs:
           $drag = Join-Path $env:RUNNER_TEMP drag_windows.exe
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$drag" /r:System.Windows.Forms.dll /r:System.Drawing.dll scripts\desktop-drop\drag_windows.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $vibez = Start-Process target\release\vibez.exe -ArgumentList "`"$drop\project.vzp`"" -PassThru `
+          $vibez = Start-Process target\release\foniq.exe -ArgumentList "`"$drop\project.vzp`"" -PassThru `
             -RedirectStandardOutput (Join-Path $shots vibez.out.log) -RedirectStandardError (Join-Path $shots vibez.err.log)
           Start-Sleep -Seconds 10
           Push-Location $drop
@@ -107,7 +107,7 @@ jobs:
           mkdir -p "$shots"
           home="$RUNNER_TEMP/home"
           swiftc -O scripts/desktop-drop/drag_macos.swift -o "$RUNNER_TEMP/drag_macos"
-          HOME="$home" target/release/vibez "$drop/project.vzp" > "$shots/vibez.log" 2>&1 &
+          HOME="$home" target/release/foniq "$drop/project.vzp" > "$shots/vibez.log" 2>&1 &
           vibez=$!
           sleep 10
           # Word splitting turns the steps into arguments.

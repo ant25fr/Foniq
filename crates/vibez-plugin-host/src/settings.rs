@@ -14,7 +14,7 @@ pub struct PluginSettings {
     pub cache: Vec<PluginInfo>,
     #[serde(default)]
     pub cache_revision: u32,
-    /// Run each external plugin instance in its own `vibez-plugin-bridge`
+    /// Run each external plugin instance in its own `foniq-plugin-bridge`
     /// subprocess so a crashing or hanging plugin cannot take the DAW down.
     #[serde(default = "default_sandbox_plugins")]
     pub sandbox_plugins: bool,

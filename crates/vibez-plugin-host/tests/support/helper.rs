@@ -8,7 +8,7 @@ use std::sync::Once;
 pub fn install() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
-        let built = Path::new(env!("CARGO_BIN_EXE_vibez-plugin-bridge"));
+        let built = Path::new(env!("CARGO_BIN_EXE_foniq-plugin-bridge"));
         let test = std::env::current_exe().expect("the test has a path");
         let beside = test.with_file_name(built.file_name().expect("the helper has a name"));
         // A link writes nothing, so no other thread can find the file busy.

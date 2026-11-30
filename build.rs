@@ -1,5 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=assets/icon/vibez.ico");
+    println!("cargo:rerun-if-changed=assets/icon/foniq.ico");
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -7,11 +7,11 @@ fn main() {
 
     let mut resource = winresource::WindowsResource::new();
     resource
-        .set_icon("assets/icon/vibez.ico")
+        .set_icon("assets/icon/foniq.ico")
         .set("FileDescription", "FONIQ DAW")
         .set("ProductName", "FONIQ")
-        .set("OriginalFilename", "vibez.exe");
+        .set("OriginalFilename", "foniq.exe");
     resource
         .compile()
-        .expect("failed to embed the vibez Windows executable resources");
+        .expect("failed to embed the FONIQ Windows executable resources");
 }

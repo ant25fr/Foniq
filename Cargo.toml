@@ -107,6 +107,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[[bin]]
+name = "foniq"
+path = "src/main.rs"
+
 [dependencies]
 vibez-ui = { workspace = true }
 vibez-plugin-host = { workspace = true }
@@ -119,6 +123,10 @@ winresource = { version = "0.1.31", default-features = false }
 libloading = "0.8"
 
 [package.metadata.deb]
+# The package took the application's name; it replaces the former one.
+name = "foniq"
+conflicts = "vibez"
+replaces = "vibez"
 maintainer = "Alex Wanyoike"
 copyright = "2026 Alex Wanyoike"
 license-file = ["LICENSE", "0"]
@@ -126,18 +134,18 @@ extended-description = "A small open-source DAW for electronic music, written in
 section = "sound"
 depends = "$auto"
 assets = [
-    ["target/release/vibez", "usr/bin/", "755"],
-    ["target/release/vibez-plugin-scan", "usr/bin/", "755"],
-    ["target/release/vibez-plugin-bridge", "usr/bin/", "755"],
-    ["assets/linux/vibez.desktop", "usr/share/applications/", "644"],
-    ["assets/icon/vibez.svg", "usr/share/icons/hicolor/scalable/apps/vibez.svg", "644"],
-    ["assets/icon/vibez-16.png", "usr/share/icons/hicolor/16x16/apps/vibez.png", "644"],
-    ["assets/icon/vibez-32.png", "usr/share/icons/hicolor/32x32/apps/vibez.png", "644"],
-    ["assets/icon/vibez-48.png", "usr/share/icons/hicolor/48x48/apps/vibez.png", "644"],
-    ["assets/icon/vibez-64.png", "usr/share/icons/hicolor/64x64/apps/vibez.png", "644"],
-    ["assets/icon/vibez-128.png", "usr/share/icons/hicolor/128x128/apps/vibez.png", "644"],
-    ["assets/icon/vibez-256.png", "usr/share/icons/hicolor/256x256/apps/vibez.png", "644"],
-    ["assets/icon/vibez-512.png", "usr/share/icons/hicolor/512x512/apps/vibez.png", "644"],
+    ["target/release/foniq", "usr/bin/", "755"],
+    ["target/release/foniq-plugin-scan", "usr/bin/", "755"],
+    ["target/release/foniq-plugin-bridge", "usr/bin/", "755"],
+    ["assets/linux/foniq.desktop", "usr/share/applications/", "644"],
+    ["assets/icon/foniq-icon.svg", "usr/share/icons/hicolor/scalable/apps/foniq.svg", "644"],
+    ["assets/icon/foniq-16.png", "usr/share/icons/hicolor/16x16/apps/foniq.png", "644"],
+    ["assets/icon/foniq-32.png", "usr/share/icons/hicolor/32x32/apps/foniq.png", "644"],
+    ["assets/icon/foniq-48.png", "usr/share/icons/hicolor/48x48/apps/foniq.png", "644"],
+    ["assets/icon/foniq-64.png", "usr/share/icons/hicolor/64x64/apps/foniq.png", "644"],
+    ["assets/icon/foniq-128.png", "usr/share/icons/hicolor/128x128/apps/foniq.png", "644"],
+    ["assets/icon/foniq-256.png", "usr/share/icons/hicolor/256x256/apps/foniq.png", "644"],
+    ["assets/icon/foniq-512.png", "usr/share/icons/hicolor/512x512/apps/foniq.png", "644"],
     ["assets/demo.vibez", "usr/share/vibez/demo.vibez", "644"],
     ["assets/demo-dnb.vibez", "usr/share/vibez/demo-dnb.vibez", "644"],
 ]

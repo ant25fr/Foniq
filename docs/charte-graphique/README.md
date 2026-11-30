@@ -17,7 +17,7 @@ En cas d'écart entre ce document et le code, le code fait foi : corriger l'un d
 - Nom : **FONIQ**, en capitales. Les crates, les exécutables, les dossiers de réglages et les extensions de fichiers gardent l'ancien nom, `vibez`.
 - Nature : DAW libre pour la musique électronique, organisée en **Perform**, **Arrange** et **Mix**.
 - Mot-symbole : le tracé de `assets/icon/FONIQ.svg` (jamais une police), 72 px de large en haut à gauche de la barre de contrôle, dans la couleur du texte, la queue du Q dans la couleur d'accent du thème.
-- Icône : le Q de `assets/icon/Q.svg`, queue ambre, sur le disque à sillons. Deux dessins : `assets/icon/vibez.svg` (trois sillons, un anneau et un point au cœur du Q) et `assets/icon/vibez-small.svg` (le Q seul, 64 px et moins).
+- Icône : le Q de `assets/icon/Q.svg`, queue ambre, sur le disque à sillons. Deux dessins : `assets/icon/foniq-icon.svg` (trois sillons, un anneau et un point au cœur du Q) et `assets/icon/foniq-small.svg` (le Q seul, 64 px et moins).
 - `FONIQ.svg` et `Q.svg` ne dessinent que les contours : les formes pleines viennent de leur bord extérieur (`widgets/foniq_shapes.rs`).
 
 | Couleur de l'icône | Valeur | Rôle |

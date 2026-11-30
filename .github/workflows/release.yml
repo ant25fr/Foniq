@@ -75,18 +75,18 @@ jobs:
       - name: Verify Windows executable resources
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./scripts/check_windows_resources.ps1 target/release/vibez.exe
+        run: ./scripts/check_windows_resources.ps1 target/release/foniq.exe
 
       # ---------- Linux: tar.gz + .deb + AppImage ----------
       - name: Package tarball (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          PKG="vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}"
+          PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
-          cp target/release/vibez target/release/vibez-plugin-scan target/release/vibez-plugin-bridge "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez assets/linux/vibez.desktop "stage/${PKG}/"
-          cp assets/icon/vibez.svg assets/icon/vibez-*.png assets/icon/vibez.ico "stage/${PKG}/icon/"
+          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez assets/linux/foniq.desktop "stage/${PKG}/"
+          cp assets/icon/foniq-icon.svg assets/icon/foniq-*.png assets/icon/foniq.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
       - name: Package .deb (Linux)
@@ -95,51 +95,51 @@ jobs:
         run: |
           DEB_VERSION="$(echo "${{ steps.version.outputs.bare }}" | tr '-' '~')"
           cargo deb -p vibez --no-build --deb-version "${DEB_VERSION}" \
-            -o "vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}.deb"
+            -o "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.deb"
 
       - name: Package AppImage (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
-          cp target/release/vibez target/release/vibez-plugin-scan target/release/vibez-plugin-bridge AppDir/usr/bin/
-          cp assets/linux/vibez.desktop AppDir/
-          cp assets/linux/vibez.desktop AppDir/usr/share/applications/
-          cp assets/icon/vibez-512.png AppDir/vibez.png
-          cp assets/icon/vibez-512.png AppDir/usr/share/icons/hicolor/512x512/apps/vibez.png
-          ln -s usr/bin/vibez AppDir/AppRun
+          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge AppDir/usr/bin/
+          cp assets/linux/foniq.desktop AppDir/
+          cp assets/linux/foniq.desktop AppDir/usr/share/applications/
+          cp assets/icon/foniq-512.png AppDir/foniq.png
+          cp assets/icon/foniq-512.png AppDir/usr/share/icons/hicolor/512x512/apps/foniq.png
+          ln -s usr/bin/foniq AppDir/AppRun
           curl -fsSL -o appimagetool \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir \
-            "vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}.AppImage"
+            "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.AppImage"
 
       # ---------- macOS: .app bundle in a .dmg ----------
       - name: Package .dmg (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          APP="stage/vibez.app"
+          APP="stage/FONIQ.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp target/release/vibez target/release/vibez-plugin-scan target/release/vibez-plugin-bridge "${APP}/Contents/MacOS/"
+          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "${APP}/Contents/MacOS/"
           cp assets/demo.vibez assets/demo-dnb.vibez "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
-          mkdir vibez.iconset
-          cp assets/icon/vibez-16.png   vibez.iconset/icon_16x16.png
-          cp assets/icon/vibez-32.png   vibez.iconset/icon_16x16@2x.png
-          cp assets/icon/vibez-32.png   vibez.iconset/icon_32x32.png
-          cp assets/icon/vibez-64.png   vibez.iconset/icon_32x32@2x.png
-          cp assets/icon/vibez-128.png  vibez.iconset/icon_128x128.png
-          cp assets/icon/vibez-256.png  vibez.iconset/icon_128x128@2x.png
-          cp assets/icon/vibez-256.png  vibez.iconset/icon_256x256.png
-          cp assets/icon/vibez-512.png  vibez.iconset/icon_256x256@2x.png
-          cp assets/icon/vibez-512.png  vibez.iconset/icon_512x512.png
-          iconutil -c icns vibez.iconset -o "${APP}/Contents/Resources/vibez.icns"
+          mkdir foniq.iconset
+          cp assets/icon/foniq-16.png   foniq.iconset/icon_16x16.png
+          cp assets/icon/foniq-32.png   foniq.iconset/icon_16x16@2x.png
+          cp assets/icon/foniq-32.png   foniq.iconset/icon_32x32.png
+          cp assets/icon/foniq-64.png   foniq.iconset/icon_32x32@2x.png
+          cp assets/icon/foniq-128.png  foniq.iconset/icon_128x128.png
+          cp assets/icon/foniq-256.png  foniq.iconset/icon_128x128@2x.png
+          cp assets/icon/foniq-256.png  foniq.iconset/icon_256x256.png
+          cp assets/icon/foniq-512.png  foniq.iconset/icon_256x256@2x.png
+          cp assets/icon/foniq-512.png  foniq.iconset/icon_512x512.png
+          iconutil -c icns foniq.iconset -o "${APP}/Contents/Resources/foniq.icns"
           ln -s /Applications stage/Applications
-          hdiutil create -volname "vibez" -srcfolder stage -ov -format UDZO \
-            "vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}.dmg"
+          hdiutil create -volname "FONIQ" -srcfolder stage -ov -format UDZO \
+            "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.dmg"
 
       # ---------- Windows: installer + portable zip ----------
       - name: Package installer (Windows)
@@ -148,32 +148,32 @@ jobs:
         run: |
           "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" \
             //DMyAppVersion="${{ steps.version.outputs.bare }}" \
-            packaging/windows/vibez.iss
-          mv vibez-setup.exe \
-            "vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}-setup.exe"
+            packaging/windows/foniq.iss
+          mv foniq-setup.exe \
+            "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}-setup.exe"
 
       - name: Package portable zip (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          PKG="vibez-${{ steps.version.outputs.version }}-${{ matrix.label }}"
+          PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
-          cp target/release/vibez.exe target/release/vibez-plugin-scan.exe target/release/vibez-plugin-bridge.exe "stage/${PKG}/"
+          cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe "stage/${PKG}/"
           cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez "stage/${PKG}/"
-          cp assets/icon/vibez.ico assets/icon/vibez-*.png "stage/${PKG}/icon/"
+          cp assets/icon/foniq.ico assets/icon/foniq-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vibez-${{ matrix.label }}
+          name: foniq-${{ matrix.label }}
           path: |
-            vibez-*.tar.gz
-            vibez-*.deb
-            vibez-*.AppImage
-            vibez-*.dmg
-            vibez-*.zip
-            vibez-*-setup.exe
+            foniq-*.tar.gz
+            foniq-*.deb
+            foniq-*.AppImage
+            foniq-*.dmg
+            foniq-*.zip
+            foniq-*-setup.exe
           if-no-files-found: error
 
       # Assets only. Notes are generated once by create-release; repeating
@@ -183,9 +183,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            vibez-*.tar.gz
-            vibez-*.deb
-            vibez-*.AppImage
-            vibez-*.dmg
-            vibez-*.zip
-            vibez-*-setup.exe
+            foniq-*.tar.gz
+            foniq-*.deb
+            foniq-*.AppImage
+            foniq-*.dmg
+            foniq-*.zip
+            foniq-*-setup.exe

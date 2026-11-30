@@ -150,7 +150,7 @@ pub(crate) fn load_plugin_effect_bg(
             }
             Err(vibez_plugin_host::bridge::BridgeError::HelperMissing) => {
                 eprintln!(
-                    "vibez: vibez-plugin-bridge helper not found; loading plugin in-process (unsafe)"
+                    "vibez: foniq-plugin-bridge helper not found; loading plugin in-process (unsafe)"
                 );
             }
             Err(e) => {
@@ -239,7 +239,7 @@ pub(crate) fn load_plugin_instrument_bg(
             }
             Err(vibez_plugin_host::bridge::BridgeError::HelperMissing) => {
                 eprintln!(
-                    "vibez: vibez-plugin-bridge helper not found; loading plugin in-process (unsafe)"
+                    "vibez: foniq-plugin-bridge helper not found; loading plugin in-process (unsafe)"
                 );
             }
             Err(e) => {

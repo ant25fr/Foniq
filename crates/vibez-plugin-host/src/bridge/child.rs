@@ -1,4 +1,4 @@
-//! Parent-side handle to one `vibez-plugin-bridge` subprocess.
+//! Parent-side handle to one `foniq-plugin-bridge` subprocess.
 //!
 //! The child hosts a single plugin instance. Control requests go over framed
 //! stdin/stdout (see [`protocol`]) from the interface's threads, and a reader
@@ -44,7 +44,7 @@ impl std::fmt::Display for BridgeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BridgeError::Spawn(e) => write!(f, "failed to spawn plugin bridge: {e}"),
-            BridgeError::HelperMissing => write!(f, "vibez-plugin-bridge helper not found"),
+            BridgeError::HelperMissing => write!(f, "foniq-plugin-bridge helper not found"),
             BridgeError::Send(e) => write!(f, "bridge write failed: {e}"),
             BridgeError::Timeout => write!(f, "plugin bridge timed out (hung or crashed)"),
             BridgeError::Dead => write!(f, "plugin bridge process died (plugin crashed)"),
@@ -78,12 +78,12 @@ pub struct BridgeChild {
 }
 
 impl BridgeChild {
-    /// Locate the `vibez-plugin-bridge` helper next to the current
-    /// executable (same layout as the `vibez-plugin-scan` helper).
+    /// Locate the `foniq-plugin-bridge` helper next to the current
+    /// executable (same layout as the `foniq-plugin-scan` helper).
     pub fn helper_binary() -> Option<PathBuf> {
         let exe = std::env::current_exe().ok()?;
         let dir = exe.parent()?;
-        let name = format!("vibez-plugin-bridge{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("foniq-plugin-bridge{}", std::env::consts::EXE_SUFFIX);
         [dir.to_path_buf(), dir.parent()?.to_path_buf()]
             .into_iter()
             .map(|d| d.join(&name))
@@ -477,7 +477,7 @@ fn relay_errors(from: impl Read, mut out: impl Write) {
             Ok(_) => {}
         }
         let text = String::from_utf8_lossy(&line);
-        let _ = writeln!(out, "vibez-plugin-bridge: {}", text.trim_end());
+        let _ = writeln!(out, "foniq-plugin-bridge: {}", text.trim_end());
     }
 }
 
@@ -508,9 +508,9 @@ mod tests {
         relay_errors(&b"first\r\nbad \xff byte\nlast"[..], &mut out);
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "vibez-plugin-bridge: first\n\
-             vibez-plugin-bridge: bad \u{fffd} byte\n\
-             vibez-plugin-bridge: last\n"
+            "foniq-plugin-bridge: first\n\
+             foniq-plugin-bridge: bad \u{fffd} byte\n\
+             foniq-plugin-bridge: last\n"
         );
     }
 

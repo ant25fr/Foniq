@@ -46,7 +46,7 @@ public static class VibezPeResources
 "@
 
 if (-not [VibezPeResources]::HasApplicationIcon($resolved)) {
-    throw "The vibez executable has no RT_GROUP_ICON resource with application icon ID 1"
+    throw "The FONIQ executable has no RT_GROUP_ICON resource with application icon ID 1"
 }
 
 $versionInfo = (Get-Item $resolved).VersionInfo
@@ -54,4 +54,4 @@ if ([string]::IsNullOrWhiteSpace($versionInfo.ProductName)) {
     throw "The executable has no ProductName version resource"
 }
 
-Write-Host "Verified embedded vibez application icon and version resources in $resolved"
+Write-Host "Verified embedded FONIQ application icon and version resources in $resolved"

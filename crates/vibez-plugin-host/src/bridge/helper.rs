@@ -1,4 +1,4 @@
-//! `vibez-plugin-bridge` subprocess entry point.
+//! `foniq-plugin-bridge` subprocess entry point.
 //!
 //! The bridge hosts ONE plugin instance in its own process. Its main thread
 //! is the plugin's "UI thread" (JUCE binds its MessageManager here — the

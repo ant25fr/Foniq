@@ -2,8 +2,8 @@
 Type=Application
 Name=FONIQ
 Comment=A small open-source DAW for electronic music
-Exec=vibez
-Icon=vibez
+Exec=foniq
+Icon=foniq
 Terminal=false
 Categories=AudioVideo;Audio;Music;
-StartupWMClass=vibez
+StartupWMClass=foniq

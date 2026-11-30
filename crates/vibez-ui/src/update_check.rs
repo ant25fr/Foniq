@@ -30,7 +30,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// GitHub rejects unauthenticated API requests that arrive without a
 /// User-Agent, so this is required rather than decorative.
-const USER_AGENT: &str = concat!("vibez/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("foniq/", env!("CARGO_PKG_VERSION"));
 
 /// A release version reduced to the three numbers that order it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Vibez is broken or behaves unexpectedly
+description: Something in FONIQ is broken or behaves unexpectedly
 labels: [bug]
 body:
   - type: markdown
@@ -27,8 +27,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Vibez version
-      description: Shown in the File menu under About vibez, or in the name of the file you installed.
+      label: FONIQ version
+      description: Shown in the File menu under About FONIQ, or in the name of the file you installed.
       placeholder: v0.6.5
     validations:
       required: true
@@ -57,7 +57,7 @@ body:
     id: logs
     attributes:
       label: Console output
-      description: Anything Vibez printed if you started it from a terminal or console. Leave empty if you started it from an icon.
+      description: Anything FONIQ printed if you started it from a terminal or console. Leave empty if you started it from an icon.
       render: text
   - type: textarea
     id: extra

@@ -26,7 +26,7 @@ flowchart LR
     subgraph BG["Background"]
         DEC["Decode + warp tasks<br/>(symphonia, Signalsmith)"]
         LOAD["Plugin loader thread<br/>(dlopen VST3/CLAP)"]
-        SCAN["vibez-plugin-scan<br/>(sandbox subprocess)"]
+        SCAN["foniq-plugin-scan<br/>(sandbox subprocess)"]
     end
 
     DOM -- "EngineCommand<br/>(rtrb ring buffer)" --> ENG
@@ -795,7 +795,7 @@ flowchart LR
 Third-party plugins are the least trustworthy code in the process, so they
 are handled in three stages:
 
-1. **Scanning** runs in a separate `vibez-plugin-scan` subprocess. A plugin
+1. **Scanning** runs in a separate `foniq-plugin-scan` subprocess. A plugin
    that crashes during a scan kills the subprocess, not vibez. VST3 scanning
    reads `IPluginFactory2::getClassInfo2` subcategories so `Instrument`
    components enter the Track instrument slot while `Fx` components remain
@@ -816,7 +816,7 @@ are handled in three stages:
    and refused to the plugin. A hosted instrument exposes the last
    render's notes, with frame offsets, through `Instrument::note_output`.
 
-A sandboxed plugin runs in its own `vibez-plugin-bridge` process. Control
+A sandboxed plugin runs in its own `foniq-plugin-bridge` process. Control
 requests (loading, state, editor, lifecycle) cross its pipes from the
 interface's threads. Everything the audio thread sends crosses memory both
 processes map:

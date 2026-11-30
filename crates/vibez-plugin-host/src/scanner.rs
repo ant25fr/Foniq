@@ -52,12 +52,12 @@ const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// a crashing or hanging plugin cannot take the DAW down with it. A
 /// bundle that dies is recorded in `ScanReport::failed` and skipped.
 ///
-/// Falls back to the in-process scan if the `vibez-plugin-scan`
+/// Falls back to the in-process scan if the `foniq-plugin-scan`
 /// helper binary is not next to the current executable (e.g. ad-hoc
 /// cargo invocations of a single crate).
 pub fn scan_plugins_sandboxed(settings: &PluginSettings) -> ScanReport {
     let Some(helper) = helper_binary() else {
-        log::warn!("vibez-plugin-scan helper not found; scanning in-process (unsafe)");
+        log::warn!("foniq-plugin-scan helper not found; scanning in-process (unsafe)");
         return ScanReport {
             plugins: scan_plugins(settings),
             failed: Vec::new(),
@@ -86,7 +86,7 @@ fn helper_binary() -> Option<PathBuf> {
     let dir = exe.parent()?;
     // Same directory as the app binary; one level up covers cargo's
     // target/<profile>/examples/ layout.
-    let name = format!("vibez-plugin-scan{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("foniq-plugin-scan{}", std::env::consts::EXE_SUFFIX);
     [dir, dir.parent()?]
         .iter()
         .map(|d| d.join(&name))

@@ -1,5 +1,5 @@
 //! [`PluginInstance`] implementation that forwards every call to a plugin
-//! hosted in a `vibez-plugin-bridge` subprocess (see [`super::child`]).
+//! hosted in a `foniq-plugin-bridge` subprocess (see [`super::child`]).
 //!
 //! The engine and the device wrappers cannot tell a remote instance apart
 //! from an in-process one. Everything the audio thread calls goes through
