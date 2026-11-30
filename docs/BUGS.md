@@ -13,11 +13,18 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
+### Intégration continue
+
+| Effet | Piste | Statut |
+|---|---|---|
+| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889). Le journal ne nomme pas le test. Non reproduit sur ce poste : 8 passages complets et 31 passages ciblés (30/11/2026) | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; relancer la tâche, puis lancer les tests avec `--test-threads=1 --nocapture` si cela se répète | Probablement intermittent |
+
 ### Distribution
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Le nom FONIQ n'est appliqué qu'à l'application et aux noms affichés des paquets : README, site, captures, vidéo, noms des fichiers publiés, exécutables, dossiers de réglages et extensions restent « vibez » | `README.md`, `site/`, `release.yml` | Confirmé |
+| Le README parle encore de vibez ; les crates, les dossiers de réglages, les extensions et les démos gardent ce nom | `README.md` | Confirmé |
+| La vidéo du site montre la v0.6.0, sous l'ancien nom | `site/index.html` | Confirmé |
 | Le README annonce encore un seul port MIDI et omet des instruments et des effets (Plucked String, Analog Drums, entre autres) | `README.md` | Confirmé |
 | La publication du site a échoué sur 11763733 à la dernière étape (« No artifacts named github-pages ») : le site en ligne ne propose pas encore les images macOS | [run 46302108443](https://github.com/ant25fr/Vybe/actions/runs/46302108443), à relancer, ou au prochain envoi qui touche `site/` | Probablement un incident de GitHub |
 
@@ -27,7 +34,8 @@ code ; sinon « Probable ».
 |---|---|
 | Dossiers de plugins : ajouter puis retirer un dossier dans l'application, avec un VST3 du commerce en un seul fichier | `app/plugins.rs`, `scanner.rs` |
 | FONIQ : menu File et menu Edit alignés sous leurs boutons, logo sur un thème clair | `views_control_bar.rs`, `widgets/foniq_logo.rs` |
-| FONIQ : icône et nom sous macOS et Linux, remplacement des raccourcis par l'installateur Windows | `packaging/` |
+| FONIQ 0.9.0 : installer chaque paquet publié et lancer l'application (scan et plugins isolés compris, avec les nouveaux noms d'exécutables) | `release.yml`, `packaging/` |
+| Passage d'une version installée à la 0.9.0 sous Windows (anciens programmes et raccourcis retirés) et Linux (`.deb` `foniq` remplaçant `vibez`) | `packaging/windows/foniq.iss`, `Cargo.toml` |
 | Tests macOS sur GitHub après la correction des deux tests de molette (30/11/2026), reproduite sous Windows en simulant le modificateur de macOS | `widgets/timeline/minimap_tests.rs`, `app/wheel_zoom_view_tests.rs` |
 | La vidéo et le texte « under-it-all » du site montrent la v0.6.0 : à retourner avec la version actuelle | `site/index.html` |
 | macOS : les images de la v0.8.1 sont construites ; les installer et lancer l'application sur un Mac | `release.yml` |
@@ -272,6 +280,30 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 30/11/2026 : exécutables et paquets au nom de FONIQ (0.9.0)
+
+| Changement | Où |
+|---|---|
+| `foniq`, `foniq-plugin-scan`, `foniq-plugin-bridge` ; paquets et fichiers publiés `foniq-*` ; `FONIQ.app` ; icônes `assets/icon/foniq*` (l'icône vectorielle est `foniq-icon.svg`, pour ne pas se confondre avec `FONIQ.svg`) | `Cargo.toml`, `release.yml`, `packaging/` |
+| Le site lie les nouveaux fichiers, et sa publication les exige | `site/index.html`, `pages.yml` |
+
+Exécutables Windows construits sur ce poste (icône et ressources vérifiées),
+3960 tests réussis. Les paquets sont construits par GitHub.
+
+### 30/11/2026 : le site passe à FONIQ
+
+| Changement | Où |
+|---|---|
+| Nom, mot-symbole dans l'en-tête et le titre, métadonnées de partage et icône d'onglet ; les noms de fichiers téléchargés, les commandes et les chemins sont inchangés | `site/index.html`, `site/favicon.svg` |
+
+Les quatre grandes captures sont refaites avec FONIQ sous Windows (1400 × 963,
+interface à 80 %), à partir de deux projets temporaires tirés de la démo Drum
+and Bass : les Sections et les clips n'y sont pas ceux des anciennes captures et
+la piste audio « Percs » n'y figure plus. Les captures en gros plan, qui ne
+montrent pas le nom, sont inchangées et la montrent encore.
+
+Page vue en local, en largeur de bureau et de téléphone. Pas publiée.
 
 ### 30/11/2026 : dossiers de scan des plugins
 
