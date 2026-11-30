@@ -79,7 +79,8 @@ impl App {
                 self.state.transport.sample_rate,
             )
             .as_secs_f64();
-            let beats = seconds * self.state.transport.bpm / 60.0;
+            let offset = f64::from(self.state.midi_timing_offset_ms) / 1_000.0;
+            let beats = (seconds + offset) * self.state.transport.bpm / 60.0;
             if let Some(token) = self
                 .state
                 .midi_recording
@@ -256,17 +257,43 @@ impl App {
     }
 
     /// The take becomes a clip, over whatever it covers on its track.
-    fn land_midi_take(&mut self, landing: Landing) {
+    pub(super) fn land_midi_take(&mut self, mut landing: Landing) {
+        if self.state.find_track(landing.track).is_none() {
+            return;
+        }
+        self.push_undo_snapshot(None);
+        let mut name = None;
+        if self.state.record_overdub {
+            // The clips under the take hand it their notes, then make way.
+            let end = landing.position_beats + landing.duration_beats;
+            let under: Vec<UiNoteClip> = self
+                .state
+                .arrange_content(landing.track)
+                .map_or(&[][..], |content| &content.note_clips[..])
+                .iter()
+                .filter(|clip| {
+                    clip.position_beats < end
+                        && clip.position_beats + clip.duration_beats > landing.position_beats
+                })
+                .cloned()
+                .collect();
+            name = under.first().map(|clip| clip.name.clone());
+            landing.take_in(&under);
+            for clip in &under {
+                self.state.arrangement.replace_note_clip(
+                    &mut self.cmd_tx,
+                    landing.track,
+                    clip.id,
+                    Vec::new(),
+                );
+            }
+        }
         let Landing {
             track,
             position_beats,
             duration_beats,
             notes,
         } = landing;
-        if self.state.find_track(track).is_none() {
-            return;
-        }
-        self.push_undo_snapshot(None);
         let id = ClipId::new();
         let count = notes.len();
         let number = self
@@ -276,7 +303,7 @@ impl App {
             + 1;
         let clip = UiNoteClip {
             id,
-            name: format!("Take {number}"),
+            name: name.unwrap_or_else(|| format!("Take {number}")),
             position_beats,
             duration_beats,
             notes,

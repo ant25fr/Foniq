@@ -11,7 +11,7 @@ use foniq_core::{
 fn monitoring_setting_change_invalidates_old_save_and_schedules_autosave() {
     let mut app = super::test_support::app();
     app.state.auto_save_enabled = true;
-    app.state.project.current_path = Some(std::path::PathBuf::from("monitoring.vibez"));
+    app.state.project.current_path = Some(std::path::PathBuf::from("monitoring.json"));
     let token = app.save_runtime.begin_save(false).unwrap();
     let _task = app.update(Message::SetReducedLatencyMonitoring(true));
     assert!(app.state.project.dirty);

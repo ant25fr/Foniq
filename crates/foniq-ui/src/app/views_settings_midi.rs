@@ -78,6 +78,60 @@ impl App {
             );
         }
 
+        let keyboard = self.state.computer_keyboard.on;
+        midi.push(setting_row(
+            "Computer keyboard",
+            Some(
+                hint(
+                    "Plays and records Arrange instrument tracks: A to ; are the keys, \
+                     Z and X the octave, C and V the velocity. Ctrl+Alt+K switches it.",
+                )
+                .into(),
+            ),
+            action(
+                if keyboard { "Turn off" } else { "Turn on" },
+                Some(Message::ToggleComputerKeyboard),
+                false,
+            ),
+        ));
+        midi.push(setting_row(
+            "Recording over clips",
+            Some(
+                hint(if self.state.record_overdub {
+                    "Overdub: a take joins the notes of the clips it lands on, their \
+                     loops written out."
+                } else {
+                    "Replace: a take takes the place of what it covers."
+                })
+                .into(),
+            ),
+            action(
+                if self.state.record_overdub {
+                    "Use replace"
+                } else {
+                    "Use overdub"
+                },
+                Some(Message::ToggleRecordOverdub),
+                false,
+            ),
+        ));
+        midi.push(setting_row(
+            "Recording offset",
+            Some(
+                hint(format!(
+                    "{:+} ms. Raise it if recorded notes land late: it makes up for the \
+                     delay of your keyboard and its driver.",
+                    self.state.midi_timing_offset_ms
+                ))
+                .into(),
+            ),
+            row![
+                action("-5 ms", Some(Message::NudgeMidiTimingOffset(-5)), false),
+                action("+5 ms", Some(Message::NudgeMidiTimingOffset(5)), false),
+            ]
+            .spacing(6),
+        ));
+
         midi.push(setting_row(
             "MIDI mappings",
             Some(

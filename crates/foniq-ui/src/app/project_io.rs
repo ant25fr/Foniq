@@ -398,6 +398,8 @@ impl App {
             loudness_restarts: self.state.loudness_restarts,
             record_quantize: self.state.record_quantize,
             record_grid: self.state.record_grid,
+            record_overdub: self.state.record_overdub,
+            midi_timing_offset_ms: self.state.midi_timing_offset_ms,
             interface_scale: self.interface_scale,
             colour_strength: crate::theme::colour_strength(),
             check_for_updates: self.state.update_check.enabled,
@@ -461,6 +463,7 @@ impl App {
 
         Project {
             demonstration: false,
+            armed_midi_track: self.state.midi_recording.armed,
             reduced_latency_monitoring: self.state.project_tracks.reduced_latency_monitoring,
             midi_mappings: self.state.project_tracks.midi_mappings.clone(),
             cue_markers: self.state.project_tracks.cue_markers.clone(),

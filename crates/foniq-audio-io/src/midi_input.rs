@@ -11,8 +11,8 @@
 //!
 //! The parser handles the handful of status bytes the DAW cares about
 //! right now: Note On / Note Off (treating velocity-0 Note On as Note
-//! Off, as most hardware does), Control Change and pitch bend.
-//! Aftertouch and SysEx are currently ignored.
+//! Off, as most hardware does), Control Change, pitch bend and channel
+//! pressure. Per-key aftertouch, program changes and SysEx are ignored.
 //!
 //! Consumers (the UI layer) drain the receiver on every frame tick and
 //! forward the events to the engine as `EngineCommand::ExternalNoteOn` /
@@ -43,6 +43,11 @@ pub enum MidiEvent {
     /// The pitch wheel, -8192..=8191 with 0 at rest.
     PitchBend {
         value: i16,
+    },
+    /// How hard the keys are pressed after they went down, for the whole
+    /// channel.
+    ChannelPressure {
+        value: u8,
     },
 }
 
@@ -164,6 +169,9 @@ fn parse_midi_message(message: &[u8]) -> Option<MidiEvent> {
             let value = *message.get(2)?;
             Some(MidiEvent::ControlChange { cc, value })
         }
+        0xD0 => Some(MidiEvent::ChannelPressure {
+            value: *message.get(1)? & 0x7F,
+        }),
         0xE0 => {
             // 14 bits, least significant seven first.
             let low = i16::from(*message.get(1)? & 0x7F);

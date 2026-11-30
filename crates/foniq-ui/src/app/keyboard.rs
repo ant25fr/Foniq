@@ -216,6 +216,11 @@ impl super::App {
             }
             return iced::Task::none();
         }
+        if self.state.project.new_project_layout.is_none()
+            && self.play_computer_keyboard(&event, occurred_at)
+        {
+            return iced::Task::none();
+        }
         if self.state.project.new_project_layout.is_some() {
             if let iced::keyboard::Event::KeyPressed { key, .. } = event {
                 return match key {

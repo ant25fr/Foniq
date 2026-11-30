@@ -181,7 +181,7 @@ impl App {
                 .position(|port| port.handle.port_name == name)
             {
                 let port = self.midi_ports.open.remove(index);
-                self.take_played_keys(|keys, engine| keys.release_port(port.id, engine), now);
+                self.release_midi_port(port.id, now);
                 self.state.status_text = format!("MIDI input unplugged: {name}");
             }
         }
@@ -195,7 +195,7 @@ impl App {
     }
     pub(super) fn on_close_midi_port(&mut self, name: &str) {
         if let Some(id) = self.midi_ports.close(name) {
-            self.take_played_keys(|keys, engine| keys.release_port(id, engine), Instant::now());
+            self.release_midi_port(id, Instant::now());
         }
         self.state.status_text = format!("MIDI input off: {name}");
         self.persist_ui_settings();
@@ -210,7 +210,7 @@ impl App {
             .collect();
         for name in open {
             if let Some(id) = self.midi_ports.close(&name) {
-                self.take_played_keys(|keys, engine| keys.release_port(id, engine), Instant::now());
+                self.release_midi_port(id, Instant::now());
             }
         }
         self.midi_ports.wanted.clear();

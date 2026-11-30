@@ -525,7 +525,7 @@ impl TimelineEditorState {
     }
 
     /// Note-clip counterpart of [`Self::replace_audio_clip`].
-    pub(super) fn replace_note_clip(
+    pub(crate) fn replace_note_clip(
         &mut self,
         engine: &mut impl EngineHandle,
         track_id: TrackId,

@@ -17,7 +17,7 @@ fn midi_from_survives_legacy_json_and_the_project_container() {
     receiver.midi_from = MidiFrom::new(receiver.id, source.id);
     project.tracks.extend([source.clone(), receiver.clone()]);
 
-    let json_path = directory.join("routed.vibez");
+    let json_path = directory.join("routed.json");
     project.save_to_file(&json_path).unwrap();
     let reopened = Project::load_from_file(&json_path).unwrap();
     assert_eq!(reopened.tracks[1].midi_from, receiver.midi_from);

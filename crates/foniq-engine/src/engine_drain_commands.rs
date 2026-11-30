@@ -216,6 +216,16 @@ impl AudioEngine {
                     instrument.set_pitch_bend(semitones);
                 }
             }
+            EngineCommand::ExternalModulation { track_id, amount } => {
+                if let Some(instrument) = self
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.id == track_id)
+                    .and_then(|track| track.instrument.as_mut())
+                {
+                    instrument.set_modulation(amount);
+                }
+            }
             EngineCommand::ExternalNoteOn {
                 track_id,
                 pitch,

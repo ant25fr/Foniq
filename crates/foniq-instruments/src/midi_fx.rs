@@ -102,6 +102,9 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.inner.set_pitch_bend(semitones);
     }
+    fn set_modulation(&mut self, amount: f32) {
+        self.inner.set_modulation(amount);
+    }
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
         if !self.midi.arpeggiating() || channels == 0 {
             return self.inner.render(buffer, channels);

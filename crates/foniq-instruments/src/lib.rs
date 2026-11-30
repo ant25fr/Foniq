@@ -100,6 +100,9 @@ pub trait Instrument: Send {
     /// Bend every note by `semitones` from its own pitch, until set again.
     /// Instruments without a pitch to bend ignore it.
     fn set_pitch_bend(&mut self, _semitones: f32) {}
+    /// Vibrato from the modulation wheel or aftertouch, from none at 0 to
+    /// full at 1. Instruments without a pitch to swing ignore it.
+    fn set_modulation(&mut self, _amount: f32) {}
     /// Put the track's MIDI effects ahead of the notes. Instruments hosted
     /// from plugins take their notes as they are.
     fn set_midi_effects(&mut self, _effects: foniq_core::midi_effects::MidiEffects) {}

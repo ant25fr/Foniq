@@ -250,6 +250,7 @@ pub enum ShortcutAction {
     MetronomeLouder,
     MetronomeQuieter,
     MidiLearn,
+    ComputerKeyboard,
     GroupTracks,
     UngroupTracks,
     FreezeTrack,
@@ -299,6 +300,7 @@ impl ShortcutAction {
         ShortcutAction::MetronomeLouder,
         ShortcutAction::MetronomeQuieter,
         ShortcutAction::MidiLearn,
+        ShortcutAction::ComputerKeyboard,
         ShortcutAction::GroupTracks,
         ShortcutAction::UngroupTracks,
         ShortcutAction::FreezeTrack,
@@ -348,6 +350,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeLouder => "metronome-louder",
             ShortcutAction::MetronomeQuieter => "metronome-quieter",
             ShortcutAction::MidiLearn => "midi-learn",
+            ShortcutAction::ComputerKeyboard => "computer-keyboard",
             ShortcutAction::GroupTracks => "group-tracks",
             ShortcutAction::UngroupTracks => "ungroup-tracks",
             ShortcutAction::FreezeTrack => "freeze-track",
@@ -398,6 +401,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeLouder => "Metronome louder",
             ShortcutAction::MetronomeQuieter => "Metronome quieter",
             ShortcutAction::MidiLearn => "MIDI learn",
+            ShortcutAction::ComputerKeyboard => "Computer MIDI keyboard on / off",
             ShortcutAction::GroupTracks => "Group selected tracks",
             ShortcutAction::UngroupTracks => "Ungroup",
             ShortcutAction::FreezeTrack => "Freeze / unfreeze track",
@@ -447,7 +451,7 @@ impl ShortcutAction {
             ShortcutAction::ToggleMetronome
             | ShortcutAction::MetronomeLouder
             | ShortcutAction::MetronomeQuieter => "Metronome",
-            ShortcutAction::MidiLearn => "MIDI",
+            ShortcutAction::MidiLearn | ShortcutAction::ComputerKeyboard => "MIDI",
             ShortcutAction::GroupTracks
             | ShortcutAction::UngroupTracks
             | ShortcutAction::AddToGroup
@@ -524,6 +528,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeLouder => vec![cs("ArrowUp")],
             ShortcutAction::MetronomeQuieter => vec![cs("ArrowDown")],
             ShortcutAction::MidiLearn => vec![cs("k")],
+            ShortcutAction::ComputerKeyboard => vec![KeyCombo::new("k", true, false, true)],
             ShortcutAction::GroupTracks => vec![c("g")],
             ShortcutAction::UngroupTracks => vec![cs("g")],
             ShortcutAction::FreezeTrack => vec![cs("f")],
@@ -622,6 +627,7 @@ impl ShortcutAction {
             ShortcutAction::PreviousTake => {
                 Message::Arrangement(ArrangementMsg::CycleTake { forward: false })
             }
+            ShortcutAction::ComputerKeyboard => Message::ToggleComputerKeyboard,
             ShortcutAction::MidiLearn => {
                 Message::MidiMap(crate::app::midi_mapping::MidiMapMsg::ToggleLearn)
             }

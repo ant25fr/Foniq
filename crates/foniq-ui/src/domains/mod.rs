@@ -19,6 +19,7 @@ pub mod browser;
 mod clip_commands;
 pub mod compensation;
 pub mod compressor;
+pub mod computer_keyboard;
 pub mod cue_markers;
 pub mod delay;
 pub mod desktop_pointer;

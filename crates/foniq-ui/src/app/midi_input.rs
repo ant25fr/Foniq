@@ -2,7 +2,7 @@
 
 use foniq_audio_io::midi_input::MidiEvent;
 
-use crate::domains::hardware_keys::{SILENCE_CONTROLLERS, SUSTAIN_PEDAL};
+use crate::domains::hardware_keys::{PortId, MODULATION_WHEEL, SILENCE_CONTROLLERS, SUSTAIN_PEDAL};
 
 use super::*;
 use crate::domains::piano_roll::PianoRollMsg;
@@ -37,39 +37,56 @@ impl App {
         let target = configured_target(&self.state);
         // Controllers send a stream: only each one's latest value matters.
         let mut controllers: Vec<(u8, u8)> = Vec::new();
-        let sustain_mapped = self
+        // A controller given another job, or being learnt, is not played.
+        let mapped: Vec<u8> = self
             .state
             .project_tracks
             .midi_mappings
             .iter()
-            .any(|mapping| mapping.cc == SUSTAIN_PEDAL);
+            .map(|mapping| mapping.cc)
+            .collect();
         for (port, at, event) in events {
-            // The pedal acts in its place among the keys, unless it was
-            // given something else to do or is being learnt.
-            let pedal = matches!(
+            // The pedal and the modulation wheel act in their place among
+            // the keys, unless given something else to do.
+            let performed = matches!(
                 event,
                 MidiEvent::ControlChange {
-                    cc: SUSTAIN_PEDAL,
+                    cc: SUSTAIN_PEDAL | MODULATION_WHEEL,
                     ..
-                }
-            ) && !sustain_mapped
-                && !self.midi_learn.active;
+                } if !self.midi_learn.active
+            ) && !matches!(
+                event,
+                MidiEvent::ControlChange { cc, .. } if mapped.contains(&cc)
+            );
             // So do the panic buttons, which are never given another job.
             let panic = matches!(
                 event,
                 MidiEvent::ControlChange { cc, .. } if SILENCE_CONTROLLERS.contains(&cc)
             );
             if let MidiEvent::ControlChange { cc, value } = event {
-                if pedal || panic {
+                if performed || panic {
+                    let released = if panic {
+                        self.hardware_keys.held_pitches(port)
+                    } else {
+                        Vec::new()
+                    };
                     self.take_played_keys(
                         |keys, engine| keys.play(port, event, target, engine),
                         at,
                     );
+                    self.release_step_keys(released);
                     continue;
                 }
-                match controllers.iter_mut().find(|(known, _)| *known == cc) {
-                    Some(entry) => entry.1 = value,
-                    None => controllers.push((cc, value)),
+                // A pedal let go lets its keys go, whatever it does now.
+                if cc == SUSTAIN_PEDAL && value < 64 {
+                    self.take_played_keys(|keys, engine| keys.lift_pedal(port, engine), at);
+                }
+                // A button pressed and released between two polls keeps both:
+                // only values on the same side of the middle replace each
+                // other.
+                match controllers.iter_mut().rev().find(|(known, _)| *known == cc) {
+                    Some(entry) if (entry.1 >= 64) == (value >= 64) => entry.1 = value,
+                    _ => controllers.push((cc, value)),
                 }
             } else {
                 self.take_played_keys(|keys, engine| keys.play(port, event, target, engine), at);
@@ -102,6 +119,26 @@ impl App {
         let now = std::time::Instant::now();
         for (cc, value) in controllers {
             self.handle_controller(cc, value, now);
+        }
+    }
+
+    /// Releases every key of `port`, whose key-ups will never come: the
+    /// instruments and step input alike.
+    pub(super) fn release_midi_port(&mut self, port: PortId, at: std::time::Instant) {
+        let released = self.hardware_keys.held_pitches(port);
+        self.take_played_keys(|keys, engine| keys.release_port(port, engine), at);
+        self.release_step_keys(released);
+    }
+
+    fn release_step_keys(&mut self, pitches: Vec<u8>) {
+        if self.state.piano_roll.step.is_none() {
+            return;
+        }
+        for pitch in pitches {
+            let _ = self.update(Message::PianoRoll(PianoRollMsg::StepNoteOff {
+                pitch,
+                audition: false,
+            }));
         }
     }
 }

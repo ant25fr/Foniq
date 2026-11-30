@@ -150,6 +150,14 @@ pub struct UiSettings {
     pub record_quantize: bool,
     #[serde(default)]
     pub record_grid: crate::domains::midi_recording::RecordGrid,
+    /// Whether a recorded take joins the clips it lands on, rather than
+    /// replacing them.
+    #[serde(default)]
+    pub record_overdub: bool,
+    /// How much earlier recorded keys are placed, in milliseconds: the delay
+    /// of the keyboard and its driver, which nothing reports.
+    #[serde(default)]
+    pub midi_timing_offset_ms: i32,
     /// Multiplier applied to the whole logical coordinate space, so
     /// every panel, control and font grows or shrinks together. This is
     /// not timeline zoom: it changes how big the interface is drawn,
@@ -248,6 +256,8 @@ impl Default for UiSettings {
             loudness_restarts: default_loudness_restarts(),
             record_quantize: false,
             record_grid: Default::default(),
+            record_overdub: false,
+            midi_timing_offset_ms: 0,
             export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
             colour_strength: crate::theme::ColourStrength::default(),

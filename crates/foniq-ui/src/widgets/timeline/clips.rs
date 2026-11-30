@@ -351,6 +351,24 @@ impl TrackClipCanvas {
         self
     }
 
+    /// Draws the MIDI take being recorded as the Clip it would make.
+    pub fn with_note_take_preview(self, clip: &crate::state::UiNoteClip) -> Self {
+        let notes = note_clip_summary(clip, self.pixels_per_beat());
+        let preview = TimelineNoteClip {
+            clip_id: clip.id,
+            color: None,
+            position_beats: clip.position_beats,
+            duration_beats: clip.duration_beats,
+            name: clip.name.clone(),
+            notes,
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: clip.duration_beats,
+        };
+        self.with_recording_preview(preview)
+    }
+
     pub fn with_audio_recording_preview(mut self, preview: TimelineClip) -> Self {
         self.audio_recording_preview = Some(preview);
         self

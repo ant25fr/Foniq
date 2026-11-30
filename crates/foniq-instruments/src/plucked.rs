@@ -450,6 +450,10 @@ impl crate::Instrument for PluckedString {
         self.note_off(pitch);
     }
 
+    fn set_modulation(&mut self, amount: f32) {
+        self.bend.set_modulation(amount);
+    }
+
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.bend.set(semitones);
         // A silent string takes the bend at once, ready for the next pluck.

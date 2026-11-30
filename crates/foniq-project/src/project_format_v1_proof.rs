@@ -24,7 +24,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
         params: vec![1.0],
         plugin: Some(PluginDeviceInfo {
             format: "clap".into(),
-            uid: "org.vibez.proof-plugin".into(),
+            uid: "org.foniq.proof-plugin".into(),
             path: PathBuf::from("/plugins/proof.clap"),
             name: "Opaque Proof Plugin".into(),
             state_b64: Some("AAECA/7/UGx1Z2luU3RhdGU=".into()),
@@ -45,6 +45,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
 
     let track_id = track.id;
     let project = Project {
+        armed_midi_track: None,
         demonstration: false,
         time_signatures: Default::default(),
         reduced_latency_monitoring: false,

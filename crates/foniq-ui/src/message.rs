@@ -227,6 +227,12 @@ pub enum Message {
     /// Whether recorded MIDI notes are moved to a grid, and which.
     ToggleRecordQuantize,
     SetRecordGrid(crate::domains::midi_recording::RecordGrid),
+    /// Whether a take joins the clips it lands on or replaces them.
+    ToggleRecordOverdub,
+    /// Moves recorded keys earlier or later by some milliseconds.
+    NudgeMidiTimingOffset(i32),
+    /// Plays instrument tracks from the computer keyboard, or stops.
+    ToggleComputerKeyboard,
     /// The pointer entered a control, which says what it is, or left it.
     ShowHelp(String),
     HideHelp(String),

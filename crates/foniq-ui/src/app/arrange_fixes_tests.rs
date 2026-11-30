@@ -122,7 +122,7 @@ async fn a_loaded_project_keeps_each_group_s_tracks_together() {
         ..Default::default()
     };
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("scattered.vibez");
+    let path = directory.path().join("scattered.json");
     project.save_to_file(&path).unwrap();
 
     let loaded = load_project_async(path, 48_000).await.unwrap();

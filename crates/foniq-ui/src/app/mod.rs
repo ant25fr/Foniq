@@ -31,6 +31,9 @@ pub(super) const RAW_AUDITION_PLAYING: &str = "RAW Audition playing";
 pub(super) const WARP_AUDITION_PLAYING: &str = "WARP Audition playing";
 pub(super) const WARP_AUDITION_PREPARING: &str = "Preparing WARP Audition";
 
+/// How far MIDI input timing may be moved, in milliseconds either way.
+pub(crate) const MIDI_OFFSET_LIMIT_MS: i32 = 200;
+
 struct App {
     state: AppState,
     sidechain_sync_inputs: Option<sidechain_sync::RoutingInputs>,
@@ -186,6 +189,7 @@ mod card_devices;
 mod channel_name_press;
 mod compensation;
 mod compressor_devices;
+mod computer_keyboard;
 mod daw_export;
 mod delay_devices;
 mod device_meters;
@@ -505,6 +509,10 @@ impl App {
             loudness_restarts: ui_settings.loudness_restarts,
             record_quantize: ui_settings.record_quantize,
             record_grid: ui_settings.record_grid,
+            record_overdub: ui_settings.record_overdub,
+            midi_timing_offset_ms: ui_settings
+                .midi_timing_offset_ms
+                .clamp(-MIDI_OFFSET_LIMIT_MS, MIDI_OFFSET_LIMIT_MS),
             update_check: crate::update_check::UpdateCheckState {
                 enabled: ui_settings.check_for_updates,
                 last_check_unix: ui_settings.last_update_check_unix,

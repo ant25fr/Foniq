@@ -16,7 +16,7 @@ use foniq_core::id::{ClipId, TrackId};
 
 use crate::icons;
 use crate::message::Message;
-use crate::state::{ArrangementSelection, ContextMenuTarget, TrackTimelineContent};
+use crate::state::{ArrangementSelection, ContextMenuTarget, TrackTimelineContent, UiNoteClip};
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::timeline_snap::SnapTargets;
@@ -521,6 +521,29 @@ impl App {
                         crossfade_out_to: None,
                         warp_stale: false,
                     });
+            }
+            if let Some(take) = self
+                .state
+                .midi_recording
+                .preview(self.state.transport.position_beats())
+                .filter(|take| take.track == track.id)
+            {
+                let clip = UiNoteClip {
+                    id: self.state.midi_recording.preview_id,
+                    name: "RECORDING MIDI".into(),
+                    position_beats: take.position_beats,
+                    duration_beats: take.duration_beats,
+                    notes: take.notes,
+                    selected_notes: Default::default(),
+                    start_marker_beats: 0.0,
+                    loop_enabled: false,
+                    loop_start_beats: 0.0,
+                    loop_end_beats: take.duration_beats,
+                    groove_grid: Default::default(),
+                    scale: None,
+                    color_index: None,
+                };
+                clip_canvas_widget = clip_canvas_widget.with_note_take_preview(&clip);
             }
             let track_id = track.id;
             let compatible = refusal.is_none();

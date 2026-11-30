@@ -114,6 +114,24 @@ impl App {
             }
             message => message,
         };
+        // A control that left with its surface never says the pointer did.
+        if matches!(
+            message,
+            Message::View(ViewMsg::SwitchWorkspace(_) | ViewMsg::SwitchDetailTab(_))
+                | Message::OpenSettings
+                | Message::CloseSettings
+                | Message::SelectSettingsTab(_)
+        ) {
+            self.state.view.help = None;
+        }
+        // Key releases may not come once the window or the surface is left.
+        if matches!(
+            message,
+            Message::Perform(PerformMsg::WindowUnfocused)
+                | Message::View(ViewMsg::SwitchWorkspace(_))
+        ) {
+            self.release_computer_keyboard();
+        }
         let message = match message {
             Message::SectionTimeline(edit) => {
                 if super::update_timeline::section_timeline_claims_focus(
@@ -236,13 +254,13 @@ impl App {
             self.state.status_text = "Finish Clip recording before Capture".into();
             return Task::none();
         }
-        if self.state.audio_recording.is_recording()
+        if (self.state.audio_recording.is_recording() || self.state.midi_recording.is_recording())
             && matches!(
                 &message,
                 Message::Automation(crate::domains::automation::AutomationMsg::AddTempoLane { .. })
             )
         {
-            self.state.status_text = "Stop Audio recording before automating the tempo".into();
+            self.state.status_text = "Stop recording before automating the tempo".into();
             return Task::none();
         }
         if let Message::Transport(transport) = &message {
@@ -1421,6 +1439,20 @@ impl App {
                 self.state.record_grid = grid;
                 self.persist_ui_settings();
             }
+            Message::ToggleRecordOverdub => {
+                self.state.record_overdub = !self.state.record_overdub;
+                self.persist_ui_settings();
+            }
+            Message::NudgeMidiTimingOffset(by) => {
+                let limit = super::MIDI_OFFSET_LIMIT_MS;
+                self.state.midi_timing_offset_ms = self
+                    .state
+                    .midi_timing_offset_ms
+                    .saturating_add(by)
+                    .clamp(-limit, limit);
+                self.persist_ui_settings();
+            }
+            Message::ToggleComputerKeyboard => self.toggle_computer_keyboard(),
             Message::ToggleMidiTrackArm(track_id) => {
                 return self.toggle_midi_track_arm(track_id);
             }

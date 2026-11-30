@@ -42,7 +42,7 @@ fn legacy_json_and_current_container_roundtrip_monitoring_mode_and_host_bypass()
             inactive_sidechains: vec![],
         });
         project.tracks.push(track);
-        let json_path = directory.join(format!("mode-{enabled}.vibez"));
+        let json_path = directory.join(format!("mode-{enabled}.json"));
         project.save_to_file(&json_path).unwrap();
         let reopened = Project::load_from_file(&json_path).unwrap();
         assert_eq!(reopened.reduced_latency_monitoring, enabled);

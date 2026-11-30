@@ -22,6 +22,10 @@ pub struct HardwareKeys {
     bent: HashMap<PortId, TrackId>,
     /// Ports whose sustain pedal is down.
     sustaining: HashSet<PortId>,
+    /// Each port's modulation wheel and channel pressure.
+    modulation: HashMap<PortId, (u8, u8)>,
+    /// The Track each port's modulation is swinging.
+    swung: HashMap<PortId, TrackId>,
     /// Keys let go while their pedal held them sounding.
     sustained: HashSet<(PortId, u8)>,
 }
@@ -30,6 +34,8 @@ pub struct HardwareKeys {
 pub const SILENCE_CONTROLLERS: [u8; 2] = [120, 123];
 /// The controller number of the sustain pedal, down from half-way.
 pub const SUSTAIN_PEDAL: u8 = 64;
+/// The controller number of the modulation wheel.
+pub const MODULATION_WHEEL: u8 = 1;
 const PEDAL_DOWN_FROM: u8 = 64;
 
 impl HardwareKeys {
@@ -105,14 +111,65 @@ impl HardwareKeys {
             MidiEvent::ControlChange { cc, .. } if SILENCE_CONTROLLERS.contains(&cc) => {
                 self.release_port(port, engine);
             }
+            MidiEvent::ControlChange {
+                cc: MODULATION_WHEEL,
+                value,
+            } => {
+                self.modulation.entry(port).or_default().0 = value;
+                self.swing(port, target, engine);
+            }
+            MidiEvent::ChannelPressure { value } => {
+                self.modulation.entry(port).or_default().1 = value;
+                self.swing(port, target, engine);
+            }
             MidiEvent::ControlChange { .. } => {
                 // Other controllers are mapped by the app (MIDI learn).
             }
         }
     }
 
+    /// Swings `target` by the larger of the port's wheel and pressure, and
+    /// stills the Track they were swinging before.
+    fn swing(&mut self, port: PortId, target: Option<TrackId>, engine: &mut impl EngineHandle) {
+        if self.swung.get(&port).copied() != target {
+            self.still(port, engine);
+        }
+        let Some(track_id) = target else {
+            return;
+        };
+        let (wheel, pressure) = self.modulation.get(&port).copied().unwrap_or_default();
+        let amount = f32::from(wheel.max(pressure).min(127)) / 127.0;
+        engine.send(EngineCommand::ExternalModulation { track_id, amount });
+        if amount > 0.0 {
+            self.swung.insert(port, track_id);
+        } else {
+            self.swung.remove(&port);
+        }
+    }
+
+    fn still(&mut self, port: PortId, engine: &mut impl EngineHandle) {
+        if let Some(track_id) = self.swung.remove(&port) {
+            engine.send(EngineCommand::ExternalModulation {
+                track_id,
+                amount: 0.0,
+            });
+        }
+    }
+
+    /// The keys `port` holds down or its pedal keeps sounding.
+    pub fn held_pitches(&self, port: PortId) -> Vec<u8> {
+        let mut pitches: Vec<u8> = self
+            .held
+            .keys()
+            .filter(|(held, _)| *held == port)
+            .map(|(_, pitch)| *pitch)
+            .collect();
+        pitches.sort_unstable();
+        pitches
+    }
+
     /// Releases what only the pedal of `port` still holds.
-    fn lift_pedal(&mut self, port: PortId, engine: &mut impl EngineHandle) {
+    pub fn lift_pedal(&mut self, port: PortId, engine: &mut impl EngineHandle) {
         self.sustaining.remove(&port);
         let mut let_go: Vec<(PortId, u8)> = self
             .sustained
@@ -161,6 +218,8 @@ impl HardwareKeys {
             }
         }
         self.rest(port, engine);
+        self.modulation.remove(&port);
+        self.still(port, engine);
     }
 }
 
@@ -360,5 +419,35 @@ mod tests {
             notes(&engine),
             [(track, C4, true), (track, C4 + 1, true), (track, C4, false)]
         );
+    }
+
+    #[test]
+    fn the_modulation_wheel_and_pressure_swing_the_target_and_rest_with_the_port() {
+        let a = TrackId::new();
+        let mut keys = HardwareKeys::default();
+        let mut engine = RecordingEngine::default();
+        let wheel = MidiEvent::ControlChange {
+            cc: MODULATION_WHEEL,
+            value: 127,
+        };
+
+        keys.play(0, wheel, Some(a), &mut engine);
+        keys.play(
+            0,
+            MidiEvent::ChannelPressure { value: 10 },
+            Some(a),
+            &mut engine,
+        );
+        keys.release_port(0, &mut engine);
+
+        let amounts: Vec<f32> = engine
+            .0
+            .iter()
+            .filter_map(|command| match command {
+                EngineCommand::ExternalModulation { amount, .. } => Some(*amount),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(amounts, [1.0, 1.0, 0.0]);
     }
 }

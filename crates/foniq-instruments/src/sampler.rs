@@ -302,6 +302,10 @@ impl Instrument for Sampler {
         }
     }
 
+    fn set_modulation(&mut self, amount: f32) {
+        self.bend.set_modulation(amount);
+    }
+
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.bend.set(semitones);
     }

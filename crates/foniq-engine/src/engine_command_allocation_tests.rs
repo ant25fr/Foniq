@@ -60,6 +60,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetModulationLink { .. }
         | C::SetSendPreFader { .. }
         | C::ExternalPitchBend { .. }
+        | C::ExternalModulation { .. }
         | C::StampMidiInput { .. }
         | C::SetProjectSwing(_)
         | C::BeginClipPerformance

@@ -511,6 +511,12 @@ pub enum EngineCommand {
         track_id: TrackId,
         semitones: f32,
     },
+    /// The modulation wheel or aftertouch, from 0 to 1, as vibrato on a
+    /// track's instrument.
+    ExternalModulation {
+        track_id: TrackId,
+        amount: f32,
+    },
     ExternalNoteOn {
         track_id: TrackId,
         pitch: u8,

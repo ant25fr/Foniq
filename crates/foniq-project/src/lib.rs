@@ -76,6 +76,9 @@ pub struct Project {
     /// Hardware controllers bound to parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi_mappings: Vec<foniq_core::midi_map::MidiMapping>,
+    /// The MIDI track the keyboards were armed on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub armed_midi_track: Option<TrackId>,
     /// Arrange's cue markers.
     #[serde(
         default,
@@ -133,6 +136,7 @@ impl Default for Project {
     fn default() -> Self {
         Self {
             demonstration: false,
+            armed_midi_track: None,
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
             cue_markers: Default::default(),
@@ -549,7 +553,7 @@ mod tests {
     fn plugin_devices_roundtrip() {
         use foniq_core::effect::{EffectInfo, EffectType, PluginDeviceInfo};
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plugins.vibez");
+        let path = dir.path().join("plugins.json");
 
         let dev = PluginDeviceInfo {
             format: "vst3".to_string(),
@@ -648,10 +652,11 @@ mod tests {
     #[test]
     fn project_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("test.vibez");
+        let path = dir.path().join("test.json");
         let crossfade_peer = ClipId::new();
 
         let project = Project {
+            armed_midi_track: None,
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -728,7 +733,7 @@ mod tests {
     #[test]
     fn empty_project_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("empty.vibez");
+        let path = dir.path().join("empty.json");
 
         let project = Project::default();
         project.save_to_file(&path).unwrap();
@@ -743,6 +748,7 @@ mod tests {
     fn existing_project_document_roundtrips_semantically_unchanged() {
         let track = TrackInfo::new("Legacy Track");
         let project = Project {
+            armed_midi_track: None,
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -808,7 +814,7 @@ mod tests {
 
     #[test]
     fn load_bad_path() {
-        let result = Project::load_from_file(Path::new("/nonexistent/path.vibez"));
+        let result = Project::load_from_file(Path::new("/nonexistent/path.json"));
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(matches!(err, ProjectError::Io(_)));
@@ -818,7 +824,7 @@ mod tests {
     #[test]
     fn load_corrupt_json() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bad.vibez");
+        let path = dir.path().join("bad.json");
         std::fs::write(&path, "not valid json {{{").unwrap();
 
         let result = Project::load_from_file(&path);
@@ -856,10 +862,11 @@ mod tests {
     #[test]
     fn note_clips_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("notes.vibez");
+        let path = dir.path().join("notes.json");
 
         let tid = TrackId::new();
         let project = Project {
+            armed_midi_track: None,
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -934,7 +941,7 @@ mod tests {
         use foniq_core::id::EffectId;
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("fx.vibez");
+        let path = dir.path().join("fx.json");
 
         let mut track = TrackInfo::new("FX Track");
         track.effects.push(EffectInfo {
@@ -952,6 +959,7 @@ mod tests {
         });
 
         let project = Project {
+            armed_midi_track: None,
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -1024,7 +1032,7 @@ mod automation_persistence_tests {
 
         let dir = std::env::temp_dir().join("foniq-lane-roundtrip-test");
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("p.vibez");
+        let path = dir.join("p.json");
         project.save_to_file(&path).unwrap();
         let loaded = Project::load_from_file(&path).unwrap();
         std::fs::remove_dir_all(&dir).ok();

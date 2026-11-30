@@ -981,6 +981,10 @@ pub struct AppState {
     /// Whether recorded notes are quantized, and the grid they go to.
     pub record_quantize: bool,
     pub record_grid: crate::domains::midi_recording::RecordGrid,
+    pub record_overdub: bool,
+    pub midi_timing_offset_ms: i32,
+    /// The computer keyboard played as a MIDI keyboard.
+    pub computer_keyboard: crate::domains::computer_keyboard::ComputerKeyboard,
     /// Startup release check: preference, throttle, and pending notice.
     pub update_check: crate::update_check::UpdateCheckState,
     // Project domain slice: file menu, path, dirty flag, undo.
@@ -1064,6 +1068,9 @@ impl Default for AppState {
             loudness_restarts: true,
             record_quantize: false,
             record_grid: Default::default(),
+            record_overdub: false,
+            midi_timing_offset_ms: 0,
+            computer_keyboard: Default::default(),
             export_bit_depth: Default::default(),
             update_check: crate::update_check::UpdateCheckState::default(),
             project: ProjectState::default(),

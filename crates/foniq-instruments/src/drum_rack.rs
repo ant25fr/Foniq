@@ -127,6 +127,12 @@ impl Instrument for DrumRack {
         }
     }
 
+    fn set_modulation(&mut self, amount: f32) {
+        for pad in &mut self.pads {
+            pad.sampler.set_modulation(amount);
+        }
+    }
+
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
         let mut live = self.live;
         while live != 0 {

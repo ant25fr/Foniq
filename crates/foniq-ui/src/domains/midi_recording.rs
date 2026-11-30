@@ -11,6 +11,8 @@ use foniq_core::id::TrackId;
 use foniq_core::midi::MidiNote;
 use serde::{Deserialize, Serialize};
 
+use crate::state::UiNoteClip;
+
 /// The shortest note a take keeps, in beats: a sixty-fourth.
 const SHORTEST_NOTE: f64 = 1.0 / 16.0;
 /// How long a stopped take waits for the engine to place its last keys.
@@ -152,10 +154,49 @@ pub struct Landing {
     pub notes: Vec<MidiNote>,
 }
 
+impl Landing {
+    /// Grows the landing over `under`, taking in the notes those clips play,
+    /// loop passes written out.
+    pub fn take_in(&mut self, under: &[UiNoteClip]) {
+        let mut start = self.position_beats;
+        let mut end = start + self.duration_beats;
+        for clip in under {
+            start = start.min(clip.position_beats);
+            end = end.max(clip.position_beats + clip.duration_beats);
+        }
+        let moved = self.position_beats - start;
+        for note in &mut self.notes {
+            note.start_beat += moved;
+        }
+        for clip in under {
+            for note in &clip.notes {
+                for at in clip.note_occurrences(note.start_beat) {
+                    if (0.0..clip.duration_beats).contains(&at) {
+                        self.notes.push(MidiNote {
+                            start_beat: clip.position_beats + at - start,
+                            duration_beats: note.duration_beats.min(clip.duration_beats - at),
+                            ..*note
+                        });
+                    }
+                }
+            }
+        }
+        self.notes.sort_by(|a, b| {
+            a.start_beat
+                .total_cmp(&b.start_beat)
+                .then(a.pitch.cmp(&b.pitch))
+        });
+        self.position_beats = start;
+        self.duration_beats = end - start;
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct MidiRecordingState {
     /// The MIDI track the keyboards play and record into.
     pub armed: Option<TrackId>,
+    /// The identity the take is drawn under while it is recorded.
+    pub preview_id: foniq_core::id::ClipId,
     take: Option<Take>,
     next_token: u32,
 }
@@ -178,6 +219,31 @@ impl MidiRecordingState {
         self.take
             .as_ref()
             .map_or(0, |take| take.notes.len() + take.held.len())
+    }
+
+    /// The clip the take would make if it ended at `now_beats`, to be drawn
+    /// while it is recorded.
+    pub fn preview(&self, now_beats: f64) -> Option<Landing> {
+        let take = self.take.as_ref()?;
+        let mut notes = take.notes.clone();
+        for (&pitch, &(start, velocity)) in &take.held {
+            notes.push(MidiNote {
+                play: Default::default(),
+                pitch,
+                velocity,
+                start_beat: start,
+                duration_beats: (now_beats - start).max(SHORTEST_NOTE),
+            });
+        }
+        landing(Take {
+            track: take.track,
+            start_beats: take.start_beats,
+            loop_region: take.loop_region,
+            notes,
+            held: HashMap::new(),
+            waiting: HashMap::new(),
+            stopped: None,
+        })
     }
 
     /// Starts a take on the armed track at `start_beats`.

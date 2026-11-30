@@ -618,9 +618,16 @@ impl App {
         };
 
         column![
-            row![timestretch_button, horizontal_space(), mode_list]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
+            row![
+                crate::widgets::help::help(
+                    timestretch_button,
+                    "Timestretch: shows a marker on the waveform to drag longer or shorter",
+                ),
+                horizontal_space(),
+                crate::widgets::help::help(mode_list, "How this clip's audio is stretched"),
+            ]
+            .spacing(6)
+            .align_y(iced::Alignment::Center),
             row![
                 text("STRETCH %").size(8).color(th::text_dim()),
                 horizontal_space(),

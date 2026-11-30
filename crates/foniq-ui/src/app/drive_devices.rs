@@ -85,7 +85,7 @@ mod tests {
             inactive_sidechains: vec![],
         });
         project.tracks.push(track);
-        let path = directory.path().join("old-drive.vibez");
+        let path = directory.path().join("old-drive.json");
         save_project_async(path.clone(), None, project)
             .await
             .unwrap();
