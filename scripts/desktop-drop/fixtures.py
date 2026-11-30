@@ -1,4 +1,4 @@
-"""Writes the files the desktop drop check drags, and Vibez's settings.
+"""Writes the files the desktop drop check drags, and FONIQ's settings.
 
 A one-bar drum phrase as a MIDI file and a one-second tone as a WAV file go
 in the drop folder. The settings close the Browser, so Arrange gets the room,

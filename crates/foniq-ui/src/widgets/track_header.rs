@@ -1,0 +1,802 @@
+use std::borrow::Borrow;
+
+use iced::widget::{
+    button, canvas, column, container, horizontal_space, mouse_area, pick_list, row, stack, text,
+    text_input, vertical_space,
+};
+use iced::{Element, Length, Theme};
+
+use crate::domains::automation::AutomationMsg;
+use crate::domains::piano_roll::PianoRollMsg;
+use crate::domains::track_heights::TrackHeightMsg;
+use crate::domains::view::ViewMsg;
+use crate::icons;
+use crate::message::Message;
+use crate::state::ProjectTrack;
+use crate::theme as th;
+use crate::widgets::control_style;
+use crate::widgets::fader::HorizontalFaderWidget;
+use crate::widgets::group_frame::GROUP_BAND_WIDTH;
+use crate::widgets::vu_meter::HorizontalVuMeterWidget;
+use foniq_core::id::TrackId;
+use foniq_core::midi::TrackKind;
+use foniq_core::track::{AudioInputRoute, InputMonitoring};
+
+/// Width of the track header panel in the arrangement view.
+pub const TRACK_HEADER_WIDTH: f32 = 219.0;
+
+const COLOR_BAR_WIDTH: f32 = 4.0;
+
+/// Total width including the color bar on the left edge.
+pub const TRACK_HEADER_TOTAL_WIDTH: f32 = TRACK_HEADER_WIDTH + COLOR_BAR_WIDTH;
+/// The rows down to the volume fader, and the resize strip in the bottom
+/// padding below them, fit `TrackHeight::MIN`, so the shortest lane keeps
+/// every control usable and clear of the strip; the meter below the fader
+/// shows from a few pixels taller up. The rows hold fixed heights, so a
+/// rename's text field never pushes the fader down.
+const HEADER_PADDING: iced::Padding = iced::Padding {
+    top: 4.0,
+    right: 6.0,
+    bottom: RESIZE_HANDLE_HEIGHT,
+    left: 6.0,
+};
+const NAME_ROW_HEIGHT: f32 = 17.0;
+const CONTROLS_ROW_HEIGHT: f32 = 21.0;
+const FADER_HEIGHT: f32 = 12.0;
+const ROW_SPACING: f32 = 2.0;
+
+/// How an Arrange track header is shown.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TrackHeaderFlags {
+    pub selected: bool,
+    pub editing_name: bool,
+    pub automation_open: bool,
+    pub hovered: bool,
+    /// Room the bands of the groups around the channel take on its left.
+    pub indent: f32,
+    /// The gain the fader shows when a lane drives it, in place of the
+    /// channel's own setting.
+    pub heard_gain: Option<f32>,
+}
+
+/// An open pick list menu hides the pointer from the header beneath it, so
+/// input controls shown only on hover would vanish, menu and all, before a
+/// choice could be made.
+fn shows_audio_input(track: &ProjectTrack) -> bool {
+    track.kind == TrackKind::Audio
+}
+
+fn shows_midi_from(track: &ProjectTrack) -> bool {
+    crate::domains::midi_from::can_receive(track)
+}
+
+impl TrackHeaderFlags {
+    /// Whether the quiet add action is shown and clickable.
+    fn shows_actions(self) -> bool {
+        self.hovered
+    }
+
+    /// Whether the automation toggle is shown and clickable.
+    fn shows_automation_toggle(self) -> bool {
+        self.hovered || self.automation_open
+    }
+}
+
+/// Grab strip along the header's bottom edge, drawn over its bottom
+/// padding.
+const RESIZE_HANDLE_HEIGHT: f32 = 4.0;
+
+#[derive(Debug, Clone, Copy)]
+pub struct TrackHeaderRecordingView<'a> {
+    pub input_channels: u16,
+    pub armed: bool,
+    /// The keyboards record into this MIDI track.
+    pub midi_armed: bool,
+    pub input_peaks: Option<(f32, f32)>,
+    pub output_peaks: (f32, f32),
+    /// The meter shown, input or output, reached full scale recently.
+    pub clipped: bool,
+    pub source_tracks: &'a [ProjectTrack],
+}
+
+type AudioInputChoice = crate::domains::labelled_choice::LabelledChoice<AudioInputRoute>;
+
+/// The narrowest a source picker gets under deeply nested groups.
+const MIN_INPUT_PICKER_WIDTH: f32 = 46.0;
+/// A source picker widens when it names a track, so the track name fits.
+const INPUT_PICKER_WIDTH: f32 = 78.0;
+const ROUTED_INPUT_PICKER_WIDTH: f32 = 119.0;
+
+fn input_picker_width(routed: bool, indent: f32) -> f32 {
+    let width = if routed {
+        ROUTED_INPUT_PICKER_WIDTH
+    } else {
+        INPUT_PICKER_WIDTH
+    };
+    (width - indent).max(MIN_INPUT_PICKER_WIDTH)
+}
+
+/// The controls row of a header with input pickers beside Mute and Solo.
+fn input_controls_row<'a>(controls: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    iced::widget::Row::with_children(controls)
+        .spacing(3)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+fn compact_input_pick_list<'a, T>(
+    options: impl Borrow<[T]> + 'a,
+    selected: T,
+    on_selected: impl Fn(T) -> Message + 'a,
+    width: f32,
+    highlighted: bool,
+) -> Element<'a, Message>
+where
+    T: ToString + PartialEq + Clone + 'a,
+{
+    pick_list(options, Some(selected), on_selected)
+        .text_shaping(crate::typography::USER_TEXT_SHAPING)
+        .width(Length::Fixed(width))
+        .padding([3, 5])
+        .text_size(9)
+        .style(move |_theme: &Theme, status| {
+            let engaged = matches!(
+                status,
+                pick_list::Status::Hovered | pick_list::Status::Opened
+            );
+            pick_list::Style {
+                text_color: if highlighted {
+                    th::accent()
+                } else if engaged {
+                    th::text()
+                } else {
+                    th::text_dim()
+                },
+                placeholder_color: th::text_muted(),
+                handle_color: if engaged || highlighted {
+                    th::accent()
+                } else {
+                    th::text_dim()
+                },
+                background: th::bg_dark().into(),
+                border: iced::Border {
+                    color: if engaged || highlighted {
+                        th::accent_dim()
+                    } else {
+                        th::border()
+                    },
+                    width: 1.0,
+                    radius: 3.0.into(),
+                },
+            }
+        })
+        .menu_style(|_theme: &Theme| iced::widget::overlay::menu::Style {
+            background: th::bg_elevated().into(),
+            border: iced::Border {
+                color: th::border_light(),
+                width: 1.0,
+                radius: 3.0.into(),
+            },
+            text_color: th::text(),
+            selected_text_color: th::accent(),
+            selected_background: th::bg_hover().into(),
+        })
+        .into()
+}
+
+/// How a channel name is set when it is not being edited.
+#[derive(Debug, Clone, Copy)]
+pub struct ChannelNameStyle {
+    pub size: u16,
+    pub font: iced::Font,
+    pub color: iced::Color,
+}
+
+/// The field a channel name is typed into; one shows at a time.
+pub const CHANNEL_NAME_INPUT_ID: &str = "channel-name";
+
+/// Inline-editable channel name shared by arrangement headers and
+/// mixer strips. The caller decides which channel roles expose it.
+/// `editing` holds the text typed so far while the name is being edited.
+pub fn view_editable_channel_name<'a>(
+    track: &'a ProjectTrack,
+    editing: Option<&'a str>,
+    style: ChannelNameStyle,
+) -> Element<'a, Message> {
+    let ChannelNameStyle { size, font, color } = style;
+    if let Some(edit_text) = editing {
+        text_input("Name", edit_text)
+            .id(iced::widget::text_input::Id::new(CHANNEL_NAME_INPUT_ID))
+            .on_input(|value| Message::View(ViewMsg::EditNameText(value)))
+            .on_submit(Message::View(ViewMsg::FinishEditing))
+            .size(size)
+            .padding([0, 4])
+            .width(Length::Fill)
+            .into()
+    } else {
+        mouse_area(
+            text(&track.name)
+                .shaping(crate::typography::USER_TEXT_SHAPING)
+                .size(size)
+                .font(font)
+                .color(color),
+        )
+        .on_press(Message::ChannelNamePressed(track.id))
+        .into()
+    }
+}
+
+/// What a click on a channel header does, as on a mixer strip.
+pub fn header_click(track_id: foniq_core::id::TrackId, held: iced::keyboard::Modifiers) -> Message {
+    use crate::domains::arrangement::ArrangementMsg;
+    if crate::shortcuts::command_held(held, cfg!(target_os = "macos")) {
+        Message::Arrangement(ArrangementMsg::ToggleChannelSelection(track_id))
+    } else if held.shift() {
+        Message::Arrangement(ArrangementMsg::SelectChannelRange(track_id))
+    } else {
+        Message::select_track(track_id)
+    }
+}
+
+/// Render the track header for the arrangement view.
+pub fn view_track_header<'a>(
+    track: &'a ProjectTrack,
+    flags: TrackHeaderFlags,
+    edit_text: &'a str,
+    recording: TrackHeaderRecordingView<'a>,
+) -> Element<'a, Message> {
+    let TrackHeaderFlags {
+        selected,
+        editing_name,
+        automation_open,
+        indent,
+        ..
+    } = flags;
+    let TrackHeaderRecordingView {
+        input_channels: audio_input_channels,
+        armed,
+        midi_armed,
+        input_peaks,
+        output_peaks,
+        clipped,
+        source_tracks,
+    } = recording;
+    let track_color = th::track_color(track.color_index);
+
+    let name_color = if track.mute {
+        th::text_dim()
+    } else {
+        th::text()
+    };
+    let name_widget = view_editable_channel_name(
+        track,
+        editing_name.then_some(edit_text),
+        ChannelNameStyle {
+            size: 13,
+            font: crate::typography::TRACK_TITLE,
+            color: name_color,
+        },
+    );
+
+    // Hidden actions stay laid out, so nothing shifts when the pointer
+    // arrives; they can only be clicked while the header is hovered.
+    let action_color = if flags.shows_actions() {
+        th::text_dim()
+    } else {
+        iced::Color::TRANSPARENT
+    };
+
+    let add_message = match track.kind {
+        TrackKind::Audio => Message::AddClipToTrack(track.id),
+        TrackKind::Instrument(_) | TrackKind::Midi => {
+            Message::PianoRoll(PianoRollMsg::AddNoteClipToTrack(track.id))
+        }
+    };
+    let add_btn = crate::widgets::help::help(
+        button(icons::icon(icons::PLUS).size(11).color(action_color))
+            .on_press_maybe(flags.shows_actions().then_some(add_message))
+            .padding([1, 4])
+            .style(quiet_action_style),
+        "Add a clip to this track",
+    );
+
+    let auto_btn = {
+        let color = if automation_open {
+            th::accent()
+        } else {
+            action_color
+        };
+        button(icons::icon(icons::SLIDERS_VERTICAL).size(10).color(color))
+            .on_press_maybe(
+                flags
+                    .shows_automation_toggle()
+                    .then_some(Message::Automation(AutomationMsg::ToggleTrackLanes(
+                        track.id,
+                    ))),
+            )
+            .padding([1, 4])
+            .style(quiet_action_style)
+    };
+
+    let auto_btn = crate::widgets::help::help(auto_btn, "Show the track's automation lanes");
+    let kind_label = text(track.kind.label()).size(10).color(th::text_dim());
+    let name_row = row![
+        name_widget,
+        kind_label,
+        horizontal_space(),
+        auto_btn,
+        add_btn
+    ]
+    .spacing(4)
+    .height(Length::Fixed(NAME_ROW_HEIGHT))
+    .align_y(iced::Alignment::Center);
+
+    let mute_btn = crate::widgets::help::help(
+        button(text("M").size(11))
+            .on_press(Message::set_track_mute(track.id))
+            .padding([3, 8])
+            .style(control_style::style(track.mute.then(th::mute_active))),
+        "Mute the track",
+    );
+    let solo_btn = crate::widgets::help::help(
+        button(text("S").size(11))
+            .on_press(Message::set_track_solo(track.id))
+            .padding([3, 8])
+            .style(control_style::style(track.solo.then(th::solo_active))),
+        "Solo the track",
+    );
+
+    // A MIDI track with an instrument can be armed for the keyboards.
+    let midi_arm_btn = track.is_playable_midi_target().then(|| {
+        let icon = if midi_armed {
+            icons::CIRCLE_DOT
+        } else {
+            icons::CIRCLE
+        };
+        let button = button(icons::icon(icon).size(11))
+            .on_press(Message::ToggleMidiTrackArm(track.id))
+            .width(Length::Fixed(25.0))
+            .padding([3, 6])
+            .style(control_style::style(midi_armed.then(th::danger)));
+        crate::widgets::help::help(
+            button,
+            "Arm: your MIDI keyboard plays this track, and Record captures it",
+        )
+    });
+
+    let track_controls: Element<'_, Message> = if shows_audio_input(track) {
+        let arm_icon = if armed {
+            icons::CIRCLE_DOT
+        } else {
+            icons::CIRCLE
+        };
+        let arm_btn = crate::widgets::help::help(
+            button(icons::icon(arm_icon).size(11))
+                .on_press(Message::ToggleAudioTrackArm(track.id))
+                .width(Length::Fixed(25.0))
+                .padding([3, 6])
+                .style(control_style::style(armed.then(th::danger))),
+            "Arm the track for audio recording",
+        );
+        let mut routes = Vec::new();
+        for channel in 0..audio_input_channels {
+            let route = AudioInputRoute::Mono { channel };
+            routes.push(AudioInputChoice {
+                value: route,
+                label: route.to_string(),
+            });
+        }
+        for left in (0..audio_input_channels.saturating_sub(1)).step_by(2) {
+            let route = AudioInputRoute::Stereo { left };
+            routes.push(AudioInputChoice {
+                value: route,
+                label: route.to_string(),
+            });
+        }
+        routes.extend(
+            source_tracks
+                .iter()
+                .filter(|source| source.id != track.id && source.is_playable_midi_target())
+                .map(|source| AudioInputChoice {
+                    value: AudioInputRoute::Resample {
+                        track_id: source.id,
+                    },
+                    label: format!("RS · {}", source.name),
+                }),
+        );
+        let selected_route = routes
+            .iter()
+            .find(|choice| choice.value == track.audio_input_route)
+            .cloned()
+            .unwrap_or_else(|| AudioInputChoice {
+                value: track.audio_input_route,
+                label: match track.audio_input_route {
+                    AudioInputRoute::Resample { .. } => "RS · Missing Track".into(),
+                    route => route.to_string(),
+                },
+            });
+        if routes.is_empty() {
+            routes.push(selected_route.clone());
+        }
+        let is_resample = track.audio_input_route.resample_source().is_some();
+        let track_id = track.id;
+        let route = compact_input_pick_list(
+            routes,
+            selected_route,
+            move |choice| Message::SetAudioTrackInputRoute(track_id, choice.value),
+            input_picker_width(is_resample, indent),
+            is_resample,
+        );
+        if is_resample {
+            input_controls_row(vec![mute_btn, solo_btn, arm_btn, route])
+        } else {
+            let track_id = track.id;
+            let monitor = compact_input_pick_list(
+                InputMonitoring::ALL,
+                track.input_monitoring,
+                move |value| Message::SetAudioTrackMonitoring(track_id, value),
+                42.0,
+                track.input_monitoring != InputMonitoring::Off,
+            );
+            input_controls_row(vec![mute_btn, solo_btn, arm_btn, route, monitor])
+        }
+    } else if shows_midi_from(track) {
+        let (entries, chosen) = crate::domains::midi_from::choices(source_tracks, track);
+        let routed = chosen.value.is_some();
+        let track_id = track.id;
+        let picker = compact_input_pick_list(
+            entries,
+            chosen,
+            move |choice| Message::SetMidiFrom(track_id, choice.value),
+            input_picker_width(routed, indent),
+            routed,
+        );
+        let mut controls: Vec<Element<'_, Message>> = vec![mute_btn, solo_btn];
+        controls.extend(midi_arm_btn);
+        controls.push(picker);
+        input_controls_row(controls)
+    } else {
+        row![mute_btn, solo_btn]
+            .push_maybe(midi_arm_btn)
+            .spacing(4)
+            .into()
+    };
+
+    // Row 3: Horizontal gain fader (spans width)
+    let fader = HorizontalFaderWidget::new(
+        track.id,
+        flags.heard_gain.unwrap_or(track.gain),
+        track_color,
+    );
+    let fader_canvas = crate::widgets::help::help(
+        canvas(fader)
+            .width(Length::Fill)
+            .height(Length::Fixed(FADER_HEIGHT)),
+        "Track volume · drag, double-click for 0 dB",
+    );
+
+    // Row 4: Horizontal VU meter (spans width)
+    let (meter_l, meter_r) = input_peaks.unwrap_or(output_peaks);
+    let meter_color = if armed {
+        th::danger()
+    } else if input_peaks.is_some() {
+        th::accent()
+    } else {
+        track_color
+    };
+    let meter = HorizontalVuMeterWidget::new(meter_l, meter_r, meter_color).clipped(clipped);
+    let meter_canvas: Element<'_, Message> = canvas(meter)
+        .width(Length::Fill)
+        .height(Length::Fixed(6.0))
+        .into();
+
+    let track_controls = container(track_controls)
+        .height(Length::Fixed(CONTROLS_ROW_HEIGHT))
+        .align_y(iced::alignment::Vertical::Center);
+
+    let header = column![name_row, track_controls, fader_canvas, meter_canvas]
+        .spacing(ROW_SPACING)
+        .padding(HEADER_PADDING)
+        .width(Length::Fixed(TRACK_HEADER_WIDTH - indent));
+
+    let header_with_bar = row![color_bar(track_color), header].height(Length::Fill);
+
+    let hovered = flags.hovered;
+    let card = container(header_with_bar)
+        .height(Length::Fill)
+        .clip(true)
+        .style(move |_theme: &Theme| container::Style {
+            background: Some(header_shade(selected, hovered).into()),
+            ..Default::default()
+        });
+
+    // The whole header column selects the track. Child widgets
+    // (name, M/S, add, fader) capture their own clicks first,
+    // so this only fires on otherwise-dead header space.
+    let track_id = track.id;
+    mouse_area(card)
+        .on_press(Message::HeaderPressed(track_id))
+        .on_enter(Message::View(ViewMsg::TrackHeaderHovered {
+            track_id,
+            hovered: true,
+        }))
+        .on_exit(Message::View(ViewMsg::TrackHeaderHovered {
+            track_id,
+            hovered: false,
+        }))
+        .into()
+}
+
+/// How an Arrange group header is shown.
+#[derive(Debug, Clone, Copy)]
+pub struct GroupHeaderView {
+    pub flags: TrackHeaderFlags,
+    pub peaks: (f32, f32),
+    pub clipped: bool,
+}
+
+/// A group's header: laid out as a track's, with a fold switch beside the
+/// name and no input controls, since a group only sums its tracks.
+pub fn view_group_header<'a>(
+    group: &'a ProjectTrack,
+    view: GroupHeaderView,
+    edit_text: &'a str,
+) -> Element<'a, Message> {
+    use crate::domains::arrangement::ArrangementMsg;
+    let GroupHeaderView {
+        flags,
+        peaks,
+        clipped,
+    } = view;
+    let color = th::track_color(group.color_index);
+    let group_id = group.id;
+
+    let fold = button(
+        icons::icon(if group.folded {
+            icons::CHEVRON_RIGHT
+        } else {
+            icons::CHEVRON_DOWN
+        })
+        .size(12)
+        .color(th::text()),
+    )
+    .on_press(Message::Arrangement(ArrangementMsg::ToggleGroupFold(
+        group_id,
+    )))
+    .padding([0, 2])
+    .style(quiet_action_style);
+    let name = view_editable_channel_name(
+        group,
+        flags.editing_name.then_some(edit_text),
+        ChannelNameStyle {
+            size: 13,
+            font: crate::typography::TRACK_TITLE,
+            color: if group.mute {
+                th::text_dim()
+            } else {
+                th::text()
+            },
+        },
+    );
+    let auto_color = if flags.automation_open {
+        th::accent()
+    } else if flags.shows_automation_toggle() {
+        th::text_dim()
+    } else {
+        iced::Color::TRANSPARENT
+    };
+    let automation = button(
+        icons::icon(icons::SLIDERS_VERTICAL)
+            .size(10)
+            .color(auto_color),
+    )
+    .on_press_maybe(
+        flags
+            .shows_automation_toggle()
+            .then_some(Message::Automation(AutomationMsg::ToggleTrackLanes(
+                group_id,
+            ))),
+    )
+    .padding([1, 4])
+    .style(quiet_action_style);
+    let name_row = row![
+        fold,
+        name,
+        text("Group").size(10).color(th::text_dim()),
+        horizontal_space(),
+        automation,
+    ]
+    .spacing(4)
+    .height(Length::Fixed(NAME_ROW_HEIGHT))
+    .align_y(iced::Alignment::Center);
+
+    let mute = button(text("M").size(11))
+        .on_press(Message::set_track_mute(group_id))
+        .padding([3, 8])
+        .style(control_style::style(group.mute.then(th::mute_active)));
+    let solo = button(text("S").size(11))
+        .on_press(Message::set_track_solo(group_id))
+        .padding([3, 8])
+        .style(control_style::style(group.solo.then(th::solo_active)));
+    let controls = container(row![mute, solo].spacing(4))
+        .height(Length::Fixed(CONTROLS_ROW_HEIGHT))
+        .align_y(iced::alignment::Vertical::Center);
+
+    let fader = canvas(HorizontalFaderWidget::new(
+        group_id,
+        flags.heard_gain.unwrap_or(group.gain),
+        color,
+    ))
+    .width(Length::Fill)
+    .height(Length::Fixed(FADER_HEIGHT));
+    let meter = canvas(HorizontalVuMeterWidget::new(peaks.0, peaks.1, color).clipped(clipped))
+        .width(Length::Fill)
+        .height(Length::Fixed(6.0));
+
+    // The group's own band is where its tracks' bands continue below.
+    let body = column![name_row, controls, fader, meter]
+        .spacing(ROW_SPACING)
+        .padding(HEADER_PADDING)
+        .width(Length::Fixed(
+            TRACK_HEADER_TOTAL_WIDTH - GROUP_BAND_WIDTH - flags.indent,
+        ));
+    let (selected, hovered) = (flags.selected, flags.hovered);
+    let card = container(row![bar(color, GROUP_BAND_WIDTH), body].height(Length::Fill))
+        .height(Length::Fill)
+        .clip(true)
+        .style(move |_theme: &Theme| container::Style {
+            // Tinted, to head the tracks it holds.
+            background: Some(th::blend(header_shade(selected, hovered), color, 0.16).into()),
+            ..Default::default()
+        });
+
+    mouse_area(card)
+        .on_press(Message::HeaderPressed(group_id))
+        .on_enter(Message::View(ViewMsg::TrackHeaderHovered {
+            track_id: group_id,
+            hovered: true,
+        }))
+        .on_exit(Message::View(ViewMsg::TrackHeaderHovered {
+            track_id: group_id,
+            hovered: false,
+        }))
+        .into()
+}
+
+/// A timeline track header's shade: raised while its track is selected,
+/// halfway there under the pointer.
+pub fn header_shade(selected: bool, hovered: bool) -> iced::Color {
+    if selected {
+        th::track_bg_selected()
+    } else if hovered {
+        th::track_header_hovered()
+    } else {
+        th::bg_surface()
+    }
+}
+
+/// The track colour down a timeline track header's left edge.
+pub fn color_bar<'a>(color: iced::Color) -> Element<'a, Message> {
+    bar(color, COLOR_BAR_WIDTH)
+}
+
+fn bar<'a>(color: iced::Color, width: f32) -> Element<'a, Message> {
+    container(text(""))
+        .width(Length::Fixed(width))
+        .height(Length::Fill)
+        .style(move |_theme: &Theme| container::Style {
+            background: Some(color.into()),
+            ..Default::default()
+        })
+        .into()
+}
+
+/// A track header with a grab strip on its bottom edge that resizes the
+/// track's lane.
+pub fn with_resize_edge<'a>(
+    header: Element<'a, Message>,
+    track_id: TrackId,
+    resizing: bool,
+) -> Element<'a, Message> {
+    let resize_handle = mouse_area(
+        container(text(""))
+            .width(Length::Fill)
+            .height(Length::Fixed(RESIZE_HANDLE_HEIGHT))
+            .style(move |_theme: &Theme| container::Style {
+                background: resizing.then(|| th::accent_dim().into()),
+                ..Default::default()
+            }),
+    )
+    .on_press(Message::TrackHeight(TrackHeightMsg::BeginResize(track_id)))
+    .interaction(iced::mouse::Interaction::ResizingVertically);
+    stack![header, column![vertical_space(), resize_handle]].into()
+}
+
+/// An icon action in a track header that shows a fill only under the
+/// pointer.
+pub fn quiet_action_style(_theme: &Theme, status: button::Status) -> button::Style {
+    let background = match status {
+        button::Status::Hovered | button::Status::Pressed => Some(th::bg_hover().into()),
+        _ => None,
+    };
+    button::Style {
+        background,
+        text_color: th::text_dim(),
+        border: iced::Border {
+            radius: 3.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foniq_core::id::TrackId;
+
+    fn audio_track() -> ProjectTrack {
+        ProjectTrack::new(TrackId::new(), "Vox".into(), 0)
+    }
+
+    #[test]
+    fn the_rows_down_to_the_fader_and_the_resize_strip_below_fit_the_shortest_lane() {
+        const {
+            assert!(HEADER_PADDING.bottom >= RESIZE_HANDLE_HEIGHT);
+            assert!(
+                HEADER_PADDING.top
+                    + NAME_ROW_HEIGHT
+                    + ROW_SPACING
+                    + CONTROLS_ROW_HEIGHT
+                    + ROW_SPACING
+                    + FADER_HEIGHT
+                    + HEADER_PADDING.bottom
+                    <= foniq_project::TrackHeight::MIN.pixels()
+            );
+        }
+    }
+
+    #[test]
+    fn an_audio_header_shows_its_input_without_hover() {
+        assert!(shows_audio_input(&audio_track()));
+    }
+
+    #[test]
+    fn hidden_header_actions_take_no_clicks() {
+        let resting = TrackHeaderFlags::default();
+        let hovered = TrackHeaderFlags {
+            hovered: true,
+            ..resting
+        };
+        let automation_open = TrackHeaderFlags {
+            automation_open: true,
+            ..resting
+        };
+
+        assert!(!resting.shows_actions());
+        assert!(!resting.shows_automation_toggle());
+        assert!(hovered.shows_actions());
+        assert!(hovered.shows_automation_toggle());
+        assert!(!automation_open.shows_actions());
+        assert!(automation_open.shows_automation_toggle());
+    }
+
+    #[test]
+    fn only_a_midi_header_shows_midi_from() {
+        let mut midi = audio_track();
+        midi.kind = TrackKind::Midi;
+
+        assert!(shows_midi_from(&midi));
+        midi.kind = TrackKind::Instrument(foniq_core::midi::InstrumentKind::SubtractiveSynth);
+        assert!(shows_midi_from(&midi));
+        assert!(!shows_midi_from(&audio_track()));
+    }
+
+    #[test]
+    fn a_midi_header_never_shows_audio_input() {
+        let mut midi = audio_track();
+        midi.kind = TrackKind::Midi;
+
+        assert!(!shows_audio_input(&midi));
+    }
+}

@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 $SdkUrl = "https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip"
 $SdkSha256 = "d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca"
-$Marker = Join-Path $Destination ".vibez-source-sha256"
+$Marker = Join-Path $Destination ".foniq-source-sha256"
 
 function Test-PinnedSdk {
     return (Test-Path (Join-Path $Destination "common/asio.h")) `
@@ -21,8 +21,8 @@ if (-not (Test-PinnedSdk)) {
     }
 
     $Token = [Guid]::NewGuid().ToString("N")
-    $Archive = Join-Path ([IO.Path]::GetTempPath()) "vibez-asio-$Token.zip"
-    $Extracted = Join-Path ([IO.Path]::GetTempPath()) "vibez-asio-$Token"
+    $Archive = Join-Path ([IO.Path]::GetTempPath()) "foniq-asio-$Token.zip"
+    $Extracted = Join-Path ([IO.Path]::GetTempPath()) "foniq-asio-$Token"
     try {
         Invoke-WebRequest -Uri $SdkUrl -OutFile $Archive
         $ActualSha256 = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()

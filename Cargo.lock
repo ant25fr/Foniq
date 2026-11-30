@@ -1587,6 +1587,161 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
+name = "foniq"
+version = "0.9.0"
+dependencies = [
+ "foniq-plugin-host",
+ "foniq-ui",
+ "iced",
+ "libloading 0.8.9",
+ "winresource",
+]
+
+[[package]]
+name = "foniq-audio-io"
+version = "0.9.0"
+dependencies = [
+ "audio_thread_priority",
+ "cpal",
+ "flacenc",
+ "foniq-core",
+ "foniq-dsp",
+ "foniq-engine",
+ "libc",
+ "midir",
+ "mp3lame-encoder",
+ "rubato",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "tempfile",
+]
+
+[[package]]
+name = "foniq-core"
+version = "0.9.0"
+dependencies = [
+ "midly",
+ "rustfft",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "foniq-dsp"
+version = "0.9.0"
+dependencies = [
+ "foniq-core",
+ "serde_json",
+ "signalsmith-stretch",
+]
+
+[[package]]
+name = "foniq-engine"
+version = "0.9.0"
+dependencies = [
+ "foniq-core",
+ "foniq-dsp",
+ "foniq-instruments",
+ "rtrb",
+]
+
+[[package]]
+name = "foniq-instruments"
+version = "0.9.0"
+dependencies = [
+ "foniq-core",
+ "rustfft",
+]
+
+[[package]]
+name = "foniq-plugin-host"
+version = "0.9.0"
+dependencies = [
+ "audio_thread_priority",
+ "clap-sys",
+ "core-foundation 0.10.1",
+ "dirs 5.0.1",
+ "foniq-core",
+ "foniq-dsp",
+ "foniq-engine",
+ "foniq-instruments",
+ "foniq-routing-fixture",
+ "libc",
+ "libloading 0.8.9",
+ "log",
+ "memmap2",
+ "objc2 0.6.3",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "vst3",
+ "windows-sys 0.59.0",
+ "x11rb",
+]
+
+[[package]]
+name = "foniq-project"
+version = "0.9.0"
+dependencies = [
+ "foniq-core",
+ "quick-xml",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "foniq-routing-fixture"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "vst3",
+]
+
+[[package]]
+name = "foniq-ui"
+version = "0.9.0"
+dependencies = [
+ "base64",
+ "dirs 5.0.1",
+ "foniq-audio-io",
+ "foniq-core",
+ "foniq-dsp",
+ "foniq-engine",
+ "foniq-instruments",
+ "foniq-plugin-host",
+ "foniq-project",
+ "iced",
+ "iced_runtime",
+ "iced_tiny_skia",
+ "midly",
+ "notify",
+ "objc2 0.6.3",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "open",
+ "proc-macro2",
+ "proptest",
+ "reqwest",
+ "rfd",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "syn 2.0.117",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.59.0",
+ "winit",
+ "x11rb",
+]
+
+[[package]]
 name = "font-types"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5475,161 +5630,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vibez"
-version = "0.9.0"
-dependencies = [
- "iced",
- "libloading 0.8.9",
- "vibez-plugin-host",
- "vibez-ui",
- "winresource",
-]
-
-[[package]]
-name = "vibez-audio-io"
-version = "0.9.0"
-dependencies = [
- "audio_thread_priority",
- "cpal",
- "flacenc",
- "libc",
- "midir",
- "mp3lame-encoder",
- "rubato",
- "serde",
- "serde_json",
- "symphonia",
- "tempfile",
- "vibez-core",
- "vibez-dsp",
- "vibez-engine",
-]
-
-[[package]]
-name = "vibez-core"
-version = "0.9.0"
-dependencies = [
- "midly",
- "rustfft",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "vibez-dsp"
-version = "0.9.0"
-dependencies = [
- "serde_json",
- "signalsmith-stretch",
- "vibez-core",
-]
-
-[[package]]
-name = "vibez-engine"
-version = "0.9.0"
-dependencies = [
- "rtrb",
- "vibez-core",
- "vibez-dsp",
- "vibez-instruments",
-]
-
-[[package]]
-name = "vibez-instruments"
-version = "0.9.0"
-dependencies = [
- "rustfft",
- "vibez-core",
-]
-
-[[package]]
-name = "vibez-plugin-host"
-version = "0.9.0"
-dependencies = [
- "audio_thread_priority",
- "clap-sys",
- "core-foundation 0.10.1",
- "dirs 5.0.1",
- "libc",
- "libloading 0.8.9",
- "log",
- "memmap2",
- "objc2 0.6.3",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "rtrb",
- "serde",
- "serde_json",
- "vibez-core",
- "vibez-dsp",
- "vibez-engine",
- "vibez-instruments",
- "vibez-routing-fixture",
- "vst3",
- "windows-sys 0.59.0",
- "x11rb",
-]
-
-[[package]]
-name = "vibez-project"
-version = "0.9.0"
-dependencies = [
- "quick-xml",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "vibez-core",
- "zip",
-]
-
-[[package]]
-name = "vibez-routing-fixture"
-version = "0.1.0"
-dependencies = [
- "clap-sys",
- "vst3",
-]
-
-[[package]]
-name = "vibez-ui"
-version = "0.9.0"
-dependencies = [
- "base64",
- "dirs 5.0.1",
- "iced",
- "iced_runtime",
- "iced_tiny_skia",
- "midly",
- "notify",
- "objc2 0.6.3",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "open",
- "proc-macro2",
- "proptest",
- "reqwest",
- "rfd",
- "rtrb",
- "serde",
- "serde_json",
- "syn 2.0.117",
- "tempfile",
- "tokio",
- "vibez-audio-io",
- "vibez-core",
- "vibez-dsp",
- "vibez-engine",
- "vibez-instruments",
- "vibez-plugin-host",
- "vibez-project",
- "windows-sys 0.59.0",
- "winit",
- "x11rb",
-]
 
 [[package]]
 name = "vst3"

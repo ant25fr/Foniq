@@ -1,0 +1,213 @@
+//! The Browser Audition footer's waveform: truthful peaks plus a playhead,
+//! and a click/drag seeks the preview to that fraction of the source.
+
+use std::cell::Cell;
+use std::sync::Arc;
+
+use foniq_core::audio_buffer::DecodedAudio;
+use iced::mouse;
+use iced::widget::canvas;
+use iced::{Rectangle, Renderer, Theme};
+
+use crate::message::Message;
+use crate::theme;
+
+use super::playhead::playhead_geometry;
+
+pub struct BrowserWaveform {
+    pub audio: Option<Arc<DecodedAudio>>,
+    pub playhead_fraction: Option<f32>,
+    /// Whether the waveform answers the mouse with a seek.
+    pub seekable: bool,
+}
+
+pub struct BrowserWaveformState {
+    cache: canvas::Cache,
+    /// (audio Arc pointer, theme epoch): a palette swap must repaint
+    /// the cached geometry, not just a new selection.
+    fingerprint: Cell<(u64, u64)>,
+    /// True while the left button is held down on the waveform.
+    dragging: bool,
+}
+
+impl Default for BrowserWaveformState {
+    fn default() -> Self {
+        Self {
+            cache: canvas::Cache::new(),
+            fingerprint: Cell::new((u64::MAX, u64::MAX)),
+            dragging: false,
+        }
+    }
+}
+
+impl BrowserWaveform {
+    fn fraction_at(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<f32> {
+        if !self.seekable || self.audio.is_none() || bounds.width <= 0.0 {
+            return None;
+        }
+        let position = cursor.position_in(bounds)?;
+        Some((position.x / bounds.width).clamp(0.0, 1.0))
+    }
+}
+
+impl canvas::Program<Message> for BrowserWaveform {
+    type State = BrowserWaveformState;
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let fingerprint = (
+            self.audio
+                .as_ref()
+                .map(|audio| Arc::as_ptr(audio) as u64)
+                .unwrap_or(0),
+            theme::epoch(),
+        );
+        if state.fingerprint.get() != fingerprint {
+            state.cache.clear();
+            state.fingerprint.set(fingerprint);
+        }
+
+        let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+            let width = frame.width();
+            let height = frame.height();
+            frame.fill_rectangle(
+                iced::Point::ORIGIN,
+                iced::Size::new(width, height),
+                theme::display_bg(),
+            );
+
+            let middle = height / 2.0;
+            let center_line = canvas::Path::line(
+                iced::Point::new(0.0, middle),
+                iced::Point::new(width, middle),
+            );
+            frame.stroke(
+                &center_line,
+                canvas::Stroke::default()
+                    .with_color(theme::border())
+                    .with_width(1.0),
+            );
+
+            let Some(audio) = &self.audio else {
+                return;
+            };
+            let peaks = summarize_waveform(audio, width.max(1.0) as usize);
+            let amplitude = (height / 2.0 - 2.0).max(1.0);
+            for (x, (min, max)) in peaks.into_iter().enumerate() {
+                let top = middle - max.clamp(-1.0, 1.0) * amplitude;
+                let bottom = middle - min.clamp(-1.0, 1.0) * amplitude;
+                frame.fill_rectangle(
+                    iced::Point::new(x as f32, top.min(bottom)),
+                    iced::Size::new(1.0, (bottom - top).abs().max(1.0)),
+                    theme::waveform(),
+                );
+            }
+        });
+
+        let playhead_x = self
+            .playhead_fraction
+            .map(|fraction| fraction.clamp(0.0, 1.0) * bounds.width);
+        let mut geometry = vec![geometry];
+        geometry.extend(playhead_geometry(renderer, bounds, playhead_x));
+        geometry
+    }
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        let Some(fraction) = self.fraction_at(bounds, cursor) else {
+            if let canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event {
+                state.dragging = false;
+            }
+            return (canvas::event::Status::Ignored, None);
+        };
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                state.dragging = true;
+                (
+                    canvas::event::Status::Captured,
+                    Some(Message::SeekBrowserPreview(fraction)),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) if state.dragging => (
+                canvas::event::Status::Captured,
+                Some(Message::SeekBrowserPreview(fraction)),
+            ),
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                state.dragging = false;
+                (canvas::event::Status::Captured, None)
+            }
+            _ => (canvas::event::Status::Ignored, None),
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _state: &Self::State,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if self.seekable && self.audio.is_some() {
+            mouse::Interaction::Crosshair
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+}
+
+pub(crate) fn summarize_waveform(audio: &DecodedAudio, columns: usize) -> Vec<(f32, f32)> {
+    let columns = columns.max(1);
+    let frames = audio.num_frames();
+    if frames == 0 || audio.num_channels() == 0 {
+        return vec![(0.0, 0.0); columns];
+    }
+
+    (0..columns)
+        .map(|column| {
+            let start = column * frames / columns;
+            let end = ((column + 1) * frames / columns).max(start + 1);
+            let mut min = 0.0;
+            let mut max = 0.0;
+            for channel in 0..audio.num_channels() {
+                let (channel_min, channel_max) = audio.peak_in_range(channel, start, end);
+                min += channel_min;
+                max += channel_max;
+            }
+            let channels = audio.num_channels() as f32;
+            (min / channels, max / channels)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waveform_summary_reflects_the_selected_audio() {
+        let quiet = DecodedAudio {
+            channels: vec![vec![0.1, -0.1, 0.1, -0.1]],
+            sample_rate: 44_100,
+        };
+        let transient = DecodedAudio {
+            channels: vec![vec![0.0, 1.0, 0.0, -0.8]],
+            sample_rate: 44_100,
+        };
+
+        assert_ne!(
+            summarize_waveform(&quiet, 4),
+            summarize_waveform(&transient, 4)
+        );
+        assert_eq!(summarize_waveform(&transient, 4)[1], (1.0, 1.0));
+    }
+}

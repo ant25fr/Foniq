@@ -11,26 +11,26 @@ opt-level = 3
 [profile.dev.build-override]
 opt-level = 0
 
-[profile.dev.package.vibez-core]
+[profile.dev.package.foniq-core]
 opt-level = 3
 
-[profile.dev.package.vibez-dsp]
+[profile.dev.package.foniq-dsp]
 opt-level = 3
 
-[profile.dev.package.vibez-instruments]
+[profile.dev.package.foniq-instruments]
 opt-level = 3
 
-[profile.dev.package.vibez-engine]
+[profile.dev.package.foniq-engine]
 opt-level = 3
 
-[profile.dev.package.vibez-audio-io]
+[profile.dev.package.foniq-audio-io]
 opt-level = 3
 
-[profile.dev.package.vibez-project]
+[profile.dev.package.foniq-project]
 opt-level = 3
 
 # Hosted plugins are driven from the audio thread.
-[profile.dev.package.vibez-plugin-host]
+[profile.dev.package.foniq-plugin-host]
 opt-level = 3
 
 
@@ -42,15 +42,15 @@ opt-level = 3
 
 [workspace]
 members = [
-    "crates/vibez-core",
-    "crates/vibez-engine",
-    "crates/vibez-audio-io",
-    "crates/vibez-dsp",
-    "crates/vibez-instruments",
-    "crates/vibez-plugin-host",
-    "crates/vibez-plugin-host/tests/fixtures",
-    "crates/vibez-project",
-    "crates/vibez-ui",
+    "crates/foniq-core",
+    "crates/foniq-engine",
+    "crates/foniq-audio-io",
+    "crates/foniq-dsp",
+    "crates/foniq-instruments",
+    "crates/foniq-plugin-host",
+    "crates/foniq-plugin-host/tests/fixtures",
+    "crates/foniq-project",
+    "crates/foniq-ui",
 ]
 resolver = "2"
 
@@ -61,14 +61,14 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/ant25fr/Vybe"
 
 [workspace.dependencies]
-vibez-core = { path = "crates/vibez-core" }
-vibez-engine = { path = "crates/vibez-engine" }
-vibez-audio-io = { path = "crates/vibez-audio-io" }
-vibez-dsp = { path = "crates/vibez-dsp" }
-vibez-instruments = { path = "crates/vibez-instruments" }
-vibez-plugin-host = { path = "crates/vibez-plugin-host" }
-vibez-project = { path = "crates/vibez-project" }
-vibez-ui = { path = "crates/vibez-ui" }
+foniq-core = { path = "crates/foniq-core" }
+foniq-engine = { path = "crates/foniq-engine" }
+foniq-audio-io = { path = "crates/foniq-audio-io" }
+foniq-dsp = { path = "crates/foniq-dsp" }
+foniq-instruments = { path = "crates/foniq-instruments" }
+foniq-plugin-host = { path = "crates/foniq-plugin-host" }
+foniq-project = { path = "crates/foniq-project" }
+foniq-ui = { path = "crates/foniq-ui" }
 
 # Audio
 # Host upgrades change ALSA, CoreAudio and WASAPI behaviour together. Keep them
@@ -100,7 +100,7 @@ serde_json = "1"
 notify = "8.2"
 
 [package]
-name = "vibez"
+name = "foniq"
 version.workspace = true
 description = "A small open-source DAW for electronic music"
 edition.workspace = true
@@ -112,8 +112,8 @@ name = "foniq"
 path = "src/main.rs"
 
 [dependencies]
-vibez-ui = { workspace = true }
-vibez-plugin-host = { workspace = true }
+foniq-ui = { workspace = true }
+foniq-plugin-host = { workspace = true }
 iced = { workspace = true }
 
 [build-dependencies]
@@ -146,8 +146,8 @@ assets = [
     ["assets/icon/foniq-128.png", "usr/share/icons/hicolor/128x128/apps/foniq.png", "644"],
     ["assets/icon/foniq-256.png", "usr/share/icons/hicolor/256x256/apps/foniq.png", "644"],
     ["assets/icon/foniq-512.png", "usr/share/icons/hicolor/512x512/apps/foniq.png", "644"],
-    ["assets/demo.vibez", "usr/share/vibez/demo.vibez", "644"],
-    ["assets/demo-dnb.vibez", "usr/share/vibez/demo-dnb.vibez", "644"],
+    ["assets/demo.fon", "usr/share/foniq/demo.fon", "644"],
+    ["assets/demo-dnb.fon", "usr/share/foniq/demo-dnb.fon", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.

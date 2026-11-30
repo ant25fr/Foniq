@@ -9,7 +9,7 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 
-public static class VibezPeResources
+public static class FoniqPeResources
 {
     private const uint LoadLibraryAsDataFile = 0x00000002;
     private static readonly IntPtr ApplicationIconId = new IntPtr(1);
@@ -45,7 +45,7 @@ public static class VibezPeResources
 }
 "@
 
-if (-not [VibezPeResources]::HasApplicationIcon($resolved)) {
+if (-not [FoniqPeResources]::HasApplicationIcon($resolved)) {
     throw "The FONIQ executable has no RT_GROUP_ICON resource with application icon ID 1"
 }
 

@@ -1,0 +1,9 @@
+[package]
+name = "foniq-instruments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+rustfft = { workspace = true }

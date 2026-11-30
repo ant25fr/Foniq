@@ -1,0 +1,470 @@
+//! Perform workspace shell, Pad Surface, and shared Section Timeline Editor.
+
+use iced::widget::{
+    button, center, column, container, horizontal_space, pick_list, row, text, text_input,
+};
+use iced::{Element, Length, Theme};
+
+use crate::domains::perform::{PerformMsg, Section};
+use crate::icons;
+use crate::message::Message;
+use crate::theme as th;
+use crate::typography::{PERFORM_DISPLAY, PERFORM_LABEL, PERFORM_TECH, PERFORM_TECH_STRONG};
+use crate::widgets::hint::with_hint;
+use crate::widgets::timeline::CORNER_RADIUS as TIMELINE_RADIUS;
+
+use super::*;
+
+const PAD_SURFACE_MIN_WIDTH: f32 = 320.0;
+const SECTION_CONSTRUCTION_MIN_WIDTH: f32 = 460.0;
+/// The narrowest Section construction still worth showing beside the pads in
+/// a workspace too small for both at their usual least widths.
+const SECTION_CONSTRUCTION_NARROW_WIDTH: f32 = 260.0;
+const SECTION_TOOLBAR_INLINE_MIN_WIDTH: f32 = 640.0;
+pub(super) const SECTION_TRACK_GUTTER_WIDTH: f32 = 112.0;
+
+pub(super) fn perform_tool_button(
+    icon: char,
+    tooltip_label: &'static str,
+    message: Message,
+    active: bool,
+    destructive: bool,
+) -> Element<'static, Message> {
+    let color = if destructive {
+        th::danger()
+    } else if active {
+        th::accent()
+    } else {
+        th::text_dim()
+    };
+    let control = button(
+        center(icons::icon(icon).size(12).color(color))
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(message)
+    .width(Length::Fixed(30.0))
+    .height(Length::Fixed(28.0))
+    .padding(0)
+    .style(move |_theme: &Theme, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(
+                if hovered {
+                    th::bg_hover()
+                } else if active {
+                    th::bg_elevated()
+                } else {
+                    th::bg_surface()
+                }
+                .into(),
+            ),
+            text_color: color,
+            border: iced::Border {
+                color: if destructive && hovered {
+                    th::danger()
+                } else if active {
+                    th::accent_dim()
+                } else {
+                    th::border()
+                },
+                width: 1.0,
+                radius: TIMELINE_RADIUS.into(),
+            },
+            ..Default::default()
+        }
+    });
+    with_hint(control, tooltip_label)
+}
+
+pub(super) fn effective_perform_surface_width(preferred_width: f32, workspace_width: f32) -> f32 {
+    let gap = crate::shell_layout::PANE_GAP;
+    if workspace_width < PAD_SURFACE_MIN_WIDTH + SECTION_CONSTRUCTION_MIN_WIDTH + gap {
+        // The pads are what is performed on: they keep their room, and the
+        // construction takes what is left, or leaves.
+        let beside = workspace_width - PAD_SURFACE_MIN_WIDTH - gap;
+        return if beside >= SECTION_CONSTRUCTION_NARROW_WIDTH {
+            PAD_SURFACE_MIN_WIDTH
+        } else {
+            workspace_width.max(0.0)
+        };
+    }
+    let maximum = (workspace_width - SECTION_CONSTRUCTION_MIN_WIDTH - gap).max(0.0);
+    let minimum = PAD_SURFACE_MIN_WIDTH.min(maximum);
+    preferred_width.clamp(minimum, maximum)
+}
+
+fn section_toolbar_stacks(section_width: f32) -> bool {
+    section_width < SECTION_TOOLBAR_INLINE_MIN_WIDTH
+}
+
+pub(super) fn perform_pad_grid_height(window_height: f32) -> f32 {
+    (window_height * 0.48).clamp(272.0, 480.0)
+}
+
+impl App {
+    pub(super) fn view_perform(&self) -> Element<'_, Message> {
+        if self.state.perform.layout == foniq_project::PerformLayout::Clips {
+            return self.view_clip_perform();
+        }
+        let workspace_width = self.browser_workspace_width();
+        let surface_width =
+            effective_perform_surface_width(self.state.view.perform_surface_width, workspace_width);
+        let section_width = self.section_construction_width();
+        let pad_surface = self.view_pad_surface(surface_width);
+        let mut workspace = row![pad_surface]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .spacing(0);
+        if section_width > 0.0 {
+            workspace = workspace
+                .push(self.view_perform_surface_splitter())
+                .push(self.view_section_construction(section_width));
+        }
+
+        self.perform_cards(self.section_record_group(), workspace)
+    }
+
+    pub(super) fn section_construction_width(&self) -> f32 {
+        let workspace_width = self.browser_workspace_width();
+        let surface_width =
+            effective_perform_surface_width(self.state.view.perform_surface_width, workspace_width);
+        (workspace_width - surface_width - crate::shell_layout::PANE_GAP).max(0.0)
+    }
+
+    pub(super) fn section_timeline_viewport_width(&self) -> f32 {
+        (self.section_construction_width() - SECTION_TRACK_GUTTER_WIDTH).max(1.0)
+    }
+
+    pub(super) fn perform_surface_drag_width(&self, cursor_x: f32) -> f32 {
+        let workspace = self.workspace_span();
+        let workspace_width = workspace.width;
+        effective_perform_surface_width(
+            cursor_x - workspace.left,
+            if self.state.perform.layout == foniq_project::PerformLayout::Clips {
+                workspace_width.max(super::views_clip_launcher::MIN_CLIP_DOCK_WIDTH)
+            } else {
+                workspace_width
+            },
+        )
+    }
+
+    pub(super) fn view_perform_surface_splitter(&self) -> Element<'_, Message> {
+        super::views_shell::horizontal_pane_splitter(
+            self.state.view.perform_surface_resize_active,
+            Message::View(crate::domains::view::ViewMsg::BeginPerformSurfaceResize),
+        )
+    }
+
+    pub(super) fn view_section_toolbar(
+        &self,
+        section: Option<&Section>,
+        section_width: f32,
+    ) -> Element<'_, Message> {
+        let Some(section) = section else {
+            return container(row![
+                column![
+                    text("SECTION CONSTRUCTION")
+                        .font(PERFORM_LABEL)
+                        .size(9)
+                        .color(th::accent()),
+                    text("No Section selected")
+                        .font(PERFORM_DISPLAY)
+                        .size(19)
+                        .color(th::text())
+                ]
+                .spacing(4),
+                horizontal_space(),
+                column![
+                    text("LOCAL TIMELINE")
+                        .font(PERFORM_LABEL)
+                        .size(9)
+                        .color(th::blend(th::text_dim(), th::text(), 0.28)),
+                    text("— BARS").font(PERFORM_TECH).size(9).color(th::blend(
+                        th::text_dim(),
+                        th::text(),
+                        0.2
+                    ))
+                ]
+                .spacing(4)
+                .align_x(iced::Alignment::End)
+            ])
+            .align_y(iced::Alignment::Center)
+            .padding([12, 16])
+            .width(Length::Fill)
+            .into();
+        };
+
+        let bars = section.length_beats / 4.0;
+        let duplicate_message = if self.state.perform.duplicate_source == Some(section.id) {
+            PerformMsg::CancelDuplicateSection
+        } else {
+            PerformMsg::BeginDuplicateSection(section.id)
+        };
+        let editing_name = self.state.perform.editing_section_name == Some(section.id);
+        let name: Element<'_, Message> = if editing_name {
+            text_input("Section name", &self.state.perform.section_name_edit)
+                .on_input(|name| Message::Perform(PerformMsg::SectionNameInput(name)))
+                .on_submit(Message::Perform(PerformMsg::CommitSectionName(section.id)))
+                .font(PERFORM_DISPLAY)
+                .size(16)
+                .padding([4, 7])
+                .width(Length::Fill)
+                .into()
+        } else {
+            button(
+                text(section.name.clone())
+                    .shaping(crate::typography::USER_TEXT_SHAPING)
+                    .font(PERFORM_DISPLAY)
+                    .size(17)
+                    .color(th::text()),
+            )
+            .on_press(Message::Perform(PerformMsg::StartEditingSectionName(
+                section.id,
+            )))
+            .padding([4, 6])
+            .width(Length::Fill)
+            .style(|_theme: &Theme, status| button::Style {
+                background: match status {
+                    button::Status::Hovered | button::Status::Pressed => {
+                        Some(th::bg_hover().into())
+                    }
+                    _ => None,
+                },
+                text_color: th::text(),
+                border: iced::Border::default(),
+                ..Default::default()
+            })
+            .into()
+        };
+        let shorten = perform_tool_button(
+            icons::MINUS,
+            "Shorten Section by one bar",
+            Message::Perform(PerformMsg::SetSectionLengthBeats(
+                section.id,
+                section.length_beats - 4.0,
+            )),
+            false,
+            false,
+        );
+        let extend = perform_tool_button(
+            icons::PLUS,
+            "Extend Section by one bar",
+            Message::Perform(PerformMsg::SetSectionLengthBeats(
+                section.id,
+                section.length_beats + 4.0,
+            )),
+            false,
+            false,
+        );
+        let length: Element<'_, Message> = row![
+            shorten,
+            center(
+                text(format!("{bars:.0} BARS"))
+                    .font(PERFORM_TECH_STRONG)
+                    .size(9)
+                    .color(th::text())
+            )
+            .width(Length::Fixed(56.0))
+            .height(Length::Fixed(28.0)),
+            extend,
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center)
+        .into();
+        let section_id = section.id;
+        let launch: Element<'_, Message> = pick_list(
+            foniq_project::SectionLaunchQuantization::ALL,
+            Some(section.launch_quantization),
+            move |quantization| {
+                Message::Perform(PerformMsg::SetSectionLaunchQuantization(
+                    section_id,
+                    quantization,
+                ))
+            },
+        )
+        .width(Length::Fixed(132.0))
+        .padding([5, 8])
+        .text_size(9)
+        .style(|_theme: &Theme, status| {
+            let highlighted = matches!(
+                status,
+                pick_list::Status::Hovered | pick_list::Status::Opened
+            );
+            pick_list::Style {
+                text_color: th::text(),
+                placeholder_color: th::text_dim(),
+                handle_color: if highlighted {
+                    th::accent()
+                } else {
+                    th::text_dim()
+                },
+                background: th::perform_inset().into(),
+                border: iced::Border {
+                    color: if highlighted {
+                        th::accent_dim()
+                    } else {
+                        th::border_light()
+                    },
+                    width: 1.0,
+                    radius: TIMELINE_RADIUS.into(),
+                },
+            }
+        })
+        .menu_style(|_theme: &Theme| iced::widget::overlay::menu::Style {
+            background: th::bg_elevated().into(),
+            border: iced::Border {
+                color: th::border_light(),
+                width: 1.0,
+                radius: 1.0.into(),
+            },
+            text_color: th::text(),
+            selected_text_color: th::accent(),
+            selected_background: th::bg_hover().into(),
+        })
+        .into();
+        let loop_toggle = perform_tool_button(
+            icons::REPEAT,
+            "Toggle Section loop",
+            Message::Perform(PerformMsg::ToggleSectionLoop(section.id)),
+            section.looping,
+            false,
+        );
+        let duplicate = perform_tool_button(
+            if self.state.perform.duplicate_source == Some(section.id) {
+                icons::X
+            } else {
+                icons::COPY
+            },
+            if self.state.perform.duplicate_source == Some(section.id) {
+                "Cancel Section duplication"
+            } else {
+                "Duplicate Section"
+            },
+            Message::Perform(duplicate_message),
+            self.state.perform.duplicate_source == Some(section.id),
+            false,
+        );
+        let expand = perform_tool_button(
+            icons::LAYOUT_LIST,
+            if self.state.perform.section_timeline_expanded {
+                "Compact Section timeline"
+            } else {
+                "Expand Section timeline"
+            },
+            Message::Perform(PerformMsg::ToggleSectionTimelineExpanded),
+            self.state.perform.section_timeline_expanded,
+            false,
+        );
+        let delete = perform_tool_button(
+            icons::TRASH_2,
+            "Delete Section",
+            Message::Perform(PerformMsg::DeleteSection(section.id)),
+            false,
+            true,
+        );
+        let divider = || {
+            container(horizontal_space())
+                .width(Length::Fixed(1.0))
+                .height(Length::Fixed(22.0))
+                .style(|_theme: &Theme| container::Style {
+                    background: Some(th::divider().into()),
+                    ..Default::default()
+                })
+        };
+        let controls = container(
+            row![
+                length,
+                divider(),
+                launch,
+                divider(),
+                loop_toggle,
+                divider(),
+                expand,
+                divider(),
+                duplicate,
+                divider(),
+                delete,
+            ]
+            .spacing(5)
+            .align_y(iced::Alignment::Center),
+        )
+        .padding(3)
+        .style(|_theme: &Theme| container::Style {
+            background: Some(th::perform_inset().into()),
+            border: iced::Border {
+                color: th::border_light(),
+                width: 1.0,
+                radius: TIMELINE_RADIUS.into(),
+            },
+            ..Default::default()
+        });
+        let identity = column![
+            text(format!("SELECTED SECTION · {:02}", section.slot + 1))
+                .font(PERFORM_LABEL)
+                .size(7)
+                .color(th::text_dim()),
+            name
+        ]
+        .spacing(3)
+        .width(Length::Fill);
+        let toolbar: Element<'_, Message> = if section_toolbar_stacks(section_width) {
+            column![identity, controls]
+                .spacing(8)
+                .padding([8, 12])
+                .into()
+        } else {
+            row![identity, controls]
+                .spacing(12)
+                .align_y(iced::Alignment::Center)
+                .padding([8, 12])
+                .into()
+        };
+
+        container(toolbar).width(Length::Fill).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad_grid_height_responds_only_to_window_geometry() {
+        assert_eq!(perform_pad_grid_height(400.0), 272.0);
+        assert_eq!(perform_pad_grid_height(900.0), 432.0);
+        assert_eq!(perform_pad_grid_height(1400.0), 480.0);
+    }
+
+    #[test]
+    fn perform_surface_width_preserves_both_panes_during_drag() {
+        assert_eq!(effective_perform_surface_width(200.0, 1400.0), 320.0);
+        assert_eq!(effective_perform_surface_width(640.0, 1400.0), 640.0);
+        assert_eq!(effective_perform_surface_width(1200.0, 1400.0), 932.0);
+        assert_eq!(effective_perform_surface_width(500.0, 820.0), 352.0);
+    }
+
+    #[test]
+    fn a_narrow_workspace_keeps_the_pads_whole() {
+        // Too narrow for both usual widths: the construction narrows.
+        assert_eq!(effective_perform_surface_width(500.0, 620.0), 320.0);
+        // Narrower still, it leaves the pads the whole workspace.
+        assert_eq!(effective_perform_surface_width(500.0, 560.0), 560.0);
+        assert_eq!(effective_perform_surface_width(500.0, 300.0), 300.0);
+    }
+
+    #[test]
+    fn the_section_timeline_spans_the_card_beside_its_track_gutter() {
+        let app = super::super::test_support::app();
+        assert_eq!(
+            app.section_timeline_viewport_width(),
+            app.section_construction_width() - SECTION_TRACK_GUTTER_WIDTH
+        );
+    }
+
+    #[test]
+    fn section_toolbar_stacks_before_identity_text_collapses() {
+        assert!(section_toolbar_stacks(SECTION_CONSTRUCTION_MIN_WIDTH));
+        assert!(!section_toolbar_stacks(760.0));
+    }
+}

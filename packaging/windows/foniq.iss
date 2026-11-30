@@ -32,8 +32,8 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "A
 Source: "..\..\target\release\foniq.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\assets\demo.vibez"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\assets\demo-dnb.vibez"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo.fon"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-dnb.fon"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
@@ -41,6 +41,8 @@ Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Type: files; Name: "{app}\vibez.exe"
 Type: files; Name: "{app}\vibez-plugin-scan.exe"
 Type: files; Name: "{app}\vibez-plugin-bridge.exe"
+Type: files; Name: "{app}\demo.vibez"
+Type: files; Name: "{app}\demo-dnb.vibez"
 Type: files; Name: "{group}\vibez.lnk"
 Type: files; Name: "{autodesktop}\vibez.lnk"
 

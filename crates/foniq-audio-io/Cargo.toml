@@ -1,0 +1,33 @@
+[package]
+name = "foniq-audio-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-engine = { workspace = true }
+symphonia = { workspace = true }
+flacenc = { workspace = true }
+mp3lame-encoder = { workspace = true }
+rubato = { workspace = true }
+audio_thread_priority = { workspace = true }
+midir = { workspace = true }
+serde = { workspace = true }
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+cpal = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = { workspace = true, features = ["asio"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+foniq-dsp = { workspace = true }
+tempfile = "3"
+serde_json = { workspace = true }

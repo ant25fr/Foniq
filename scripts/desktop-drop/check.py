@@ -1,4 +1,4 @@
-"""Checks the project Vibez auto-saved after the drags.
+"""Checks the project FONIQ auto-saved after the drags.
 
 The drags put the MIDI file on empty Arrange and then on the lane it made,
 and the WAV file on the new-track row and then on the lane it made. So the

@@ -57,7 +57,29 @@ jobs:
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libdbus-1-dev
+      # A crash such as an access violation ends a test program without
+      # naming the test: Windows keeps a dump of it to read afterwards.
+      - name: Keep crash dumps (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\dumps" -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 3 -Force | Out-Null
       - run: cargo test --workspace
+      - name: Upload crash dumps (Windows)
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-crash-dumps
+          path: |
+            ${{ runner.temp }}/dumps/*.dmp
+            target/debug/**/foniq*.exe
+            target/debug/**/foniq*.pdb
+          if-no-files-found: ignore
+          retention-days: 14
 
   clippy:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
@@ -71,12 +93,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libdbus-1-dev
-      - run: cargo clippy --workspace --all-targets --exclude vibez-plugin-host -- -D warnings
-      # vibez-plugin-host stays at lib-only lint coverage on purpose. Its tests
+      - run: cargo clippy --workspace --all-targets --exclude foniq-plugin-host -- -D warnings
+      # foniq-plugin-host stays at lib-only lint coverage on purpose. Its tests
       # drive the VST3 vtable ABI directly, where a cast that looks redundant
       # on x86_64 is load-bearing on targets whose c_char is u8. Do not widen
       # this to --all-targets and "fix" what it then reports.
-      - run: cargo clippy -p vibez-plugin-host -- -D warnings
+      - run: cargo clippy -p foniq-plugin-host -- -D warnings
 
   fmt:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'

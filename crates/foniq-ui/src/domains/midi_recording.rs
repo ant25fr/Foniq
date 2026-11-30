@@ -1,0 +1,316 @@
+//! Recording what is played on a hardware keyboard into an Arrange MIDI
+//! track: which track is armed, and the take being recorded.
+//!
+//! Each key going down or up is placed where the engine says the song was as
+//! it sounded, less the time the event and the output took.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use foniq_core::id::TrackId;
+use foniq_core::midi::MidiNote;
+use serde::{Deserialize, Serialize};
+
+/// The shortest note a take keeps, in beats: a sixty-fourth.
+const SHORTEST_NOTE: f64 = 1.0 / 16.0;
+/// How long a stopped take waits for the engine to place its last keys.
+const PLACE_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// The grid the notes of a take are moved onto, as Live's Record
+/// Quantization offers it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordGrid {
+    Quarter,
+    Eighth,
+    EighthTriplet,
+    #[default]
+    Sixteenth,
+    SixteenthTriplet,
+    ThirtySecond,
+}
+
+impl RecordGrid {
+    pub const ALL: [Self; 6] = [
+        Self::Quarter,
+        Self::Eighth,
+        Self::EighthTriplet,
+        Self::Sixteenth,
+        Self::SixteenthTriplet,
+        Self::ThirtySecond,
+    ];
+
+    /// The step of the grid, in beats.
+    pub const fn beats(self) -> f64 {
+        match self {
+            Self::Quarter => 1.0,
+            Self::Eighth => 0.5,
+            Self::EighthTriplet => 1.0 / 3.0,
+            Self::Sixteenth => 0.25,
+            Self::SixteenthTriplet => 1.0 / 6.0,
+            Self::ThirtySecond => 0.125,
+        }
+    }
+}
+
+impl std::fmt::Display for RecordGrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Quarter => "1/4",
+            Self::Eighth => "1/8",
+            Self::EighthTriplet => "1/8T",
+            Self::Sixteenth => "1/16",
+            Self::SixteenthTriplet => "1/16T",
+            Self::ThirtySecond => "1/32",
+        })
+    }
+}
+
+/// Moves each note's start to the nearest step of `grid`, counted from the
+/// song's start, and keeps its length. A note drawn to the loop's end opens
+/// the next pass; of two notes of a pitch the earlier stops where the later
+/// starts, and two on one step become the longer.
+fn quantize(notes: &mut Vec<MidiNote>, grid: RecordGrid, loop_region: Option<(f64, f64)>) {
+    let step = grid.beats();
+    for note in notes.iter_mut() {
+        note.start_beat = ((note.start_beat / step).round() * step).max(0.0);
+        if let Some((start, end)) = loop_region {
+            if note.start_beat >= end - 1e-9 {
+                note.start_beat = start;
+            }
+        }
+    }
+    notes.sort_by(|a, b| {
+        a.pitch
+            .cmp(&b.pitch)
+            .then(a.start_beat.total_cmp(&b.start_beat))
+            .then(b.duration_beats.total_cmp(&a.duration_beats))
+    });
+    notes.dedup_by(|later, first| {
+        later.pitch == first.pitch && (later.start_beat - first.start_beat).abs() < 1e-9
+    });
+    for index in 1..notes.len() {
+        let (pitch, start) = (notes[index].pitch, notes[index].start_beat);
+        let earlier = &mut notes[index - 1];
+        if earlier.pitch == pitch {
+            earlier.duration_beats = earlier.duration_beats.min(start - earlier.start_beat);
+        }
+    }
+}
+
+/// A key waiting for the engine to say where it happened.
+#[derive(Debug, Clone, Copy)]
+struct Waiting {
+    pitch: u8,
+    /// The velocity of a key going down; `None` for one coming up.
+    velocity: Option<u8>,
+    /// Beats between the sound of the key and the position stamped.
+    lead_beats: f64,
+}
+
+#[derive(Debug)]
+struct Take {
+    track: TrackId,
+    start_beats: f64,
+    loop_region: Option<(f64, f64)>,
+    /// The notes closed so far, at song positions.
+    notes: Vec<MidiNote>,
+    /// Keys down: where each went down, and how hard.
+    held: HashMap<u8, (f64, u8)>,
+    waiting: HashMap<u32, Waiting>,
+    /// Where the take ends, once stopped, and when that was asked.
+    stopped: Option<(f64, Instant)>,
+}
+
+impl Take {
+    /// Ends the note `pitch` at `end`; one released in an earlier pass of
+    /// the loop than it ends in lasts to the loop's end.
+    fn close(&mut self, pitch: u8, end: f64) {
+        let Some((start, velocity)) = self.held.remove(&pitch) else {
+            return;
+        };
+        let end = match self.loop_region {
+            Some((_, loop_end)) if end < start => loop_end,
+            _ => end,
+        };
+        self.notes.push(MidiNote {
+            play: Default::default(),
+            pitch,
+            velocity,
+            start_beat: start,
+            duration_beats: (end - start).max(SHORTEST_NOTE),
+        });
+    }
+}
+
+/// A finished take, ready to join its track: one clip's place and notes, the
+/// notes counted from the clip's start.
+#[derive(Debug, PartialEq)]
+pub struct Landing {
+    pub track: TrackId,
+    pub position_beats: f64,
+    pub duration_beats: f64,
+    pub notes: Vec<MidiNote>,
+}
+
+#[derive(Debug, Default)]
+pub struct MidiRecordingState {
+    /// The MIDI track the keyboards play and record into.
+    pub armed: Option<TrackId>,
+    take: Option<Take>,
+    next_token: u32,
+}
+
+impl MidiRecordingState {
+    /// Whether a take is still taking keys.
+    pub fn is_recording(&self) -> bool {
+        self.take
+            .as_ref()
+            .is_some_and(|take| take.stopped.is_none())
+    }
+
+    /// Whether a take exists, stopped or not.
+    pub fn is_busy(&self) -> bool {
+        self.take.is_some()
+    }
+
+    /// Notes recorded or being held.
+    pub fn note_count(&self) -> usize {
+        self.take
+            .as_ref()
+            .map_or(0, |take| take.notes.len() + take.held.len())
+    }
+
+    /// Starts a take on the armed track at `start_beats`.
+    pub fn begin(&mut self, start_beats: f64, loop_region: Option<(f64, f64)>) -> bool {
+        let Some(track) = self.armed.filter(|_| self.take.is_none()) else {
+            return false;
+        };
+        self.take = Some(Take {
+            track,
+            start_beats,
+            loop_region: loop_region.filter(|(start, end)| end > start),
+            notes: Vec::new(),
+            held: HashMap::new(),
+            waiting: HashMap::new(),
+            stopped: None,
+        });
+        true
+    }
+
+    /// Notes a key of the recorded track; the token to have it stamped with,
+    /// `None` outside a take.
+    pub fn expect(
+        &mut self,
+        track: TrackId,
+        pitch: u8,
+        velocity: Option<u8>,
+        lead_beats: f64,
+    ) -> Option<u32> {
+        let take = self
+            .take
+            .as_mut()
+            .filter(|take| take.track == track && take.stopped.is_none())?;
+        self.next_token = self.next_token.wrapping_add(1);
+        take.waiting.insert(
+            self.next_token,
+            Waiting {
+                pitch,
+                velocity,
+                lead_beats,
+            },
+        );
+        Some(self.next_token)
+    }
+
+    /// The engine places the key `token` was given to at `position_beats`.
+    pub fn stamped(&mut self, token: u32, position_beats: f64) {
+        let Some(take) = self.take.as_mut() else {
+            return;
+        };
+        let Some(key) = take.waiting.remove(&token) else {
+            return;
+        };
+        let mut beat = position_beats - key.lead_beats;
+        match take.loop_region {
+            // Just after the loop turned, a key may belong to the end of the
+            // pass before.
+            Some((start, end)) if beat < start && position_beats >= start => beat += end - start,
+            Some(_) => {}
+            // A key played into the first moment counts from the start.
+            None => beat = beat.max(take.start_beats),
+        }
+        let beat = beat.max(0.0);
+        match key.velocity {
+            Some(velocity) => {
+                take.close(key.pitch, beat);
+                take.held.insert(key.pitch, (beat, velocity));
+            }
+            None => take.close(key.pitch, beat),
+        }
+    }
+
+    /// Stops taking keys; those still down end at `end_beats`.
+    pub fn stop(&mut self, end_beats: f64, now: Instant) {
+        if let Some(take) = self.take.as_mut().filter(|take| take.stopped.is_none()) {
+            take.stopped = Some((end_beats, now));
+        }
+    }
+
+    /// Drops the take, as when its track is gone.
+    pub fn discard(&mut self) {
+        self.take = None;
+    }
+
+    /// The finished take once every key is placed, or has had its time;
+    /// `Some(None)` for one nothing was played into.
+    pub fn finish(&mut self, now: Instant, grid: Option<RecordGrid>) -> Option<Option<Landing>> {
+        let ready = self.take.as_ref().is_some_and(|take| {
+            take.stopped.is_some_and(|(_, since)| {
+                take.waiting.is_empty() || now.saturating_duration_since(since) >= PLACE_TIMEOUT
+            })
+        });
+        if !ready {
+            return None;
+        }
+        let mut take = self.take.take()?;
+        let end = take.stopped.map_or(take.start_beats, |(end, _)| end);
+        let held: Vec<u8> = take.held.keys().copied().collect();
+        for pitch in held {
+            take.close(pitch, end);
+        }
+        if let Some(grid) = grid {
+            quantize(&mut take.notes, grid, take.loop_region);
+        }
+        Some(landing(take))
+    }
+}
+
+/// The clip a take's notes make: whole beats round the first and last.
+fn landing(take: Take) -> Option<Landing> {
+    let mut notes = take.notes;
+    let first = notes.iter().map(|n| n.start_beat).min_by(f64::total_cmp)?;
+    let last = notes
+        .iter()
+        .map(|n| n.start_beat + n.duration_beats)
+        .max_by(f64::total_cmp)?;
+    let position = first.floor();
+    let duration = (last.ceil() - position).max(1.0);
+    for note in &mut notes {
+        note.start_beat -= position;
+    }
+    notes.sort_by(|a, b| {
+        a.start_beat
+            .total_cmp(&b.start_beat)
+            .then(a.pitch.cmp(&b.pitch))
+    });
+    Some(Landing {
+        track: take.track,
+        position_beats: position,
+        duration_beats: duration,
+        notes,
+    })
+}
+
+#[cfg(test)]
+#[path = "midi_recording_tests.rs"]
+mod tests;

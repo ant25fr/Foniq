@@ -70,7 +70,7 @@ jobs:
           echo "bare=${BARE}" >> "$GITHUB_OUTPUT"
 
       - name: Build
-        run: cargo build --release -p vibez --bins
+        run: cargo build --release -p foniq --bins
 
       - name: Verify Windows executable resources
         if: runner.os == 'Windows'
@@ -85,7 +85,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez assets/linux/foniq.desktop "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.fon assets/demo-dnb.fon assets/linux/foniq.desktop "stage/${PKG}/"
           cp assets/icon/foniq-icon.svg assets/icon/foniq-*.png assets/icon/foniq.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
@@ -94,7 +94,7 @@ jobs:
         shell: bash
         run: |
           DEB_VERSION="$(echo "${{ steps.version.outputs.bare }}" | tr '-' '~')"
-          cargo deb -p vibez --no-build --deb-version "${DEB_VERSION}" \
+          cargo deb -p foniq --no-build --deb-version "${DEB_VERSION}" \
             -o "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.deb"
 
       - name: Package AppImage (Linux)
@@ -122,7 +122,7 @@ jobs:
           APP="stage/FONIQ.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
           cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "${APP}/Contents/MacOS/"
-          cp assets/demo.vibez assets/demo-dnb.vibez "${APP}/Contents/Resources/"
+          cp assets/demo.fon assets/demo-dnb.fon "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
@@ -159,7 +159,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.vibez assets/demo-dnb.vibez "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.fon assets/demo-dnb.fon "stage/${PKG}/"
           cp assets/icon/foniq.ico assets/icon/foniq-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 

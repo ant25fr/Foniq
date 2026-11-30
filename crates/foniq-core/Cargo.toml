@@ -1,0 +1,13 @@
+[package]
+name = "foniq-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+rustfft = { workspace = true }
+midly = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

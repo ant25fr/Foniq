@@ -1,9 +1,9 @@
-// Drags files into Vibez as Explorer does, with an OLE DoDragDrop from a
+// Drags files into FONIQ as Explorer does, with an OLE DoDragDrop from a
 // window in this process moved by synthetic mouse input.
 //
-// Usage: drag_windows.exe <vibez pid> <screenshot folder> <interface scale> <step>...
+// Usage: drag_windows.exe <foniq pid> <screenshot folder> <interface scale> <step>...
 // where each step is four arguments, <file or "click"> <x> <y> <name>, with
-// x and y in Vibez's logical pixels from the top left of its client area.
+// x and y in FONIQ's logical pixels from the top left of its client area.
 
 using System;
 using System.Diagnostics;
@@ -47,7 +47,7 @@ static class DragWindows
     static int Main(string[] args)
     {
         SetProcessDPIAware();
-        var vibez = FindWindow(int.Parse(args[0]));
+        var foniq = FindWindow(int.Parse(args[0]));
         var shots = args[1];
         Directory.CreateDirectory(shots);
 
@@ -58,9 +58,9 @@ static class DragWindows
         ready.WaitOne();
 
         var origin = new Point();
-        ClientToScreen(vibez, ref origin);
-        var scale = GetDpiForWindow(vibez) / 96.0 * double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
-        Console.WriteLine("Vibez client area at {0},{1}, scale {2}", origin.X, origin.Y, scale);
+        ClientToScreen(foniq, ref origin);
+        var scale = GetDpiForWindow(foniq) / 96.0 * double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+        Console.WriteLine("FONIQ client area at {0},{1}, scale {2}", origin.X, origin.Y, scale);
 
         for (var step = 3; step + 3 < args.Length; step += 4)
         {
@@ -104,7 +104,7 @@ static class DragWindows
             }
             Thread.Sleep(500);
         }
-        throw new TimeoutException("Vibez showed no window");
+        throw new TimeoutException("FONIQ showed no window");
     }
 
     static void RunSource(ManualResetEvent ready)

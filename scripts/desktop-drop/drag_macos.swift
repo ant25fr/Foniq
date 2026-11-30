@@ -1,9 +1,9 @@
-// Drags files into Vibez as Finder does, with an NSDraggingSession begun
+// Drags files into FONIQ as Finder does, with an NSDraggingSession begun
 // from a window in this process and moved by synthetic mouse input.
 //
-// Usage: drag_macos <vibez pid> <screenshot folder> <interface scale> <step>...
+// Usage: drag_macos <foniq pid> <screenshot folder> <interface scale> <step>...
 // where each step is four arguments, <file or "click"> <x> <y> <name>, with
-// x and y in Vibez's points from the top left of its content.
+// x and y in FONIQ's points from the top left of its content.
 
 import AppKit
 
@@ -57,7 +57,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 let dropped = DispatchSemaphore(value: 0)
 let arguments = CommandLine.arguments
-let vibezPid = pid_t(arguments[1])!
+let foniqPid = pid_t(arguments[1])!
 let shots = URL(fileURLWithPath: arguments[2])
 let interfaceScale = CGFloat(Double(arguments[3])!)
 try FileManager.default.createDirectory(at: shots, withIntermediateDirectories: true)
@@ -74,14 +74,14 @@ let source = SourceView(frame: NSRect(x: 0, y: 0, width: 220, height: 120))
 window.contentView = source
 window.makeKeyAndOrderFront(nil)
 
-/// Vibez's content origin in global top-left coordinates, once its window shows.
-func vibezContentOrigin() -> CGPoint {
+/// FONIQ's content origin in global top-left coordinates, once its window shows.
+func foniqContentOrigin() -> CGPoint {
     for _ in 0..<120 {
         let windows =
             CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
             ?? []
         for info in windows {
-            guard info[kCGWindowOwnerPID as String] as? pid_t == vibezPid,
+            guard info[kCGWindowOwnerPID as String] as? pid_t == foniqPid,
                 info[kCGWindowLayer as String] as? Int == 0,
                 let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                 let rect = CGRect(dictionaryRepresentation: bounds),
@@ -91,7 +91,7 @@ func vibezContentOrigin() -> CGPoint {
         }
         Thread.sleep(forTimeInterval: 0.5)
     }
-    fatalError("Vibez showed no window")
+    fatalError("FONIQ showed no window")
 }
 
 func post(_ type: CGEventType, at point: CGPoint) {
@@ -143,8 +143,8 @@ func drag(_ file: URL, to target: CGPoint, hoverShot: String) {
 }
 
 DispatchQueue.global().async {
-    let origin = vibezContentOrigin()
-    print("Vibez content at \(origin)")
+    let origin = foniqContentOrigin()
+    print("FONIQ content at \(origin)")
     Thread.sleep(forTimeInterval: 3)
     var step = 4
     while step + 3 < arguments.count {
