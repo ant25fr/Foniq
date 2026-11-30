@@ -961,6 +961,8 @@ quantized launch, so the engine needs nothing new and Capture records it.
   one). A settings file that cannot be read is first copied to `*.rejected`.
 - Taking another project goes through `request_replacement`, which asks about
   unsaved edits.
+- The computer keyboard plays instrument tracks as one more MIDI input
+  (`COMPUTER_PORT`), through the same held-key tracking as hardware ports.
 - Every Audio Clip on a timeline has saved media. Audio FONIQ renders
   itself (recorded takes, joined and quantized Clips) is encoded and staged
   as Project Media off the UI thread before its Clip is inserted, because

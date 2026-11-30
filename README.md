@@ -1,14 +1,14 @@
-# Foniq
+# FONIQ
 
 A free and open source DAW for electronic music, written in Rust.
 
 [Download the latest release](https://github.com/ant25fr/Vybe/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
 
-foniq is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
+FONIQ is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
-[![Watch foniq v0.6.0: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
+[![Watch vibez v0.6.0, now FONIQ: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
 
 ![Perform: launching Sections from the pad grid, with the Browser and a Sampler](docs/perform-sections.png)
 
@@ -115,10 +115,12 @@ more room.
   audition, automatic tempo sync, looping and a waveform playhead
 - **Project save/load and autosave**, with undo, redo and WAV, FLAC or MP3
   export from the master bus, whose loudness is metered in LUFS
-- **MIDI**: several input ports, notes with the sustain pedal and the pitch
-  wheel, recording and step input, and MIDI learn to put controllers on mixer
-  and device parameters. Only notes are recorded; the modulation wheel,
-  aftertouch and program changes do not reach instruments yet
+- **MIDI**: several input ports or the computer keyboard, notes with the
+  sustain pedal, recording with replace or overdub, step input, and MIDI learn
+  to put controllers on mixer and device parameters. The pitch wheel, the
+  modulation wheel and aftertouch play the built-in pitched instruments. Only
+  notes are recorded, plugins receive notes alone, and program changes are
+  ignored
 - Real-time safe audio engine: lock-free and allocation-free in the audio
   callback
 
@@ -162,7 +164,7 @@ built-in instruments and effects.
 
 ## Architecture
 
-foniq is a Cargo workspace:
+FONIQ is a Cargo workspace:
 
 | Crate | Purpose |
 |-------|---------|
