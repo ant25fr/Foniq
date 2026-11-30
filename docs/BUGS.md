@@ -25,6 +25,7 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
+| Dossiers de plugins : ajouter puis retirer un dossier dans l'application, avec un VST3 du commerce en un seul fichier | `app/plugins.rs`, `scanner.rs` |
 | FONIQ : menu File et menu Edit alignés sous leurs boutons, logo sur un thème clair | `views_control_bar.rs`, `widgets/foniq_logo.rs` |
 | FONIQ : icône et nom sous macOS et Linux, remplacement des raccourcis par l'installateur Windows | `packaging/` |
 | Tests macOS sur GitHub après la correction des deux tests de molette (30/11/2026), reproduite sous Windows en simulant le modificateur de macOS | `widgets/timeline/minimap_tests.rs`, `app/wheel_zoom_view_tests.rs` |
@@ -271,6 +272,29 @@ distribution.
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 3959 réussis,
 4 ignorés, aucun échec (29/11/2026).
+
+### 30/11/2026 : dossiers de scan des plugins
+
+| Effet | Où |
+|---|---|
+| Sous Windows, un VST3 livré en un seul fichier `.vst3` n'était ni trouvé ni chargeable (test avec le plugin d'essai du dépôt) | `vibez-plugin-host/src/scanner.rs`, `vst3_host/scanner.rs` |
+| Ajouter ou retirer un dossier, ou changer les dossiers du système, relance le scan ; un changement pendant un scan en déclenche un second | `app/plugins.rs`, `app/update_services.rs` |
+| Avant livraison : une coordonnée du Q affiné ressemblait à π et aurait fait échouer Clippy | `widgets/foniq_shapes.rs` |
+
+Les dossiers supplémentaires existaient déjà dans Settings > Plugins. Non essayé
+dans l'application ni avec un VST3 du commerce.
+
+### 30/11/2026 : le Q de FONIQ sur la quantification d'enregistrement
+
+| Changement | Où |
+|---|---|
+| Le bouton de quantification montre le Q du logo ; un test vérifie qu'il reçoit toujours le clic | `app/views_transport.rs`, `widgets/foniq_logo.rs` |
+
+Le tracé du bouton est ensuite affiné d'environ 20 % (`Q_THIN_RING`,
+`Q_THIN_TAIL`) ; le logo et l'icône gardent le tracé d'origine.
+
+Vu à l'écran sous Windows, éteint et derrière la fenêtre de nouveau projet ;
+l'état activé et le survol n'ont pas été vus.
 
 ### 30/11/2026 : l'application devient FONIQ
 

@@ -1,3 +1,18 @@
+# Mémo du 30/11/2026
+
+## Demande : emplacements de scan des plugins
+
+Pouvoir donner, dans les réglages, des dossiers de scan en plus (Settings >
+Plugins).
+
+- La fonction existait déjà : « Extra folders », avec « Add folder » et
+  « Remove ».
+- Corrigé : les VST3 en un seul fichier sont trouvés sous Windows, et le scan
+  repart après un changement de dossier. Non essayé dans l'application ; détail
+  dans [BUGS.md](BUGS.md).
+
+---
+
 # Mémo du 29/11/2026
 
 ## État à la fin de la journée
@@ -36,7 +51,10 @@
   continue. Les téléchargements macOS sont ajoutés au site et les commandes du
   projet sont rassemblées dans `COMMANDES.md` (envoyés : 11763733).
 - Échec des tests sur GitHub trouvé (barre de contrôle et police de la
-  machine) et corrigé ; à envoyer, puis à relancer la publication du site.
+  machine) et corrigé, puis envoyé (7bbaa18c) : les tests Linux passent, un test
+  Windows échoue encore (journal à lire).
+- Site : instruments, effets et nouvelles captures prêts en local, à envoyer ; ce
+  envoi relancera aussi la publication.
 
 ## Fonctions ajoutées
 
