@@ -2,7 +2,7 @@
 
 A free and open source DAW for electronic music, written in Rust.
 
-[Download the latest release](https://github.com/ant25fr/Vybe/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
+[Download the latest release](https://github.com/ant25fr/Foniq/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
 
 FONIQ is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
@@ -159,7 +159,9 @@ cargo run --release
 Open `assets/demo.foniq` (File, then Open) to hear and see something immediately.
 `assets/demo-dnb.foniq` is a longer dark Drum and Bass piece using only the
 built-in instruments and effects. `assets/demo-liquid.foniq` is a second one,
-bright and anthemic.
+bright and anthemic, and `assets/demo-jumpup.foniq` a dark, hard jump-up one.
+`assets/demo-perform.foniq` holds that last piece as Clips and scenes to play
+in Perform.
 
 ## Architecture
 

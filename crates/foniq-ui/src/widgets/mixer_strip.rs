@@ -633,7 +633,7 @@ fn pre_fader_switch<'a>(
     .into()
 }
 
-fn effective_send_amount(
+pub(crate) fn effective_send_amount(
     track: &ProjectTrack,
     automation: &[foniq_core::automation::AutomationLane],
     bus_id: foniq_core::id::TrackId,
@@ -670,7 +670,7 @@ fn format_pan(pan: f32) -> String {
     }
 }
 
-fn format_gain_db(gain: f32) -> String {
+pub(crate) fn format_gain_db(gain: f32) -> String {
     if gain <= 0.001 {
         "-inf".to_string()
     } else {

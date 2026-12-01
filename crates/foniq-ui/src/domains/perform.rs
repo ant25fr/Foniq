@@ -26,6 +26,7 @@ pub(crate) mod section_record;
 mod sections;
 pub use clip_launcher::{
     ClipEditor, ClipLaunchRequest, ClipMsg, ClipStore, LauncherClip, LAUNCHER_SLOT_GONE,
+    MENU_SIGNATURES,
 };
 mod track_mutes;
 pub use capture::{

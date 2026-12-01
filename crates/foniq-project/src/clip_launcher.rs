@@ -66,6 +66,23 @@ pub struct LauncherTrackInfo {
     pub launch_mode: ClipLaunchMode,
 }
 
+/// What a scene, a row of Clip slots, sets of its own. Rows setting nothing
+/// are not written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LauncherSceneInfo {
+    pub row: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_index: Option<u8>,
+    /// The tempo the project takes when the scene launches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tempo: Option<f64>,
+    /// The signature Perform counts in from when the scene launches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<foniq_core::meter::TimeSignature>,
+}
+
 fn is_play(mode: &ClipLaunchMode) -> bool {
     *mode == ClipLaunchMode::Play
 }

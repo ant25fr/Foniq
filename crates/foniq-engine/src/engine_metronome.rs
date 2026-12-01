@@ -38,14 +38,18 @@ impl AudioEngine {
         let rate = advance as f64 / frames as f64;
         let click_positions = f64::from((self.sample_rate as f32 * CLICK_SECONDS).max(1.0)) * rate;
         let performing = self.clock_domain == ClockDomain::Perform;
-        // Perform counts in 4/4.
+        // Perform counts in the signature of the scene last launched, from
+        // the bar line it began on.
         let meter = if performing {
-            MeterMap::default()
+            let mut meter = MeterMap::default();
+            meter.set_change(0, self.perform_meter.signature);
+            meter
         } else {
             self.meter
         };
         let block_start = if performing {
             self.performance_position
+                .saturating_sub(self.perform_meter.anchor)
         } else {
             self.transport.position()
         };

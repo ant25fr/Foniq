@@ -118,12 +118,13 @@ fn point_below_new_track_row(app: &App, beats: f64, below: f32) -> Point {
     )
 }
 
-/// A point near the workspace's right edge, well right of the new-track
+/// A point near the launcher's scene column, well right of the new-track
 /// column beside one track, on `row`.
 fn point_right_of_new_track_column(app: &App, row: u32) -> Point {
     let span = app.workspace_span();
     let slot = new_track_slot(app, row);
-    Point::new(span.left + span.width - 48.0, slot.center_y())
+    let scenes = super::views_session::SCENE_WIDTH;
+    Point::new(span.left + span.width - scenes - 48.0, slot.center_y())
 }
 
 /// A point `below` pixels under the new-track column's last slot.

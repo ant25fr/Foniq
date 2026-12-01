@@ -70,6 +70,12 @@ pub struct UiSettings {
         crate::shortcuts::ShortcutAction,
         Vec<crate::shortcuts::KeyCombo>,
     >,
+    /// Whether Perform's launcher hides its mixer.
+    #[serde(default)]
+    pub session_mixer_hidden: bool,
+    /// None until that mixer's top edge is first dragged.
+    #[serde(default)]
+    pub session_mixer_height: Option<f32>,
     /// None until Mix's divider is first dragged.
     #[serde(default)]
     pub mix_detail_panel_height: Option<f32>,
@@ -243,6 +249,8 @@ impl Default for UiSettings {
             detail_panel_height: None,
             automation_lane_heights: Vec::new(),
             shortcut_overrides: Default::default(),
+            session_mixer_hidden: false,
+            session_mixer_height: None,
             mix_detail_panel_height: None,
             arrange_grid: crate::state::GridConfig::default(),
             clip_grid: crate::state::GridConfig::default(),

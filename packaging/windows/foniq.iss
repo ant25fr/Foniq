@@ -10,7 +10,7 @@ AppId={{8F2C1B6A-4E1D-4C6B-9A57-3D2E9C4B7F10}
 AppName=FONIQ
 AppVersion={#MyAppVersion}
 AppPublisher=Alex Wanyoike
-AppPublisherURL=https://github.com/ant25fr/Vybe
+AppPublisherURL=https://github.com/ant25fr/Foniq
 DefaultDirName={autopf}\FONIQ
 DefaultGroupName=FONIQ
 DisableProgramGroupPage=yes
@@ -35,6 +35,8 @@ Source: "..\..\target\release\foniq-plugin-bridge.exe"; DestDir: "{app}"; Flags:
 Source: "..\..\assets\demo.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-dnb.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-liquid.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-jumpup.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-perform.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]

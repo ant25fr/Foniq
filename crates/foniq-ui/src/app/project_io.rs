@@ -141,6 +141,8 @@ impl App {
         self.state.project.unresolved_clips.clear();
         self.state.view.editing_track_name = None;
         self.state.view.editing_clip_name = None;
+        self.state.view.editing_scene = None;
+        self.send_command(EngineCommand::ResetPerformMeter);
         self.state.view.edit_name_text.clear();
     }
 
@@ -368,6 +370,8 @@ impl App {
             automation_lane_heights: self.state.automation_ui.saved_lane_heights(),
             shortcut_overrides: self.shortcuts.overrides().clone(),
             mix_detail_panel_height: self.state.view.mix_detail_panel_height,
+            session_mixer_hidden: self.state.view.session_mixer_hidden,
+            session_mixer_height: self.state.view.session_mixer_height,
             arrange_grid: self.state.view.arrange_grid,
             clip_grid: self.state.view.clip_grid,
             audition_enabled: self.state.browser.audition_enabled,
@@ -480,6 +484,7 @@ impl App {
             sample_rate: self.state.transport.sample_rate,
             tracks,
             perform_layout: self.state.perform.layout,
+            launcher_scenes: self.state.perform.clips.launcher_scenes(),
             launcher_tracks: self.state.perform.clips.launcher_tracks(
                 self.state
                     .project_tracks
@@ -601,6 +606,7 @@ impl App {
             })
             .collect();
         clips.restore_launcher_tracks(&loaded.project.launcher_tracks);
+        clips.restore_launcher_scenes(&loaded.project.launcher_scenes);
         self.state.perform.clips = Arc::new(clips);
         self.state.perform.sections = Arc::new(
             super::project_sections::section_store_from_project(&loaded.project.sections),

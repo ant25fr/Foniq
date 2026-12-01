@@ -1,6 +1,5 @@
 //! The control bar's transport buttons and recessed position display.
 
-use foniq_core::time::MusicalTime;
 use iced::widget::{button, canvas, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Length, Size};
 
@@ -51,9 +50,9 @@ pub(super) fn position_readout(state: &AppState) -> PositionReadout {
             state.perform.performance_position_samples as f64
                 / f64::from(state.transport.sample_rate)
         };
-        // Perform counts in 4/4.
+        let beats = seconds * state.transport.bpm / 60.0;
         return PositionReadout {
-            position: MusicalTime(seconds * state.transport.bpm / 60.0).bar_beat_sixteenth(),
+            position: perform_position(state, beats),
             time: AppState::format_time(seconds),
             time_label: "PERFORMANCE TIME",
         };
@@ -262,8 +261,21 @@ impl App {
     }
 
     /// The signature in effect at the playhead; typing one changes it from
-    /// the bar of the play start.
+    /// the bar of the play start. Perform shows the one its scenes set.
     fn view_signature_field(&self) -> Element<'_, Message> {
+        if self.state.view.workspace == crate::state::Workspace::Perform
+            && self.state.perform.layout == foniq_project::PerformLayout::Clips
+        {
+            let signature = self.state.perform.clip_editor.meter.signature;
+            return crate::widgets::help::help(
+                text(signature.to_string())
+                    .font(typography::PERFORM_TECH)
+                    .size(14)
+                    .color(th::text())
+                    .width(SIGNATURE_WIDTH),
+                "Perform's signature · each scene may set its own",
+            );
+        }
         let transport = &self.state.transport;
         let current = transport
             .meter
@@ -402,6 +414,26 @@ impl App {
         .center_y(Length::Fill)
         .into()
     }
+}
+
+/// "bar.beat.sixteenth" of Perform's beat `beats`, counted from the bar line
+/// its signature began on.
+fn perform_position(state: &AppState, beats: f64) -> String {
+    let meter = state.perform.clip_editor.meter;
+    let signature = meter.signature;
+    // A hair under a line counts as on it.
+    let anchor = meter.anchor as f64 / state.transport.samples_per_beat();
+    let since = (beats - anchor + 1e-6).max(0.0);
+    let bar = (since / signature.bar_length()).floor();
+    let within = since - bar * signature.bar_length();
+    let beat = (within / signature.beat_length()).floor();
+    let sixteenth = ((within - beat * signature.beat_length()) / 0.25).floor();
+    format!(
+        "{}.{}.{}",
+        u64::from(meter.bar) + bar as u64 + 1,
+        beat as u64 + 1,
+        sixteenth as u64 + 1
+    )
 }
 
 #[cfg(test)]

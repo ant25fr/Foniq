@@ -581,6 +581,8 @@ fn resync_preserves_queued_sources_and_newer_intent_while_reclaiming_obsolete_pe
             effective_at_samples: 19,
             running: true,
             transport_playing: true,
+            tempo_bits: 0,
+            meter: Default::default(),
         },
         &store,
     );
@@ -599,6 +601,8 @@ fn resync_preserves_queued_sources_and_newer_intent_while_reclaiming_obsolete_pe
             effective_at_samples: 20,
             running: false,
             transport_playing: false,
+            tempo_bits: 0,
+            meter: Default::default(),
         },
         &store,
     );
@@ -619,6 +623,8 @@ fn resync_preserves_queued_sources_and_newer_intent_while_reclaiming_obsolete_pe
             effective_at_samples: 21,
             running: true,
             transport_playing: true,
+            tempo_bits: 0,
+            meter: Default::default(),
         },
         &store,
     );
@@ -633,6 +639,8 @@ fn resync_preserves_queued_sources_and_newer_intent_while_reclaiming_obsolete_pe
             effective_at_samples: 22,
             running: false,
             transport_playing: false,
+            tempo_bits: 0,
+            meter: Default::default(),
         },
         &store,
     );
@@ -682,6 +690,8 @@ fn recovery_from_a_previous_project_preserves_a_new_unconsumed_launch() {
             effective_at_samples: 0,
             running: false,
             transport_playing: false,
+            tempo_bits: 0,
+            meter: Default::default(),
         },
         &store,
     );

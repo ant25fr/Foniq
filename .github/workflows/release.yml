@@ -85,7 +85,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/linux/foniq.desktop "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/linux/foniq.desktop "stage/${PKG}/"
           cp assets/icon/foniq-icon.svg assets/icon/foniq-*.png assets/icon/foniq.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
@@ -122,7 +122,7 @@ jobs:
           APP="stage/FONIQ.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
           cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "${APP}/Contents/MacOS/"
-          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq "${APP}/Contents/Resources/"
+          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
@@ -159,7 +159,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq "stage/${PKG}/"
           cp assets/icon/foniq.ico assets/icon/foniq-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 

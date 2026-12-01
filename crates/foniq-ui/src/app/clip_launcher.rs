@@ -101,6 +101,89 @@ impl App {
         self.queue_clip_launch(request, None);
     }
 
+    /// The tempo of the scene in `row`, when it would change the project's.
+    fn scene_tempo_change(&self, row: u32) -> Option<f64> {
+        let tempo = self.state.perform.clips.scene(row)?.tempo?;
+        ((tempo - self.state.transport.bpm).abs() > 1e-9).then_some(tempo)
+    }
+
+    /// What `request` changes in the engine as its Clips start: nothing for a
+    /// launch the usual commands carry, otherwise a scene with the tempo it
+    /// brings while playing and the signature it counts in, if any.
+    fn scene_change(
+        &mut self,
+        request: &crate::domains::perform::ClipLaunchRequest,
+    ) -> Option<(Option<f64>, Option<foniq_core::meter::TimeSignature>)> {
+        use crate::domains::perform::ClipLaunchRequest;
+        let running = self.state.perform.clip_editor.running;
+        let (tempo, signature) = match request {
+            ClipLaunchRequest::Row(row) => (
+                // A project at rest takes its tempo before its Clips are made.
+                self.scene_tempo_change(*row).filter(|_| running),
+                self.state
+                    .perform
+                    .clips
+                    .scene(*row)
+                    .and_then(|scene| scene.signature),
+            ),
+            ClipLaunchRequest::StopAll => (None, None),
+            ClipLaunchRequest::Clip(_)
+            | ClipLaunchRequest::Stop(_)
+            | ClipLaunchRequest::Group { .. } => return None,
+        };
+        let tempo = tempo.filter(|tempo| {
+            let kept =
+                self.transport_ctx().perform_tempo_locked || self.state.tempo_lane().is_some();
+            if kept {
+                self.state.status_text =
+                    format!("The tempo holds for now: the scene's {tempo:.0} BPM waits");
+            }
+            !kept
+        });
+        let editor = &self.state.perform.clip_editor;
+        let waiting = editor.awaited_tempo.is_some() || editor.awaited_signature.is_some();
+        (tempo.is_some() || signature.is_some() || waiting).then_some((tempo, signature))
+    }
+
+    /// Gives a project at rest the tempo of the scene in `row`, before its
+    /// Clips are prepared at it. A playing launcher takes it with the scene.
+    pub(super) fn take_scene_tempo(&mut self, row: u32) -> Task<Message> {
+        if self.state.perform.clip_editor.running {
+            return Task::none();
+        }
+        let Some(tempo) = self.scene_tempo_change(row) else {
+            return Task::none();
+        };
+        self.set_tempo(tempo)
+    }
+
+    /// Shows the tempo the engine took with a scene, once it has.
+    pub(super) fn apply_scene_tempo(&mut self) -> Task<Message> {
+        match self.state.perform.clip_editor.due_tempo.take() {
+            Some(tempo) => self.set_tempo(tempo),
+            None => Task::none(),
+        }
+    }
+
+    /// A scene's tempo is part of the performance: the project keeps it, but
+    /// it is no step of Undo.
+    fn set_tempo(&mut self, tempo: f64) -> Task<Message> {
+        let before = self.state.transport.bpm;
+        let ctx = self.transport_ctx();
+        let action = {
+            let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
+            self.state.transport.update(
+                crate::domains::transport::TransportMsg::NudgeBpm(tempo - before),
+                &mut engine,
+                ctx,
+            )
+        };
+        if self.state.transport.bpm != before {
+            self.mark_project_dirty();
+        }
+        self.apply_transport_action(action)
+    }
+
     /// Launch the follow actions whose time is coming up.
     pub(super) fn run_follow_actions(&mut self) {
         if self.state.perform.layout != PerformLayout::Clips {
@@ -144,7 +227,9 @@ impl App {
         // Stopping a Clip is always allowed.
         if matches!(
             request,
-            ClipLaunchRequest::Clip(_) | ClipLaunchRequest::Row(_)
+            ClipLaunchRequest::Clip(_)
+                | ClipLaunchRequest::Row(_)
+                | ClipLaunchRequest::Group { row: Some(_), .. }
         ) && self.refuse_perform_during_take()
         {
             return false;
@@ -158,6 +243,15 @@ impl App {
                 .map(|clip| vec![(clip.track_id, Some(clip.clone()))])
                 .unwrap_or_default(),
             ClipLaunchRequest::Stop(track_id) => vec![(track_id, None)],
+            ClipLaunchRequest::Group { group, row } => self
+                .state
+                .project_tracks
+                .group_members(group)
+                .map(|id| {
+                    let clip = row.and_then(|row| self.state.perform.clips.at(id, row));
+                    (id, clip.cloned())
+                })
+                .collect(),
             ClipLaunchRequest::Row(row) => self
                 .state
                 .project_tracks
@@ -217,12 +311,32 @@ impl App {
             return false;
         }
         let samples_per_beat = self.state.transport.samples_per_beat();
+        // A scene changing the tempo or the signature, or taking over from
+        // one whose change still waits, goes to the engine whole.
+        let scene = self.scene_change(&request);
+        let together = scene.map(|_| {
+            targets
+                .iter()
+                .map(|(track_id, clip)| match clip {
+                    Some(clip) => self.state.perform.clips.clip_launch_quantization(clip),
+                    None => self.state.perform.stop_quantization(*track_id),
+                })
+                .max_by(|a, b| {
+                    a.beats()
+                        .unwrap_or(0.0)
+                        .total_cmp(&b.beats().unwrap_or(0.0))
+                })
+                .unwrap_or(MusicalBoundary::Immediate)
+        });
         let mut batches: Vec<(MusicalBoundary, Vec<_>)> = Vec::new();
         for (track_id, clip) in targets {
-            let quantization = follow.map(|(grid, _)| grid).unwrap_or_else(|| match &clip {
-                Some(clip) => self.state.perform.clips.clip_launch_quantization(clip),
-                None => self.state.perform.stop_quantization(track_id),
-            });
+            let quantization = follow
+                .map(|(grid, _)| grid)
+                .or(together)
+                .unwrap_or_else(|| match &clip {
+                    Some(clip) => self.state.perform.clips.clip_launch_quantization(clip),
+                    None => self.state.perform.stop_quantization(track_id),
+                });
             let batch = match batches.iter().position(|(q, _)| *q == quantization) {
                 Some(index) => index,
                 None => {
@@ -259,7 +373,22 @@ impl App {
         if queued {
             self.state.perform.clip_editor.running = true;
         }
+        if let (true, Some((tempo, signature))) = (queued, scene) {
+            let editor = &mut self.state.perform.clip_editor;
+            editor.awaited_tempo = tempo;
+            editor.awaited_signature =
+                signature.filter(|signature| *signature != editor.meter.signature);
+        }
         for (quantization, clips) in batches {
+            if let Some((tempo, signature)) = scene {
+                self.send_command(EngineCommand::QueueScene {
+                    clips,
+                    quantization,
+                    tempo,
+                    signature,
+                });
+                continue;
+            }
             self.send_command(match follow {
                 Some((_, at)) => EngineCommand::QueueClipsAt {
                     clips,

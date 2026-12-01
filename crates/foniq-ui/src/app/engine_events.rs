@@ -513,6 +513,11 @@ impl App {
                             .map(|(track, clip)| (*track, clip.id))
                             .collect();
                         self.state.perform.clip_editor.running = false;
+                        self.state.perform.clip_editor.awaited_tempo = None;
+                        self.state.perform.clip_editor.awaited_signature = None;
+                        // The next performance counts its bars from its start.
+                        let meter = &mut self.state.perform.clip_editor.meter;
+                        (meter.anchor, meter.bar) = (0, 0);
                         self.state.perform.clip_editor.playing.clear();
                         self.state.perform.clip_editor.started_at.clear();
                         self.state.perform.clip_editor.clear_queue();
@@ -1140,6 +1145,8 @@ mod tests {
                 effective_at_samples: 8,
                 running: true,
                 transport_playing: true,
+                tempo_bits: 0,
+                meter: Default::default(),
             },
         );
         let captured = state.perform.capture.finish(12).unwrap().materialize();

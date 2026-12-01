@@ -1,13 +1,13 @@
 # Comparaison avec Bitwig Studio 6
 
-Relevé du 27/11/2026, état de Vybe revu le 29/11/2026 : les fonctions de Bitwig Studio 6 viennent des notes de
-version officielles et de la presse (sources en bas), celles de Vybe d'une
+Relevé du 27/11/2026, état de FONIQ revu le 29/11/2026 : les fonctions de Bitwig Studio 6 viennent des notes de
+version officielles et de la presse (sources en bas), celles de FONIQ d'une
 recherche dans le code. Une absence signalée ici veut dire qu'aucune trace n'a
 été trouvée dans le code.
 
-## Ce que Vybe a déjà
+## Ce que FONIQ a déjà
 
-| Domaine | Bitwig | Vybe |
+| Domaine | Bitwig | FONIQ |
 |---|---|---|
 | Clip launcher | Clips, scènes, next actions | Clips, lancement de ligne, modes Play, Legato, At End, follow actions |
 | Performance | Clip launcher | Sections, pads, Capture vers l'arrangement |

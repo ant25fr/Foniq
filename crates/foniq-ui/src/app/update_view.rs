@@ -263,7 +263,9 @@ impl App {
             ViewMsg::StartEditingClipName(..) if launcher => {
                 Some(super::views_clip_launcher::LAUNCHER_NAME_INPUT_ID)
             }
-            ViewMsg::StartEditingTrackName { .. } if launcher => {
+            ViewMsg::StartEditingTrackName { .. } | ViewMsg::StartEditingSceneName { .. }
+                if launcher =>
+            {
                 Some(super::views_clip_launcher::LAUNCHER_NAME_INPUT_ID)
             }
             ViewMsg::StartEditingTrackName { .. } => {
@@ -271,7 +273,13 @@ impl App {
             }
             _ => None,
         };
+        let pressed_scene = matches!(msg, ViewMsg::SceneNamePressed { .. });
         let action = self.state.view.update(msg, editor, ctx);
+        // A second press has opened the scene's name.
+        let focus_name = focus_name.or_else(|| {
+            (pressed_scene && self.state.view.editing_scene.is_some())
+                .then_some(super::views_clip_launcher::LAUNCHER_NAME_INPUT_ID)
+        });
         let task = self.apply_view_action(action);
         if let Some(input) = focus_name {
             let id = iced::widget::text_input::Id::new(input);

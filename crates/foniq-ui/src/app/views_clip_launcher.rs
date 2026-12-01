@@ -4,37 +4,31 @@ use crate::domains::browser::BrowserMsg;
 use foniq_core::follow_action::{FollowAction, FollowKind, FollowTime};
 use iced::widget::{
     button, canvas, center, column, container, horizontal_space, mouse_area, pick_list, row, stack,
-    text, text_input, tooltip,
+    text, text_input, Space,
 };
-use iced::{Color, Element, Length, Theme};
+use iced::{Element, Length};
 
 use crate::domains::arrangement::ArrangementMsg;
 use crate::domains::perform::{ClipMsg, PadPosition, PerformMode, PerformMsg};
 use crate::icons;
 use crate::message::Message;
+use crate::state::LauncherColumn;
 use crate::theme as th;
 use crate::typography::{PERFORM_DISPLAY, PERFORM_LABEL, PERFORM_TECH};
 use crate::widgets::control_style;
 
 use super::App;
 
-/// Clip slot rows the launcher shows at once.
-pub(super) const LAUNCHER_ROWS: u32 = 6;
+/// The fewest Clip slot rows the launcher lays out; they scroll where the
+/// window is shorter.
+pub(super) const LAUNCHER_ROWS: u32 = 12;
+/// The empty rows kept under the last one in use.
+const SPARE_ROWS: u32 = 8;
+/// The most rows laid out at once; the arrows reach the rows beyond.
+const MOST_ROWS: u32 = 128;
 
-fn surface(_theme: &Theme) -> container::Style {
-    container::Style {
-        background: Some(th::bg_surface().into()),
-        border: iced::Border {
-            color: th::border(),
-            width: 1.0,
-            radius: 4.0.into(),
-        },
-        ..Default::default()
-    }
-}
-
-/// The narrowest launcher whose toolbar holds the selected Clip's options.
-const LAUNCH_OPTIONS_INLINE_WIDTH: f32 = 1100.0;
+/// The narrowest launcher whose toolbar holds the launch options.
+const LAUNCH_OPTIONS_INLINE_WIDTH: f32 = 1500.0;
 
 /// The chance of follow action A, shown as A against B.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -311,14 +305,88 @@ impl App {
         .into()
     }
 
+    /// The launch defaults of the selected track, which its Clips follow
+    /// unless they set their own.
+    fn view_track_launch_options(&self) -> Option<Element<'_, Message>> {
+        let selected = self.state.arrangement.selected_track?;
+        let track = self
+            .state
+            .project_tracks
+            .tracks
+            .iter()
+            .find(|track| track.id == selected)?;
+        let track_id = track.id;
+        let clips = &self.state.perform.clips;
+        let mode = track_launch_picker(
+            foniq_core::perform::ClipLaunchMode::ALL,
+            clips.launch_mode(track_id),
+            move |mode| {
+                Message::Perform(PerformMsg::Clips(ClipMsg::SetLaunchMode { track_id, mode }))
+            },
+        );
+        let quantization = track_launch_picker(
+            foniq_core::perform::MusicalBoundary::ALL,
+            clips.launch_quantization(track_id),
+            move |quantization| {
+                Message::Perform(PerformMsg::Clips(ClipMsg::SetLaunchQuantization {
+                    track_id,
+                    quantization,
+                }))
+            },
+        );
+        Some(
+            row![
+                text("TRACK")
+                    .font(PERFORM_TECH)
+                    .size(9)
+                    .color(th::text_dim()),
+                container(
+                    text(&track.name)
+                        .shaping(crate::typography::USER_TEXT_SHAPING)
+                        .size(10)
+                        .color(th::text())
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .max_width(100)
+                .clip(true),
+                mode,
+                quantization,
+            ]
+            .spacing(6)
+            .padding([0, 10])
+            .align_y(iced::Alignment::Center)
+            .into(),
+        )
+    }
+
+    /// The rows shown from the first one chosen: those in use and a few
+    /// more to fill.
+    pub(super) fn launcher_rows(&self) -> u32 {
+        let first = self.state.perform.clip_editor.first_row;
+        self.state
+            .perform
+            .clips
+            .last_used_row()
+            .map_or(0, |last| {
+                last.saturating_add(1 + SPARE_ROWS).saturating_sub(first)
+            })
+            .clamp(LAUNCHER_ROWS, MOST_ROWS)
+    }
+
+    /// The height the mixer under the launcher takes, if the window has room
+    /// for one.
+    pub(super) fn session_mixer_height(&self, returns: usize) -> Option<f32> {
+        super::views_session::mixer_height(
+            self.state.view.window_height,
+            self.effective_detail_height(),
+            returns,
+            self.state.view.session_mixer_height,
+        )
+    }
+
     fn view_clip_grid(&self, width: f32) -> Element<'_, Message> {
         let keyboard_active = self.state.perform.mode == PerformMode::Sections;
         let compact = self.state.view.window_height < 800.0;
-        let slot_height = if compact {
-            ((self.state.view.window_height - 510.0) / 5.0).clamp(48.0, 64.0)
-        } else {
-            (56.0 + (self.state.view.window_height - 800.0) * 0.08).min(72.0)
-        };
         let mut workspace = column![];
         let move_window = |label: &'static str, tracks, rows| {
             button(text(label).font(PERFORM_TECH).size(12))
@@ -346,16 +414,25 @@ impl App {
         ]
         .spacing(6)
         .align_y(iced::Alignment::Center);
-        // The selected Clip's options sit in the toolbar where they fit, and
-        // on a row of their own where they would be crushed.
+        // The launch options sit in the toolbar where they fit, and on a
+        // row of their own where they would be crushed.
         let options_inline = width >= LAUNCH_OPTIONS_INLINE_WIDTH;
+        let options = || {
+            row![self.view_selected_clip_launch_options()]
+                .push_maybe(self.view_track_launch_options())
+                .align_y(iced::Alignment::Center)
+        };
         let heading = if options_inline {
-            heading
-                .push(self.view_selected_clip_launch_options())
-                .push(horizontal_space())
+            heading.push(options()).push(horizontal_space())
         } else {
             heading.push(horizontal_space())
         };
+        let returns: Vec<_> =
+            crate::widgets::mixer_strip::returns(&self.state.project_tracks.buses).collect();
+        let mixer_room = self.session_mixer_height(returns.len());
+        let mixer_fits = mixer_room.is_some();
+
+        let mixer = mixer_room.filter(|_| !self.state.view.session_mixer_hidden);
         let actions = row![
             button(text("+ Audio").size(11))
                 .padding([6, 10])
@@ -365,10 +442,16 @@ impl App {
                 .padding([6, 10])
                 .style(control_style::style(None))
                 .on_press(Message::Arrangement(ArrangementMsg::AddMidiTrack)),
-            button(text(if width < 780.0 { "■" } else { "Stop clips" }).size(11))
+            button(text("+ Return").size(11))
                 .padding([6, 10])
                 .style(control_style::style(None))
-                .on_press(Message::Perform(PerformMsg::Clips(ClipMsg::StopAll))),
+                .on_press(Message::add_bus()),
+            button(text("Mixer").size(11))
+                .padding([6, 10])
+                .style(control_style::style(mixer.is_some().then(th::accent)))
+                .on_press_maybe(mixer_fits.then_some(Message::View(
+                    crate::domains::view::ViewMsg::ToggleSessionMixer,
+                ))),
             move_window("←", -4, 0),
             move_window("→", 4, 0),
             move_window("↑", 0, -4),
@@ -385,14 +468,12 @@ impl App {
                 .into()
         };
         workspace = workspace.push(container(toolbar).padding([if compact { 4 } else { 10 }, 12]));
-        if !options_inline && self.state.perform.clip_editor.selected.is_some() {
-            workspace = workspace.push(
-                container(self.view_selected_clip_launch_options()).padding(iced::Padding {
-                    bottom: 4.0,
-                    left: 2.0,
-                    ..iced::Padding::ZERO
-                }),
-            );
+        if !options_inline {
+            workspace = workspace.push(container(options()).padding(iced::Padding {
+                bottom: 4.0,
+                left: 2.0,
+                ..iced::Padding::ZERO
+            }));
         }
         // A drag gets a column beside the last track to drop a new one in.
         let new_track_column = self.state.browser.drag_source.is_some();
@@ -415,49 +496,62 @@ impl App {
                 .height(Length::Fill),
             );
         } else {
+            use super::views_session::{LANE_WIDTH, RETURN_WIDTH, SCENE_WIDTH, STOP_ROW_HEIGHT};
+            use crate::widgets::clip_slot::{SLOT_HEIGHT, TRACK_TITLE_HEIGHT};
             let first_track = self.state.perform.clip_editor.first_track;
             let first_row = self.state.perform.clip_editor.first_row;
-            let visible_tracks = ((width - 54.0) / 145.0).floor().max(4.0) as usize;
-            let tracks_shown = self
-                .state
-                .project_tracks
-                .tracks
-                .len()
-                .saturating_sub(first_track)
-                .min(visible_tracks);
-            // The column sits beside the last track, so it shows only while
-            // that track is in view, and the lanes narrow to make room.
-            let new_track_column = new_track_column
-                && first_track + tracks_shown >= self.state.project_tracks.tracks.len();
-            let shown_tracks = (tracks_shown + usize::from(new_track_column)).max(4);
-            let lane_width = (width - 46.0) / shown_tracks as f32;
-            let header_height = if compact { 26.0 } else { 42.0 };
-            let mut numbers = column![iced::widget::Space::new(1, header_height)].spacing(0);
-            for offset in 0..LAUNCHER_ROWS {
-                numbers = numbers.push(
-                    container(
-                        text(format!("{:02}", first_row + offset + 1))
-                            .font(PERFORM_TECH)
-                            .size(10)
-                            .color(th::text_dim()),
-                    )
-                    .padding(iced::Padding {
-                        top: crate::widgets::clip_slot::BUTTON_INSET,
-                        ..Default::default()
-                    })
-                    .height(slot_height),
-                );
-            }
-            let mut grid = row![numbers.width(22)].spacing(0).width(Length::Fill);
-            for (column_index, track) in self
-                .state
-                .project_tracks
-                .tracks
-                .iter()
-                .skip(first_track)
-                .take(visible_tracks)
-                .enumerate()
-            {
+            // Returns keep their columns as long as two tracks stay beside them.
+            let shown_returns = returns.len().min(
+                ((width - SCENE_WIDTH - 2.0 * LANE_WIDTH - 24.0) / RETURN_WIDTH)
+                    .floor()
+                    .max(0.0) as usize,
+            );
+            let returns_width = shown_returns as f32 * RETURN_WIDTH;
+            let visible_tracks = ((width - SCENE_WIDTH - returns_width - 24.0) / LANE_WIDTH)
+                .floor()
+                .max(1.0) as usize;
+            let mut columns = self.state.project_tracks.launcher_columns(first_track);
+            // The column sits beside the last one, so it shows only while
+            // that one is in view.
+            let new_track_column = new_track_column && columns.len() <= visible_tracks;
+            columns.truncate(visible_tracks);
+            let mut titles = row![];
+            let mut lanes = row![];
+            let mut stops = row![];
+            let mut desks = row![];
+            // The keys count the tracks, not the groups among them.
+            let mut column_index = 0;
+            for column in columns {
+                let track = match column {
+                    LauncherColumn::Track(id) => {
+                        let tracks = &self.state.project_tracks.tracks;
+                        let Some(index) = tracks.iter().position(|track| track.id == id) else {
+                            continue;
+                        };
+                        (index, &tracks[index])
+                    }
+                    LauncherColumn::Group(id) => {
+                        let buses = &self.state.project_tracks.buses;
+                        let Some(group) = buses.iter().find(|bus| bus.id == id) else {
+                            continue;
+                        };
+                        titles = titles.push(self.view_group_title(group));
+                        let mut lane = column![].width(LANE_WIDTH);
+                        for offset in 0..self.launcher_rows() {
+                            lane = lane.push(self.view_group_cell(group, first_row + offset));
+                        }
+                        lanes = lanes.push(lane);
+                        stops =
+                            stops.push(container(self.view_group_stop(group)).width(LANE_WIDTH));
+                        if let Some(height) = mixer {
+                            desks = desks.push(
+                                container(self.view_group_mixer(group, height)).width(LANE_WIDTH),
+                            );
+                        }
+                        continue;
+                    }
+                };
+                let (number, track) = (track.0 + 1, track.1);
                 let track_color = th::track_color(track.color_index);
                 let track_name: Element<'_, Message> =
                     if self.state.view.editing_track_name == Some(track.id) {
@@ -467,384 +561,278 @@ impl App {
                             track_id: track.id,
                             name: &track.name,
                             color: track_color,
+                            selected: self.state.arrangement.selected_track == Some(track.id),
                         })
                         .width(Length::Fill)
-                        .height(20)
+                        .height(Length::Fill)
                         .into()
                     };
-                let track_id = track.id;
-                let clips = &self.state.perform.clips;
-                let launch = track_launch_picker(
-                    foniq_core::perform::MusicalBoundary::ALL,
-                    clips.launch_quantization(track_id),
-                    move |quantization| {
-                        Message::Perform(PerformMsg::Clips(ClipMsg::SetLaunchQuantization {
-                            track_id,
-                            quantization,
-                        }))
-                    },
+                titles = titles.push(
+                    container(track_name)
+                        .width(LANE_WIDTH)
+                        .height(TRACK_TITLE_HEIGHT),
                 );
-                let mode = track_launch_picker(
-                    foniq_core::perform::ClipLaunchMode::ALL,
-                    clips.launch_mode(track_id),
-                    move |mode| {
-                        Message::Perform(PerformMsg::Clips(ClipMsg::SetLaunchMode {
-                            track_id,
-                            mode,
-                        }))
-                    },
-                );
-                let header = if compact {
-                    column![row![track_name, mode, launch]
-                        .spacing(4)
-                        .align_y(iced::Alignment::Center)]
-                } else {
-                    column![
-                        track_name,
-                        row![
-                            text(track.kind.label())
-                                .font(PERFORM_TECH)
-                                .size(9)
-                                .color(th::text_dim()),
-                            horizontal_space(),
-                            text("LAUNCH")
-                                .font(PERFORM_TECH)
-                                .size(9)
-                                .color(th::text_dim()),
-                            mode,
-                            launch,
-                        ]
-                        .spacing(4)
-                        .align_y(iced::Alignment::Center)
-                    ]
-                    .spacing(3)
-                };
-                let mut lane = column![container(header)
-                    .padding([3.0, crate::widgets::clip_slot::TILE_GAP / 2.0])
-                    .height(header_height)]
-                .spacing(0)
-                .width(Length::Fixed(lane_width));
-                for offset in 0..LAUNCHER_ROWS {
+                let mut lane = column![].width(LANE_WIDTH);
+                for offset in 0..self.launcher_rows() {
                     let slot_row = first_row + offset;
-                    let recording =
-                        self.state
-                            .perform
-                            .clip_record
-                            .session
-                            .as_ref()
-                            .is_some_and(|session| {
-                                session.working.track_id == track.id
-                                    && session.working.row == slot_row
-                            });
-                    let slot = self.state.perform.clips.at(track.id, slot_row);
-                    let selected =
-                        self.state.perform.clip_editor.slot == Some((track.id, slot_row));
-                    let in_window = column_index < 4 && offset < 4;
-                    let key = if keyboard_active && in_window {
-                        self.state
-                            .perform
-                            .input_mapping
-                            .key_for(PadPosition {
+                    lane = lane.push(self.view_launcher_cell(
+                        track,
+                        slot_row,
+                        // The keys play the first four rows and columns.
+                        (keyboard_active && column_index < 4 && offset < 4).then_some(
+                            PadPosition {
                                 row: offset as u8,
                                 column: column_index as u8,
-                            })
-                            .label()
+                            },
+                        ),
+                    ));
+                }
+                lanes = lanes.push(lane);
+                stops = stops.push(container(self.view_track_stop(track)).width(LANE_WIDTH));
+                if let Some(height) = mixer {
+                    desks = desks.push(
+                        container(self.view_track_mixer(track, number, height)).width(LANE_WIDTH),
+                    );
+                }
+                column_index += 1;
+            }
+            let mut return_titles = row![];
+            let mut return_desks = row![];
+            for (index, bus) in returns.iter().copied().take(shown_returns).enumerate() {
+                let name: Element<'_, Message> =
+                    if self.state.view.editing_track_name == Some(bus.id) {
+                        self.view_launcher_name_input()
                     } else {
-                        ""
-                    };
-                    let empty_action = if track.kind.is_midi() {
-                        Message::Perform(PerformMsg::Clips(ClipMsg::CreateMidi {
-                            track_id: track.id,
-                            row: slot_row,
-                        }))
-                    } else {
-                        Message::ImportLauncherClip {
-                            track_id: track.id,
-                            row: slot_row,
-                        }
-                    };
-                    let message = Message::Perform(PerformMsg::Clips(ClipMsg::SelectSlot {
-                        track_id: track.id,
-                        row: slot_row,
-                    }));
-                    let slot_cell = button(
-                        canvas(crate::widgets::clip_slot::ClipSlot {
-                            clip: slot,
-                            cell: (track.id, slot_row),
-                            drag_source: self.state.perform.clip_editor.dragging,
-                            empty_action: empty_action.clone(),
-                            color: track_color,
-                            key,
-                            selected,
-                            recording,
-                            audio_recording: self
-                                .state
-                                .perform
-                                .clip_record
-                                .session
-                                .as_ref()
-                                .filter(|session| session.audio && recording)
-                                .and_then(|session| {
-                                    Some(crate::widgets::clip_slot::ClipRecordingWaveform {
-                                        preview: self
-                                            .state
-                                            .audio_recording
-                                            .preview_for_track(track.id)?,
-                                        offset: session.output_start?.saturating_sub(
-                                            self.input_bridge.record_start_position()?,
-                                        ),
-                                        loop_length: session.length_samples,
-                                    })
-                                }),
-                            progress: slot.and_then(|clip| {
-                                self.state.perform.clip_editor.progress(
-                                    clip.id,
-                                    self.state.perform.performance_position_samples,
-                                    self.state.transport.samples_per_beat(),
-                                )
-                            }),
-                            playing: slot.is_some_and(|clip| {
-                                self.state
-                                    .perform
-                                    .clip_editor
-                                    .playing
-                                    .get(&track.id)
-                                    .is_some_and(|active| active.id == clip.id)
-                            }),
-                            queued: slot.is_some_and(|clip| {
-                                self.state.perform.clip_editor.queued.get(&track.id)
-                                    == Some(&Some(clip.id))
-                            }),
-                            compact,
+                        canvas(crate::widgets::clip_slot::LauncherTrackName {
+                            track_id: bus.id,
+                            name: &bus.name,
+                            color: th::track_color(bus.color_index),
+                            selected: self.state.arrangement.selected_track == Some(bus.id),
                         })
                         .width(Length::Fill)
-                        .height(Length::Fill),
-                    )
-                    .on_press(message)
-                    .padding(0)
-                    .width(Length::Fill)
-                    .height(slot_height)
-                    .style(|_, _| button::Style {
-                        background: None,
-                        border: iced::Border::default(),
-                        ..Default::default()
-                    });
-                    let slot_cell =
-                        crate::widgets::help::help(slot_cell, super::area_help::CLIP_SLOT);
-                    let cell: Element<'_, Message> =
-                        if slot.is_none() && self.state.browser.drag_lands_on(track.kind) {
-                            let slot = crate::state::BrowserDropTarget::ClipSlot {
-                                track_id: track.id,
-                                row: slot_row,
-                            };
-                            super::desktop_pointer::drop_target(
-                                mouse_area(slot_cell)
-                                    .on_enter(Message::Browser(BrowserMsg::DragHoverClipSlot {
-                                        track_id: track.id,
-                                        row: slot_row,
-                                    }))
-                                    .on_exit(Message::Browser(BrowserMsg::LeaveDragTarget(slot)))
-                                    .on_release(Message::ImportLauncherClip {
-                                        track_id: track.id,
-                                        row: slot_row,
-                                    }),
-                                crate::domains::desktop_pointer::PointerTarget::ClipSlot {
-                                    track_id: track.id,
-                                    row: slot_row,
-                                },
-                            )
-                        } else {
-                            slot_cell
-                        };
-                    let play: Element<'_, Message> = if let Some(clip) = slot {
-                        let triggered = self.state.perform.clip_is_triggered(clip);
-                        self.view_clip_cell_action(
-                            if triggered { icons::STOP } else { icons::PLAY },
-                            if triggered {
-                                "Stop clip"
-                            } else {
-                                "Launch clip"
-                            },
-                            PerformMsg::Clips(ClipMsg::Toggle(clip.id)),
-                            track_color,
-                            false,
-                        )
-                    } else {
-                        self.view_clip_cell_action(
-                            icons::STOP,
-                            "Stop track · double-click the cell to create a clip",
-                            PerformMsg::Clips(ClipMsg::StopTrack(track.id)),
-                            th::text_dim(),
-                            false,
-                        )
-                    };
-                    let mode: Element<'_, Message> = if let Some(clip) = slot {
-                        let (_, looping) =
-                            clip.length_and_loop(self.state.transport.samples_per_beat());
-                        self.view_clip_cell_action(
-                            if looping {
-                                icons::REPEAT
-                            } else {
-                                icons::SKIP_FORWARD
-                            },
-                            if looping {
-                                "Loop · switch to One-shot"
-                            } else {
-                                "One-shot · switch to Loop"
-                            },
-                            PerformMsg::Clips(ClipMsg::ToggleLoop(clip.id)),
-                            track_color,
-                            false,
-                        )
-                    } else {
-                        iced::widget::Space::new(
-                            crate::widgets::clip_slot::BUTTON_SIZE,
-                            crate::widgets::clip_slot::BUTTON_SIZE,
-                        )
+                        .height(Length::Fill)
                         .into()
                     };
-                    let cell: Element<'_, Message> = stack![
-                        cell,
-                        container(
-                            row![
-                                play,
-                                self.view_clip_cell_action(
-                                    if recording {
-                                        icons::STOP
-                                    } else {
-                                        icons::CIRCLE
-                                    },
-                                    if recording {
-                                        "Finish recording"
-                                    } else {
-                                        "Record into this cell"
-                                    },
-                                    PerformMsg::ClipRecord(
-                                        crate::domains::perform::clip_record::ClipRecordMsg::Slot(
-                                            track.id, slot_row
-                                        )
-                                    ),
-                                    th::danger(),
-                                    recording,
-                                ),
-                                horizontal_space(),
-                                mode,
-                            ]
-                            .spacing(3)
-                            .width(Length::Fill)
-                        )
-                        .align_bottom(Length::Fill)
-                        .padding(crate::widgets::clip_slot::BUTTON_INSET),
-                    ]
-                    .into();
-                    let cell: Element<'_, Message> = if let Some(clip) = slot {
-                        stack![
-                            cell,
-                            container(self.view_clip_cell_action(
-                                icons::X,
-                                "Delete clip",
-                                PerformMsg::Clips(ClipMsg::Delete(clip.id)),
-                                th::danger(),
-                                false,
-                            ))
-                            .align_right(Length::Fill)
-                            .padding(crate::widgets::clip_slot::DELETE_PADDING)
-                        ]
-                        .into()
-                    } else {
-                        cell
-                    };
-                    let cell = if slot.is_some_and(|clip| {
-                        self.state.view.editing_clip_name == Some((track.id, clip.id))
-                    }) {
-                        stack![
-                            cell,
-                            container(self.view_launcher_name_input())
-                                .padding([3, 6])
-                                .width(Length::Fill)
-                                .height(26)
-                        ]
-                        .into()
-                    } else {
-                        cell
-                    };
-                    lane = lane.push(container(cell).height(slot_height));
+                return_titles = return_titles.push(
+                    container(name)
+                        .width(RETURN_WIDTH)
+                        .height(TRACK_TITLE_HEIGHT),
+                );
+                if let Some(height) = mixer {
+                    return_desks = return_desks.push(
+                        container(self.view_return_mixer(bus, index, height)).width(RETURN_WIDTH),
+                    );
                 }
-                grid = grid.push(lane);
             }
             if new_track_column {
-                grid = grid.push(self.view_new_track_column(
-                    first_row,
-                    header_height,
-                    slot_height,
-                    lane_width,
-                    compact,
-                ));
+                titles = titles.push(self.view_new_track_title(LANE_WIDTH));
+                lanes = lanes.push(self.view_new_track_column(first_row, SLOT_HEIGHT, LANE_WIDTH));
             }
+            let mut scenes = column![].width(SCENE_WIDTH);
+            for offset in 0..self.launcher_rows() {
+                scenes = scenes.push(self.view_scene_slot(first_row + offset));
+            }
+            let scene_title = container(
+                text("SCENES")
+                    .font(PERFORM_LABEL)
+                    .size(10)
+                    .color(th::text_dim()),
+            )
+            .center_x(SCENE_WIDTH)
+            .center_y(TRACK_TITLE_HEIGHT);
             let below: Element<'_, Message> = if new_track_column {
-                super::views_clip_launcher_new_track::below_new_track_column(first_row)
+                super::views_clip_launcher_new_track::below_new_track_column(
+                    first_row + self.launcher_rows() - 1,
+                )
             } else {
-                iced::widget::Space::new(Length::Fill, Length::Fill).into()
+                Space::new(Length::Fill, Length::Fill).into()
             };
-            workspace = workspace.push(crate::widgets::quiet_scroll::vertical_above(
-                container(grid).padding([0, 12]).width(Length::Fill),
-                below,
-            ));
+            // The scenes stay at the right, past any room the tracks leave.
+            let slots = row![
+                container(lanes).width(Length::Fill),
+                Space::with_width(returns_width),
+                scenes,
+            ];
+            workspace = workspace.push(
+                column![
+                    row![
+                        container(titles).width(Length::Fill),
+                        return_titles,
+                        scene_title
+                    ],
+                    crate::widgets::quiet_scroll::vertical_above(
+                        container(slots).width(Length::Fill),
+                        below,
+                    ),
+                    row![
+                        container(stops).width(Length::Fill),
+                        Space::with_width(returns_width),
+                        container(self.view_stop_all())
+                            .width(SCENE_WIDTH)
+                            .height(STOP_ROW_HEIGHT),
+                    ],
+                ]
+                .push_maybe(mixer.map(|_| {
+                    super::views_shell::vertical_pane_splitter(
+                        self.state.view.session_mixer_resize.is_some(),
+                        Message::View(crate::domains::view::ViewMsg::BeginSessionMixerResize {
+                            height: mixer.unwrap_or_default(),
+                        }),
+                    )
+                }))
+                .push_maybe(mixer.map(|height| {
+                    row![
+                        container(desks).width(Length::Fill),
+                        return_desks,
+                        container(self.view_master_mixer(height)).width(SCENE_WIDTH),
+                    ]
+                }))
+                .padding([0, 12])
+                .height(Length::Fill),
+            );
         }
-        let footer = row![
-            text(if keyboard_active {
-                "Keys toggle · Empty cell stops track · Alt + key launches row · F4 Record · F5 Capture"
-            } else {
-                "F1 Clips · Double-click names to edit"
-            })
-            .font(PERFORM_TECH)
-            .size(10)
-            .color(th::text_dim()),
-            horizontal_space()
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-        workspace = workspace.push(container(footer).padding([if compact { 4 } else { 8 }, 12]));
         crate::widgets::shell_card::shell_card(workspace).into()
     }
 }
 
 impl App {
-    fn view_clip_cell_action(
-        &self,
-        icon: char,
-        hint: &'static str,
-        action: PerformMsg,
-        active_color: Color,
-        recording: bool,
-    ) -> Element<'_, Message> {
-        let glyph = icons::icon(icon).size(11);
-        tooltip(
-            button(center(glyph))
-                .width(crate::widgets::clip_slot::BUTTON_SIZE)
-                .height(crate::widgets::clip_slot::BUTTON_SIZE)
-                .padding(0)
-                .on_press(Message::Perform(action))
-                .style(move |_, status| button::Style {
-                    background: None,
-                    text_color: if recording
-                        || matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    {
-                        active_color
-                    } else {
-                        th::text_dim()
-                    },
-                    ..Default::default()
+    /// The slot of `track` in `slot_row`, with its key and drop target.
+    fn view_launcher_cell<'a>(
+        &'a self,
+        track: &'a crate::state::ProjectTrack,
+        slot_row: u32,
+        pad: Option<PadPosition>,
+    ) -> Element<'a, Message> {
+        let recording = self
+            .state
+            .perform
+            .clip_record
+            .session
+            .as_ref()
+            .is_some_and(|session| {
+                session.working.track_id == track.id && session.working.row == slot_row
+            });
+        let slot = self.state.perform.clips.at(track.id, slot_row);
+        let selected = self.state.perform.clip_editor.slot == Some((track.id, slot_row));
+        let key = pad.map_or("", |pad| {
+            self.state.perform.input_mapping.key_for(pad).label()
+        });
+        let empty_action = if track.kind.is_midi() {
+            Message::Perform(PerformMsg::Clips(ClipMsg::CreateMidi {
+                track_id: track.id,
+                row: slot_row,
+            }))
+        } else {
+            Message::ImportLauncherClip {
+                track_id: track.id,
+                row: slot_row,
+            }
+        };
+        let message = Message::Perform(PerformMsg::Clips(ClipMsg::SelectSlot {
+            track_id: track.id,
+            row: slot_row,
+        }));
+        let slot_cell = button(
+            canvas(crate::widgets::clip_slot::ClipSlot {
+                clip: slot,
+                cell: (track.id, slot_row),
+                drag_source: self.state.perform.clip_editor.dragging,
+                empty_action,
+                color: th::track_color(track.color_index),
+                key,
+                selected,
+                recording,
+                audio_recording: self
+                    .state
+                    .perform
+                    .clip_record
+                    .session
+                    .as_ref()
+                    .filter(|session| session.audio && recording)
+                    .and_then(|session| {
+                        Some(crate::widgets::clip_slot::ClipRecordingWaveform {
+                            preview: self.state.audio_recording.preview_for_track(track.id)?,
+                            offset: session
+                                .output_start?
+                                .saturating_sub(self.input_bridge.record_start_position()?),
+                            loop_length: session.length_samples,
+                        })
+                    }),
+                progress: slot.and_then(|clip| {
+                    self.state.perform.clip_editor.progress(
+                        clip.id,
+                        self.state.perform.performance_position_samples,
+                        self.state.transport.samples_per_beat(),
+                    )
                 }),
-            container(text(hint).size(10))
-                .padding([4, 6])
-                .style(surface),
-            tooltip::Position::Bottom,
+                playing: slot.is_some_and(|clip| {
+                    self.state
+                        .perform
+                        .clip_editor
+                        .playing
+                        .get(&track.id)
+                        .is_some_and(|active| active.id == clip.id)
+                }),
+                triggered: slot.is_some_and(|clip| self.state.perform.clip_is_triggered(clip)),
+                looping: slot.is_some_and(|clip| {
+                    clip.length_and_loop(self.state.transport.samples_per_beat())
+                        .1
+                }),
+                queued: slot.is_some_and(|clip| {
+                    self.state.perform.clip_editor.queued.get(&track.id) == Some(&Some(clip.id))
+                }),
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
         )
-        .into()
+        .on_press(message)
+        .padding(0)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(|_, _| button::Style {
+            background: None,
+            border: iced::Border::default(),
+            ..Default::default()
+        });
+        let slot_cell = crate::widgets::help::help(slot_cell, super::area_help::CLIP_SLOT);
+        let cell: Element<'a, Message> =
+            if slot.is_none() && self.state.browser.drag_lands_on(track.kind) {
+                let target = crate::state::BrowserDropTarget::ClipSlot {
+                    track_id: track.id,
+                    row: slot_row,
+                };
+                super::desktop_pointer::drop_target(
+                    mouse_area(slot_cell)
+                        .on_enter(Message::Browser(BrowserMsg::DragHoverClipSlot {
+                            track_id: track.id,
+                            row: slot_row,
+                        }))
+                        .on_exit(Message::Browser(BrowserMsg::LeaveDragTarget(target)))
+                        .on_release(Message::ImportLauncherClip {
+                            track_id: track.id,
+                            row: slot_row,
+                        }),
+                    crate::domains::desktop_pointer::PointerTarget::ClipSlot {
+                        track_id: track.id,
+                        row: slot_row,
+                    },
+                )
+            } else {
+                slot_cell
+            };
+        let renaming =
+            slot.is_some_and(|clip| self.state.view.editing_clip_name == Some((track.id, clip.id)));
+        let cell: Element<'a, Message> = if renaming {
+            stack![cell, self.view_launcher_name_input()].into()
+        } else {
+            cell
+        };
+        container(cell)
+            .height(crate::widgets::clip_slot::SLOT_HEIGHT)
+            .into()
     }
 
-    fn view_launcher_name_input(&self) -> Element<'_, Message> {
+    pub(super) fn view_launcher_name_input(&self) -> Element<'_, Message> {
         crate::widgets::on_blur::on_blur(
             text_input("Name", &self.state.view.edit_name_text)
                 .id(LAUNCHER_NAME_INPUT_ID)

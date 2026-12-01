@@ -12,9 +12,9 @@ pub const LICENSE: &str = "GPL-3.0-or-later";
 /// What `build.rs` emits when `git` could not identify the build tree.
 pub const UNKNOWN_COMMIT: &str = "unknown";
 
-pub const REPOSITORY_URL: &str = "https://github.com/ant25fr/Vybe";
-pub const WEBSITE_URL: &str = "https://github.com/ant25fr/Vybe";
-pub const RELEASES_URL: &str = "https://github.com/ant25fr/Vybe/releases";
+pub const REPOSITORY_URL: &str = "https://github.com/ant25fr/Foniq";
+pub const WEBSITE_URL: &str = "https://github.com/ant25fr/Foniq";
+pub const RELEASES_URL: &str = "https://github.com/ant25fr/Foniq/releases";
 
 /// The version string shown in the About dialog.
 ///

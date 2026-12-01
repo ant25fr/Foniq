@@ -46,6 +46,9 @@ midly = { workspace = true }
 # Lays the real view out without a window, so tests can point at it. The
 # version iced's own renderer already pulls in.
 iced_tiny_skia = { workspace = true }
+# Draws the software renderer's output into pixels a test can read; the
+# version it already uses.
+tiny-skia = "0.11"
 # Reads the crate's own sources, so the glyph coverage test sees every UI string literal.
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = "1"

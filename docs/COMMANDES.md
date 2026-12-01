@@ -310,7 +310,7 @@ git push origin main v0.8.2
 Sans identifiants HTTPS enregistrés, envoyer par SSH :
 
 ```bash
-git push git@github.com:ant25fr/Vybe.git main v0.8.2
+git push git@github.com:ant25fr/Foniq.git main v0.8.2
 ```
 
 `CONTRIBUTING.md` prévoit de fusionner `dev` dans `main` avant de publier.

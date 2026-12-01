@@ -101,7 +101,9 @@ impl PerformState {
                 && self.mode == PerformMode::Sections
             {
                 ctx.project_tracks
-                    .get(self.clip_editor.first_track + position.column as usize)
+                    .iter()
+                    .filter(|track| !self.clip_editor.hidden_tracks.contains(&track.id))
+                    .nth(self.clip_editor.first_track + position.column as usize)
                     .and_then(|track| {
                         self.clips
                             .at(

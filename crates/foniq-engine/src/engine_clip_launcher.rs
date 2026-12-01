@@ -121,6 +121,8 @@ impl AudioEngine {
                 effective_at_samples: self.heard_capture_position(),
                 running: self.clip_performance && self.transport.is_playing(),
                 transport_playing: self.transport.is_playing(),
+                tempo_bits: self.transport.bpm().to_bits(),
+                meter: self.perform_meter,
             };
             // Partial retries must survive even when telemetry fills a one-slot ring.
             if self
@@ -158,6 +160,7 @@ impl AudioEngine {
         if let Some(batch) = self.pending_clip_batch.take() {
             self.clip_event(EngineEvent::ClipBatchRetired(batch.clips), allowance);
         }
+        self.scene_change = None;
         self.stop_clip_record(true, allowance);
         self.continue_clear_clip_sources();
         self.clip_performance = false;

@@ -459,6 +459,9 @@ const CAP_INSET: f32 = 3.0;
 /// Room left of the slot for the dB scale.
 const SCALE_W: f32 = 16.0;
 const SCALE_DB: [f32; 7] = [6.0, 0.0, -5.0, -10.0, -20.0, -40.0, -60.0];
+/// The marks of a fader whose cap travels less than `SHORT_TRAVEL`.
+const SHORT_SCALE_DB: [f32; 3] = [0.0, -20.0, -60.0];
+const SHORT_TRAVEL: f32 = 60.0;
 
 /// The cap's grip grooves: cut darker into a light cap, and lighter into the
 /// dark cap light themes use.
@@ -497,7 +500,12 @@ impl canvas::Program<Message> for FaderWidget {
         let slot_x = SCALE_W + (w - SCALE_W) / 2.0;
         let travel = (h - CAP_H).max(1.0);
         let y_of = |gain: f32| CAP_H / 2.0 + travel * (1.0 - fader_position(gain));
+        let crowded = travel < SHORT_TRAVEL;
         for db in SCALE_DB {
+            // A short fader keeps the marks that stay apart.
+            if crowded && !SHORT_SCALE_DB.contains(&db) {
+                continue;
+            }
             let y = y_of(db_to_amplitude(db));
             frame.fill_text(canvas::Text {
                 content: if db > 0.0 {

@@ -346,7 +346,9 @@ including columns outside the keyboard window. Empty row slots stop their
 Tracks. The prototype uses one-bar quantization; the first launch starts
 immediately. Launches and toggle stops take effect at the next boundary.
 F5 toggles Capture. Space starts a silent Perform clock or stops playback and
-finishes the take. Tempo stays fixed until transport stops.
+finishes the take. Clips follow a change of tempo while they play: the engine
+rescales every Perform-clock position so that it keeps its musical time
+(`engine_clip_tempo`). Sections, Clip takes and Capture hold their tempo.
 
 Capture snapshots the exact source associated with each engine transition,
 including independent local offsets when recording starts mid-loop. Per-Track
@@ -958,6 +960,13 @@ quantized launch, so the engine needs nothing new and Capture records it.
   (`PlayWithCountIn`): the engine plays while holding the transport, clicks the
   bars, and moves on at the sample the count ends. The input bridge records
   nothing until the callback tells it that frame (`end_count_in`).
+- A scene is a launcher row with settings (`ClipStore::scenes`, saved as
+  `launcher_scenes`). A scene changing tempo or signature reaches the engine
+  as one `QueueScene`; the change applies at the boundary its Clips start
+  on, and the interface adopts what `ClipTrackState` reports. A signature
+  counts Perform's bars from that boundary (`PerformMeter`).
+- `third_party/iced_tiny_skia` is a patched copy of the software renderer
+  (see its VENDORED.md).
 - Perform offers Clips only: a Sections project is turned into them as it
   opens (`perform_clips_adoption`), keeping its Sections in the file.
 - An automation Clip (`AutomationLane::clips`) marks a stretch of the

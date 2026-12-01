@@ -147,7 +147,7 @@ impl App {
     /// and new-track slots, plus row 0 its new-track header drops in.
     pub(super) fn pointer_targets(&self) -> Vec<PointerTarget> {
         let first_row = self.state.perform.clip_editor.first_row;
-        let rows = first_row..first_row + super::views_clip_launcher::LAUNCHER_ROWS;
+        let rows = first_row..first_row + self.launcher_rows();
         let tracks = self
             .state
             .project_tracks

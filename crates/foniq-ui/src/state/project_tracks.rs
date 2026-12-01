@@ -1,6 +1,13 @@
 use super::{new_master_track, ProjectTrack, TrackId};
 
 /// Project-owned tracks and channels shared by every musical timeline.
+/// A column of Perform's launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LauncherColumn {
+    Track(TrackId),
+    Group(TrackId),
+}
+
 #[derive(Debug, Clone)]
 pub struct ProjectTracksState {
     pub reduced_latency_monitoring: bool,
@@ -121,6 +128,55 @@ impl ProjectTracksState {
         self.ancestors(id)
             .iter()
             .any(|group| self.buses.iter().any(|bus| bus.id == *group && bus.folded))
+    }
+
+    /// Perform's columns from its `first` shown track on: each track not
+    /// folded away, every group ahead of the first of its tracks. A folded
+    /// group keeps its column. `first` counts the tracks shown.
+    pub fn launcher_columns(&self, first: usize) -> Vec<LauncherColumn> {
+        let first = first.min(self.shown_tracks().count().saturating_sub(1));
+        let mut columns = Vec::new();
+        let mut led: Vec<TrackId> = Vec::new();
+        // The groups met since the last track shown, which lead the next one.
+        let mut leading = Vec::new();
+        let mut shown = 0;
+        for track in &self.tracks {
+            for id in self.ancestors(track.id).into_iter().rev() {
+                let group = self.buses.iter().any(|bus| bus.id == id && bus.is_group);
+                if group && !led.contains(&id) && !self.is_folded_away(id) {
+                    led.push(id);
+                    leading.push(LauncherColumn::Group(id));
+                }
+            }
+            if self.is_folded_away(track.id) {
+                continue;
+            }
+            if shown >= first {
+                columns.append(&mut leading);
+                columns.push(LauncherColumn::Track(track.id));
+            }
+            leading.clear();
+            shown += 1;
+        }
+        // Folded groups after the last track shown.
+        columns.append(&mut leading);
+        columns
+    }
+
+    /// The tracks no folded group hides, in order.
+    pub fn shown_tracks(&self) -> impl Iterator<Item = TrackId> + '_ {
+        self.tracks
+            .iter()
+            .map(|track| track.id)
+            .filter(|&id| !self.is_folded_away(id))
+    }
+
+    /// The tracks a group holds, through the groups inside it, in order.
+    pub fn group_members(&self, group: TrackId) -> impl Iterator<Item = TrackId> + '_ {
+        self.tracks
+            .iter()
+            .map(|track| track.id)
+            .filter(move |&id| self.ancestors(id).contains(&group))
     }
 
     /// Moves a track, or a group with all its tracks, past its neighbour
@@ -332,3 +388,7 @@ impl ProjectTracksState {
             .find(|t| t.id == id)
     }
 }
+
+#[cfg(test)]
+#[path = "launcher_column_tests.rs"]
+mod launcher_column_tests;

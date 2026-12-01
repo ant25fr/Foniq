@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key>
     <string>FONIQ</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.ant25fr.vybe</string>
+    <string>io.github.ant25fr.foniq</string>
     <key>CFBundleVersion</key>
     <string>__VERSION__</string>
     <key>CFBundleShortVersionString</key>

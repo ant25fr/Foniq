@@ -17,33 +17,40 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
-| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889), sans nommer le test. La même erreur a été reproduite ici le 30/11/2026 : la bibliothèque d'étirement lisait au-delà d'un son court, ce qui est corrigé | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Probablement corrigé, à confirmer sur GitHub |
+| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889), sans nommer le test. La même erreur a été reproduite ici le 30/11/2026 : la bibliothèque d'étirement lisait au-delà d'un son court, ce qui est corrigé | [run 46406415903](https://github.com/ant25fr/Foniq/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Probablement corrigé : tests Windows réussis sur `0c2afd30` et `0f2d6a1d` (01/12/2026) |
 | Des tâches macOS arm64 sont annulées faute d'exécuteur chez GitHub | « Re-run failed jobs » ; rien à changer dans le dépôt | Manque de capacité de GitHub |
 
 ### Distribution
 
 | Effet | Piste | Statut |
 |---|---|---|
-| La version 0.9.0 n'a que six paquets sur sept : l'image macOS arm64 manque. La publication du site la réclame et échoue : le site en ligne garde le titre « vibez » (vérifié le 30/11/2026) | [run 46414708279](https://github.com/ant25fr/Vybe/actions/runs/46414708279), « Re-run failed jobs » avec un compte du dépôt ; la publication du site suit | Confirmé |
+| La version 0.9.0 n'a que six paquets sur sept : l'image macOS arm64 manque. La publication du site la réclame et échoue : le site en ligne garde le titre « vibez » (vérifié le 30/11/2026, et à l'adresse `/Foniq/` le 01/12/2026 ; l'ancienne `/Vybe/` répond 404) | [run 46414708279](https://github.com/ant25fr/Foniq/actions/runs/46414708279), « Re-run failed jobs » avec un compte du dépôt ; la publication du site suit | Confirmé |
 | La vidéo du site et du README montre la v0.6.0, sous l'ancien nom ; le site le dit désormais | Tourner une vidéo avec la version actuelle | À refaire |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
-| Hauteur d'une voie d'automation à la souris, par le bas de son en-tête et par le bas de la courbe, dans Arrange et dans l'éditeur de clip | `app/views_automation.rs` |
-| Perform en Clips seuls : nouveau projet, ouverture d'un ancien projet à Sections (rangées obtenues, écoute) | `app/perform_clips_adoption.rs` |
+| Tempo changé pendant la lecture de clips (scène, saisie, Tap) : à l'oreille, avec MIDI, audio warpé, métronome, follow actions et plugins synchronisés | `engine_clip_tempo.rs` |
+| Signature de scène (7/8, 3/4) : accents du métronome, départ à la mesure, compteur | `engine_clip_tempo.rs`, `engine_metronome.rs` |
+| Scènes à la souris : glisser un nom pour déplacer, insérer, dupliquer, supprimer pendant la lecture, puis annuler | `app/views_session.rs`, `domains/perform/scenes.rs` |
+| Groupes dans Perform : lancer et arrêter depuis leur colonne, replier, mixer ; sends PRE/POST ; touches du clavier avec un groupe replié | `app/views_session.rs`, `state/project_tracks.rs` |
+| Petite fenêtre : rangées visibles, mixeur compact, hauteur du panneau du bas (vu sur des images à 1280 × 760) | `app/views_detail.rs` |
+| Vue Clips de Perform à la souris : lancer, arrêter, enregistrer, boucler et supprimer depuis la case ; renommer ; glisser et copier ; scènes ; « Stop all » ; titre de piste (clic, double-clic, clic droit) | `widgets/clip_slot.rs`, `app/views_session.rs` |
+| Mini-mixeur de Perform : fader, panoramique et sends à la souris, activateur, Solo, armement d'une piste audio et MIDI, pendant la lecture ; bouton « Mixer », réglage de la hauteur par le bord haut, hauteur retrouvée au redémarrage, petite fenêtre | `app/views_session.rs` |
+| Pistes de retour dans Perform : « + Return », sends A à F, renommage et « Delete Return » au clic droit (aussi dans Mix) | `app/views_session.rs`, `app/views_overlays.rs` |
+| Scènes : double-clic pour renommer, clic droit (couleur, tempo), tempo pris au lancement à l'arrêt, enregistrement et réouverture | `domains/perform/scenes.rs` |
+| Démos sombres « Black Furnace » (`demo-jumpup.foniq`, `demo-perform.foniq`) : à écouter et à jouer ; seuls les niveaux ont été mesurés | `examples/make_jump_up_demo.rs` |
+| Affichage logiciel dans une vraie fenêtre, après la correction de la découpe (vérifié sur des images) | `third_party/iced_tiny_skia` |
+| Vue Clips avec beaucoup de pistes (flèches), en modes Track Mutes et Instrument, et lisibilité dans les autres thèmes (Charcoal et Porcelain vus sur images) | `app/views_clip_launcher.rs` |
+| « Convert Drums / Melody to MIDI » depuis le menu d'un clip audio d'Arrange | `app/views_overlays.rs` |
+| Hauteur d'une voie d'automation à la souris dans l'éditeur de clip (Arrange vérifié) | `app/views_automation.rs` |
 | Annuler un déplacement ou un groupement de pistes avec des plugins chargés, pendant la lecture | `state/same_channels.rs`, `app/project_replay.rs` |
-| Clips d'automation à la souris : Maj-glisser, déplacement, copie, répétition, suppression, lisibilité dans les thèmes clairs | `widgets/automation_lane_clips.rs` |
-| Convert Drums / Melody to MIDI sur de vraies boucles et une voix : justesse des notes et des instruments | `foniq-core/src/audio_to_midi.rs` |
-| Aide au survol sur les voies, éditeurs, navigateur et cartes : textes justes, pas de gêne aux gestes | `app/area_help.rs` |
 | Décompte : à l'oreille, avec une prise audio puis MIDI, à différents tampons ; Stop pendant le décompte ; calage de la prise audio sur la mesure | `engine_count_in.rs`, `audio_input.rs` |
-| Cartes repliées : double-clic à la souris sur un effet, un instrument intégré et un plugin, lisibilité du nom vertical dans les thèmes clairs, glisser d'une carte repliée | `widgets/device_chrome.rs`, `app/device_drag.rs` |
 | Pièce jointe `windows-crash-dumps` : jamais produite, les tests Windows n'ayant pas replanté | `.github/workflows/ci.yml` |
 | Boîte « Save / Discard / Cancel » à la souris, avec la fenêtre de choix du fichier (la suite après Save est couverte par un test) | `app/update_project.rs`, `app/views_close_confirm.rs` |
 | `.foniq` : enregistrer, rouvrir et rouvrir un ancien `.fon` par les boîtes de fichiers (couvert par des tests) | `foniq-project/src/extension.rs` |
 | Export WAV avec titre et artiste, relu par un lecteur du commerce | `export_tags.rs` |
-| « Re-warp all » et changement de tempo avec des prises warpées : résultat à l'oreille | `app/media_import.rs` |
 | Glisser un en-tête : plusieurs pistes sélectionnées, voies d'automation ou de prises ouvertes, groupe replié, pendant la lecture avec des plugins | `app/header_drag.rs` |
 | Glisser un effet dans Mix, avec un plugin, vers la fin de la chaîne ou devant l'instrument, et pendant la lecture | `app/device_drag.rs` |
 | Clic droit « Add Audio/MIDI Track » sur une voie de prises et dans l'éditeur de Section | `views_overlays.rs`, `view_add_track_menu` |
@@ -96,6 +103,18 @@ code ; sinon « Probable ».
 | Coupures audio avec ton propre projet : aucune sur le projet d'essai | `stream_config.rs` |
 | Paquets à la prochaine publication : `cargo deb`, AppImage, installateur et image macOS | `Cargo.toml`, `release.yml`, `foniq.iss` |
 | Messages d'erreur du pont sous Windows ; compilation de LAME, isolation et rappels de descripteurs CLAP sous macOS | `Cargo.toml`, `bridge/`, `clap_host/host_impl.rs` |
+
+### Vérifié par vous le 01/12/2026
+
+| Vérification | Résultat |
+|---|---|
+| Hauteur d'une voie d'automation dans Arrange | OK |
+| Perform en Clips seuls | OK ; aucun ancien projet à Sections à essayer (conversion couverte par des tests) |
+| Clips d'automation à la souris | OK |
+| Convert Drums / Melody to MIDI | OK, mais absent du menu d'Arrange (corrigé depuis) |
+| Aide au survol | OK |
+| Cartes repliées | OK |
+| « Re-warp all » et changement de tempo avec des prises warpées | OK |
 
 ### Vérifié le 01/12/2026
 
@@ -163,6 +182,17 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
+| Changement de tempo pendant la lecture : un clip audio warpé joue sa version à l'ancien tempo, depuis la position recalculée, jusqu'à la fin de son nouvel étirement | `engine_clip_tempo.rs`, `app/media_import.rs` | Limite connue |
+| Le tempo d'une scène est appliqué au début du bloc audio qui contient sa limite : la fin de la scène précédente, moins d'un bloc, est jouée au nouveau tempo. Une scène avec tempo ou signature lance toutes ses pistes sur la quantification la plus longue | `engine_clip_tempo.rs`, `app/clip_launcher.rs` | Choix |
+| Le tempo reste fixe pendant une Section, une prise de clip ou une capture (F5) | `engine_clip_tempo.rs` | Choix |
+| La signature d'une scène règle le métronome, la quantification en mesures et le compteur « Bar Beat » ; décomptes, longueurs d'enregistrement, follow actions et piano roll comptent encore en 4/4, et la capture vers Arrange ne la reporte pas | `engine_clip_tempo.rs` | Limite connue |
+| « Performance Time » est recalculé à chaque changement de tempo : il suit la position musicale, pas le temps écoulé | `app/views_transport.rs` | Limite connue |
+| Les scènes ne sont pas exportées en DAWproject ni en MIDI | `domains/perform/scenes.rs` | Limite connue |
+| Les pistes de retour qui ne tiennent pas à côté de deux colonnes sont masquées ; au-delà de six retours, les sends défilent dans le mixeur | `app/views_session.rs` | Limite connue |
+| Sur une petite fenêtre le mixeur passe en forme compacte (volume, activateur, Solo, armement) pour garder six rangées ; tirer son bord haut rend le mixeur entier avec trois rangées au moins. La place est estimée | `app/views_session.rs`, `mixer_height` | Choix |
+| Les actions d'une case (enregistrer, boucle, supprimer) ne se montrent qu'au survol, sans bulle propre | `widgets/clip_slot.rs` | Choix, comme une vue Session |
+| La grille montre au plus 128 rangées à partir de la première choisie ; les flèches atteignent les suivantes | `app/views_clip_launcher.rs` | Choix |
+| L'image `docs/perform-clips.png` montre l'ancienne grille | `docs/` | À refaire |
 | Le code des Sections reste dans l'application, sans accès depuis l'interface ; les Sections d'un projet converti sont gardées dans le fichier | `domains/perform` | Choix, pour ne rien perdre |
 | Conversion d'une Section : une piste n'y garde qu'un clip audio, le premier, ramené au début ; les notes sont réunies en un clip | `app/perform_clips_adoption.rs` | Limite connue |
 | Un clip d'automation répète son premier passage : seules ses retouches y durent. Déplacer des clips d'Arrange, Capture ou effacer du temps change les points sans déplacer le clip d'automation | `foniq-core/src/automation_clip.rs` | Limite connue |
@@ -416,6 +446,61 @@ Du plus récent au plus ancien. Dernier lancement complet des tests : 4095 réus
 | Effet corrigé | Où |
 |---|---|
 | La hauteur d'une voie ne se réglait que par une bande de 6 px au bas de la courbe : le bas de son en-tête se tire aussi, comme pour une piste | `app/views_automation.rs`, `domains/automation.rs` |
+
+### 01/12/2026 : revue, dépôt renommé et démos assombries
+
+| Effet corrigé | Où |
+|---|---|
+| Changer de tempo pendant la lecture pouvait sauter un instant d'un clip, et donc un relâchement de note | `engine_clip_tempo.rs`, `moved_playhead` |
+| La signature d'une scène encore en attente restait appliquée après le lancement d'une scène sans signature | `app/clip_launcher.rs` |
+| Valider sans le changer un nom de scène contenant « 174 BPM » remettait un tempo retiré depuis | `domains/perform/clip_launcher.rs` |
+| Un nom comme « Verse 1/2 » réglait une signature 1/2 | `domains/perform/scenes.rs` |
+| Après le repli d'un groupe, la grille de Perform pouvait n'afficher aucune piste | `state/project_tracks.rs`, `app/keyboard.rs` |
+| Tempo changé par les flèches ou Tap : le projet n'était pas marqué modifié et Annuler ne le rendait pas | `app/update.rs` |
+| Liens vers l'ancien dépôt (application, vérification des mises à jour, site, paquets) : ils pointent vers `ant25fr/Foniq` ; identifiant macOS `io.github.ant25fr.foniq` | `about.rs`, `update_check.rs`, `site/index.html`, `Info.plist` |
+
+Les cinq premiers défauts et celui du tempo non marqué ont chacun un test qui
+échouait avant la correction. Le tempo d'une scène marque le projet modifié sans
+créer d'étape d'Annuler.
+
+Relu : `engine_clip_tempo.rs`, `engine_clip_batch.rs`, les scènes, les colonnes
+de groupes et le routage des changements de tempo.
+
+### 01/12/2026 : tempo et signature en lecture, groupes et sends dans Perform
+
+| Effet corrigé | Où |
+|---|---|
+| Le tempo ne pouvait pas changer pendant la lecture de clips ; il le peut, positions musicales conservées, et une scène l'apporte à sa limite de lancement | `engine_clip_tempo.rs`, `app/clip_launcher.rs` |
+| Un clip audio warpé du lanceur ne suivait aucun changement de tempo, même à l'arrêt | `app/media_import.rs`, `follow_tempo_change` |
+| Perform sans groupes, sans choix pré/post-fader, sends limités à six | `app/views_session.rs` |
+| Scènes sans signature, ni déplacement, insertion, duplication ou suppression | `domains/perform/scenes.rs` |
+| Petite fenêtre : deux ou trois rangées de clips ; au moins six à 1280 × 760 | `app/views_session.rs`, `app/views_detail.rs` |
+
+### 01/12/2026 : retours et scènes dans Perform, découpe logicielle, démos jump-up
+
+| Effet corrigé | Où |
+|---|---|
+| En affichage logiciel, les formes d'un canvas placé dans une zone découpée loin du coin de la fenêtre n'étaient pas dessinées | `third_party/iced_tiny_skia` (VENDORED.md) ; `app/software_canvas_tests.rs` échouait avant |
+| « Delete Track » au clic droit sur une piste de retour ne faisait rien, dans Mix comme ailleurs ; l'entrée est « Delete Return » et supprime le retour | `app/views_overlays.rs` |
+| Pendant l'ajout : le contenu dessiné d'un clip barrait son nom | `widgets/clip_slot.rs` |
+
+Ajouts : scènes nommées, colorées et avec tempo, rangées qui suivent le
+contenu ; sends et pistes de retour dans Perform ; hauteur du mini-mixeur
+réglable et gardée, comme son masquage ; démos `demo-jumpup.foniq` (Arrange) et
+`demo-perform.foniq` (Clips et scènes).
+
+### 01/12/2026 : vue Clips de Perform comme une vue Session
+
+| Effet corrigé | Où |
+|---|---|
+| « Convert Drums / Melody to MIDI » manquait au menu d'un clip audio d'Arrange : il n'était que dans l'éditeur de forme d'onde | `app/views_overlays.rs` |
+| Cases de clip trop hautes et colonnes étirées sur toute la largeur | `widgets/clip_slot.rs`, `app/views_clip_launcher.rs` |
+
+Ajouts : cases d'une ligne à la couleur du clip, colonne des scènes avec
+« Stop all », rangée d'arrêt par piste, mini-mixeur (panoramique, fader,
+activateur, Solo, armement) sous chaque colonne, titres de piste colorés qui
+sélectionnent et ouvrent le menu. Les réglages de lancement d'une piste passent
+dans la barre, pour la piste sélectionnée.
 
 ### 01/12/2026 : Perform en Clips, priorités 29 et 39, aide au survol
 
@@ -834,7 +919,7 @@ compilation de fin de session n'ont pas été lancées, à la demande.
 
 | Effet | Où |
 |---|---|
-| README, site, installateur Windows, `Cargo.toml` et hôte CLAP renvoyaient au dépôt d'origine : ils pointent vers `ant25fr/Vybe`, dont la v0.8.0 est publiée (liens vérifiés) | `README.md`, `site/index.html`, `vibez.iss`, `host_impl.rs` |
+| README, site, installateur Windows, `Cargo.toml` et hôte CLAP renvoyaient au dépôt d'origine : ils pointent vers `ant25fr/Foniq`, dont la v0.8.0 est publiée (liens vérifiés) | `README.md`, `site/index.html`, `vibez.iss`, `host_impl.rs` |
 | Quand le système n'a plus d'instance inotify à donner, les dossiers du navigateur n'étaient plus surveillés et le test associé échouait : ils sont alors relus toutes les 10 s | `app/local_watcher.rs`, `open_watcher` |
 | La molette vers le bas reculait dans le morceau (règle, aperçu, Maj sur les voies, éditeur de clip audio) : elle avance, comme dans Live | `widgets/timeline/`, `group_lane.rs`, `audio_clip_detail.rs` |
 | L'éditeur isolé d'Odin2 restait en partie noir jusqu'au survol : les fenêtres de l'éditeur sont invitées à se redessiner 0,25 s, 1 s et 3 s après l'ouverture ou un redimensionnement | `vibez-plugin-host/src/repaint.rs` |

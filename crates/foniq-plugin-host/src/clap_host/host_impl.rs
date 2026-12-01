@@ -26,7 +26,7 @@ use clap_sys::version::CLAP_VERSION;
 /// Name exposed to plugins as the host name.
 const HOST_NAME: &CStr = c"FONIQ";
 const HOST_VENDOR: &CStr = c"foniq-daw";
-const HOST_URL: &CStr = c"https://github.com/ant25fr/Vybe";
+const HOST_URL: &CStr = c"https://github.com/ant25fr/Foniq";
 const HOST_VERSION: &CStr = c"0.1.0";
 
 // ── Thread identity for CLAP_EXT_THREAD_CHECK ──

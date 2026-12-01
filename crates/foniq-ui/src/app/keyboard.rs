@@ -168,6 +168,7 @@ impl super::App {
             self.state.cue_marker_name = None;
             if self.state.view.editing_track_name.is_some()
                 || self.state.view.editing_clip_name.is_some()
+                || self.state.view.editing_scene.is_some()
             {
                 return self.cancel_rename();
             }
@@ -382,6 +383,17 @@ impl super::App {
         };
 
         if let Some(msg) = perform_msg {
+            let project = &self.state.project_tracks;
+            let editor = &mut self.state.perform.clip_editor;
+            editor.hidden_tracks = project
+                .tracks
+                .iter()
+                .map(|track| track.id)
+                .filter(|&id| project.is_folded_away(id))
+                .collect();
+            // The keys start no further than the columns shown do.
+            let last = project.shown_tracks().count().saturating_sub(1);
+            editor.first_track = editor.first_track.min(last);
             let ctx = crate::domains::perform::PerformCtx {
                 workspace_visible: self.state.view.workspace == crate::state::Workspace::Perform,
                 project_tracks: &self.state.project_tracks.tracks,

@@ -144,6 +144,8 @@ pub struct AudioEngine {
     active_section: Option<ActiveSectionPlayback>,
     clip_performance: bool,
     pending_clip_batch: Option<clip_batch::PendingClipBatch>,
+    scene_change: Option<clip_tempo::SceneChange>,
+    perform_meter: crate::events::PerformMeter,
     queued_section: Option<QueuedSectionPlayback>,
     pending_section_record: Option<section_record::PendingSectionRecord>,
     active_section_record: Option<section_record::ActiveSectionRecord>,
@@ -366,6 +368,8 @@ impl AudioEngine {
             count_in_ended_at: None,
             active_section: None,
             clip_performance: false,
+            scene_change: None,
+            perform_meter: Default::default(),
             pending_clip_batch: None,
             queued_section: None,
             pending_section_record: None,
@@ -467,6 +471,10 @@ impl AudioEngine {
         // take still appears armed.
         self.apply_clip_record_boundary(self.performance_position);
         self.start_section_record_if_due(self.performance_position);
+
+        // Ahead of the commands, which start the Clips due at this block's start.
+        let block_frames = output.len().checked_div(channels).unwrap_or(0) as u64;
+        self.apply_due_scene_change(self.performance_position.saturating_add(block_frames));
 
         // ---- 1. Drain commands ------------------------------------------
         self.drain_commands();
@@ -1216,6 +1224,13 @@ mod presentation_state;
 
 #[path = "engine_clip_batch.rs"]
 mod clip_batch;
+
+#[path = "engine_clip_tempo.rs"]
+mod clip_tempo;
+
+#[cfg(test)]
+#[path = "engine_clip_tempo_tests.rs"]
+mod clip_tempo_tests;
 
 #[cfg(test)]
 #[path = "engine_section_owner_retention_tests.rs"]

@@ -67,7 +67,13 @@ impl App {
             } else {
                 None
             },
-            perform_tempo_locked: perform_playback_active,
+            // Clips follow a change of tempo; a Section and anything being
+            // recorded keep the one they started at.
+            perform_tempo_locked: self.state.perform.playing_section.is_some()
+                || self.state.perform.queued_section.is_some()
+                || self.state.perform.section_record.is_active()
+                || self.state.perform.clip_record.is_active()
+                || self.state.perform.capture.is_active(),
             perform_playback_active,
             tempo_automated: self.state.tempo_lane().is_some(),
         }
@@ -224,6 +230,10 @@ impl App {
                 Message::Perform(PerformMsg::Clips(
                     crate::domains::perform::ClipMsg::Delete(_)
                         | crate::domains::perform::ClipMsg::ToggleLoop(_)
+                        | crate::domains::perform::ClipMsg::InsertScene(_)
+                        | crate::domains::perform::ClipMsg::DuplicateScene(_)
+                        | crate::domains::perform::ClipMsg::DeleteScene(_)
+                        | crate::domains::perform::ClipMsg::MoveScene { .. }
                 )) | Message::Project(ProjectMsg::Undo | ProjectMsg::Redo)
                     | Message::SaveProject
                     | Message::SaveProjectAs
@@ -602,11 +612,25 @@ impl App {
                     self.end_capture_automation_gesture();
                     self.section_residency_request.cancel();
                 }
+                // A nudge or a tap changes the project only when the tempo
+                // moves, so it is recorded once it has.
+                let tempo_edit = matches!(
+                    msg,
+                    crate::domains::transport::TransportMsg::NudgeBpm(_)
+                        | crate::domains::transport::TransportMsg::TapTempo(_)
+                )
+                .then(|| (self.take_snapshot(), self.state.transport.bpm));
                 let ctx = self.transport_ctx();
                 let action = {
                     let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
                     self.state.transport.update(msg, &mut engine, ctx)
                 };
+                if let Some((snapshot, before)) = tempo_edit {
+                    if self.state.transport.bpm != before {
+                        self.state.project.history.push_edit(snapshot, undo_gesture);
+                        self.mark_project_dirty();
+                    }
+                }
                 return self.apply_transport_action(action);
             }
             Message::Devices(msg) => self.route_devices(msg, undo_gesture),

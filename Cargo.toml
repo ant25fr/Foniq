@@ -58,7 +58,7 @@ resolver = "2"
 version = "0.9.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/ant25fr/Vybe"
+repository = "https://github.com/ant25fr/Foniq"
 
 [workspace.dependencies]
 foniq-core = { path = "crates/foniq-core" }
@@ -149,6 +149,8 @@ assets = [
     ["assets/demo.foniq", "usr/share/foniq/demo.foniq", "644"],
     ["assets/demo-dnb.foniq", "usr/share/foniq/demo-dnb.foniq", "644"],
     ["assets/demo-liquid.foniq", "usr/share/foniq/demo-liquid.foniq", "644"],
+    ["assets/demo-jumpup.foniq", "usr/share/foniq/demo-jumpup.foniq", "644"],
+    ["assets/demo-perform.foniq", "usr/share/foniq/demo-perform.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.
@@ -156,3 +158,6 @@ assets = [
 cpal = { path = "third_party/cpal-alsa" }
 # Signalsmith Stretch with a fixed random seed: see the copy's VENDORED.md.
 signalsmith-stretch = { path = "third_party/signalsmith-stretch" }
+# The software renderer clipping canvas shapes where they are drawn: see the
+# copy's VENDORED.md.
+iced_tiny_skia = { path = "third_party/iced_tiny_skia" }

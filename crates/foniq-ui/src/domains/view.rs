@@ -17,6 +17,12 @@ pub enum ViewMsg {
     SwitchWorkspace(Workspace),
     /// Shows this bank of buses on the mixer's send rows.
     SetMixerSendBank(usize),
+    /// Shows or hides the mixer under Perform's launcher.
+    ToggleSessionMixer,
+    /// Pressed on the top edge of that mixer, `height` tall.
+    BeginSessionMixerResize {
+        height: f32,
+    },
     SwitchDetailTab(DetailPanelTab),
     /// Shows or hides the audio editor's stretch marker.
     ToggleTimestretch,
@@ -69,6 +75,15 @@ pub enum ViewMsg {
         name: String,
     },
     StartEditingClipName(TrackId, ClipId),
+    StartEditingSceneName {
+        row: u32,
+        name: String,
+    },
+    /// A press on a scene's name; a second one soon after renames it.
+    SceneNamePressed {
+        row: u32,
+        name: String,
+    },
     EditNameText(String),
     FinishEditing,
     CancelEditing,
@@ -125,6 +140,12 @@ impl ViewMsg {
     }
 }
 
+/// The least and most a drag makes Perform's mixer.
+const SESSION_MIXER_HEIGHTS: (f32, f32) = (116.0, 480.0);
+
+/// How soon a second press on a scene's name renames it.
+const SCENE_DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// Which editor's grid a [`ViewMsg::Grid`] edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridTarget {
@@ -140,6 +161,8 @@ pub enum GridTarget {
 pub enum RenameRequest {
     Track(TrackId, String),
     Clip(TrackId, ClipId, String),
+    /// A launcher scene, by its row; an empty name clears it.
+    Scene(u32, String),
 }
 
 /// Read-only cross-domain facts for view updates.
@@ -188,6 +211,13 @@ impl ViewState {
                 self.detail_panel_tab = tab;
             }
             ViewMsg::SetMixerSendBank(bank) => self.mixer_send_bank = bank,
+            ViewMsg::ToggleSessionMixer => {
+                self.session_mixer_hidden = !self.session_mixer_hidden;
+                action.persist_settings = true;
+            }
+            ViewMsg::BeginSessionMixerResize { height } => {
+                self.session_mixer_resize = Some((self.cursor_y, height));
+            }
             ViewMsg::ZoomIn
             | ViewMsg::ZoomOut
             | ViewMsg::SetZoom(_)
@@ -274,6 +304,12 @@ impl ViewState {
                 }
             }
             ViewMsg::CursorMoved(x, y) => {
+                if let Some((from, height)) = self.session_mixer_resize {
+                    // The edge goes up as the mixer grows.
+                    let (least, most) = SESSION_MIXER_HEIGHTS;
+                    let to = (height + from - y).clamp(least, most);
+                    self.session_mixer_height = Some(to);
+                }
                 self.cursor_x = x;
                 self.cursor_y = y;
             }
@@ -282,6 +318,10 @@ impl ViewState {
                 self.window_height = h;
             }
             ViewMsg::MouseReleased => {
+                self.dragged_scene = None;
+                if self.session_mixer_resize.take().is_some() {
+                    action.persist_settings = true;
+                }
                 action.end_drag_resize = true;
             }
             ViewMsg::ShowContextMenu { x, y, target } => {
@@ -307,6 +347,29 @@ impl ViewState {
                 self.edit_name_text = name;
                 self.editing_track_name = Some(track_id);
                 self.editing_clip_name = None;
+                self.editing_scene = None;
+            }
+            ViewMsg::SceneNamePressed { row, name } => {
+                self.dragged_scene = Some(row);
+                let now = std::time::Instant::now();
+                let again = self.last_scene_press.take().is_some_and(|(last, at)| {
+                    last == row && now.duration_since(at) < SCENE_DOUBLE_CLICK
+                });
+                if again {
+                    self.edit_name_text = name;
+                    self.editing_scene = Some(row);
+                    self.dragged_scene = None;
+                    self.editing_track_name = None;
+                    self.editing_clip_name = None;
+                } else {
+                    self.last_scene_press = Some((row, now));
+                }
+            }
+            ViewMsg::StartEditingSceneName { row, name } => {
+                self.edit_name_text = name;
+                self.editing_scene = Some(row);
+                self.editing_track_name = None;
+                self.editing_clip_name = None;
             }
             ViewMsg::StartEditingClipName(track_id, clip_id) => {
                 let name = timeline.get(track_id).and_then(|t| {
@@ -325,6 +388,7 @@ impl ViewState {
                     self.edit_name_text = name;
                     self.editing_clip_name = Some((track_id, clip_id));
                     self.editing_track_name = None;
+                    self.editing_scene = None;
                 }
             }
             ViewMsg::EditNameText(t) => {
@@ -332,6 +396,10 @@ impl ViewState {
             }
             ViewMsg::FinishEditing => {
                 let new_name = self.edit_name_text.clone();
+                if let Some(row) = self.editing_scene.take() {
+                    action.rename = Some(RenameRequest::Scene(row, new_name));
+                    return action;
+                }
                 if let Some(track_id) = self.editing_track_name.take() {
                     if !new_name.is_empty() {
                         action.rename = Some(RenameRequest::Track(track_id, new_name));
@@ -348,6 +416,7 @@ impl ViewState {
             ViewMsg::CancelEditing => {
                 self.editing_track_name = None;
                 self.editing_clip_name = None;
+                self.editing_scene = None;
                 self.edit_name_text.clear();
                 action.close_device_menu = true;
             }

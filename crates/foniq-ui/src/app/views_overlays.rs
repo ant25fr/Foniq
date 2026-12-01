@@ -12,10 +12,12 @@ use iced::{Element, Length, Theme};
 
 use crate::domains::arrangement::{ArrangementMsg, AudioSliceMarkers};
 use crate::domains::automation::{target_label_with_buses, AutomationMsg};
+use crate::domains::perform::{ClipMsg, PerformMsg};
 use crate::domains::piano_roll::PianoRollMsg;
 use crate::domains::project::ProjectMsg;
 use crate::domains::view::ViewMsg;
 use foniq_core::effect::EffectType;
+use foniq_core::meter::TimeSignature;
 use foniq_core::midi::InstrumentKind;
 use foniq_plugin_host::{PluginCategory, PluginFormat};
 
@@ -39,7 +41,9 @@ const CONTEXT_MENU_CARD_PADDING: f32 = 8.0;
 const CONTEXT_MENU_CLIP_WIDTH: f32 = 220.0 + CONTEXT_MENU_CARD_PADDING;
 
 /// Room the clip menu needs: its rows and colour swatches.
-const CONTEXT_MENU_CLIP_HEIGHT: f32 = 526.0;
+const CONTEXT_MENU_CLIP_HEIGHT: f32 = 584.0;
+/// Room the scene menu needs: its rows, signatures and colour swatches.
+const CONTEXT_MENU_SCENE_HEIGHT: f32 = 500.0;
 
 /// `y`, raised as far as a menu `height` tall needs to end inside the window.
 fn context_menu_y(y: f32, height: f32, window_height: f32) -> f32 {
@@ -55,9 +59,9 @@ fn context_menu_width(target: &ContextMenuTarget) -> f32 {
         | ContextMenuTarget::ArrangementLane { .. } => {
             super::views_grid_menu::TIMELINE_MENU_WIDTH + CONTEXT_MENU_CARD_PADDING
         }
-        ContextMenuTarget::AudioClipDetail { .. } | ContextMenuTarget::TrackHeader { .. } => {
-            200.0 + CONTEXT_MENU_CARD_PADDING
-        }
+        ContextMenuTarget::AudioClipDetail { .. }
+        | ContextMenuTarget::TrackHeader { .. }
+        | ContextMenuTarget::LauncherScene { .. } => 200.0 + CONTEXT_MENU_CARD_PADDING,
         ContextMenuTarget::BrowserEntry { .. }
         | ContextMenuTarget::BrowserTag { .. }
         | ContextMenuTarget::BrowserTagFolder { .. }
@@ -268,6 +272,27 @@ fn tag_toggle_menu_button(
         content = content.push(icons::icon(icons::CHECK).size(12).color(th::accent()));
     }
     menu_raw_button(content.into(), msg)
+}
+
+/// The "Convert to MIDI" rows of an audio clip, the same in Arrange and in
+/// the clip editor.
+fn convert_to_midi_entries(
+    track_id: TrackId,
+    clip_id: foniq_core::id::ClipId,
+) -> [(&'static str, Message); 2] {
+    use foniq_core::audio_to_midi::Reading;
+    [
+        ("Convert Drums to MIDI", Reading::Drums),
+        ("Convert Melody to MIDI", Reading::Melody),
+    ]
+    .map(|(label, reading)| {
+        let message = Message::ConvertAudioToMidi {
+            track_id,
+            clip_id,
+            reading,
+        };
+        (label, message)
+    })
 }
 
 fn track_header_menu(track_id: foniq_core::id::TrackId) -> [(char, &'static str, Message); 1] {
@@ -1099,6 +1124,11 @@ impl App {
                 CONTEXT_MENU_CLIP_HEIGHT,
                 self.state.view.window_height,
             ),
+            ContextMenuTarget::LauncherScene { .. } => context_menu_y(
+                menu.y,
+                CONTEXT_MENU_SCENE_HEIGHT,
+                self.state.view.window_height,
+            ),
             _ => menu.y,
         };
 
@@ -1285,6 +1315,9 @@ impl App {
                         format!("Quantize ({})", self.clip_editor_grid().label()),
                         Message::QuantizeAudioClip { track_id, clip_id },
                     ));
+                    for (label, message) in convert_to_midi_entries(track_id, clip_id) {
+                        col = col.push(menu_btn(icons::MUSIC, label.into(), message));
+                    }
                 }
 
                 col.into()
@@ -1439,25 +1472,8 @@ impl App {
                         clip_id,
                     }),
                 ));
-                for (label, reading) in [
-                    (
-                        "Convert Drums to MIDI",
-                        foniq_core::audio_to_midi::Reading::Drums,
-                    ),
-                    (
-                        "Convert Melody to MIDI",
-                        foniq_core::audio_to_midi::Reading::Melody,
-                    ),
-                ] {
-                    col = col.push(menu_btn(
-                        icons::MUSIC,
-                        label.into(),
-                        Message::ConvertAudioToMidi {
-                            track_id,
-                            clip_id,
-                            reading,
-                        },
-                    ));
+                for (label, message) in convert_to_midi_entries(track_id, clip_id) {
+                    col = col.push(menu_btn(icons::MUSIC, label.into(), message));
                 }
                 col.into()
             }
@@ -1469,7 +1485,21 @@ impl App {
                     .iter()
                     .any(|bus| bus.id == track_id && bus.is_group);
                 // A group is removed by ungrouping, which keeps its tracks.
-                let delete = (!is_group).then(|| track_header_menu(track_id));
+                let is_return = project
+                    .buses
+                    .iter()
+                    .any(|bus| bus.id == track_id && !bus.is_group);
+                let delete = (!is_group).then(|| {
+                    if is_return {
+                        [(
+                            icons::TRASH_2,
+                            "Delete Return",
+                            Message::remove_bus(track_id),
+                        )]
+                    } else {
+                        track_header_menu(track_id)
+                    }
+                });
                 let rename = project
                     .sender(track_id)
                     .filter(|_| !track_id.is_master())
@@ -1504,6 +1534,103 @@ impl App {
                         Message::Arrangement(ArrangementMsg::SetTrackColor {
                             track_id,
                             color_index: index,
+                        })
+                    },
+                ));
+                col.into()
+            }
+            ContextMenuTarget::LauncherScene { row } => {
+                let row = *row;
+                let scene = self.state.perform.clips.scene(row);
+                let clips = |msg| Message::Perform(PerformMsg::Clips(msg));
+                let mut col = column![].spacing(0).width(Length::Fixed(200.0));
+                col = col.push(menu_btn(
+                    icons::PENCIL,
+                    "Rename".into(),
+                    Message::View(ViewMsg::StartEditingSceneName {
+                        row,
+                        name: scene.map(|scene| scene.name.clone()).unwrap_or_default(),
+                    }),
+                ));
+                for (icon, label, msg) in [
+                    (icons::PLUS, "Insert scene above", ClipMsg::InsertScene(row)),
+                    (icons::COPY, "Duplicate scene", ClipMsg::DuplicateScene(row)),
+                    (icons::TRASH_2, "Delete scene", ClipMsg::DeleteScene(row)),
+                ] {
+                    col = col.push(menu_btn(icon, label.into(), clips(msg)));
+                }
+                if row > 0 {
+                    col = col.push(menu_btn(
+                        icons::CHEVRON_UP,
+                        "Move up".into(),
+                        clips(ClipMsg::MoveScene {
+                            from: row,
+                            to: row - 1,
+                        }),
+                    ));
+                }
+                col = col.push(menu_btn(
+                    icons::CHEVRON_DOWN,
+                    "Move down".into(),
+                    clips(ClipMsg::MoveScene {
+                        from: row,
+                        to: row.saturating_add(1),
+                    }),
+                ));
+                col = col.push(menu_btn(
+                    icons::CIRCLE_DOT,
+                    format!("Set tempo to {:.0} BPM", self.state.transport.bpm),
+                    clips(ClipMsg::SetSceneTempo {
+                        row,
+                        tempo: Some(self.state.transport.bpm),
+                    }),
+                ));
+                if scene.is_some_and(|scene| scene.tempo.is_some()) {
+                    col = col.push(menu_btn(
+                        icons::X,
+                        "Remove tempo".into(),
+                        clips(ClipMsg::SetSceneTempo { row, tempo: None }),
+                    ));
+                }
+                // A press sets the signature; one on the lit signature drops it.
+                let chosen = scene.and_then(|scene| scene.signature);
+                let signatures = crate::domains::perform::MENU_SIGNATURES
+                    .iter()
+                    .filter_map(|&(beats, unit)| TimeSignature::new(beats, unit))
+                    .map(|signature| {
+                        let lit = chosen == Some(signature);
+                        let msg = clips(ClipMsg::SetSceneSignature {
+                            row,
+                            signature: (!lit).then_some(signature),
+                        });
+                        button(text(signature.to_string()).size(11))
+                            .padding([3, 4])
+                            .style(crate::widgets::control_style::style(lit.then(th::accent)))
+                            .on_press(Message::menu_item(MenuOverlay::ArrangementContext, msg))
+                            .into()
+                    });
+                col = col.push(
+                    container(iced::widget::Row::with_children(signatures).spacing(2))
+                        .padding([6, 8]),
+                );
+                if scene.is_some_and(|scene| scene.color_index.is_some()) {
+                    col = col.push(menu_btn(
+                        icons::X,
+                        "Remove colour".into(),
+                        clips(ClipMsg::SetSceneColor {
+                            row,
+                            color_index: None,
+                        }),
+                    ));
+                }
+                col = col.push(color_swatch_grid(
+                    scene.and_then(|scene| scene.color_index),
+                    th::CLIP_COLOR_COUNT,
+                    th::clip_color,
+                    move |index| {
+                        clips(ClipMsg::SetSceneColor {
+                            row,
+                            color_index: Some(index),
                         })
                     },
                 ));

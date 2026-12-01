@@ -1,6 +1,7 @@
 //! Clip packets reuse their transferred storage while acknowledgements wait for UI capacity.
 
 use super::clip_launcher::ClipEventContext;
+use super::clip_tempo::SceneChange;
 use super::presentation_queue::PresentationAdmission;
 use super::*;
 use crate::playback_source::{PreparedClipPlayback, QueuedClipPlayback};
@@ -28,6 +29,14 @@ pub(super) struct PendingClipBatch {
     phase: BatchPhase,
 }
 
+impl PendingClipBatch {
+    /// Moves the positions asked of the Perform clock when its tempo changes.
+    pub(super) fn rescale(&mut self, moved: impl Fn(u64) -> u64) {
+        self.boundary = moved(self.boundary);
+        self.at = self.at.map(moved);
+    }
+}
+
 impl AudioEngine {
     fn clip_batch_boundary(
         &self,
@@ -45,7 +54,7 @@ impl AudioEngine {
         }
         quantization
             .beats()
-            .map_or(now, |beats| self.next_achievable_boundary(now, beats))
+            .map_or(now, |beats| self.next_launch_boundary(now, beats))
             .max(now + swap_lead)
     }
 
@@ -85,12 +94,39 @@ impl AudioEngine {
             })
     }
 
+    /// [`Self::queue_clips`] for a scene: its tempo and signature, if it sets
+    /// them, come with its Clips. A scene drops a change still waiting.
+    #[allow(clippy::vec_box)]
+    pub(super) fn queue_scene(
+        &mut self,
+        clips: Vec<Box<PreparedClipPlayback>>,
+        quantization: MusicalBoundary,
+        tempo: Option<f64>,
+        signature: Option<foniq_core::meter::TimeSignature>,
+        allowance: &mut RetirementAllowance,
+    ) {
+        self.scene_change = None;
+        self.queue_batch(clips, quantization, None, (tempo, signature), allowance);
+    }
+
     #[allow(clippy::vec_box)]
     pub(super) fn queue_clips(
         &mut self,
         clips: Vec<Box<PreparedClipPlayback>>,
         quantization: MusicalBoundary,
         at: Option<u64>,
+        allowance: &mut RetirementAllowance,
+    ) {
+        self.queue_batch(clips, quantization, at, (None, None), allowance);
+    }
+
+    #[allow(clippy::vec_box)]
+    fn queue_batch(
+        &mut self,
+        clips: Vec<Box<PreparedClipPlayback>>,
+        quantization: MusicalBoundary,
+        at: Option<u64>,
+        (bpm, signature): (Option<f64>, Option<foniq_core::meter::TimeSignature>),
         allowance: &mut RetirementAllowance,
     ) {
         if let Some(batch) = self.pending_clip_batch.take() {
@@ -125,7 +161,17 @@ impl AudioEngine {
             swap_lead,
             phase: BatchPhase::Staging,
         });
-        self.apply_clip_boundaries(now);
+        // Other launches leave a waiting scene its changes.
+        if bpm.is_some() || signature.is_some() {
+            self.scene_change = Some(SceneChange {
+                bpm,
+                signature,
+                at: boundary,
+            });
+        }
+        // A scene starting at once changes them before its Clips start.
+        self.apply_due_scene_change(now + 1);
+        self.apply_clip_boundaries(self.performance_position);
     }
 
     pub(super) fn continue_clip_batch(&mut self, now: u64) {

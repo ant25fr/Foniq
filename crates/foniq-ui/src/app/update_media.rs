@@ -22,6 +22,7 @@ impl App {
     fn text_field_editing(&self) -> bool {
         self.state.view.editing_track_name.is_some()
             || self.state.view.editing_clip_name.is_some()
+            || self.state.view.editing_scene.is_some()
             || self.state.perform.editing_section_name.is_some()
     }
 

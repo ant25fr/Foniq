@@ -19,7 +19,7 @@ pub(super) const PIANO_ROLL: &str =
 pub(super) const VELOCITY_LANE: &str =
     "Note values · drag a bar up or down to set it; the selected notes move together";
 pub(super) const CLIP_SLOT: &str =
-    "Clip slot · click to select it, drag it to another slot; the buttons beside it launch and loop it";
+    "Clip slot · the triangle launches, the square stops the track, record, loop and delete show under the pointer · double-click for a new clip or to rename, drag to move (Ctrl copies)";
 pub(super) const BROWSER_PREVIEW: &str =
     "Preview · click or drag in the waveform to listen from there";
 pub(super) const BROWSER_MIDI: &str = "Notes of the selected MIDI file";

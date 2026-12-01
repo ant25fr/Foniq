@@ -24,6 +24,8 @@ impl AudioEngine {
         }
         self.clock_domain = ClockDomain::Perform;
         self.performance_position = 0;
+        self.perform_meter.anchor = 0;
+        self.perform_meter.bar = 0;
         if let Some(queued) = self.audition.resync_on_transport_start(
             0,
             self.transport.bpm(),

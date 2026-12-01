@@ -1,4 +1,6 @@
-//! Musical thumbnails share the clip editor's loop geometry and cached audio peaks.
+//! The launcher's slots, one line each as in a session view: a launch button,
+//! the Clip filled with its colour, and the actions under the pointer. Their
+//! thumbnails share the clip editor's loop geometry and cached audio peaks.
 
 use std::cell::{Cell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -8,6 +10,7 @@ use iced::widget::canvas;
 use iced::{mouse, Color, Point, Rectangle, Renderer, Size, Theme};
 
 use crate::domains::perform::LauncherClip;
+use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
 use crate::typography::{PERFORM_LABEL, PERFORM_TECH};
@@ -24,9 +27,11 @@ pub struct ClipSlot<'a> {
     pub recording: bool,
     pub audio_recording: Option<ClipRecordingWaveform>,
     pub playing: bool,
+    /// Playing, or queued to: its button then stops it.
+    pub triggered: bool,
+    pub looping: bool,
     pub progress: Option<f32>,
     pub queued: bool,
-    pub compact: bool,
 }
 
 pub struct ClipRecordingWaveform {
@@ -77,46 +82,68 @@ fn label(
     });
 }
 
-/// Each slot is a rounded tile keeping half the gap on every side of its
-/// cell, so neighbouring tiles sit an even gap apart on the card.
-pub(crate) const TILE_GAP: f32 = 6.0;
+/// Each slot is a tile keeping half the gap on every side of its cell, so
+/// neighbouring tiles sit an even gap apart on the card.
+pub(crate) const TILE_GAP: f32 = 2.0;
 const TILE_INSET: f32 = TILE_GAP / 2.0;
-const TILE_RADIUS: f32 = 6.0;
-/// Where the cell's buttons sit, inside the tile.
-pub(crate) const BUTTON_INSET: f32 = TILE_INSET + 4.0;
-/// The side of each of the cell's square buttons.
-pub(crate) const BUTTON_SIZE: f32 = 20.0;
-/// Where a clip's delete button sits in its cell. The button is taller than
-/// the header band, so it overhangs it evenly rather than sharing the
-/// bottom buttons' inset.
-pub(crate) const DELETE_PADDING: iced::Padding = iced::Padding {
-    top: TILE_INSET + (HEADER_H - BUTTON_SIZE) / 2.0,
-    right: BUTTON_INSET,
-    bottom: BUTTON_INSET,
-    left: BUTTON_INSET,
-};
-const HEADER_H: f32 = 18.0;
-/// Room along the film's bottom for the cell's buttons.
-const BUTTON_ROOM: f32 = 21.0;
+const TILE_RADIUS: f32 = 2.0;
+/// The height of a slot's cell.
+pub(crate) const SLOT_HEIGHT: f32 = 24.0;
+/// The width of the launch button at the left of a slot.
+const LAUNCH_W: f32 = 20.0;
+/// The width of each action at the right of a hovered slot.
+const ACTION_W: f32 = 18.0;
+const TITLE_SIZE: f32 = 11.0;
 
-fn inset(size: Size, by: f32) -> Rectangle {
+/// The slot's own shape inside the cell.
+fn tile(size: Size) -> Rectangle {
     Rectangle::new(
-        Point::new(by, by),
+        Point::new(TILE_INSET, TILE_INSET),
         Size::new(
-            (size.width - 2.0 * by).max(1.0),
-            (size.height - 2.0 * by).max(1.0),
+            (size.width - TILE_GAP).max(1.0),
+            (size.height - TILE_GAP).max(1.0),
         ),
     )
 }
 
-/// The slot's own shape inside the cell.
-fn tile(size: Size) -> Rectangle {
-    inset(size, TILE_INSET)
+/// What a press on part of a slot does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Control {
+    Launch,
+    Record,
+    Loop,
+    Delete,
 }
 
-/// Where a clip is drawn inside its slot.
-fn film(size: Size) -> Rectangle {
-    tile(size)
+/// The actions at the right of a hovered slot, left to right.
+fn actions(has_clip: bool) -> &'static [Control] {
+    if has_clip {
+        &[Control::Record, Control::Loop, Control::Delete]
+    } else {
+        &[Control::Record]
+    }
+}
+
+/// The control under `x` in a slot `width` wide; the rest of it selects.
+fn control_at(x: f32, width: f32, has_clip: bool) -> Option<Control> {
+    if x < LAUNCH_W {
+        return Some(Control::Launch);
+    }
+    let actions = actions(has_clip);
+    let from = width - TILE_INSET - actions.len() as f32 * ACTION_W;
+    if x < from {
+        return None;
+    }
+    actions.get(((x - from) / ACTION_W) as usize).copied()
+}
+
+/// Where the Clip is drawn, beside its launch button.
+fn body(size: Size) -> Rectangle {
+    let tile = tile(size);
+    Rectangle::new(
+        Point::new(LAUNCH_W, tile.y),
+        Size::new((tile.x + tile.width - LAUNCH_W).max(1.0), tile.height),
+    )
 }
 
 /// How much of the pointer's and the selection's attention a slot has.
@@ -148,77 +175,69 @@ fn ring_path(area: Rectangle, width: f32) -> canvas::Path {
     )
 }
 
-/// The line marking how far through `film` a playing clip is, shortened
-/// near either side so its ends stay inside the tile's rounded corners.
+/// The line marking how far through `film` a playing clip is.
 fn progress_line(film: Rectangle, progress: f32) -> Rectangle {
-    let x = film.x + 1.0 + (film.width - 2.0) * progress.clamp(0.0, 1.0);
-    let from_side = (x - film.x).min(film.x + film.width - (x + 1.0));
-    let inset = corner_pull(from_side, TILE_RADIUS).max(1.0);
-    Rectangle::new(
-        Point::new(x, film.y + inset),
-        Size::new(1.0, (film.height - 2.0 * inset).max(0.0)),
-    )
-}
-
-/// How far a rounded corner of `radius` pulls a tile's top and bottom edges
-/// in at `distance` from its side.
-fn corner_pull(distance: f32, radius: f32) -> f32 {
-    let across = (radius - distance).max(0.0);
-    radius - (radius * radius - across * across).max(0.0).sqrt()
+    let x = film.x + (film.width - 2.0) * progress.clamp(0.0, 1.0);
+    Rectangle::new(Point::new(x, film.y), Size::new(2.0, film.height))
 }
 
 fn rounded(area: Rectangle, radius: impl Into<iced::border::Radius>) -> canvas::Path {
     canvas::Path::rounded_rectangle(area.position(), area.size(), radius.into())
 }
 
-fn vertical(area: Rectangle, top: Color, bottom: Color) -> canvas::Fill {
-    canvas::gradient::Linear::new(
-        Point::new(area.x, area.y),
-        Point::new(area.x, area.y + area.height),
+/// A Clip's own fill, brighter under the pointer.
+fn clip_fill(ink: Color, hovered: bool) -> Color {
+    th::blend(th::field(), ink, if hovered { 0.92 } else { 0.80 })
+}
+
+/// The share of a Clip, from its left, kept clear for the name.
+const NAME_SHARE: f32 = 0.6;
+
+/// The thumbnail's room at the end of the Clip, beside the name.
+fn thumbnail_plot(size: Size) -> Rectangle {
+    let body = body(size);
+    let from = body.width * NAME_SHARE;
+    Rectangle::new(
+        Point::new(body.x + from, body.y + 2.0),
+        Size::new(
+            (body.width - from - 2.0).max(1.0),
+            (body.height - 4.0).max(3.0),
+        ),
     )
-    .add_stop(0.0, top)
-    .add_stop(1.0, bottom)
-    .into()
 }
 
-fn film_base() -> Color {
-    th::darken(th::bg_dark(), 0.47)
+/// One of the Lucide glyphs, centred on `at`.
+fn glyph(frame: &mut canvas::Frame, icon: char, at: Point, size: f32, color: Color) {
+    frame.fill_text(canvas::Text {
+        content: icon.to_string(),
+        position: at,
+        size: iced::Pixels(size),
+        color,
+        font: icons::ICON_FONT,
+        horizontal_alignment: iced::alignment::Horizontal::Center,
+        vertical_alignment: iced::alignment::Vertical::Center,
+        shaping: iced::widget::text::Shaping::Basic,
+        ..Default::default()
+    });
 }
 
-/// The film tinted toward its track colour. Opaque on purpose, so it reads
-/// the same over any lane.
-fn tint(ink: Color, amount: f32) -> Color {
-    th::blend(film_base(), ink, amount)
-}
-
-/// In a short cell the title shares the film's one line with the thumbnail.
-fn tight_title_width(film_width: f32, has_key: bool) -> f32 {
-    let key_space = if has_key { 22.0 } else { 0.0 };
-    (film_width * 0.42)
-        .max(25.0)
-        .min((film_width - 38.0 - key_space).max(0.0))
-}
-
-fn thumbnail_plot(size: Size, compact: bool, has_key: bool) -> Rectangle {
-    let film = film(size);
-    if compact && size.height < 44.0 {
-        let title_width = tight_title_width(film.width, has_key);
-        Rectangle::new(
-            Point::new(film.x + title_width + 20.0, film.y + 3.0),
-            Size::new(
-                (film.width - title_width - 70.0).max(1.0),
-                (film.height - 6.0).max(1.0),
-            ),
-        )
+/// The launch button: a triangle for a Clip, a square for an empty slot,
+/// which stops its track, or for a Clip that a press would stop.
+fn launch_mark(frame: &mut canvas::Frame, centre: Point, play: bool, color: Color) {
+    if play {
+        let triangle = canvas::Path::new(|path| {
+            path.move_to(Point::new(centre.x - 3.0, centre.y - 4.5));
+            path.line_to(Point::new(centre.x + 4.5, centre.y));
+            path.line_to(Point::new(centre.x - 3.0, centre.y + 4.5));
+            path.close();
+        });
+        frame.fill(&triangle, color);
     } else {
-        let top = film.y + HEADER_H + 2.0;
-        Rectangle::new(
-            Point::new(film.x + 7.0, top),
-            Size::new(
-                (film.width - 14.0).max(1.0),
-                (film.y + film.height - BUTTON_ROOM - top).max(3.0),
-            ),
-        )
+        frame.fill_rectangle(
+            Point::new(centre.x - 3.0, centre.y - 3.0),
+            Size::new(6.0, 6.0),
+            color,
+        );
     }
 }
 
@@ -239,6 +258,23 @@ fn preview_onsets(
         occurrences = occurrences.starting_after(boundary - timeline.duration * f64::EPSILON);
     }
     visible
+}
+
+impl ClipSlot<'_> {
+    /// What pressing `control` asks for.
+    fn control_message(&self, control: Control) -> Message {
+        use crate::domains::perform::clip_record::ClipRecordMsg;
+        use crate::domains::perform::{ClipMsg, PerformMsg};
+        let (track_id, row) = self.cell;
+        let record = PerformMsg::ClipRecord(ClipRecordMsg::Slot(track_id, row));
+        Message::Perform(match (control, self.clip) {
+            (Control::Record, _) => record,
+            (Control::Launch, Some(clip)) => PerformMsg::Clips(ClipMsg::Toggle(clip.id)),
+            (Control::Loop, Some(clip)) => PerformMsg::Clips(ClipMsg::ToggleLoop(clip.id)),
+            (Control::Delete, Some(clip)) => PerformMsg::Clips(ClipMsg::Delete(clip.id)),
+            (_, None) => PerformMsg::Clips(ClipMsg::StopTrack(track_id)),
+        })
+    }
 }
 
 impl canvas::Program<Message> for ClipSlot<'_> {
@@ -302,36 +338,36 @@ impl canvas::Program<Message> for ClipSlot<'_> {
             event,
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
         ) {
-            if self.clip.is_some() && cursor.is_over(bounds) {
-                state.press = cursor.position();
-            }
             if let Some(point) = cursor.position_in(bounds) {
-                let title = point.y < 25.0 && point.x >= 6.0 && point.x < bounds.width - 48.0;
-                if self.clip.is_none() || title {
-                    if state.double_click.press(
-                        std::time::Instant::now(),
-                        point,
-                        std::time::Duration::from_millis(300),
-                        Some(5.0),
-                    ) {
-                        state.double_click.clear();
-                        return (
-                            canvas::event::Status::Captured,
-                            Some(self.clip.map_or_else(
-                                || self.empty_action.clone(),
-                                |clip| {
-                                    Message::View(
-                                        crate::domains::view::ViewMsg::StartEditingClipName(
-                                            clip.track_id,
-                                            clip.id,
-                                        ),
-                                    )
-                                },
-                            )),
-                        );
-                    }
-                } else {
+                if let Some(control) = control_at(point.x, bounds.width, self.clip.is_some()) {
                     state.double_click.clear();
+                    return (
+                        canvas::event::Status::Captured,
+                        Some(self.control_message(control)),
+                    );
+                }
+                if self.clip.is_some() {
+                    state.press = cursor.position();
+                }
+                if state.double_click.press(
+                    std::time::Instant::now(),
+                    point,
+                    std::time::Duration::from_millis(300),
+                    Some(5.0),
+                ) {
+                    state.double_click.clear();
+                    return (
+                        canvas::event::Status::Captured,
+                        Some(self.clip.map_or_else(
+                            || self.empty_action.clone(),
+                            |clip| {
+                                Message::View(crate::domains::view::ViewMsg::StartEditingClipName(
+                                    clip.track_id,
+                                    clip.id,
+                                ))
+                            },
+                        )),
+                    );
                 }
             }
         }
@@ -360,8 +396,9 @@ impl canvas::Program<Message> for ClipSlot<'_> {
         (
             self.selected,
             self.recording,
-            self.compact,
             self.playing,
+            self.triggered,
+            self.looping,
             self.queued,
             hovered,
             drop_target,
@@ -403,6 +440,47 @@ impl canvas::Program<Message> for ClipSlot<'_> {
                         .with_width(1.5),
                 );
             };
+            let middle = h / 2.0;
+            let mark = Point::new(LAUNCH_W / 2.0 + TILE_INSET, middle);
+            // The actions and the key share the slot's right end.
+            let controls = |frame: &mut canvas::Frame, ink: Color| {
+                if hovered && !drop_target {
+                    let actions = actions(self.clip.is_some());
+                    let from = w - TILE_INSET - actions.len() as f32 * ACTION_W;
+                    for (index, control) in actions.iter().enumerate() {
+                        let icon = match control {
+                            Control::Record if self.recording => icons::STOP,
+                            Control::Record => icons::CIRCLE,
+                            Control::Loop if self.looping => icons::REPEAT,
+                            Control::Loop => icons::SKIP_FORWARD,
+                            Control::Delete => icons::X,
+                            Control::Launch => continue,
+                        };
+                        let x = from + index as f32 * ACTION_W;
+                        glyph(
+                            frame,
+                            icon,
+                            Point::new(x + ACTION_W / 2.0, middle),
+                            11.0,
+                            if *control == Control::Record {
+                                th::danger()
+                            } else {
+                                ink
+                            },
+                        );
+                    }
+                } else if !self.key.is_empty() {
+                    label(
+                        frame,
+                        self.key,
+                        w - 13.0,
+                        middle - 6.0,
+                        10.0,
+                        th::with_alpha(ink, 0.7),
+                        true,
+                    );
+                }
+            };
             let Some(slot) = self.clip else {
                 frame.fill(&tile_path, th::field());
                 if drop_target {
@@ -413,15 +491,21 @@ impl canvas::Program<Message> for ClipSlot<'_> {
                         canvas::Stroke::default().with_color(colour).with_width(1.0),
                     );
                 }
-                label(
-                    frame,
-                    self.key,
-                    w - 22.0 - TILE_INSET,
-                    6.0,
-                    10.0,
-                    th::text_dim(),
-                    true,
-                );
+                if self.recording {
+                    launch_mark(frame, mark, false, th::danger());
+                    label(
+                        frame,
+                        "Recording",
+                        LAUNCH_W + 4.0,
+                        middle - 7.0,
+                        TITLE_SIZE,
+                        th::danger(),
+                        false,
+                    );
+                } else {
+                    launch_mark(frame, mark, false, th::text_muted());
+                }
+                controls(frame, th::text_dim());
                 return;
             };
             let ink = if self.recording {
@@ -429,191 +513,143 @@ impl canvas::Program<Message> for ClipSlot<'_> {
             } else {
                 self.color
             };
-            let tight = self.compact && h < 44.0;
-            let film = film(size);
-            let film_path = rounded(film, TILE_RADIUS);
-            frame.fill(&film_path, vertical(film, tint(ink, 0.17), tint(ink, 0.07)));
-            let (band_top, band_bottom) = if self.playing {
-                (0.63, 0.42)
-            } else {
-                (0.48, 0.31)
-            };
-            let r = TILE_RADIUS;
-            let (header, corners) = if tight {
-                (
-                    Rectangle {
-                        width: tight_title_width(film.width, !self.key.is_empty()) + 6.0,
-                        ..film
-                    },
-                    iced::border::Radius {
-                        top_left: r,
-                        top_right: 0.0,
-                        bottom_right: 0.0,
-                        bottom_left: r,
-                    },
-                )
-            } else {
-                (
-                    Rectangle {
-                        height: HEADER_H,
-                        ..film
-                    },
-                    iced::border::Radius {
-                        top_left: r,
-                        top_right: r,
-                        bottom_right: 0.0,
-                        bottom_left: 0.0,
-                    },
-                )
-            };
-            frame.fill(
-                &rounded(header, corners),
-                vertical(header, tint(ink, band_top), tint(ink, band_bottom)),
+            frame.fill(&tile_path, th::field());
+            let body = body(size);
+            frame.fill(&rounded(body, TILE_RADIUS), clip_fill(ink, hovered));
+            launch_mark(
+                frame,
+                mark,
+                !(self.triggered && hovered),
+                if self.recording {
+                    th::danger()
+                } else if self.playing {
+                    th::meter_green()
+                } else if self.triggered {
+                    th::text()
+                } else {
+                    ink
+                },
             );
-            if !tight {
-                frame.fill_rectangle(
-                    Point::new(film.x, film.y + HEADER_H - 1.0),
-                    Size::new(film.width, 1.0),
-                    tint(ink, 0.55),
-                );
+            // The content shows faintly beside the name.
+            let plot = thumbnail_plot(size);
+            let shade = th::with_alpha(th::cap_ink(), 0.30);
+            if let Some(content) = slot.timeline.get(slot.track_id) {
+                if let Some(clip) = content.note_clips.first() {
+                    let duration = clip.duration_beats;
+                    if duration.is_finite() && duration > 0.0 {
+                        let rows =
+                            crate::note_rows::NoteRows::of(clip.notes.iter().map(|n| n.pitch));
+                        for note in &clip.notes {
+                            if !note.duration_beats.is_finite() || note.duration_beats <= 0.0 {
+                                continue;
+                            }
+                            // Loop occurrences come from the same source as the piano-roll
+                            // timeline. A dense loop cannot paint more than one onset per
+                            // thumbnail pixel.
+                            for start in preview_onsets(
+                                clip.timeline(),
+                                note.start_beat,
+                                plot.width.ceil() as usize,
+                            ) {
+                                let width = (note.duration_beats.min(duration - start) / duration)
+                                    as f32
+                                    * plot.width;
+                                let x = plot.x + (start / duration) as f32 * plot.width;
+                                let y = plot.y + rows.depth(note.pitch) * (plot.height - 2.0);
+                                frame.fill_rectangle(
+                                    Point::new(x, y),
+                                    Size::new(
+                                        width.max(2.0).min(plot.x + plot.width - x),
+                                        rows.note_height(plot.height).min(3.0),
+                                    ),
+                                    shade,
+                                );
+                            }
+                        }
+                    }
+                } else if let Some(clip) = content.clips.first() {
+                    let peaks = crate::widgets::timeline::compute_clip_peaks(clip);
+                    let columns = plot.width.floor().max(1.0) as usize;
+                    let mid = plot.y + plot.height / 2.0;
+                    for x in 0..columns {
+                        let first = x * peaks.len() / columns;
+                        let end = ((x + 1) * peaks.len()).div_ceil(columns).min(peaks.len());
+                        let (low, high) = peaks[first..end]
+                            .iter()
+                            .fold((0.0f32, 0.0f32), |(low, high), &(a, b)| {
+                                (low.min(a), high.max(b))
+                            });
+                        let top = mid - high.clamp(-1.0, 1.0) * plot.height * 0.5;
+                        let bottom = mid - low.clamp(-1.0, 1.0) * plot.height * 0.5;
+                        frame.fill_rectangle(
+                            Point::new(plot.x + x as f32, top),
+                            Size::new(1.0, (bottom - top).max(1.0)),
+                            shade,
+                        );
+                    }
+                }
             }
             if drop_target {
                 drop_ring(frame);
             } else if let Some(colour) = ring(attention, true) {
+                // A dark line inside keeps the ring clear of the Clip's colour.
                 frame.stroke(
-                    &ring_path(film, 1.5),
+                    &ring_path(tile, 3.0),
+                    canvas::Stroke::default()
+                        .with_color(th::cap_ink())
+                        .with_width(3.0),
+                );
+                frame.stroke(
+                    &ring_path(tile, 1.5),
                     canvas::Stroke::default().with_color(colour).with_width(1.5),
                 );
             }
-            let key_space = if self.key.is_empty() { 0.0 } else { 22.0 };
-            let title_width = if tight {
-                tight_title_width(film.width, !self.key.is_empty())
+            let end_room = if hovered {
+                actions(true).len() as f32 * ACTION_W
+            } else if self.key.is_empty() {
+                0.0
             } else {
-                w - 50.0 - key_space - 2.0 * TILE_INSET
+                14.0
             };
+            if hovered {
+                // The actions need a plain ground over the name and content.
+                frame.fill_rectangle(
+                    Point::new(w - TILE_INSET - end_room, body.y),
+                    Size::new(end_room, body.height),
+                    th::field(),
+                );
+            }
+            let missing = slot.timeline.get(slot.track_id).is_none();
             label(
                 frame,
                 &crate::typography::fit(
-                    if self.recording && slot.timeline.get(slot.track_id).is_none() {
-                        "Recording audio"
-                    } else {
-                        slot.name()
+                    match (missing, self.recording) {
+                        (true, true) => "Recording audio",
+                        (true, false) => "Media unavailable",
+                        (false, _) => slot.name(),
                     },
-                    title_width - 12.0,
-                    if tight { 10.0 } else { 12.0 },
+                    // The name gives way to the actions, and to the content.
+                    (body.width - end_room - 8.0).min(body.width * NAME_SHARE - 4.0),
+                    TITLE_SIZE,
                     PERFORM_LABEL,
                 ),
-                film.x + 6.0,
-                film.y + if tight { 4.0 } else { 3.0 },
-                if tight { 10.0 } else { 12.0 },
-                th::text(),
+                body.x + 4.0,
+                middle - 7.0,
+                TITLE_SIZE,
+                th::cap_ink(),
                 false,
             );
-            if !self.key.is_empty() {
-                label(
-                    frame,
-                    self.key,
-                    w - 45.0,
-                    film.y + 4.0,
-                    10.0,
-                    th::with_alpha(th::text(), 0.75),
-                    true,
-                );
-            }
-            let plot = thumbnail_plot(bounds.size(), self.compact, !self.key.is_empty());
-            let Some(content) = slot.timeline.get(slot.track_id) else {
-                return;
-            };
-            if let Some(clip) = content.note_clips.first() {
-                let duration = clip.duration_beats;
-                if !duration.is_finite() || duration <= 0.0 {
-                    return;
-                }
-                for division in 0..=8 {
-                    let x = plot.x + division as f32 * plot.width / 8.0;
-                    frame.fill_rectangle(
-                        Point::new(x, plot.y),
-                        Size::new(1.0, plot.height),
-                        Color { a: 0.10, ..ink },
-                    );
-                }
-                if clip.notes.is_empty() {
-                    if !tight {
-                        label(
-                            frame,
-                            "NO NOTES",
-                            plot.x,
-                            plot.y + 3.0,
-                            9.0,
-                            Color { a: 0.65, ..ink },
-                            true,
-                        );
-                    }
-                } else {
-                    let rows = crate::note_rows::NoteRows::of(clip.notes.iter().map(|n| n.pitch));
-                    for note in &clip.notes {
-                        if !note.duration_beats.is_finite() || note.duration_beats <= 0.0 {
-                            continue;
-                        }
-                        // Loop occurrences come from the same source as the piano-roll timeline.
-                        // A dense loop cannot paint more than one onset per thumbnail pixel.
-                        for start in preview_onsets(
-                            clip.timeline(),
-                            note.start_beat,
-                            plot.width.ceil() as usize,
-                        ) {
-                            let width = (note.duration_beats.min(duration - start) / duration)
-                                as f32
-                                * plot.width;
-                            let x = plot.x + (start / duration) as f32 * plot.width;
-                            let y = plot.y + rows.depth(note.pitch) * (plot.height - 3.0);
-                            frame.fill_rectangle(
-                                Point::new(x, y),
-                                Size::new(
-                                    width.max(2.0).min(plot.x + plot.width - x),
-                                    rows.note_height(plot.height),
-                                ),
-                                Color {
-                                    a: crate::note_rows::note_alpha(note.velocity),
-                                    ..ink
-                                },
-                            );
-                        }
-                    }
-                }
-            } else if let Some(clip) = content.clips.first() {
-                let peaks = crate::widgets::timeline::compute_clip_peaks(clip);
-                let columns = plot.width.floor().max(1.0) as usize;
-                let mid = plot.y + plot.height / 2.0;
-                for x in 0..columns {
-                    let first = x * peaks.len() / columns;
-                    let end = ((x + 1) * peaks.len()).div_ceil(columns).min(peaks.len());
-                    let (low, high) = peaks[first..end]
-                        .iter()
-                        .fold((0.0f32, 0.0f32), |(low, high), &(a, b)| {
-                            (low.min(a), high.max(b))
-                        });
-                    let top = mid - high.clamp(-1.0, 1.0) * plot.height * 0.48;
-                    let bottom = mid - low.clamp(-1.0, 1.0) * plot.height * 0.48;
-                    frame.fill_rectangle(
-                        Point::new(plot.x + x as f32, top),
-                        Size::new(1.0, (bottom - top).max(1.0)),
-                        ink,
-                    );
-                }
-            } else if !tight {
-                label(frame, "MEDIA UNAVAILABLE", plot.x, plot.y, 9.0, ink, true);
-            }
+            controls(frame, if hovered { th::text() } else { th::cap_ink() });
         })];
         if let Some(recording) = &self.audio_recording {
             let preview = &recording.preview;
             let elapsed = preview.duration.saturating_sub(recording.offset);
             let duration = recording.loop_length.unwrap_or(elapsed).max(1);
-            let plot = thumbnail_plot(bounds.size(), self.compact, !self.key.is_empty());
+            let plot = thumbnail_plot(bounds.size());
             let width = plot.width as usize;
             let height = plot.height;
             let mut overlay = canvas::Frame::new(renderer, bounds.size());
-            overlay.fill_rectangle(plot.position(), plot.size(), film_base());
+            overlay.fill_rectangle(plot.position(), plot.size(), th::field());
             for x in 0..width {
                 let local = x as u64 * duration / width as u64;
                 let pass = elapsed.saturating_sub(local + 1) / duration;
@@ -636,48 +672,56 @@ impl canvas::Program<Message> for ClipSlot<'_> {
         }
         if self.progress.is_some() || self.queued {
             let mut overlay = canvas::Frame::new(renderer, bounds.size());
-            let film = film(bounds.size());
             if let Some(progress) = self.progress {
-                let line = progress_line(film, progress);
-                let played = Rectangle::new(
-                    Point::new(film.x + 1.0, film.y + 1.0),
-                    Size::new(line.x - film.x - 1.0, film.height - 2.0),
-                );
-                let left = (TILE_RADIUS - 1.0).min(played.width).max(0.0);
-                overlay.fill(
-                    &rounded(
-                        played,
-                        iced::border::Radius {
-                            top_left: left,
-                            bottom_left: left,
-                            ..Default::default()
-                        },
-                    ),
-                    th::with_alpha(self.color, 0.07),
-                );
-                overlay.fill_rectangle(
-                    line.position(),
-                    line.size(),
-                    th::with_alpha(self.color, 0.7),
-                );
+                let line = progress_line(body(bounds.size()), progress);
+                overlay.fill_rectangle(line.position(), line.size(), th::text());
             }
             if self.queued {
-                overlay.fill_rectangle(
-                    Point::new(film.x + TILE_RADIUS, film.y),
-                    Size::new((film.width - 2.0 * TILE_RADIUS).max(0.0), 2.0),
-                    th::text(),
+                // An outlined launch button: the Clip waits for its boundary.
+                let tile = tile(bounds.size());
+                overlay.stroke(
+                    &ring_path(
+                        Rectangle {
+                            width: LAUNCH_W - TILE_INSET - 1.0,
+                            ..tile
+                        },
+                        1.5,
+                    ),
+                    canvas::Stroke::default()
+                        .with_color(th::text())
+                        .with_width(1.5),
                 );
             }
             geometry.push(overlay.into_geometry());
         }
         geometry
     }
+
+    fn mouse_interaction(
+        &self,
+        _: &Self::State,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        match cursor.position_in(bounds) {
+            Some(point) if control_at(point.x, bounds.width, self.clip.is_some()).is_some() => {
+                mouse::Interaction::Pointer
+            }
+            _ => mouse::Interaction::default(),
+        }
+    }
 }
 
+/// The height of a launcher column's title bar.
+pub(crate) const TRACK_TITLE_HEIGHT: f32 = 22.0;
+
+/// A column's title bar in its track's colour: a click selects the track, a
+/// second renames it, and a right click opens its menu.
 pub struct LauncherTrackName<'a> {
     pub track_id: foniq_core::id::TrackId,
     pub name: &'a str,
     pub color: Color,
+    pub selected: bool,
 }
 
 impl canvas::Program<Message> for LauncherTrackName<'_> {
@@ -691,13 +735,22 @@ impl canvas::Program<Message> for LauncherTrackName<'_> {
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let tile = tile(bounds.size());
+        frame.fill(&rounded(tile, TILE_RADIUS), self.color);
+        if self.selected {
+            frame.fill_rectangle(
+                Point::new(tile.x, tile.y + tile.height - 3.0),
+                Size::new(tile.width, 3.0),
+                th::text(),
+            );
+        }
         label(
             &mut frame,
-            &crate::typography::fit(self.name, bounds.width, 13.0, PERFORM_LABEL),
-            0.0,
-            0.0,
-            13.0,
-            self.color,
+            &crate::typography::fit(self.name, tile.width - 10.0, 12.0, PERFORM_LABEL),
+            tile.x + 5.0,
+            bounds.height / 2.0 - 8.0,
+            12.0,
+            th::cap_ink(),
             false,
         );
         vec![frame.into_geometry()]
@@ -709,11 +762,26 @@ impl canvas::Program<Message> for LauncherTrackName<'_> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> (canvas::event::Status, Option<Message>) {
-        if matches!(
-            event,
-            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-        ) {
-            if let Some(point) = cursor.position_in(bounds) {
+        if let canvas::Event::Mouse(mouse::Event::ButtonPressed(button)) = event {
+            let Some(point) = cursor.position_in(bounds) else {
+                return (canvas::event::Status::Ignored, None);
+            };
+            if button == mouse::Button::Right {
+                let at = cursor.position().unwrap_or(point);
+                return (
+                    canvas::event::Status::Captured,
+                    Some(Message::View(
+                        crate::domains::view::ViewMsg::ShowContextMenu {
+                            x: at.x,
+                            y: at.y,
+                            target: crate::state::ContextMenuTarget::TrackHeader {
+                                track_id: self.track_id,
+                            },
+                        },
+                    )),
+                );
+            }
+            if button == mouse::Button::Left {
                 if state.press(
                     std::time::Instant::now(),
                     point,
@@ -731,7 +799,10 @@ impl canvas::Program<Message> for LauncherTrackName<'_> {
                         )),
                     );
                 }
-                return (canvas::event::Status::Captured, None);
+                return (
+                    canvas::event::Status::Captured,
+                    Some(Message::select_track(self.track_id)),
+                );
             }
         }
         (canvas::event::Status::Ignored, None)
@@ -756,36 +827,28 @@ mod tests {
     use foniq_core::clip_timeline::BeatClipTimeline;
 
     #[test]
-    fn the_thumbnail_sits_inside_the_film_between_its_header_and_buttons() {
-        for height in [48.0, 56.0, 64.0, 72.0] {
-            let size = Size::new(240.0, height);
-            let film = film(size);
-            let plot = thumbnail_plot(size, false, true);
-            assert!(plot.x >= film.x && plot.x + plot.width <= film.x + film.width);
-            assert!(plot.y >= film.y + HEADER_H, "{height}: below the header");
-            if height >= 64.0 {
-                assert!(
-                    plot.y + plot.height <= film.y + film.height - BUTTON_ROOM,
-                    "{height}: clear of the buttons"
-                );
-            }
-        }
+    fn the_thumbnail_sits_beside_the_launch_button_inside_the_tile() {
+        let size = Size::new(112.0, SLOT_HEIGHT);
+        let (tile, plot) = (tile(size), thumbnail_plot(size));
+        assert!(plot.x >= LAUNCH_W && plot.x + plot.width <= tile.x + tile.width);
+        assert!(plot.y >= tile.y && plot.y + plot.height <= tile.y + tile.height);
     }
 
     #[test]
-    fn the_delete_button_centres_on_the_header_band() {
-        let film = film(Size::new(240.0, 72.0));
-        assert_eq!(
-            DELETE_PADDING.top + BUTTON_SIZE / 2.0,
-            film.y + HEADER_H / 2.0
-        );
-    }
-
-    #[test]
-    fn a_clip_fills_its_slots_tile_with_no_well_around_it() {
-        for size in [Size::new(140.0, 48.0), Size::new(240.0, 72.0)] {
-            assert_eq!(film(size), tile(size));
+    fn a_slot_launches_at_its_left_selects_in_the_middle_and_acts_at_its_right() {
+        let width = 112.0;
+        assert_eq!(control_at(4.0, width, true), Some(Control::Launch));
+        assert_eq!(control_at(4.0, width, false), Some(Control::Launch));
+        assert_eq!(control_at(40.0, width, true), None);
+        for (x, control) in [
+            (width - 45.0, Control::Record),
+            (width - 27.0, Control::Loop),
+            (width - 9.0, Control::Delete),
+        ] {
+            assert_eq!(control_at(x, width, true), Some(control), "{x}");
         }
+        assert_eq!(control_at(width - 27.0, width, false), None);
+        assert_eq!(control_at(width - 9.0, width, false), Some(Control::Record));
     }
 
     #[test]
@@ -802,20 +865,12 @@ mod tests {
     }
 
     #[test]
-    fn the_progress_line_stays_inside_the_tiles_rounded_corners() {
-        let film = film(Size::new(160.0, 64.0));
-        let bottom = |line: Rectangle| line.y + line.height;
-        for progress in [0.0, 1.0] {
+    fn the_progress_line_stays_inside_the_clip() {
+        let film = body(Size::new(112.0, SLOT_HEIGHT));
+        for progress in [0.0, 0.5, 1.0] {
             let line = progress_line(film, progress);
-            assert!(line.y > film.y + 2.0, "{progress}: clear of the top corner");
-            assert!(
-                bottom(line) < bottom(film) - 2.0,
-                "{progress}: clear of the bottom corner"
-            );
+            assert!(line.x >= film.x && line.x + line.width <= film.x + film.width);
         }
-        let middle = progress_line(film, 0.5);
-        assert_eq!(middle.y, film.y + 1.0, "full height away from the corners");
-        assert_eq!(bottom(middle), bottom(film) - 1.0);
     }
 
     #[test]
@@ -846,12 +901,17 @@ mod name_tests {
             track_id,
             name: "Bass",
             color: Color::WHITE,
+            selected: false,
         };
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(120.0, 20.0));
         let cursor = mouse::Cursor::Available(Point::new(10.0, 10.0));
         let mut state = Default::default();
         let click = || canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-        assert!(name.update(&mut state, click(), bounds, cursor).1.is_none());
+        assert!(matches!(
+            name.update(&mut state, click(), bounds, cursor).1,
+            Some(message)
+                if format!("{message:?}") == format!("{:?}", Message::select_track(track_id))
+        ));
         assert!(
             matches!(name.update(&mut state, click(), bounds, cursor).1, Some(Message::View(crate::domains::view::ViewMsg::StartEditingTrackName { track_id: id, .. })) if id == track_id)
         );
@@ -883,11 +943,12 @@ mod empty_cell_tests {
             playing: false,
             progress: None,
             queued: false,
-            compact: false,
+            triggered: false,
+            looping: false,
         };
         let mut state = ClipSlotState::default();
-        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, 72.0));
-        let cursor = mouse::Cursor::Available(Point::new(70.0, 35.0));
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, SLOT_HEIGHT));
+        let cursor = mouse::Cursor::Available(Point::new(70.0, 12.0));
         let press = canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
         let (status, message) = slot.update(&mut state, press.clone(), bounds, cursor);
         assert_eq!(status, canvas::event::Status::Ignored);
@@ -925,7 +986,8 @@ mod drag_tests {
             playing: false,
             progress: None,
             queued: false,
-            compact: false,
+            triggered: false,
+            looping: false,
         }
     }
 
@@ -945,28 +1007,28 @@ mod drag_tests {
         );
         let source = slot(Some(&clip), (track, 0), None);
         let mut state = ClipSlotState::default();
-        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, 72.0));
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, SLOT_HEIGHT));
         let at = |x, y| mouse::Cursor::Available(Point::new(x, y));
         let press = mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-        source.update(&mut state, press, bounds, at(70.0, 40.0));
+        source.update(&mut state, press, bounds, at(70.0, 12.0));
         let nudge = mouse(mouse::Event::CursorMoved {
-            position: Point::new(72.0, 41.0),
+            position: Point::new(72.0, 13.0),
         });
         assert!(source
-            .update(&mut state, nudge, bounds, at(72.0, 41.0))
+            .update(&mut state, nudge, bounds, at(72.0, 13.0))
             .1
             .is_none());
         let away = mouse(mouse::Event::CursorMoved {
-            position: Point::new(200.0, 40.0),
+            position: Point::new(200.0, 12.0),
         });
         assert!(matches!(
-            source.update(&mut state, away, bounds, at(200.0, 40.0)).1,
+            source.update(&mut state, away, bounds, at(200.0, 12.0)).1,
             Some(Message::Perform(PerformMsg::Clips(ClipMsg::BeginDrag(id)))) if id == clip.id
         ));
         let release = mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
         assert!(matches!(
             source
-                .update(&mut state, release, bounds, at(200.0, 40.0))
+                .update(&mut state, release, bounds, at(200.0, 12.0))
                 .1,
             Some(Message::Perform(PerformMsg::Clips(ClipMsg::EndDrag)))
         ));
@@ -975,8 +1037,8 @@ mod drag_tests {
     #[test]
     fn releasing_a_drag_over_another_cell_drops_there_and_command_copies() {
         let (track, dragged) = (TrackId::new(), ClipId::new());
-        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, 72.0));
-        let inside = mouse::Cursor::Available(Point::new(70.0, 40.0));
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, SLOT_HEIGHT));
+        let inside = mouse::Cursor::Available(Point::new(70.0, 12.0));
         let release = mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
         let command = if crate::app::ON_MACOS {
             iced::keyboard::Modifiers::LOGO

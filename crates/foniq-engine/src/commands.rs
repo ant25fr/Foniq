@@ -102,6 +102,17 @@ pub enum EngineCommand {
         at: u64,
         otherwise: MusicalBoundary,
     },
+    /// A whole scene on one boundary, where the project takes `tempo` and
+    /// Perform counts in `signature` as its Clips start. The Clips are
+    /// prepared at the tempo of the moment.
+    QueueScene {
+        clips: Vec<Box<PreparedClipPlayback>>,
+        quantization: MusicalBoundary,
+        tempo: Option<f64>,
+        signature: Option<foniq_core::meter::TimeSignature>,
+    },
+    /// Perform counts in 4/4 again, as a new project does.
+    ResetPerformMeter,
     /// Perform must silence Arrange even before the first Clip launch.
     BeginClipPerformance,
     /// The prepared source must be resident before the recording boundary.

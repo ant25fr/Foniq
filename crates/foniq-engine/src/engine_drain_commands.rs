@@ -254,6 +254,13 @@ impl AudioEngine {
                 at,
                 otherwise,
             } => self.queue_clips(clips, otherwise, Some(at), allowance),
+            EngineCommand::QueueScene {
+                clips,
+                quantization,
+                tempo,
+                signature,
+            } => self.queue_scene(clips, quantization, tempo, signature, allowance),
+            EngineCommand::ResetPerformMeter => self.perform_meter = Default::default(),
             EngineCommand::Play => self.command_play(allowance),
             EngineCommand::PlayWithCountIn { bars } => {
                 self.command_play_with_count_in(bars, allowance)
@@ -304,19 +311,7 @@ impl AudioEngine {
             EngineCommand::SetMetronome(enabled) => {
                 self.metronome = enabled;
             }
-            EngineCommand::SetBpm(bpm) => {
-                // V1 Perform holds one project tempo from the first
-                // Section transition until transport stop.
-                if !self.clip_performance
-                    && self.active_section.is_none()
-                    && self.pending_section_record.is_none()
-                    && self.active_section_record.is_none()
-                {
-                    self.transport.set_bpm(bpm);
-                    self.recalculate_audio_length();
-                    self.reschedule_note_repeats();
-                }
-            }
+            EngineCommand::SetBpm(bpm) => self.set_project_tempo(bpm),
             EngineCommand::SetProjectSwing(swing) => {
                 self.project_swing = swing;
             }

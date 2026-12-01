@@ -44,6 +44,12 @@ fn coverage(command: &EngineCommand) -> Coverage {
         C::QueueClipsAt { .. } => Coverage::Elsewhere(
             "clip_batch_tests::a_launch_asked_for_one_position_takes_over_there",
         ),
+        C::QueueScene { .. } => Coverage::Elsewhere(
+            "clip_tempo_tests::a_scene_takes_its_tempo_where_its_clips_start",
+        ),
+        C::ResetPerformMeter => Coverage::Elsewhere(
+            "clip_tempo_tests::a_scene_signature_counts_bars_from_its_boundary",
+        ),
         C::CancelQueuedSection => Coverage::Table,
         C::RejectRoutingUpdate { .. }
         | C::Play

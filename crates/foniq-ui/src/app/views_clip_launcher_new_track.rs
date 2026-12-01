@@ -46,45 +46,49 @@ fn new_track_slot<'a>(
 }
 
 impl App {
-    /// The column beside the last track where a drop adds a track, the
-    /// hovered slot showing the ghost.
-    pub(super) fn view_new_track_column(
-        &self,
-        first_row: u32,
-        header_height: f32,
-        slot_height: f32,
-        lane_width: f32,
-        compact: bool,
-    ) -> Element<'_, Message> {
-        let ghost = self.state.browser.drop_ghost(self.state.transport.bpm);
+    /// The new-track column's title, naming what a drop adds. It holds no
+    /// slot, so a drop on it takes the first row.
+    pub(super) fn view_new_track_title(&self, width: f32) -> Element<'_, Message> {
         let label = self
             .state
             .browser
             .new_track_kind()
             .map_or("", crate::domains::drop_ghost::NewTrack::label);
+        let hovered = matches!(
+            self.state
+                .browser
+                .drop_ghost(self.state.transport.bpm)
+                .map(|ghost| ghost.place),
+            Some(crate::domains::drop_ghost::GhostPlace::NewTrackSlot { .. })
+        );
+        new_track_slot_target(
+            container(text(label).font(PERFORM_LABEL).size(11).color(if hovered {
+                th::text()
+            } else {
+                th::text_dim()
+            }))
+            .padding([3, 6])
+            .width(width)
+            .height(crate::widgets::clip_slot::TRACK_TITLE_HEIGHT),
+            0,
+        )
+    }
+
+    /// The column beside the last track where a drop adds a track, the
+    /// hovered slot showing the ghost.
+    pub(super) fn view_new_track_column(
+        &self,
+        first_row: u32,
+        slot_height: f32,
+        lane_width: f32,
+    ) -> Element<'_, Message> {
+        let ghost = self.state.browser.drop_ghost(self.state.transport.bpm);
         let ghost_row = match ghost.map(|ghost| ghost.place) {
             Some(crate::domains::drop_ghost::GhostPlace::NewTrackSlot { row }) => Some(row),
             _ => None,
         };
-        // The header holds no slot, so a drop there takes the first row.
-        let mut column = iced::widget::Column::new().push(new_track_slot(
-            container(
-                text(label)
-                    .font(PERFORM_LABEL)
-                    .size(11)
-                    .color(if ghost_row.is_some() {
-                        th::text()
-                    } else {
-                        th::text_dim()
-                    }),
-            )
-            .padding([3.0, crate::widgets::clip_slot::TILE_GAP / 2.0])
-            .width(Length::Fill)
-            .height(header_height),
-            lane_width,
-            0,
-        ));
-        for offset in 0..super::views_clip_launcher::LAUNCHER_ROWS {
+        let mut column = iced::widget::Column::new();
+        for offset in 0..self.launcher_rows() {
             let row = first_row + offset;
             let cell: Element<'_, Message> = match self.state.browser.drop_ghost_slot() {
                 Some(slot) if ghost_row == Some(row) => {
@@ -101,7 +105,8 @@ impl App {
                         progress: None,
                         playing: false,
                         queued: false,
-                        compact,
+                        triggered: false,
+                        looping: false,
                     })
                     .width(Length::Fill)
                     .height(Length::Fill)
@@ -121,9 +126,9 @@ impl App {
 
 /// The space under the launcher's rows, where a drop takes the slot of the
 /// nearest row shown, the last.
-pub(super) fn below_new_track_column<'a>(first_row: u32) -> Element<'a, Message> {
+pub(super) fn below_new_track_column<'a>(last_row: u32) -> Element<'a, Message> {
     new_track_slot_target(
         iced::widget::Space::new(Length::Fill, Length::Fill),
-        first_row + super::views_clip_launcher::LAUNCHER_ROWS - 1,
+        last_row,
     )
 }

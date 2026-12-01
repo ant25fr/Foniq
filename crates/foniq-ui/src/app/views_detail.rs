@@ -62,6 +62,10 @@ pub(super) fn resolved_detail_playhead_samples(
 /// minimum, never below the card's minimum. A drag may use this whole
 /// range, so in Arrange the rack can be enlarged until one track stays
 /// visible.
+/// What a window keeps from the detail card for Perform's launcher: its
+/// bars and titles, six slots and the compact mixer.
+const LAUNCHER_KEPT_HEIGHT: f32 = 520.0;
+
 fn detail_panel_maximum_height(window_height: f32, workspace_min: f32) -> f32 {
     (window_height - APP_CHROME_AND_GAPS_HEIGHT - workspace_min).max(DETAIL_PANEL_MIN_HEIGHT)
 }
@@ -492,11 +496,19 @@ impl App {
             workspace_min,
             self.detail_editor_preferred_height(),
         );
-        raised_to_floor(
+        let height = raised_to_floor(
             height,
             self.detail_floor_height(),
             detail_panel_maximum_height(window_height, workspace_min),
-        )
+        );
+        // Until it is dragged, the card leaves Perform's launcher its rows.
+        let launcher = self.state.view.workspace == crate::state::Workspace::Perform
+            && self.state.perform.layout == foniq_project::PerformLayout::Clips;
+        if launcher && self.state.view.detail_panel_height.is_none() {
+            height.min((window_height - LAUNCHER_KEPT_HEIGHT).max(DETAIL_PANEL_MIN_HEIGHT))
+        } else {
+            height
+        }
     }
 
     /// The height a drag on the divider asks for: the pointer's distance

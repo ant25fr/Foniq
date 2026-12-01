@@ -427,6 +427,28 @@ impl App {
             }
             self.refresh_playing_section_after_edit(section_id);
         }
+        // Launcher Clips start at their own beginning: only their sound moves.
+        for clip in &self.state.perform.clips.clips {
+            for audio in clip
+                .timeline
+                .get(clip.track_id)
+                .into_iter()
+                .flat_map(|content| &content.clips)
+                .filter(|audio| audio.warped)
+            {
+                warped.push((
+                    foniq_project::TimelineLocation::LauncherClip(clip.id),
+                    clip.track_id,
+                    audio.id,
+                ));
+            }
+        }
+        // The Arrange cursor stays on its beat while Clips play, as the
+        // engine keeps it.
+        if self.state.perform.clip_editor.running {
+            let cursor = self.state.transport.position_samples as f64 * position_ratio;
+            self.state.transport.position_samples = cursor.round() as u64;
+        }
         if warped.is_empty() {
             return Task::none();
         }

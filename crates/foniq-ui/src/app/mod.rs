@@ -352,6 +352,10 @@ mod clip_color_menu_tests;
 #[cfg(test)]
 mod empty_space_drop_tests;
 #[cfg(test)]
+mod scene_tests;
+#[cfg(test)]
+mod software_canvas_tests;
+#[cfg(test)]
 mod undo_redo_view_tests;
 #[cfg(test)]
 mod view_harness;
@@ -534,6 +538,8 @@ impl App {
                 perform_surface_width: ui_settings.perform_surface_width,
                 detail_panel_height: ui_settings.detail_panel_height,
                 mix_detail_panel_height: ui_settings.mix_detail_panel_height,
+                session_mixer_hidden: ui_settings.session_mixer_hidden,
+                session_mixer_height: ui_settings.session_mixer_height,
                 arrange_grid: ui_settings.arrange_grid,
                 clip_grid: ui_settings.clip_grid,
                 ..Default::default()
@@ -1051,6 +1057,7 @@ mod section_launch_tests;
 mod ui_tick_tests;
 mod views_clip_launcher;
 mod views_clip_launcher_new_track;
+mod views_session;
 
 #[cfg(test)]
 mod clip_project_tests;

@@ -12,7 +12,7 @@ mod project_tracks;
 mod same_channels;
 mod sample_map;
 mod snapshot;
-pub use project_tracks::{send_would_loop, ProjectTracksState, TrackPlace};
+pub use project_tracks::{send_would_loop, LauncherColumn, ProjectTracksState, TrackPlace};
 mod transport_state;
 mod ui_types;
 pub use transport_state::{PlaybackPhase, TransportState};
@@ -228,6 +228,12 @@ pub struct ViewState {
     /// The last press on a channel name, which a quick second one completes.
     pub name_press: Option<(TrackId, std::time::Instant)>,
     pub editing_clip_name: Option<(TrackId, ClipId)>,
+    /// The launcher scene being renamed, by its row.
+    pub editing_scene: Option<u32>,
+    /// The scene whose name is being dragged, by its row.
+    pub dragged_scene: Option<u32>,
+    /// The scene name last pressed, and when.
+    pub last_scene_press: Option<(u32, std::time::Instant)>,
     pub edit_name_text: String,
     /// The Arrange track header under the pointer, which shows its quieter
     /// actions only while hovered.
@@ -243,6 +249,12 @@ pub struct ViewState {
     pub shortcut_capture: Option<crate::shortcuts::ShortcutAction>,
     /// The bank of buses the mixer's send rows show.
     pub mixer_send_bank: usize,
+    /// Whether Perform's launcher hides the mixer under its tracks.
+    pub session_mixer_hidden: bool,
+    /// That mixer's height, once its top edge has been dragged.
+    pub session_mixer_height: Option<f32>,
+    /// The drag of that edge: where the pointer and the height were.
+    pub session_mixer_resize: Option<(f32, f32)>,
 }
 impl Default for ViewState {
     fn default() -> Self {
@@ -276,12 +288,18 @@ impl Default for ViewState {
             editing_track_name: None,
             name_press: None,
             editing_clip_name: None,
+            editing_scene: None,
+            dragged_scene: None,
+            last_scene_press: None,
             edit_name_text: String::new(),
             hovered_track_header: None,
             drum_pad_flash_until: HashMap::new(),
             held_modifiers: iced::keyboard::Modifiers::empty(),
             shortcut_capture: None,
             mixer_send_bank: 0,
+            session_mixer_hidden: false,
+            session_mixer_height: None,
+            session_mixer_resize: None,
         }
     }
 }
@@ -487,6 +505,10 @@ pub enum ContextMenuTarget {
     },
     TrackHeader {
         track_id: TrackId,
+    },
+    /// A scene of Perform's launcher.
+    LauncherScene {
+        row: u32,
     },
     ArrangementEmpty,
     /// Free space on a track's row in Arrange: a track added from here goes

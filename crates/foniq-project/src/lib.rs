@@ -17,7 +17,9 @@ pub mod device_preset;
 mod extension;
 pub mod project_format_v1;
 mod track_height;
-pub use clip_launcher::{ClipLaunchOverrides, LauncherClipInfo, LauncherTrackInfo, PerformLayout};
+pub use clip_launcher::{
+    ClipLaunchOverrides, LauncherClipInfo, LauncherSceneInfo, LauncherTrackInfo, PerformLayout,
+};
 pub use extension::{is_container_path, OPENABLE_PROJECT_EXTENSIONS, PROJECT_EXTENSION};
 pub use track_height::TrackHeight;
 
@@ -126,6 +128,8 @@ pub struct Project {
     pub launcher_clips: Vec<LauncherClipInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launcher_tracks: Vec<LauncherTrackInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launcher_scenes: Vec<LauncherSceneInfo>,
     /// Arrange lane height of every track resized away from the default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub track_heights: Vec<(TrackId, TrackHeight)>,
@@ -159,6 +163,7 @@ impl Default for Project {
             perform_layout: PerformLayout::default(),
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
+            launcher_scenes: Vec::new(),
             track_heights: Vec::new(),
         }
     }
@@ -716,6 +721,7 @@ mod tests {
             perform_layout: Default::default(),
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
+            launcher_scenes: Vec::new(),
             track_heights: Vec::new(),
         };
 
@@ -805,6 +811,7 @@ mod tests {
             perform_layout: Default::default(),
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
+            launcher_scenes: Vec::new(),
             track_heights: Vec::new(),
         };
         let legacy_bytes = serde_json::to_vec_pretty(&project).unwrap();
@@ -925,6 +932,7 @@ mod tests {
             perform_layout: Default::default(),
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
+            launcher_scenes: Vec::new(),
             track_heights: Vec::new(),
         };
 
@@ -987,6 +995,7 @@ mod tests {
             perform_layout: Default::default(),
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
+            launcher_scenes: Vec::new(),
             track_heights: Vec::new(),
         };
 

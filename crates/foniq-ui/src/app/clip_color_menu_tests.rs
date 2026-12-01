@@ -11,6 +11,7 @@ use super::view_harness::events_at;
 use super::*;
 use crate::domains::arrangement::ArrangementMsg;
 use crate::state::{ContextMenu, ContextMenuTarget, ProjectTrack, UiClip, Workspace};
+use foniq_core::audio_to_midi::Reading;
 use foniq_core::id::TrackId;
 
 fn app_with_audio_clip() -> (App, TrackId, foniq_core::id::ClipId) {
@@ -270,4 +271,27 @@ fn full_chain_right_click_header_swatch_recolors_track() {
     let color = app.state.find_track(track_id).map(|t| t.color_index);
     eprintln!("track color after: {color:?} (clicked swatch {idx})");
     assert_eq!(color, Some(idx), "the swatch click must recolor the track");
+}
+
+#[test]
+fn audio_clip_context_menu_offers_both_midi_conversions() {
+    let (mut app, track_id, clip_id) = app_with_audio_clip();
+    app.state.view.context_menu = Some(ContextMenu {
+        x: 100.0,
+        y: 100.0,
+        target: ContextMenuTarget::Clip {
+            track_id,
+            clip_id,
+            is_note_clip: false,
+        },
+    });
+
+    for wanted in [Reading::Drums, Reading::Melody] {
+        let found = menu_has_item(&app, 100.0, 320.0, 100.0, 760.0, |message| {
+            matches!(message, Message::MenuItemSelected(_, inner)
+                if matches!(&**inner, Message::ConvertAudioToMidi { reading, .. }
+                    if *reading == wanted))
+        });
+        assert!(found, "{wanted:?}");
+    }
 }

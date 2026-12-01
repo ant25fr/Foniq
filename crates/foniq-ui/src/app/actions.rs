@@ -135,6 +135,9 @@ impl App {
     ) -> Task<Message> {
         let mut tasks = Vec::new();
         if let Some(request) = action.clip_launch {
+            if let crate::domains::perform::ClipLaunchRequest::Row(row) = request {
+                tasks.push(self.take_scene_tempo(row));
+            }
             self.launch_clips(request);
         }
         if action.focus_clip_tab {
@@ -405,6 +408,11 @@ impl App {
                 RenameRequest::Track(track_id, name) => {
                     self.update(Message::rename_track(track_id, name))
                 }
+                RenameRequest::Scene(row, name) => self.update(Message::Perform(
+                    crate::domains::perform::PerformMsg::Clips(
+                        crate::domains::perform::ClipMsg::RenameScene { row, name },
+                    ),
+                )),
                 RenameRequest::Clip(track_id, clip_id, name) => {
                     self.update(Message::rename_clip(track_id, clip_id, name))
                 }
@@ -623,7 +631,8 @@ impl App {
                 self.follow_tempo_change(old_bpm, new_bpm)
             }
             TransportAction::TempoRejected => {
-                self.state.status_text = "Stop Perform playback to change BPM".into();
+                self.state.status_text =
+                    "The tempo holds while a Section plays or Perform records".into();
                 Task::none()
             }
             TransportAction::TempoAutomated => {
@@ -679,6 +688,7 @@ impl App {
         self.poll_device_meters();
         self.poll_engine_events();
         self.run_follow_actions();
+        let tempo_task = self.apply_scene_tempo();
         self.state
             .view
             .prune_drum_pad_flashes(std::time::Instant::now());
@@ -747,7 +757,12 @@ impl App {
         } else {
             Task::none()
         };
-        Task::batch([export_task, auto_save_task, self.poll_desktop_pointer()])
+        Task::batch([
+            export_task,
+            tempo_task,
+            auto_save_task,
+            self.poll_desktop_pointer(),
+        ])
     }
 }
 

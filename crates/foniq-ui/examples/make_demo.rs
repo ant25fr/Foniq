@@ -193,6 +193,7 @@ fn main() {
         perform_layout: Default::default(),
         launcher_clips: Vec::new(),
         launcher_tracks: Vec::new(),
+        launcher_scenes: Vec::new(),
         track_heights: Vec::new(),
     };
     let path = std::path::Path::new("assets/demo.foniq");

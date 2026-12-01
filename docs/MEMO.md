@@ -1,5 +1,39 @@
 # Mémo du 01/12/2026
 
+## Demandes : démos plus sombres, dépôt renommé, bugs, compilation et envoi
+
+- Démos réécrites sous le titre « Black Furnace » : mi phrygien, basses en
+  salves, batterie saturée, nappes graves et accords dissonants. Niveau du drop
+  à -10,3 dB RMS (-12 auparavant), grosse caisse et caisse claire à -14,7 dB
+  (-18,9). À écouter.
+- Dépôt : <https://github.com/ant25fr/Foniq> ; liens et dépôt distant à jour.
+- Bugs corrigés : voir [BUGS.md](BUGS.md).
+- CI de `0f2d6a1d` : tests Windows et Linux réussis, une tâche macOS arm64
+  annulée faute d'exécuteur.
+
+## Demandes : tempo en lecture, groupes et sends, scènes, petite fenêtre
+
+Faits ; détail et limites dans [BUGS.md](BUGS.md). Le moteur change de tempo
+pendant la lecture des clips. Tests du workspace : 4126 réussis, 4 ignorés ;
+Clippy et format passent. Pas de compilation de fin de session.
+**Rien n'a été essayé à la souris ni écouté.**
+
+## Demandes : découpe logicielle, retours dans Perform, limites, mixeur, démos
+
+Faits ; détail et limites dans [BUGS.md](BUGS.md). Démo « Basement Pressure »
+(174 BPM, do mineur) : composition originale en drum and bass jump-up, le genre
+du morceau d'Andy C indiqué, sans rien en reprendre (il n'a pas été écouté) ;
+générateur `make_jump_up_demo`. Tests de `foniq-ui` (2256) et `foniq-project`
+passent, Clippy aussi. Pas de compilation de fin de session. **Rien n'a été
+essayé à la souris ni écouté.**
+
+## Demandes : vue Clips comme la Session de Live, chapitre 2 de BUGS.md
+
+Faits ; détail et limites dans [BUGS.md](BUGS.md). Vos annotations du
+chapitre 2 y sont reprises. Mise en page jugée sur des images produites hors
+écran. Pas de compilation de fin de session, à votre demande ; 2245 tests de
+l'interface et Clippy passent. **Rien n'a été essayé à la souris ni écouté.**
+
 ## Retour de CI : test du pont des plugins
 
 Corrigé (notes coincées quand la file d'un plugin déborde). La CI doit le
@@ -15,7 +49,7 @@ Le bas de l'en-tête de la voie se tire désormais, en plus du bas de la courbe.
 Faits ; détail et limites dans [BUGS.md](BUGS.md). Un projet à Sections s'ouvre
 en Clips (une rangée par Section) et garde ses Sections dans le fichier.
 **Rien n'a été essayé à la souris ni écouté.** Dernière vérification : 4092
-tests réussis, 4 ignorés ; Clippy et formatage réussis. Non validé dans git.
+tests réussis, 4 ignorés ; Clippy et formatage réussis.
 
 ## Demande : points 48, 49 et 50 des priorités
 
@@ -34,12 +68,11 @@ replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.
 - Vérifications du chapitre 2 : celles possibles sans interface ni écoute.
 - Dernière vérification : 4070 tests réussis, 4 ignorés ; Clippy et
   formatage réussis.
-- **Non validé dans git.**
 
 ## À faire
 
-- Valider et pousser (penser à `assets/demo-liquid.foniq` et aux nouveaux
-  fichiers non suivis).
+- Écouter les démos « Black Furnace » et essayer Perform à la souris (liste au
+  chapitre 2 de [BUGS.md](BUGS.md)).
 - Relancer la tâche macOS arm64 de la version 0.9.0 : le site en dépend.
 - Le skill « Conception -instrument-effet-dsp » demande des courbes à points
   éditables à la souris : les appareils existants n'ont pas été passés en revue.
@@ -99,9 +132,9 @@ replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.
 - Rien n'a été écouté ni essayé à la souris ou avec un clavier MIDI par
   l'assistant.
 - GitHub : la
-  [CI de `d48bce73`](https://github.com/ant25fr/Vybe/actions/runs/46466860128)
+  [CI de `d48bce73`](https://github.com/ant25fr/Foniq/actions/runs/46466860128)
   et la
-  [version 0.9.0](https://github.com/ant25fr/Vybe/actions/runs/46414708279)
+  [version 0.9.0](https://github.com/ant25fr/Foniq/actions/runs/46414708279)
   (troisième essai) sont en échec, les tâches macOS arm64 annulées faute
   d'exécuteur ; les autres tâches ont réussi. Le site n'est donc pas publié et
   affiche encore « vibez ».
@@ -140,7 +173,7 @@ Plugins).
   processus isolé, pas du plugin. Corrigé sous Windows ; mesures dans
   [BUGS.md](BUGS.md).
 - À faire : relancer la tâche en échec de la version 0.9.0 (image macOS arm64),
-  [run 46414708279](https://github.com/ant25fr/Vybe/actions/runs/46414708279).
+  [run 46414708279](https://github.com/ant25fr/Foniq/actions/runs/46414708279).
 - Validé et poussé depuis (`bbf7abc5`) ; l'extension a changé, voir plus bas.
 
 ## Demandes : étirement à la souris et copie de clips
@@ -273,7 +306,7 @@ ce nom s'ouvrent toujours.
 - Molette vers le bas qui avance, comme dans Live ; dossiers surveillés même
   sans instance inotify libre.
 - Petits écrans, renommage, follow actions.
-- Distribution : liens vers `ant25fr/Vybe`, erreurs de compilation macOS,
+- Distribution : liens vers `ant25fr/Foniq`, erreurs de compilation macOS,
   publication du site, identifiant macOS `io.github.ant25fr.vybe`.
 
 ## Organisation
@@ -470,7 +503,7 @@ techniques dans [ARCHITECTURE.md](ARCHITECTURE.md).
   et le fader automatisé impossible à reprendre à la main.
 - Dans une section, les fichiers déposés ensemble restent empilés.
 - Liens du README, du site et de l'installateur vers le dépôt d'origine, à changer
-  quand `ant25fr/Vybe` publiera ses versions.
+  quand `ant25fr/Foniq` publiera ses versions.
 - Essais à faire à l'oreille et à la souris : liste « À vérifier dans
   l'application » de BUGS.md.
 - Proposé sans réponse : définir `vibez` comme binaire par défaut, pour que

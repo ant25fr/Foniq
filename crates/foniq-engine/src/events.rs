@@ -64,6 +64,15 @@ pub struct ClipQueuedState {
     pub request_id: u64,
 }
 
+/// How Perform's beats group into bars: `signature` from the bar line at
+/// Perform position `anchor`, where bar `bar`, counted from 0, starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PerformMeter {
+    pub signature: foniq_core::meter::TimeSignature,
+    pub anchor: u64,
+    pub bar: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClipTrackState {
     pub track_id: TrackId,
@@ -74,6 +83,10 @@ pub struct ClipTrackState {
     pub effective_at_samples: u64,
     pub running: bool,
     pub transport_playing: bool,
+    /// The project tempo as the bits of its `f64`, which a scene may have
+    /// changed while playing.
+    pub tempo_bits: u64,
+    pub meter: PerformMeter,
 }
 
 /// Source recorders write into the renderer's current source. Capture uses

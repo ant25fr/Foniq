@@ -98,6 +98,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
         perform_layout: Default::default(),
         launcher_clips: Vec::new(),
         launcher_tracks: Vec::new(),
+        launcher_scenes: Vec::new(),
         track_heights: Vec::new(),
     };
     ProjectDocumentV1::new(project)

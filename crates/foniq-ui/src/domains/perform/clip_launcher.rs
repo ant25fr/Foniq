@@ -1,6 +1,6 @@
 //! Clip Projects own independent grid slots and a shared-editor selection.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
@@ -17,8 +17,16 @@ use super::{PerformAction, PerformCtx, PerformEditorFocus, PerformState};
 mod follow_actions;
 #[path = "clip_launch_options.rs"]
 mod launch_options;
+#[path = "scenes.rs"]
+mod scenes;
 
 pub(crate) use launch_options::TrackLaunchOptions;
+pub use scenes::MENU_SIGNATURES;
+use scenes::{signature_in_name, tempo_in_name, SceneSettings};
+
+/// The furthest row the launcher shows first, leaving the rows under it their
+/// numbers.
+const LAST_FIRST_ROW: u32 = u32::MAX - 1_024;
 
 #[derive(Debug, Clone)]
 pub struct LauncherClip {
@@ -78,6 +86,8 @@ pub struct ClipStore {
     /// Holds only tracks off the defaults, so a saved Project lists exactly
     /// the tracks someone changed.
     track_options: HashMap<TrackId, TrackLaunchOptions>,
+    /// Holds only the rows that set something.
+    scenes: BTreeMap<u32, SceneSettings>,
 }
 
 impl ClipStore {
@@ -120,6 +130,16 @@ pub struct ClipEditor {
     pub editor: TimelineEditorState,
     pub first_track: usize,
     pub first_row: u32,
+    /// The tempo of a scene launched while playing, until the engine has it.
+    pub awaited_tempo: Option<f64>,
+    /// That tempo once the engine plays at it, for the next tick to show.
+    pub due_tempo: Option<f64>,
+    /// The tracks folded groups hide, which the keys pass over.
+    pub hidden_tracks: Vec<TrackId>,
+    /// The signature of a scene launched, until the engine counts in it.
+    pub awaited_signature: Option<foniq_core::meter::TimeSignature>,
+    /// How the engine counts Perform's bars.
+    pub meter: foniq_engine::events::PerformMeter,
 }
 
 impl ClipEditor {
@@ -133,6 +153,13 @@ impl ClipEditor {
 
     pub fn resync_track(&mut self, state: foniq_engine::events::ClipTrackState, clips: &ClipStore) {
         let track = state.track_id;
+        self.meter = state.meter;
+        if self.awaited_signature == Some(state.meter.signature) {
+            self.awaited_signature = None;
+        }
+        if self.awaited_tempo.map(f64::to_bits) == Some(state.tempo_bits) {
+            self.due_tempo = self.awaited_tempo.take();
+        }
         let playing = state.playing.and_then(|active| {
             self.pending
                 .remove(&active.request_id)
@@ -147,8 +174,16 @@ impl ClipEditor {
                 .map(|clip| (clip, active.position))
         });
         if let Some((clip, position)) = playing {
+            let id = clip.id;
             self.playing.insert(track, clip);
             self.anchor(track, position, state.effective_at_samples);
+            // A follow action already fired stays fired where the playhead
+            // is counted anew, as it is after a change of tempo.
+            if let Some((fired, started, _)) = self.followed.get_mut(&track) {
+                if *fired == id {
+                    *started = self.started_at.get(&track).copied().unwrap_or(*started);
+                }
+            }
         } else {
             self.playing.remove(&track);
             self.started_at.remove(&track);
@@ -309,10 +344,41 @@ pub enum ClipMsg {
         clip_id: ClipId,
         follow: Option<foniq_core::follow_action::FollowAction>,
     },
+    /// A tempo written in the name, as "Drop 174 BPM", becomes the scene's.
+    RenameScene {
+        row: u32,
+        name: String,
+    },
+    SetSceneColor {
+        row: u32,
+        color_index: Option<u8>,
+    },
+    SetSceneTempo {
+        row: u32,
+        tempo: Option<f64>,
+    },
+    SetSceneSignature {
+        row: u32,
+        signature: Option<foniq_core::meter::TimeSignature>,
+    },
+    InsertScene(u32),
+    DuplicateScene(u32),
+    /// Takes the scene out with its Clips, the rows under it moving up.
+    DeleteScene(u32),
+    MoveScene {
+        from: u32,
+        to: u32,
+    },
+    /// Launches the row for a group's tracks, or stops them all.
+    LaunchGroup {
+        group: TrackId,
+        row: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ClipLaunchRequest {
+    Group { group: TrackId, row: Option<u32> },
     Clip(ClipId),
     Stop(TrackId),
     Row(u32),
@@ -341,6 +407,14 @@ impl ClipMsg {
                 | Self::SetLaunchMode { .. }
                 | Self::SetClipLaunchMode { .. }
                 | Self::SetFollowAction { .. }
+                | Self::RenameScene { .. }
+                | Self::SetSceneColor { .. }
+                | Self::SetSceneTempo { .. }
+                | Self::SetSceneSignature { .. }
+                | Self::InsertScene(_)
+                | Self::DuplicateScene(_)
+                | Self::DeleteScene(_)
+                | Self::MoveScene { .. }
         )
     }
 }
@@ -503,6 +577,12 @@ impl PerformState {
                     ..Default::default()
                 }
             }
+            ClipMsg::LaunchGroup { group, row } => {
+                return PerformAction {
+                    clip_launch: Some(ClipLaunchRequest::Group { group, row }),
+                    ..Default::default()
+                }
+            }
             ClipMsg::StopAll => {
                 return PerformAction {
                     clip_launch: Some(ClipLaunchRequest::StopAll),
@@ -657,7 +737,7 @@ impl PerformState {
                     return PerformAction::default();
                 };
                 let track_id = source.track_id;
-                let Some(row) = (source.row.saturating_add(1)..u32::MAX - 8)
+                let Some(row) = (source.row.saturating_add(1)..LAST_FIRST_ROW)
                     .find(|row| self.clips.at(track_id, *row).is_none())
                 else {
                     return PerformAction::default();
@@ -688,6 +768,48 @@ impl PerformState {
             ClipMsg::SetFollowAction { clip_id, follow } => {
                 self.edit_clip_launch(clip_id, |launch| launch.follow = follow)
             }
+            ClipMsg::RenameScene { row, name } => self.edit_scene(row, |scene| {
+                let name = name.trim();
+                // A name submitted unchanged leaves what was set since.
+                if name == scene.name {
+                    return;
+                }
+                if let Some(tempo) = tempo_in_name(name) {
+                    scene.tempo = Some(tempo);
+                }
+                if let Some(signature) = signature_in_name(name) {
+                    scene.signature = Some(signature);
+                }
+                scene.name = name.to_string();
+            }),
+            ClipMsg::SetSceneColor { row, color_index } => {
+                self.edit_scene(row, |scene| scene.color_index = color_index)
+            }
+            ClipMsg::SetSceneTempo { row, tempo } => {
+                self.edit_scene(row, |scene| scene.tempo = tempo)
+            }
+            ClipMsg::SetSceneSignature { row, signature } => {
+                self.edit_scene(row, |scene| scene.signature = signature)
+            }
+            ClipMsg::InsertScene(row) => self.arrange_scenes(|store| store.insert_scene(row)),
+            ClipMsg::DuplicateScene(row) => self.arrange_scenes(|store| store.duplicate_scene(row)),
+            ClipMsg::DeleteScene(row) => {
+                let held: Vec<_> = self
+                    .clips
+                    .clips
+                    .iter()
+                    .filter(|clip| clip.row == row)
+                    .map(|clip| clip.id)
+                    .collect();
+                // The app stops those playing, as it does for a deleted Clip.
+                for id in held {
+                    self.remove_launcher_clip(id);
+                }
+                self.arrange_scenes(|store| store.close_scene(row));
+            }
+            ClipMsg::MoveScene { from, to } => {
+                self.arrange_scenes(|store| store.move_scene(from, to))
+            }
             ClipMsg::MoveWindow { tracks, rows } => {
                 self.clip_editor.first_track = self
                     .clip_editor
@@ -698,7 +820,7 @@ impl PerformState {
                     .clip_editor
                     .first_row
                     .saturating_add_signed(rows)
-                    .min(u32::MAX - 8);
+                    .min(LAST_FIRST_ROW);
             }
         }
         PerformAction {
