@@ -164,8 +164,17 @@ impl App {
             .width(body_width())
             .height(Length::Fixed(height));
 
+            let header = crate::widgets::track_header::resize_edge(
+                header.into(),
+                Message::Automation(AutomationMsg::BeginLaneResize {
+                    lane_id: lane.id,
+                    y: self.state.view.cursor_y,
+                }),
+                self.state.automation_ui.resizing() == Some(lane.id),
+            );
+
             parts.push(AutomationLanePart {
-                header: header.into(),
+                header,
                 body: crate::widgets::help::help(body, super::area_help::AUTOMATION_LANE),
                 height,
             });

@@ -205,6 +205,18 @@ impl App {
                 _ => {}
             }
         }
+        if self.state.automation_ui.resizing().is_some() {
+            let edit = match &msg {
+                ViewMsg::CursorMoved(_, y) => self.state.automation_ui.resize_to(*y),
+                ViewMsg::MouseReleased => self.state.automation_ui.end_resize(),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                if self.route_automation_editor_message(edit).persist_settings {
+                    self.persist_ui_settings();
+                }
+            }
+        }
         let perform_surface_resize = match &msg {
             ViewMsg::CursorMoved(x, _) if self.state.view.perform_surface_resize_active => Some(
                 ViewMsg::ResizePerformSurface(self.perform_surface_drag_width(*x)),

@@ -698,6 +698,20 @@ pub fn with_resize_edge<'a>(
     track_id: TrackId,
     resizing: bool,
 ) -> Element<'a, Message> {
+    resize_edge(
+        header,
+        Message::TrackHeight(TrackHeightMsg::BeginResize(track_id)),
+        resizing,
+    )
+}
+
+/// A header with a grab strip on its bottom edge: pressing it sends `begin`,
+/// and it is lit while `resizing`.
+pub fn resize_edge<'a>(
+    header: Element<'a, Message>,
+    begin: Message,
+    resizing: bool,
+) -> Element<'a, Message> {
     let resize_handle = mouse_area(
         container(text(""))
             .width(Length::Fill)
@@ -707,7 +721,7 @@ pub fn with_resize_edge<'a>(
                 ..Default::default()
             }),
     )
-    .on_press(Message::TrackHeight(TrackHeightMsg::BeginResize(track_id)))
+    .on_press(begin)
     .interaction(iced::mouse::Interaction::ResizingVertically);
     stack![header, column![vertical_space(), resize_handle]].into()
 }

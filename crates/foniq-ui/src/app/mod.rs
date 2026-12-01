@@ -1119,6 +1119,8 @@ mod undo_content_swap_tests;
 mod drag_cost_tests;
 
 mod area_help;
+#[cfg(test)]
+mod automation_lane_resize_tests;
 mod convert_to_midi;
 mod cue_marker_views;
 mod device_drag;

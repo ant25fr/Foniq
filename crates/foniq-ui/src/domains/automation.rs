@@ -102,6 +102,12 @@ pub enum AutomationMsg {
         lane_id: LaneId,
         edit: ClipEdit,
     },
+    /// Pressed on the bottom edge of a lane's header, the pointer `y` down
+    /// the window.
+    BeginLaneResize {
+        lane_id: LaneId,
+        y: f32,
+    },
     /// Toggle pencil (freehand multi-point draw) mode on a lane.
     TogglePencil {
         lane_id: LaneId,
@@ -149,6 +155,7 @@ impl AutomationMsg {
                 | AutomationMsg::ReenableAll
                 | AutomationMsg::PreviewLaneHeight { .. }
                 | AutomationMsg::SetLaneHeight { .. }
+                | AutomationMsg::BeginLaneResize { .. }
                 | AutomationMsg::TogglePencil { .. }
         )
     }
@@ -226,6 +233,9 @@ pub struct AutomationState {
     pub lane_heights: HashMap<LaneId, f32>,
     /// Lanes whose pencil (freehand draw) mode is on.
     pub pencil: HashSet<LaneId>,
+    /// The lane being resized by its header, with where the pointer and the
+    /// height were when it was taken.
+    resize: Option<(LaneId, f32, f32)>,
 }
 
 fn sync_lane(engine: &mut impl EngineHandle, track_id: TrackId, lane: &AutomationLane) {
@@ -789,6 +799,9 @@ impl AutomationState {
                     .insert(lane_id, height.clamp(LANE_HEIGHT_MIN, LANE_HEIGHT_MAX));
                 action.persist_settings = true;
             }
+            AutomationMsg::BeginLaneResize { lane_id, y } => {
+                self.resize = Some((lane_id, y, self.lane_height(lane_id)));
+            }
             AutomationMsg::TogglePencil { lane_id } => {
                 if !self.pencil.remove(&lane_id) {
                     self.pencil.insert(lane_id);
@@ -868,6 +881,30 @@ impl AutomationState {
             }
         }
         action
+    }
+
+    /// The lane whose header edge is being dragged.
+    pub fn resizing(&self) -> Option<LaneId> {
+        self.resize.map(|(lane_id, _, _)| lane_id)
+    }
+
+    /// The height the dragged lane takes with the pointer `y` down the
+    /// window.
+    pub fn resize_to(&self, y: f32) -> Option<AutomationMsg> {
+        self.resize
+            .map(|(lane_id, from, height)| AutomationMsg::PreviewLaneHeight {
+                lane_id,
+                height: height + y - from,
+            })
+    }
+
+    /// Lets the dragged lane go, keeping the height it has.
+    pub fn end_resize(&mut self) -> Option<AutomationMsg> {
+        let (lane_id, _, _) = self.resize.take()?;
+        Some(AutomationMsg::SetLaneHeight {
+            lane_id,
+            height: self.lane_height(lane_id),
+        })
     }
 
     /// The strip height a lane draws at: its resized height or the default.
