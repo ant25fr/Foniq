@@ -31,6 +31,7 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
+| Hauteur d'une voie d'automation à la souris, par le bas de son en-tête et par le bas de la courbe, dans Arrange et dans l'éditeur de clip | `app/views_automation.rs` |
 | Perform en Clips seuls : nouveau projet, ouverture d'un ancien projet à Sections (rangées obtenues, écoute) | `app/perform_clips_adoption.rs` |
 | Annuler un déplacement ou un groupement de pistes avec des plugins chargés, pendant la lecture | `state/same_channels.rs`, `app/project_replay.rs` |
 | Clips d'automation à la souris : Maj-glisser, déplacement, copie, répétition, suppression, lisibilité dans les thèmes clairs | `widgets/automation_lane_clips.rs` |
@@ -401,8 +402,20 @@ sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
 
-Du plus récent au plus ancien. Dernier lancement complet des tests : 4092 réussis,
+Du plus récent au plus ancien. Dernier lancement complet des tests : 4095 réussis,
 4 ignorés, aucun échec (01/12/2026, workspace complet).
+
+### 01/12/2026 : notes coincées dans un plugin (échec de la CI)
+
+| Effet corrigé | Où |
+|---|---|
+| La file de notes d'un plugin CLAP ou VST3, une fois pleine, jetait aussi les relâchements : des notes restaient tenues. La CI l'a montré (`notes_reach_the_plugin_and_its_notes_come_back`) quand le processus isolé vidait l'anneau avant le bloc ; reproduit ici par un test | `foniq-core/src/note_output.rs`, `queue_note` |
+
+### 01/12/2026 : hauteur des voies d'automation
+
+| Effet corrigé | Où |
+|---|---|
+| La hauteur d'une voie ne se réglait que par une bande de 6 px au bas de la courbe : le bas de son en-tête se tire aussi, comme pour une piste | `app/views_automation.rs`, `domains/automation.rs` |
 
 ### 01/12/2026 : Perform en Clips, priorités 29 et 39, aide au survol
 

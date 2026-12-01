@@ -1,5 +1,15 @@
 # Mémo du 01/12/2026
 
+## Retour de CI : test du pont des plugins
+
+Corrigé (notes coincées quand la file d'un plugin déborde). La CI doit le
+confirmer.
+
+## Demande : redimensionner une voie d'automation en hauteur
+
+Le bas de l'en-tête de la voie se tire désormais, en plus du bas de la courbe.
+**Non essayé à la souris.**
+
 ## Demandes : Perform en Clips, trois bugs, priorités 29 et 39, aide au survol
 
 Faits ; détail et limites dans [BUGS.md](BUGS.md). Un projet à Sections s'ouvre
