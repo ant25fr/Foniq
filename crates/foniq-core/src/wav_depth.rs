@@ -95,7 +95,7 @@ pub struct ExportSettings {
     pub depth: WavBitDepth,
     pub dither: Dither,
     pub mp3_rate: Mp3Rate,
-    /// Written into the tags of FLAC and MP3 files; empty for none.
+    /// Written into the tags of exported files; empty for none.
     pub artist: String,
 }
 

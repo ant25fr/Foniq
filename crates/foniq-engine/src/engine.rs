@@ -137,6 +137,10 @@ pub struct AudioEngine {
     split_wrap_handled: bool,
     /// A quantized jump waiting: where it leaves from and where it goes.
     pending_jump: Option<(u64, u64)>,
+    /// The bars still being counted ahead of an Arrange take.
+    count_in: Option<count_in::ArrangeCountIn>,
+    /// Where in the last block that count ended, until it is asked for.
+    count_in_ended_at: Option<usize>,
     active_section: Option<ActiveSectionPlayback>,
     clip_performance: bool,
     pending_clip_batch: Option<clip_batch::PendingClipBatch>,
@@ -358,6 +362,8 @@ impl AudioEngine {
             clip_through_request: 0,
             split_wrap_handled: false,
             pending_jump: None,
+            count_in: None,
+            count_in_ended_at: None,
             active_section: None,
             clip_performance: false,
             pending_clip_batch: None,
@@ -478,13 +484,40 @@ impl AudioEngine {
         }
 
         self.sequence_midi_audition(frames);
-        self.process_multitrack(
-            output,
-            frames,
-            channels,
-            live_input,
-            track_output_capture.as_mut(),
-        );
+        // A count-in holds the transport for the head of this block, or all
+        // of it: instruments and monitored input sound meanwhile.
+        let counted = self.claim_count_in(frames);
+        let held = counted.map_or(0, |counted| counted.frames);
+        if held == 0 {
+            self.process_multitrack(
+                output,
+                frames,
+                channels,
+                live_input,
+                track_output_capture.as_mut(),
+            );
+        } else {
+            let split = held * channels;
+            let (mut head, mut tail) =
+                render_paths::split_track_output_capture(track_output_capture.as_mut(), split);
+            self.render_idle_instruments(
+                &mut output[..split],
+                held,
+                channels,
+                self.performance_position,
+                live_input.map(|input| input.slice(0, held, channels)),
+                head.as_mut(),
+            );
+            if held < frames {
+                self.process_multitrack(
+                    &mut output[split..],
+                    frames - held,
+                    channels,
+                    live_input.map(|input| input.slice(held, frames - held, channels)),
+                    tail.as_mut(),
+                );
+            }
+        }
 
         self.validate_compensation();
         let project_muted = self.project_processing_muted();
@@ -519,8 +552,12 @@ impl AudioEngine {
             .render_preview_voice(output, frames, channels, self.audition.gain);
 
         // After the audition bus, before the transport moves on.
-        let advance = self.tempo_advance.take().unwrap_or(frames as u64);
-        self.mix_metronome(output, frames, channels, advance);
+        let moving = frames - held;
+        let advance = self.tempo_advance.take().unwrap_or(moving as u64);
+        if let Some(counted) = counted {
+            self.mix_count_in(output, channels, counted);
+        }
+        self.mix_metronome(&mut output[held * channels..], moving, channels, advance);
 
         // ---- 5. Advance transport and send events -----------------------
         let was_playing = self.transport.is_playing();
@@ -853,6 +890,9 @@ mod section_queue;
 
 #[path = "engine_section_record.rs"]
 pub(crate) mod section_record;
+
+#[path = "engine_count_in.rs"]
+mod count_in;
 
 #[path = "engine_metronome.rs"]
 mod metronome;

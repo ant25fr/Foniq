@@ -47,6 +47,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         C::CancelQueuedSection => Coverage::Table,
         C::RejectRoutingUpdate { .. }
         | C::Play
+        | C::PlayWithCountIn { .. }
         | C::Stop
         | C::Seek(_)
         | C::QueueJump { .. }
@@ -495,6 +496,7 @@ fn cases() -> Vec<Case> {
             reason: "test".into()
         }),
         case!("Play", false, |_| C::Play),
+        case!("PlayWithCountIn", false, |_| C::PlayWithCountIn { bars: 2 }),
         case!("Stop", false, |_| C::Stop),
         case!("Seek", false, |_| C::Seek(64)),
         case!("QueueJump", false, |_| C::QueueJump { at: 128, to: 64 }),

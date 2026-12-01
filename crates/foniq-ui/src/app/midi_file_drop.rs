@@ -236,7 +236,7 @@ impl App {
         }
     }
 
-    fn add_imported_note_clips_at(
+    pub(super) fn add_imported_note_clips_at(
         &mut self,
         location: TimelineLocation,
         clips: Vec<(TrackId, UiNoteClip)>,

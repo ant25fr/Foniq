@@ -146,7 +146,7 @@ mod tests {
     async fn prepared_warped_audio_and_pad_name_survive_save_and_reopen() {
         let directory = tempfile::tempdir().unwrap();
         let source_path = directory.path().join("warped.wav");
-        let project_path = directory.path().join("warped-slices.fon");
+        let project_path = directory.path().join("warped-slices.foniq");
         let mut clip = crate::state::UiClip {
             stretch: Default::default(),
             color_index: None,

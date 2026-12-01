@@ -218,6 +218,15 @@ pub struct EffectInfo {
     pub rack: Option<crate::rack::RackState>,
 }
 
+/// A device card shown folded to a narrow strip: an effect of a channel's
+/// chain, or with no effect the channel's instrument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FoldedDevice {
+    pub track_id: crate::id::TrackId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_id: Option<crate::id::EffectId>,
+}
+
 /// Identity and state of a third-party plugin device, as persisted in
 /// a project file. `format` is "clap" or "vst3"; `state_b64` is the
 /// plugin's opaque state blob (CLAP state ext / VST3 IComponent

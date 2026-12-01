@@ -12,7 +12,7 @@ mod project_tracks;
 mod same_channels;
 mod sample_map;
 mod snapshot;
-pub use project_tracks::{send_would_loop, ProjectTracksState};
+pub use project_tracks::{send_would_loop, ProjectTracksState, TrackPlace};
 mod transport_state;
 mod ui_types;
 pub use transport_state::{PlaybackPhase, TransportState};
@@ -489,6 +489,11 @@ pub enum ContextMenuTarget {
         track_id: TrackId,
     },
     ArrangementEmpty,
+    /// Free space on a track's row in Arrange: a track added from here goes
+    /// below it.
+    ArrangementLane {
+        track_id: TrackId,
+    },
     /// A browser result row: media file entry.
     BrowserEntry {
         source: MediaSourceRef,
@@ -982,6 +987,11 @@ pub struct AppState {
     pub record_quantize: bool,
     pub record_grid: crate::domains::midi_recording::RecordGrid,
     pub record_overdub: bool,
+    /// Bars counted before an Arrange take starts from stopped; 0 for none.
+    pub record_count_in: u8,
+    /// The device cards shown folded, saved with the project. Folding is a
+    /// way of looking at a chain, so Undo leaves it alone.
+    pub folded_devices: std::collections::HashSet<foniq_core::effect::FoldedDevice>,
     pub midi_timing_offset_ms: i32,
     /// The computer keyboard played as a MIDI keyboard.
     pub computer_keyboard: crate::domains::computer_keyboard::ComputerKeyboard,
@@ -1069,6 +1079,8 @@ impl Default for AppState {
             record_quantize: false,
             record_grid: Default::default(),
             record_overdub: false,
+            record_count_in: 0,
+            folded_devices: Default::default(),
             midi_timing_offset_ms: 0,
             computer_keyboard: Default::default(),
             export_bit_depth: Default::default(),

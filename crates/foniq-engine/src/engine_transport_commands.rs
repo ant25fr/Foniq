@@ -5,6 +5,7 @@ use super::*;
 impl AudioEngine {
     pub(super) fn command_stop(&mut self, allowance: &mut RetirementAllowance) {
         self.pending_jump = None;
+        self.count_in = None;
         let capture_needs_closure = self.capture_needs_closure();
         self.cancel_presentation();
         self.stop_section_record();
@@ -35,6 +36,8 @@ impl AudioEngine {
 
     pub(super) fn command_play(&mut self, allowance: &mut RetirementAllowance) {
         self.pending_jump = None;
+        self.count_in = None;
+        self.count_in_ended_at = None;
         let capture_needs_closure = self.capture_needs_closure();
         self.cancel_presentation();
         if capture_needs_closure {
@@ -119,6 +122,10 @@ impl AudioEngine {
 
     pub(super) fn command_seek(&mut self, pos: u64, allowance: &mut RetirementAllowance) {
         self.pending_jump = None;
+        if self.count_in.take().is_some() {
+            // A jump leaves the count behind: what waited for it may begin.
+            self.count_in_ended_at = Some(0);
+        }
         if self.clock_domain == ClockDomain::Arrange && self.capture_needs_closure() {
             self.stop_heard_capture(allowance);
         }

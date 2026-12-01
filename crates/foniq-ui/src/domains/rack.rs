@@ -38,6 +38,11 @@ pub enum RackEdit {
         chain: usize,
         device: usize,
     },
+    MoveDevice {
+        chain: usize,
+        from: usize,
+        to: usize,
+    },
     SetDeviceParam {
         chain: usize,
         device: usize,
@@ -189,6 +194,11 @@ impl RackMsg {
                 });
             }
             RackEdit::RemoveDevice { chain, device } => rack.remove_device(chain, device),
+            RackEdit::MoveDevice { chain, from, to } => {
+                if !rack.move_device(chain, from, to) {
+                    return None;
+                }
+            }
             RackEdit::ToggleDevice { chain, device } => {
                 let device = rack.chains.get_mut(chain)?.devices.get_mut(device)?;
                 device.bypass = !device.bypass;
@@ -369,6 +379,10 @@ impl RackUiState {
             return false;
         }
         match msg.edit {
+            // The moved device stays the one shown.
+            RackEdit::MoveDevice { chain, to, .. } => {
+                self.selected.insert(msg.effect_id, (chain, to));
+            }
             RackEdit::AddChain => {
                 self.selected
                     .insert(msg.effect_id, (rack.chains.len() - 1, 0));

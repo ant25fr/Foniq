@@ -71,8 +71,9 @@ impl App {
             crate::domains::perform::PerformMsg::WindowUnfocused,
         ));
         self.state.project.file_menu_open = false;
-        self.state.project.new_project_layout = Some(foniq_project::PerformLayout::Sections);
-        release
+        let replace =
+            self.request_replacement(ProjectReplacement::New(foniq_project::PerformLayout::Clips));
+        Task::batch([release, replace])
     }
 
     pub(super) fn route_open_project(&mut self) -> Task<Message> {
@@ -221,6 +222,7 @@ impl App {
                 }
                 let path = loaded.path.clone();
                 self.rebuild_from_loaded_project(loaded);
+                self.adopt_clip_layout();
                 self.remember_recent_project(path);
             }
             Err(err) => {

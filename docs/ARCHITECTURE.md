@@ -327,7 +327,7 @@ document's common timeline traversal for media collection, hydration and ID
 discovery. Clip Project containers use document version 2 inside the unchanged
 SQLite container schema. Section Projects keep document version 1. Earlier
 builds reject version 2 instead of silently discarding unfamiliar Clip data.
-Clip projects can only be saved as `.fon`; legacy Clip JSON remains readable
+Clip projects can only be saved as `.foniq`; legacy Clip JSON remains readable
 for migration, but saving it requires Save As to a container.
 
 Clip Projects support independent Audio/MIDI playback and Capture. Each engine
@@ -418,7 +418,7 @@ used by its shared editor and saved timeline. One-shot playback stops at the
 clip end. Recording into an existing one-shot cycles for the take and preserves
 its saved playback mode when recording finishes.
 
-Recorded Clip audio is embedded in `.fon` containers. Clip projects cannot be
+Recorded Clip audio is embedded in `.foniq` containers. Clip projects cannot be
 saved as legacy JSON because older readers would silently discard their slots.
 Legacy Section projects still preserve generated media in a sibling directory.
 
@@ -944,7 +944,7 @@ quantized launch, so the engine needs nothing new and Capture records it.
 - Save, load, media collection and hydration, unresolved-media preservation,
   ID discovery, and runtime projection consume the document's single timeline
   traversal. A media source referenced by Arrange and Sections is embedded once
-  in the `.fon` container. Only Arrange content is replayed to the engine until
+  in the `.foniq` container. Only Arrange content is replayed to the engine until
   Section launch/playback is implemented.
 - An Audio Clip's `stretch` (`ClipStretch`) holds a length ratio and a
   `StretchMode`; every mode but Re-Pitch leaves the pitch alone
@@ -952,8 +952,18 @@ quantized launch, so the engine needs nothing new and Capture records it.
   drag in widget state and send one edit on release. The buffer is rendered off the UI thread from the original audio,
   over Warp and Transpose, and rendered again on load; the Clip's geometry is in
   frames of that buffer.
-- Projects are saved as `.fon` containers (`foniq_project::is_container_path`);
-  `.vzp` containers and older JSON files still open.
+- Projects are saved as `.foniq` containers (`foniq_project::is_container_path`);
+  `.fon` and `.vzp` containers and older JSON files still open.
+- An Arrange take started from stopped may be counted in
+  (`PlayWithCountIn`): the engine plays while holding the transport, clicks the
+  bars, and moves on at the sample the count ends. The input bridge records
+  nothing until the callback tells it that frame (`end_count_in`).
+- Perform offers Clips only: a Sections project is turned into them as it
+  opens (`perform_clips_adoption`), keeping its Sections in the file.
+- An automation Clip (`AutomationLane::clips`) marks a stretch of the
+  lane's points and its repeats; the points stay what plays.
+- A folded device card is project state kept outside Undo
+  (`Project::folded_devices`).
 - Settings and themes live in the `foniq` folder of the system's configuration
   directory, first filled by a copy of the former `vibez` one (`app_folder`).
 - Settings, themes, drum kits and JSON projects are written with

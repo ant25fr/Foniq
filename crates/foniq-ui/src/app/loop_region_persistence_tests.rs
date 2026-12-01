@@ -115,7 +115,7 @@ async fn a_loop_longer_than_its_clip_survives_save_and_reload() {
     let (audio_id, midi_id) = (audio_track.id, midi_track.id);
     project.tracks.extend([audio_track, midi_track]);
 
-    let path = directory.path().join("Percs.fon");
+    let path = directory.path().join("Percs.foniq");
     let app = reopen(path.clone(), None, project).await;
     assert_loops_kept(&app, audio_id, midi_id);
 

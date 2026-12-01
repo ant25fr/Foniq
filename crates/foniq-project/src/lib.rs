@@ -76,6 +76,9 @@ pub struct Project {
     /// Hardware controllers bound to parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub midi_mappings: Vec<foniq_core::midi_map::MidiMapping>,
+    /// Device cards left folded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folded_devices: Vec<foniq_core::effect::FoldedDevice>,
     /// The MIDI track the keyboards were armed on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armed_midi_track: Option<TrackId>,
@@ -139,6 +142,7 @@ impl Default for Project {
             armed_midi_track: None,
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            folded_devices: Vec::new(),
             cue_markers: Default::default(),
             key: None,
             name: "Untitled".to_string(),
@@ -175,7 +179,7 @@ impl std::fmt::Display for ProjectError {
             ProjectError::Json(e) => write!(f, "JSON error: {e}"),
             ProjectError::ClipProjectRequiresContainer => write!(
                 f,
-                "Clip projects must be saved as .fon. Use Save As to choose a .fon file."
+                "Clip projects must be saved as .foniq. Use Save As to choose a .foniq file."
             ),
         }
     }
@@ -614,7 +618,7 @@ mod tests {
     #[test]
     fn buses_and_sends_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("buses.fon");
+        let path = dir.path().join("buses.foniq");
 
         let bus = TrackInfo::new("A Return");
         let mut track = TrackInfo::new("Drums");
@@ -661,6 +665,7 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            folded_devices: Vec::new(),
             cue_markers: Default::default(),
             key: None,
             master: None,
@@ -753,6 +758,7 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            folded_devices: Vec::new(),
             cue_markers: Default::default(),
             key: None,
             name: "Legacy Layout".into(),
@@ -871,6 +877,7 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            folded_devices: Vec::new(),
             cue_markers: Default::default(),
             key: None,
             master: None,
@@ -964,6 +971,7 @@ mod tests {
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
+            folded_devices: Vec::new(),
             cue_markers: Default::default(),
             key: None,
             master: None,

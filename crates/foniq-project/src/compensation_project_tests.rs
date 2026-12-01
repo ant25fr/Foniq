@@ -48,7 +48,7 @@ fn legacy_json_and_current_container_roundtrip_monitoring_mode_and_host_bypass()
         assert_eq!(reopened.reduced_latency_monitoring, enabled);
         assert!(reopened.tracks[0].effects[0].bypass);
         assert_eq!(reopened.tracks[0].effects[0].id, effect_id);
-        let path = directory.join(format!("mode-{enabled}.fon"));
+        let path = directory.join(format!("mode-{enabled}.foniq"));
         project_format_v1::save_project_v1(&path, None, project).unwrap();
         let reopened = project_format_v1::ProjectContainer::open(&path)
             .unwrap()

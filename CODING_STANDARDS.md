@@ -121,7 +121,7 @@ the old behaviour so they sound the same, and use `skip_serializing_if` at
 their default where practical. A new persisted property is a value object
 ([pattern 4](docs/PATTERNS.md#4-value-objects-own-invariants)). Tests cover the
 legacy default and a save and reopen through a real project file, legacy JSON
-and the `.fon` container where both apply
+and the `.foniq` container where both apply
 (`crates/foniq-project/src/compensation_project_tests.rs`).
 
 ## 11. Tests prove the claims

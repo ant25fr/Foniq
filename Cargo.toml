@@ -146,10 +146,13 @@ assets = [
     ["assets/icon/foniq-128.png", "usr/share/icons/hicolor/128x128/apps/foniq.png", "644"],
     ["assets/icon/foniq-256.png", "usr/share/icons/hicolor/256x256/apps/foniq.png", "644"],
     ["assets/icon/foniq-512.png", "usr/share/icons/hicolor/512x512/apps/foniq.png", "644"],
-    ["assets/demo.fon", "usr/share/foniq/demo.fon", "644"],
-    ["assets/demo-dnb.fon", "usr/share/foniq/demo-dnb.fon", "644"],
+    ["assets/demo.foniq", "usr/share/foniq/demo.foniq", "644"],
+    ["assets/demo-dnb.foniq", "usr/share/foniq/demo-dnb.foniq", "644"],
+    ["assets/demo-liquid.foniq", "usr/share/foniq/demo-liquid.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.
 [patch.crates-io]
 cpal = { path = "third_party/cpal-alsa" }
+# Signalsmith Stretch with a fixed random seed: see the copy's VENDORED.md.
+signalsmith-stretch = { path = "third_party/signalsmith-stretch" }

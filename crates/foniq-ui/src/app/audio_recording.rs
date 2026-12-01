@@ -251,7 +251,16 @@ impl App {
         // This must precede Play in the ordered engine queue so the first
         // output callback cannot immediately auto-stop at the old content end.
         self.send_command(EngineCommand::SetArrangementRecording(true));
-        self.input_bridge.begin_recording();
+        let count_in = if self.state.transport.will_play() {
+            0
+        } else {
+            self.state.record_count_in
+        };
+        if count_in > 0 {
+            self.input_bridge.begin_recording_after_count_in();
+        } else {
+            self.input_bridge.begin_recording();
+        }
         self.sync_audio_input_target();
         let track_name = self
             .state
@@ -272,7 +281,7 @@ impl App {
         if self.state.transport.will_play() {
             Task::none()
         } else {
-            self.update(Message::Transport(TransportMsg::Play))
+            self.play_for_take(count_in)
         }
     }
 

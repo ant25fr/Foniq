@@ -23,7 +23,7 @@ fn midi_from_survives_legacy_json_and_the_project_container() {
     assert_eq!(reopened.tracks[1].midi_from, receiver.midi_from);
     assert_eq!(reopened.tracks[0].midi_from, None);
 
-    let container = directory.join("routed.fon");
+    let container = directory.join("routed.foniq");
     project_format_v1::save_project_v1(&container, None, project).unwrap();
     let reopened = project_format_v1::ProjectContainer::open(&container)
         .unwrap()

@@ -198,12 +198,21 @@ impl OutputCallback {
                     block = block.with_track_output_capture(source, capture);
                 }
                 engine.process_block(block);
+                // A take waiting for its count-in starts where that ended.
+                let counted = engine.take_count_in_end();
+                if let Some(from) = counted {
+                    self.input_bridge.end_count_in(from, arrangement_position);
+                }
                 if resample_source.is_some() {
-                    if let Some(capture) = self.resample_scratch.get(..data.len()) {
+                    let skipped = counted.unwrap_or(0);
+                    if let Some(capture) = self
+                        .resample_scratch
+                        .get(skipped * self.channels..data.len())
+                    {
                         self.input_bridge.capture_track_output(
                             capture,
                             self.channels,
-                            output_position,
+                            output_position + skipped as u64,
                             arrangement_position,
                         );
                     }

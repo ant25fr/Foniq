@@ -59,6 +59,22 @@ fn natural_frames(clip: &UiClip, source: &DecodedAudio, warped: bool) -> usize {
     }
 }
 
+impl UiClip {
+    /// The stretch the Clip's present length comes from. Until a render
+    /// arrives this is not yet the one asked for, and a handle grabbed
+    /// meanwhile counts from the length it is drawn at.
+    pub(crate) fn shown_stretch(&self) -> ClipStretch {
+        let source = self.original_audio.as_deref().unwrap_or(&self.audio);
+        let natural = natural_frames(self, source, self.warped);
+        let frames = self.audio.num_frames();
+        if natural == 0 || self.stretch.frames(natural).abs_diff(frames) <= 1 {
+            return self.stretch;
+        }
+        self.stretch
+            .with_ratio((frames as f64 / natural as f64) as f32)
+    }
+}
+
 /// A render giving `clip` the length its timing asks for: the source's, or the
 /// warped one when `warped`, then stretched. The Clip's bounds follow.
 fn resize_request(track_id: TrackId, clip: &UiClip, warped: bool) -> ClipTransposeRenderRequest {

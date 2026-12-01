@@ -50,6 +50,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
         time_signatures: Default::default(),
         reduced_latency_monitoring: false,
         midi_mappings: Vec::new(),
+        folded_devices: Vec::new(),
         cue_markers: Default::default(),
         key: None,
         name: "Project Format V1 proof".into(),

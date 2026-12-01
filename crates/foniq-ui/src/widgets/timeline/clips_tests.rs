@@ -415,7 +415,7 @@ fn physical_right_click_opens_clip_and_empty_arrange_context_menus() {
     assert!(matches!(
         message,
         Some(Message::View(ViewMsg::ShowContextMenu {
-            target: ContextMenuTarget::ArrangementEmpty,
+            target: ContextMenuTarget::ArrangementLane { .. },
             ..
         }))
     ));

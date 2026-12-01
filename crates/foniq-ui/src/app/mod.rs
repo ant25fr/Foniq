@@ -113,7 +113,14 @@ struct App {
     // Dropping the handle closes the port.
     midi_ports: midi_ports::MidiPorts,
     /// The Arrange header being dragged.
-    dragged_header: Option<foniq_core::id::TrackId>,
+    dragged_header: Option<header_drag::HeaderDrag>,
+    /// The device being dragged along its chain.
+    dragged_device_card: Option<device_drag::DeviceDrag>,
+    /// The device title pressed last, to tell a double-click on it.
+    device_title_clicks: (
+        Option<foniq_core::effect::FoldedDevice>,
+        crate::widgets::double_click::DoubleClick,
+    ),
     /// The freeze or bounce in place being rendered.
     pending_track_render: Option<track_freeze::TrackRender>,
     midi_learn: midi_mapping::MidiLearn,
@@ -510,6 +517,7 @@ impl App {
             record_quantize: ui_settings.record_quantize,
             record_grid: ui_settings.record_grid,
             record_overdub: ui_settings.record_overdub,
+            record_count_in: crate::ui_settings::record_count_in(ui_settings.record_count_in),
             midi_timing_offset_ms: ui_settings
                 .midi_timing_offset_ms
                 .clamp(-MIDI_OFFSET_LIMIT_MS, MIDI_OFFSET_LIMIT_MS),
@@ -678,6 +686,8 @@ impl App {
             section_residency_request: Default::default(),
             midi_ports,
             dragged_header: None,
+            dragged_device_card: None,
+            device_title_clicks: Default::default(),
             pending_track_render: None,
             midi_learn: Default::default(),
             hardware_keys: Default::default(),
@@ -730,9 +740,9 @@ impl App {
             ));
         });
 
-        // `foniq <project.fon>` opens a project straight from the
+        // `foniq <project.foniq>` opens a project straight from the
         // command line (also how file-manager associations launch
-        // us). Earlier `.vzp` and `.vibez` files load the same way.
+        // us). Earlier `.fon`, `.vzp` and `.vibez` files load the same way.
         // Release check. Off the UI thread via Task::perform, at most
         // once a day, and skipped entirely when the user opted out so
         // that "off" means no traffic rather than a discarded result.
@@ -754,9 +764,8 @@ impl App {
             .nth(1)
             .map(std::path::PathBuf::from)
             .filter(|p| p.is_file());
-        if startup_project.is_none() {
-            app.state.project.new_project_layout = Some(foniq_project::PerformLayout::Sections);
-        }
+        // Perform plays Clips: the untitled project starts that way.
+        app.state.perform.layout = foniq_project::PerformLayout::Clips;
         let open_task = startup_project
             .map(|p| Task::done(Message::ProjectOpenPathSelected(Some(p))))
             .unwrap_or_else(Task::none);
@@ -1109,7 +1118,10 @@ mod undo_content_swap_tests;
 #[cfg(test)]
 mod drag_cost_tests;
 
+mod area_help;
+mod convert_to_midi;
 mod cue_marker_views;
+mod device_drag;
 mod frozen_guard;
 mod header_drag;
 mod midi_effect_devices;
@@ -1118,6 +1130,7 @@ pub(crate) mod midi_mapping;
 mod midi_ports;
 mod midi_recording;
 mod modulator_devices;
+mod perform_clips_adoption;
 mod rack_chains;
 mod rack_drop;
 mod stem_export;

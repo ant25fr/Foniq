@@ -995,6 +995,24 @@ pub struct TrackTimelineContent {
     pub take_lanes: Vec<TakeLane>,
 }
 
+impl TrackTimelineContent {
+    /// The Audio Clip `id`, in the comp or on a take lane.
+    pub fn audio_clip(&self, id: ClipId) -> Option<&UiClip> {
+        self.clips
+            .iter()
+            .chain(self.take_lanes.iter().flat_map(|lane| &lane.clips))
+            .find(|clip| clip.id == id)
+    }
+
+    /// [`Self::audio_clip`], to change it.
+    pub fn audio_clip_mut(&mut self, id: ClipId) -> Option<&mut UiClip> {
+        self.clips
+            .iter_mut()
+            .chain(self.take_lanes.iter_mut().flat_map(|lane| &mut lane.clips))
+            .find(|clip| clip.id == id)
+    }
+}
+
 /// One take lane of a track.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TakeLane {

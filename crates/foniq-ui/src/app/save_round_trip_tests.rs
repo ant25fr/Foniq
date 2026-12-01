@@ -235,7 +235,7 @@ fn render_master(app: &App) -> Vec<f32> {
 
 async fn assert_survives_save_and_reopen(edits: &[Edit]) -> Result<(), TestCaseError> {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("round-trip.fon");
+    let project_path = directory.path().join("round-trip.foniq");
     let (mut app, track_id) = project_with_breaks(directory.path());
     for edit in edits {
         apply(&mut app, track_id, edit).await;

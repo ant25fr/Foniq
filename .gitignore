@@ -13,7 +13,7 @@ Thumbs.db
 !assets/**
 .env
 
-# Private dev notes live outside the repo (~/Code/Apps/vibez-private-notes)
+# Private dev notes stay out of the repo
 .notes/
 
 # AI session instructions

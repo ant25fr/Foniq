@@ -73,7 +73,7 @@ async fn track_heights_survive_save_and_reload() {
     let (mut app, ids) = app_with_tracks(2);
     drag_header_edge(&mut app, ids[0], (300.0, 440.0));
 
-    let reopened = reopen(directory.path().join("Tall.fon"), app.project_for_save()).await;
+    let reopened = reopen(directory.path().join("Tall.foniq"), app.project_for_save()).await;
 
     assert_eq!(
         reopened.state.track_heights.height(ids[0]),
@@ -92,7 +92,7 @@ async fn opening_another_project_forgets_the_last_ones_heights() {
     drag_header_edge(&mut app, ids[0], (300.0, 440.0));
     let mut project = Project::default();
     project.tracks.push(TrackInfo::new("Old"));
-    let path = directory.path().join("Old.fon");
+    let path = directory.path().join("Old.foniq");
     save_project_async(path.clone(), None, project)
         .await
         .unwrap();

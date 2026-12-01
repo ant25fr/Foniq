@@ -19,17 +19,22 @@
 use std::time::{Duration, Instant};
 
 use foniq_core::automation::{shape, AutomationPoint};
+use foniq_core::automation_clip::AutomationClip;
 use foniq_core::id::{LaneId, TrackId};
 use iced::widget::canvas;
 use iced::{mouse, Color, Point, Rectangle, Renderer, Theme};
 
-use crate::domains::automation::AutomationMsg;
+use crate::domains::automation::{AutomationMsg, ClipEdit};
 use crate::message::Message;
 use crate::state::GridConfig;
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::widgets::double_click::DoubleClick;
 use crate::widgets::local_drag::LocalDrag;
+
+#[path = "automation_lane_clips.rs"]
+mod clips;
+pub use clips::ClipDrag;
 
 pub const LANE_HEIGHT: f32 = 56.0;
 /// Bottom-edge strip that starts a lane-height drag.
@@ -64,6 +69,8 @@ pub struct AutomationLaneWidget {
     pub height: f32,
     /// Pencil mode: left-drag draws a freehand stroke of points.
     pub pencil: bool,
+    /// The lane's automation Clips.
+    pub clips: Vec<AutomationClip>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -86,6 +93,8 @@ pub struct LaneInteraction {
     /// would collide with the macOS right-click gesture.
     command: bool,
     shift: bool,
+    /// An automation Clip being made, moved or lengthened.
+    clip_drag: Option<ClipDrag>,
 }
 
 impl AutomationLaneWidget {
@@ -364,6 +373,8 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             }
         }
 
+        self.draw_clips(&mut frame, state.clip_drag, bounds.size());
+
         // The bottom edge is the lane's resize handle: highlight it while
         // dragged or hovered.
         let edge_active = state.height_drag.is_some()
@@ -400,6 +411,9 @@ impl canvas::Program<Message> for AutomationLaneWidget {
         }
 
         let commit_release = |state: &mut Self::State| -> Option<Message> {
+            if let Some(drag) = state.clip_drag.take() {
+                return self.clip_released(drag);
+            }
             if let Some((_, _, current)) = state.height_drag.take() {
                 return Some(Message::Automation(AutomationMsg::SetLaneHeight {
                     lane_id: self.lane_id,
@@ -455,7 +469,8 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             || state.curve_drag.is_some()
             || state.erase_drag.is_some()
             || state.height_drag.is_some()
-            || state.pencil_drag.is_some();
+            || state.pencil_drag.is_some()
+            || state.clip_drag.is_some();
         let clamped_fallback = || {
             dragging
                 .then(|| LocalDrag::clamped().position(cursor, bounds))
@@ -470,6 +485,10 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             return (canvas::event::Status::Ignored, None);
         };
         let h = bounds.height;
+
+        if let Some(taken) = self.clip_event(state, &event, pos) {
+            return taken;
+        }
 
         match event {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {

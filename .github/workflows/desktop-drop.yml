@@ -71,7 +71,7 @@ jobs:
           fi
           rm -rf "$settings"
           python scripts/desktop-drop/fixtures.py "$RUNNER_TEMP/drop" "$settings" "$INTERFACE_SCALE"
-          cargo run --release --locked -p foniq-project --example empty_project -- "$RUNNER_TEMP/drop/project.fon"
+          cargo run --release --locked -p foniq-project --example empty_project -- "$RUNNER_TEMP/drop/project.foniq"
 
       - name: Drag into FONIQ (Windows)
         if: runner.os == 'Windows'
@@ -84,14 +84,14 @@ jobs:
           $drag = Join-Path $env:RUNNER_TEMP drag_windows.exe
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$drag" /r:System.Windows.Forms.dll /r:System.Drawing.dll scripts\desktop-drop\drag_windows.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $foniq = Start-Process target\release\foniq.exe -ArgumentList "`"$drop\project.fon`"" -PassThru `
+          $foniq = Start-Process target\release\foniq.exe -ArgumentList "`"$drop\project.foniq`"" -PassThru `
             -RedirectStandardOutput (Join-Path $shots foniq.out.log) -RedirectStandardError (Join-Path $shots foniq.err.log)
           Start-Sleep -Seconds 10
           Push-Location $drop
           & $drag $foniq.Id $shots $env:INTERFACE_SCALE @($env:DRAG_STEPS -split ' ')
           $dragged = $LASTEXITCODE
           Pop-Location
-          python scripts/desktop-drop/check.py "$drop\project.fon"
+          python scripts/desktop-drop/check.py "$drop\project.foniq"
           $landed = $LASTEXITCODE
           Stop-Process -Id $foniq.Id -ErrorAction SilentlyContinue
           if ($dragged -ne 0) { exit $dragged }
@@ -107,13 +107,13 @@ jobs:
           mkdir -p "$shots"
           home="$RUNNER_TEMP/home"
           swiftc -O scripts/desktop-drop/drag_macos.swift -o "$RUNNER_TEMP/drag_macos"
-          HOME="$home" target/release/foniq "$drop/project.fon" > "$shots/foniq.log" 2>&1 &
+          HOME="$home" target/release/foniq "$drop/project.foniq" > "$shots/foniq.log" 2>&1 &
           foniq=$!
           sleep 10
           # Word splitting turns the steps into arguments.
           (cd "$drop" && "$RUNNER_TEMP/drag_macos" "$foniq" "$shots" "$INTERFACE_SCALE" $DRAG_STEPS)
           dragged=$?
-          python scripts/desktop-drop/check.py "$drop/project.fon"
+          python scripts/desktop-drop/check.py "$drop/project.foniq"
           landed=$?
           kill "$foniq" || true
           [ "$dragged" -eq 0 ] && exit "$landed"

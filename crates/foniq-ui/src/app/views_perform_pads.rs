@@ -391,7 +391,9 @@ impl App {
                 self.state.perform.banks.for_mode(mode)
             };
         let ordinal = u16::from(position.ordinal(mode)) + u16::from(visible_bank) * 16;
-        let section = (mode == PerformMode::Sections)
+        // A Clip project may still hold the Sections it was made from.
+        let section = (mode == PerformMode::Sections
+            && self.state.perform.layout == foniq_project::PerformLayout::Sections)
             .then(|| self.state.perform.sections.at_slot(ordinal - 1))
             .flatten();
         let selected = section

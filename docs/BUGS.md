@@ -13,19 +13,11 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
-Ce qui reste ne se corrige pas dans le code seul.
-
-### MIDI
-
-| Effet | Piste | Statut |
-|---|---|---|
-| Rien n'empêche de lancer la lecture de Perform pendant une prise MIDI d'Arrange, qui continue alors avec les positions d'un autre transport | `app/update.rs` (seul le départ de la prise le refuse) | Probable |
-
 ### Intégration continue
 
 | Effet | Piste | Statut |
 |---|---|---|
-| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889), sans nommer le test. Non reproduit sur ce poste ; les passages suivants sur GitHub ont réussi | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Cause inconnue, trace désormais conservée |
+| `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `vibez-ui` (fbbca889), sans nommer le test. La même erreur a été reproduite ici le 30/11/2026 : la bibliothèque d'étirement lisait au-delà d'un son court, ce qui est corrigé | [run 46406415903](https://github.com/ant25fr/Vybe/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Probablement corrigé, à confirmer sur GitHub |
 | Des tâches macOS arm64 sont annulées faute d'exécuteur chez GitHub | « Re-run failed jobs » ; rien à changer dans le dépôt | Manque de capacité de GitHub |
 
 ### Distribution
@@ -39,20 +31,32 @@ Ce qui reste ne se corrige pas dans le code seul.
 
 | À vérifier | Piste |
 |---|---|
-| Poignée d'étirement d'Arrange (coin inférieur droit) : prise à la souris, aperçu, résultat à l'oreille, et gêne éventuelle avec le redimensionnement du bord droit | `widgets/timeline/stretch_handle.rs` |
-| Bouton « TIMESTRETCH » : repère de l'éditeur audio, clip bouclé, inversé ou avec des marqueurs de warp ; liste des modèles | `widgets/audio_stretch_marker.rs`, `app/views_audio_clip.rs` |
+| Perform en Clips seuls : nouveau projet, ouverture d'un ancien projet à Sections (rangées obtenues, écoute) | `app/perform_clips_adoption.rs` |
+| Annuler un déplacement ou un groupement de pistes avec des plugins chargés, pendant la lecture | `state/same_channels.rs`, `app/project_replay.rs` |
+| Clips d'automation à la souris : Maj-glisser, déplacement, copie, répétition, suppression, lisibilité dans les thèmes clairs | `widgets/automation_lane_clips.rs` |
+| Convert Drums / Melody to MIDI sur de vraies boucles et une voix : justesse des notes et des instruments | `foniq-core/src/audio_to_midi.rs` |
+| Aide au survol sur les voies, éditeurs, navigateur et cartes : textes justes, pas de gêne aux gestes | `app/area_help.rs` |
+| Décompte : à l'oreille, avec une prise audio puis MIDI, à différents tampons ; Stop pendant le décompte ; calage de la prise audio sur la mesure | `engine_count_in.rs`, `audio_input.rs` |
+| Cartes repliées : double-clic à la souris sur un effet, un instrument intégré et un plugin, lisibilité du nom vertical dans les thèmes clairs, glisser d'une carte repliée | `widgets/device_chrome.rs`, `app/device_drag.rs` |
+| Pièce jointe `windows-crash-dumps` : jamais produite, les tests Windows n'ayant pas replanté | `.github/workflows/ci.yml` |
+| Boîte « Save / Discard / Cancel » à la souris, avec la fenêtre de choix du fichier (la suite après Save est couverte par un test) | `app/update_project.rs`, `app/views_close_confirm.rs` |
+| `.foniq` : enregistrer, rouvrir et rouvrir un ancien `.fon` par les boîtes de fichiers (couvert par des tests) | `foniq-project/src/extension.rs` |
+| Export WAV avec titre et artiste, relu par un lecteur du commerce | `export_tags.rs` |
+| « Re-warp all » et changement de tempo avec des prises warpées : résultat à l'oreille | `app/media_import.rs` |
+| Glisser un en-tête : plusieurs pistes sélectionnées, voies d'automation ou de prises ouvertes, groupe replié, pendant la lecture avec des plugins | `app/header_drag.rs` |
+| Glisser un effet dans Mix, avec un plugin, vers la fin de la chaîne ou devant l'instrument, et pendant la lecture | `app/device_drag.rs` |
+| Clic droit « Add Audio/MIDI Track » sur une voie de prises et dans l'éditeur de Section | `views_overlays.rs`, `view_add_track_menu` |
+| Poignée d'étirement d'Arrange : résultat à l'oreille, et gêne éventuelle avec le redimensionnement du bord droit (prise à la souris vérifiée) | `widgets/timeline/stretch_handle.rs` |
+| Bouton « TIMESTRETCH » : clip bouclé, inversé ou avec des marqueurs de warp ; liste des modèles (repère vérifié sur un clip simple) | `widgets/audio_stretch_marker.rs`, `app/views_audio_clip.rs` |
 | Écoute des six modèles (Complex, Complex Pro, Beats, Tones, Texture, Re-Pitch) à 50, 150 et 200 %, seuls et avec une transposition | `foniq-dsp/src/stretch_modes.rs` |
 | Quantification audio d'un clip bouclé, inversé ou warpé : résultat à l'oreille ; « Re-warp all » avec des Sections et un lanceur, puis un seul Annuler | `app/audio_tasks.rs`, `app/media_import.rs` |
 | Export DAWproject d'un projet avec warp, étirement, fondus et inversion, relu par Bitwig ; export MIDI avec tempo automatisé et changement de mesure relu par un autre logiciel | `dawproject.rs`, `app/daw_export.rs`, `midi_file.rs` |
-| Étape « Keep crash dumps » et pièce jointe `windows-crash-dumps` de l'intégration continue : jamais exécutées | `.github/workflows/ci.yml` |
-| Clavier d'ordinateur (Ctrl+Alt+K) en AZERTY : jouer, enregistrer, octave et vélocité ; molette de modulation et aftertouch sur un vrai clavier | `app/computer_keyboard.rs`, `pitch_bend.rs` |
-| Enregistrement MIDI en overdub et en boucle, dessin de la prise en cours, décalage réglé, piste armée relue à l'ouverture | `app/midi_recording.rs`, `app/views_arrangement.rs` |
-| Ouvrir un projet ou en créer un avec des modifications : la boîte « Save / Discard / Cancel », avec et sans fichier déjà enregistré | `app/update_project.rs`, `app/views_close_confirm.rs` |
+| Clavier d'ordinateur sur un vrai AZERTY : octave et vélocité ; molette de modulation et aftertouch sur un vrai clavier | `app/computer_keyboard.rs`, `pitch_bend.rs` |
+| Enregistrement MIDI en overdub et en boucle, décalage réglé, piste armée relue à l'ouverture (dessin de la prise vérifié) | `app/midi_recording.rs`, `app/views_arrangement.rs` |
 | Enregistrer un kit de batterie sur un dossier déjà rempli : la question native « Replace Drum Kit Files? » | `app/drum_kits.rs` |
-| Settings > Shortcuts : réassigner les deux gestes de copie à la souris (Ctrl ou Alt avec un bouton), Échap, Reset | `app/views_settings_shortcuts.rs`, `shortcuts.rs` |
-| Copie avec Ctrl + clic droit et Ctrl + glisser sur un clip, plusieurs clips sélectionnés, d'une piste à l'autre, et dans une Section | `widgets/timeline/clips/copy_drag.rs`, `leave_copies` |
-| Dossiers de plugins : ajouter puis retirer un dossier dans l'application, avec un VST3 du commerce en un seul fichier | `app/plugins.rs`, `scanner.rs` |
-| FONIQ : menu File et menu Edit alignés sous leurs boutons, logo sur un thème clair | `views_control_bar.rs`, `widgets/foniq_logo.rs` |
+| Settings > Shortcuts : le geste « clic qui duplique » et Échap (réassignation et Reset du glisser vérifiés) | `app/views_settings_shortcuts.rs`, `shortcuts.rs` |
+| Copie : simple Ctrl + clic droit, Ctrl + glisser à gauche, plusieurs clips, d'une piste à l'autre, dans une Section (Ctrl + glisser droit vérifié) | `widgets/timeline/clips/copy_drag.rs`, `leave_copies` |
+| Dossiers de plugins : ajouter puis retirer un dossier dans l'application (scan et chargement d'un VST3 en un seul fichier vérifiés hors interface) | `app/plugins.rs`, `scanner.rs` |
 | FONIQ 0.9.0 : installer chaque paquet publié et lancer l'application (scan et plugins isolés compris, avec les nouveaux noms d'exécutables) | `release.yml`, `packaging/` |
 | Passage d'une version installée à la 0.9.0 sous Windows (anciens programmes et raccourcis retirés) et Linux (`.deb` `foniq` remplaçant `vibez`) | `packaging/windows/foniq.iss`, `Cargo.toml` |
 | Tests macOS sur GitHub après la correction des deux tests de molette (30/11/2026), reproduite sous Windows en simulant le modificateur de macOS | `widgets/timeline/minimap_tests.rs`, `app/wheel_zoom_view_tests.rs` |
@@ -63,12 +67,9 @@ Ce qui reste ne se corrige pas dans le code seul.
 | Écoute du Maximizer avec Density ; crête vraie et LRA comparées à `ebur128` de ffmpeg ; étiquettes relues par un lecteur du commerce | `maximizer.rs`, `loudness.rs`, `export_tags.rs` |
 | Charge avec la démo Drum and Bass sur le bureau réel : avant le repos des cinq derniers effets, 48 % affichés sur le drop et 63 % d'un cœur pour le fil de l'interface en affichage logiciel ; ni la charge ni la part de l'interface n'ont été remesurées | `foniq-engine`, interface |
 | Pont des plugins : export depuis l'application avec un plugin, et un plugin vraiment lourd | `bridge/shm.rs`, `remote_instance.rs` |
-| Pont des plugins sous Windows : l'environnement filtré du processus isolé, jamais compilé ni essayé ; vérifier qu'un plugin s'y charge | `bridge/child.rs`, `sandbox.rs` |
 | Pont des plugins sous macOS : l'attente interroge toujours la mémoire par petites siestes ; sa charge n'y a pas été mesurée. Sous Linux, le passage de `wait.rs` à `Signal` n'est pas compilé sur ce poste | `bridge/wait.rs` |
 | Kickstart 2 isolé, dans l'application, à ton réglage de tampon : charge affichée avec la correction | `bridge/wait_windows.rs` |
 | Timestretch : écoute à 50, 150 et 200 % (batterie et voix), champ « STRETCH % » et boutons « :2 » et « ×2 » dans la rangée Warp | `app/views_audio_clip.rs`, `warp.rs` |
-| Extension `.fon` : enregistrer, rouvrir, et voir comment l'Explorateur Windows traite ces fichiers (extension aussi utilisée par ses anciennes polices) | `foniq-project/src/extension.rs` |
-| Reprise des réglages au premier lancement : le dossier `%APPDATA%\vibez` est copié vers `%APPDATA%\foniq` | `foniq-core/src/app_folder.rs` |
 | Écoute de Duck, calé sur le temps et déclenché par sidechain, en lecture et à l'export | `foniq-dsp/src/duck.rs` |
 | Écoute de Tape, Exciter, Microshift, Maximizer et Analog Drums ; cartes Duck et Maximizer en thème clair ; loudness affichée pendant la lecture d'un vrai morceau | `foniq-dsp`, `analog_drums.rs` |
 | Écoute des glissements de fader, de send et du fondu de solo ; reprise d'une automation avec un contrôleur MIDI | `mixer/glide.rs`, `app/automation_takeover.rs` |
@@ -87,13 +88,50 @@ Ce qui reste ne se corrige pas dans le code seul.
 | Pont : priorité temps réel donnée par rtkit sur un poste sans droit direct ; paramètres bougés dans un éditeur CLAP et VST3 ; plugin CLAP qui s'endort et se réveille | `bridge/helper.rs`, `clap_host/instance.rs` |
 | Éditeurs GTK (XEmbed) hors isolation (corrigés dans le pont) : aucun plugin GTK installé pour l'essai | `xembed.rs` |
 | Redimensionnement demandé par un plugin CLAP dans le pont : aucun plugin installé ne le demande | `bridge/helper.rs` |
-| Écoute de la démo Drum and Bass `demo-dnb.fon` : mesurée, jamais écoutée | `examples/make_dnb_demo.rs` |
+| Écoute de la démo Drum and Bass `demo-dnb.foniq` : mesurée, jamais écoutée | `examples/make_dnb_demo.rs` |
 | Spyglass à l'oreille et comparé à un autre analyseur ; témoins d'écrêtage avec un vrai signal d'entrée et sur la barre de contrôle | `spyglass.rs`, `widgets/level_meter.rs` |
 | Molette sur les voies d'Arrange avec un pavé tactile ; cinq vues de Spyglass dans les thèmes clairs | `clips.rs`, `spyglass_device.rs` |
 | Export depuis l'application : la boîte de dialogue ne s'ouvre pas sur l'affichage de vérification | `app/update.rs`, `ExportProject` |
 | Coupures audio avec ton propre projet : aucune sur le projet d'essai | `stream_config.rs` |
 | Paquets à la prochaine publication : `cargo deb`, AppImage, installateur et image macOS | `Cargo.toml`, `release.yml`, `foniq.iss` |
-| Compilation de LAME, isolation, messages d'erreur du pont et rappels de descripteurs CLAP sous Windows et macOS | `Cargo.toml`, `bridge/`, `clap_host/host_impl.rs` |
+| Messages d'erreur du pont sous Windows ; compilation de LAME, isolation et rappels de descripteurs CLAP sous macOS | `Cargo.toml`, `bridge/`, `clap_host/host_impl.rs` |
+
+### Vérifié le 01/12/2026
+
+Sous Windows 11, sans l'interface : aucun outil de pilotage du bureau n'était
+disponible. Rien n'a été écouté.
+
+| Vérification | Résultat |
+|---|---|
+| Binaires de publication (`cargo build --release -p foniq --bins`) | Les trois sont produits |
+| Scan isolé des dossiers VST3 et CLAP installés | 58 VST3 et 4 CLAP trouvés, sans plantage ; seule la version 32 bits de TDR Nova est écartée |
+| Pont : Odin2 en CLAP (`FONIQ_TEST_CLAP`) | Chargement, note, paramètre, état et fermeture réussis |
+| Pont : Kickstart 2, Odin2, Vital et ShaperBox 3 en VST3 | Chargés en moins de 0,4 s, 200 blocs traités sans erreur, état rendu, fermeture propre |
+| Reprise des réglages : `%APPDATA%\vibez` et `%APPDATA%\foniq` | Copiés (`plugins.json` identique) |
+| Explorateur Windows : associations | `.foniq` n'en a aucune ; `.fon` appartient aux polices (`fonfile`) |
+| CI de `d48bce73` sur GitHub | Tests Windows et Linux réussis, étape « Keep crash dumps » comprise ; tâches macOS arm64 annulées |
+| Publication 0.9.0 | Six paquets sur sept en ligne ; le site échoue à l'étape qui réclame le septième |
+
+### Vérifié le 30/11/2026
+
+Sur un affichage séparé de 1600 × 900, avec des réglages isolés, la démo, un
+projet neuf et un son de synthèse. Rien n'a été écouté.
+
+| Vérification | Résultat |
+|---|---|
+| Glisser une carte d'effet devant une autre ; glisser un appareil dans une chaîne de l'Effect Rack | L'ordre change, la barre orange montre la place sur la chaîne |
+| En-têtes : insertion au clic droit, réordre, entrée dans un groupe, ajout au clic droit dans le groupe, repli | Conformes |
+| Poignée d'étirement (150 %) et repère TIMESTRETCH (169 %) | La longueur et le pourcentage suivent |
+| Ctrl + clic droit glissé sur un clip | Une copie est posée, l'original reste |
+| Réassigner « Copy clip by dragging » avec Alt, puis Reset | Libellés et message justes |
+| Nouveau projet avec des modifications, puis Discard | La question apparaît, le projet neuf s'ouvre |
+| Thème Porcelain, menu Edit, logo | Lisibles, menu aligné sous son bouton |
+| Ctrl+Alt+K, armement, prise au clavier d'ordinateur | Notes dessinées pendant la prise, clip « Take » à l'arrêt |
+| Anciens réglages dans `.config/vibez` seulement | Copiés vers `.config/foniq` (thème et projets récents repris) |
+
+Restent à faire ailleurs : écoute, vrai clavier MIDI, Windows, macOS, Bitwig,
+paquets publiés et GitHub. Les boîtes de dialogue de fichiers (enregistrer,
+exporter, kits, dossiers de plugins) n'ont pas été essayées.
 
 ### Vérifié le 28/11/2026
 
@@ -120,6 +158,16 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 ## 3. Limites connues
 
+### Perform, clips d'automation et conversion en MIDI
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Le code des Sections reste dans l'application, sans accès depuis l'interface ; les Sections d'un projet converti sont gardées dans le fichier | `domains/perform` | Choix, pour ne rien perdre |
+| Conversion d'une Section : une piste n'y garde qu'un clip audio, le premier, ramené au début ; les notes sont réunies en un clip | `app/perform_clips_adoption.rs` | Limite connue |
+| Un clip d'automation répète son premier passage : seules ses retouches y durent. Déplacer des clips d'Arrange, Capture ou effacer du temps change les points sans déplacer le clip d'automation | `foniq-core/src/automation_clip.rs` | Limite connue |
+| Les clips d'automation se manient dans leur voie : pas de copie vers une autre piste, ni de menu, ni de raccourci | `widgets/automation_lane_clips.rs` | Limite connue |
+| Conversion en MIDI : clips d'Arrange seulement ; une voix à la fois en mélodie ; trois éléments de batterie ; pas de mode Harmonie | `audio_to_midi.rs` | Limite connue |
+
 ### Quantification et exports DAWproject
 
 | Effet | Piste | Statut |
@@ -127,7 +175,6 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | La quantification écrit dans le nouveau son la boucle, l'inversion et le warp : le clip obtenu n'est plus bouclé ni inversé en tant que réglage ; gain, fondus et couleur restent réglables | `app/audio_tasks.rs`, `played_audio.rs` | Choix |
 | DAWproject : un clip warpé, étiré, transposé, inversé, avec gain ou fondus est exporté comme un WAV rendu de sa longueur : sa boucle et ses réglages ne se retrouvent pas dans l'autre logiciel | `app/daw_export.rs` | Choix, le format ne les dit pas tous |
 | Ces rendus sont gardés en mémoire le temps de l'export | `dawproject.rs`, `ExportMedia` | Limite connue |
-| « Re-warp all » ne traite pas les clips des voies de prises | `app/media_import.rs` | Limite connue |
 | MIDI : un tempo automatisé est écrit en paliers d'au plus un quart de temps | `app/stem_export.rs`, `midi_export_timing` | Choix |
 
 ### Timestretch des clips audio
@@ -139,7 +186,6 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Complex Pro ne diffère de Complex que par une analyse plus fine et le maintien des formants sous transposition | `time_stretch.rs`, `signalsmith_fine` | Limite connue |
 | Beats découpe aux attaques détectées à la sensibilité par défaut, pas aux marqueurs de transitoires du clip | `stretch_modes.rs`, `beats` | Limite connue |
 | Re-Pitch applique la transposition avant de changer la vitesse ; Live désactive la transposition dans ce mode | `stretch_modes.rs` | Écart avec Live |
-| Tirer de nouveau une poignée avant la fin du rendu précédent peut donner un pourcentage décalé | `stretch_handle.rs` | Probable |
 | Un seul repère, à la fin de l'audio ou de la boucle : il étire tout le clip, sans points intermédiaires (les marqueurs de warp en jouent le rôle) | `audio_stretch_marker.rs` | Limite connue |
 | La poignée prend le coin inférieur droit du clip, qui redimensionnait auparavant | `stretch_handle.rs` | Choix |
 | Un geste de copie réglé sur Alt ignore aussi l'aimantation, qu'Alt suspend pendant un glissement | `shortcuts.rs`, `drag_steps.rs` | Limite connue |
@@ -153,7 +199,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Au-delà de deux canaux, le Maximizer limite chaque paire séparément (quatre paires au plus) ; Density ne suréchantillonne pas, son gain étant trop lent pour replier le spectre | `maximizer.rs` | Choix de conception |
 | La loudness mesure la paire principale, sans le métronome ni l'écoute du navigateur, comme l'export | `engine.rs` | Choix de conception |
-| FLAC n'a pas d'échantillons flottants : 16 ou 24 bits ; les WAV ne portent ni titre ni artiste ; MP3 à débit constant | `export_encode.rs` | Limite du format ou choix |
+| FLAC n'a pas d'échantillons flottants : 16 ou 24 bits ; MP3 à débit constant | `export_encode.rs` | Limite du format ou choix |
 
 ### Repos des appareils
 
@@ -175,12 +221,13 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Seules les notes sont enregistrées : ni molette de pitch, ni contrôleurs ; la pédale allonge les notes. Enregistrer les contrôleurs demande qu'un clip les contienne, les rejoue et les montre | `domains/midi_recording.rs`, `NoteClipInfo` | Limite connue |
 | La molette de modulation et l'aftertouch de canal donnent un vibrato fixe (5,5 Hz, un demi-ton au plus) aux instruments intégrés qui ont une hauteur ; les plugins ne les reçoivent pas, l'aftertouch par touche et les changements de programme sont ignorés | `pitch_bend.rs`, `midi_input.rs` | Limite connue |
-| Pas de décompte avant l'enregistrement | `app/midi_recording.rs` | Limite connue |
+| Le décompte ne vaut que pour les prises d'Arrange lancées à l'arrêt ; il se règle dans Settings > MIDI et non sur le métronome comme dans Live ; ses clics ne sont pas retardés de la compensation de latence | `engine_count_in.rs` | Limite connue |
+| Les cartes MIDI Effects et Modulators ne se replient pas ; replier ne s'annule pas, et un instrument remplacé reste replié | `app/views_devices.rs`, `app/device_drag.rs` | Limite connue |
 | En overdub, les clips repris sont réunis en un seul, leurs boucles écrites passage par passage | `domains/midi_recording.rs`, `Landing::take_in` | Choix |
 | La quantization s'applique à l'arrêt de la prise, avec le réglage du moment ; elle déplace le début des notes, pas leur fin, sur une grille comptée depuis le début du morceau | `domains/midi_recording.rs`, `quantize` | Comme Live |
 | La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px depuis l'ajout du bouton Q (1600 auparavant) | `app/views_control_bar.rs` | Choix |
 | La prise se dessine pendant l'enregistrement, mais en boucle les passages ne sont pas rejoués avant la fin | `app/midi_recording.rs` | Limite connue |
-| Une seule piste armée ; changer l'armement ne marque pas le projet modifié, il est enregistré avec la sauvegarde suivante | `domains/midi_recording.rs` | Limite connue |
+| Une seule piste armée | `domains/midi_recording.rs` | Limite connue |
 | Le délai propre au clavier et au pilote n'est pas mesuré : il se règle à la main (Settings > MIDI) | `app/midi_recording.rs`, `lead` | Limite connue |
 | Le clavier d'ordinateur joue les pistes d'Arrange une fois activé ; ses touches ne servent alors plus de raccourcis simples | `domains/computer_keyboard.rs` | Choix, comme Live |
 | L'aide au survol ne couvre pas encore toutes les fenêtres | `widgets/help.rs` | Limite connue |
@@ -194,7 +241,6 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Pas de déclenchement MIDI | `duck.rs` | Limite connue |
 | En mode Beat, la source de sidechain reste proposée mais ne sert pas ; à l'arrêt, le signal passe sans atténuation | `duck.rs`, `widgets/effect_slot.rs` | Choix de conception |
 | Dans un rack, le mode Sidechain ne reçoit que le signal du rack | `rack.rs` | Limite connue |
-| La forme d'onde retournée d'un clip inversé et bouclé dont le marqueur de départ précède la boucle montre l'amorce à l'endroit | `widgets/audio_clip_detail.rs` | Limite connue |
 
 ### Tape, Exciter, Microshift et Analog Drums
 
@@ -240,7 +286,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Un rack ne contient que des effets intégrés : ni plugins, ni instruments, ni racks imbriqués | `foniq-core/src/rack.rs` | Limite connue |
 | Un rack d'une voie de plus de deux canaux laisse passer le signal non traité | `foniq-dsp/src/rack.rs`, `process` | Limite connue |
-| Ajouter, retirer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
+| Ajouter, retirer, déplacer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
 | Seuls les macros et les volumes de chaîne sont automatisables, pas les paramètres internes | `domains/rack.rs` | Limite connue |
 | Une macro couvre toute la plage du paramètre : pas de réglage de plage | `domains/rack.rs`, `Map` | Limite connue |
 | Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack, pas de préréglages de rack | `app/views_devices.rs` | Limite connue |
@@ -254,7 +300,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | La voie d'un groupe ne montre ni les prises en cours d'enregistrement ni la sélection de temps, et n'accepte pas de dépôt d'échantillon | `widgets/group_lane.rs` | Limite connue |
 | Pas de prises MIDI : Arrange n'enregistre que l'audio | `app/audio_recording.rs` | Limite connue |
 | Les parties montées se raccordent par deux fondus de 4 ms, pas par un fondu enchaîné | `domains/arrangement/takes.rs` | Limite connue |
-| Une version antérieure de vibez ouvrant le projet jouerait les prises par-dessus le montage | champ `take_lane` du fichier de projet | Limite connue |
+| Une version antérieure à la gestion des prises ouvrant le projet jouerait les prises par-dessus le montage | champ `take_lane` du fichier de projet | Limite connue |
 | Une piste gelée ne joue pas ses clips figés dans Perform : elle rejoue ses instruments | `engine_graph.rs` | Limite connue (Live fige aussi la vue Session) |
 | La molette de pitch et le vibrato n'agissent pas sur les plugins ni sur Analog Drums | `foniq-plugin-host`, `analog_drums.rs` | Limite connue |
 
@@ -289,6 +335,15 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 - Quand les durées sont inconnues ou changées par le warp, les clips ne se
   chevauchent plus mais peuvent se suivre dans l'ordre de leur préparation
   plutôt que dans celui de la sélection.
+
+### En-têtes de piste
+
+| Effet | Piste | Statut |
+|---|---|---|
+| La liste des pistes et la chaîne d'appareils ne défilent pas seules quand un élément glissé atteint leur bord ; la molette reste utilisable | `app/views_arrangement.rs`, `app/views_devices.rs` | Limite connue |
+| Un effet se déplace dans sa chaîne, pas vers une autre piste ni entre chaînes d'un rack | `app/device_drag.rs` | Limite connue |
+| Un groupe vidé de ses pistes passe au bas de la liste | `views_arrangement.rs`, groupes sans piste | Limite connue |
+| Le glisser n'existe que dans Arrange, pas dans l'éditeur de Section ni dans Mix | `app/header_drag.rs` | Choix |
 
 ## 4. Zones relues
 
@@ -338,10 +393,102 @@ Le 30/11/2026, MIDI : analyse des messages reçus, touches tenues et pédale,
 MIDI learn, branchement des ports, saisie pas à pas, enregistrement. L'import
 et l'export de fichiers MIDI et le pont des plugins n'ont pas été relus.
 
+Le 01/12/2026 : glisser des en-têtes et des appareils (annulation, pistes
+gelées, groupes repliés), re-warp des prises, étiquettes des exports.
+
+Le 30/11/2026 : ordre des pistes et des groupes dans Arrange (ajout,
+sélection, glisser des en-têtes, menus contextuels, annulation).
+
 ## 5. Historique des corrections
 
-Du plus récent au plus ancien. Dernier lancement complet des tests : @TESTS@ réussis,
-@IGNORED@ ignorés, aucun échec (30/11/2026).
+Du plus récent au plus ancien. Dernier lancement complet des tests : 4092 réussis,
+4 ignorés, aucun échec (01/12/2026, workspace complet).
+
+### 01/12/2026 : Perform en Clips, priorités 29 et 39, aide au survol
+
+| Effet corrigé | Où |
+|---|---|
+| Annuler ou rétablir un ordre ou un groupement de pistes rechargeait toutes les pistes et les plugins | `state/same_channels.rs`, `app/project_replay.rs` |
+| Au-delà de deux fois sa longueur, un son étiré n'était jamais rendu deux fois pareil | `third_party/signalsmith-stretch`, graine fixe |
+| Perform pouvait jouer pendant une prise MIDI d'Arrange | `app/clip_launcher.rs`, `app/update.rs` |
+| Pendant l'ajout : un point en haut d'une voie était masqué par la barre d'un clip d'automation | `widgets/automation_lane_clips.rs` |
+
+Ajouts : Perform ne propose plus que les Clips ; clips d'automation ;
+« Convert Drums / Melody to MIDI » sur un clip audio ; aide au survol des voies,
+règles, éditeurs, navigateur, cases de clip et en-têtes d'appareils.
+
+### 01/12/2026 : priorités 48 à 50
+
+Ajouts : décompte avant les prises d'Arrange (moteur, entrée audio, MIDI) et
+cartes d'instrument et d'effet repliables. Le clavier d'ordinateur (48) existait
+déjà. Défauts trouvés par les tests pendant l'ajout et corrigés avant la fin :
+deux glissers rapprochés repliaient la carte, et une touche lâchée pendant le
+décompte sur une boucle passait pour la fin d'un tour précédent.
+
+### 01/12/2026 : limites levées, vérifications Windows et fin du ménage
+
+| Effet corrigé | Où |
+|---|---|
+| Ctrl+T avec une piste d'un groupe replié créait la nouvelle piste dans ce groupe, invisible : elle arrive après le groupe | `app/keyboard.rs`, `after_selected_track` |
+| Après un changement de tempo, les prises warpées changeaient de place sans que leur son soit recalculé, et « Re-warp all » les ignorait | `app/media_import.rs`, `domains/arrangement/warp_ops.rs` |
+| Une poignée d'étirement reprise avant la fin du calcul donnait un pourcentage décalé | `UiClip::shown_stretch` |
+| Les WAV exportés ne portaient ni titre ni artiste | `export_tags.rs`, `tag_wav` |
+| Un clip inversé et bouclé montrait à l'endroit l'amorce qui précède sa boucle | `widgets/audio_clip_detail.rs` |
+
+Ménage : les dossiers `crates/vibez-*` et les anciennes démos, icônes et
+fichiers d'empaquetage, non suivis par git, sont supprimés (chacun existait dans
+l'historique). Restent volontairement la lecture des projets `.vibez`, la reprise
+des anciens réglages et le retrait d'une ancienne installation.
+
+### 30/11/2026 : glisser des effets, limites et contrôles à l'écran
+
+Ajouts : une carte d'effet se déplace par son en-tête, un appareil d'Effect Rack
+par son nom ; Échap annule un glisser ; les raccourcis d'ajout de piste insèrent
+sous la piste sélectionnée.
+
+| Effet | Où |
+|---|---|
+| Changer la piste armée ne marquait pas le projet à enregistrer | `app/midi_recording.rs` |
+| Dans un rack, un Mix à fond se lisait « 1.00 % » | `widgets/rack_device.rs` |
+| Le menu Edit affichait des raccourcis fixes, même après réassignation, et aucun pour Duplicate | `app/views_overlays.rs` |
+| Settings > Shortcuts répétait deux fois le mode d'emploi | `app/views_settings.rs` |
+
+### 30/11/2026 : place des nouvelles pistes et glisser des en-têtes
+
+Ajouts : un clic droit sur la ligne d'une piste insère la nouvelle piste juste
+dessous, dans son groupe ; un en-tête glissé se place entre les lignes, une barre
+montrant l'endroit. Vérifiés à la souris sur un affichage séparé.
+
+| Effet | Où |
+|---|---|
+| Glisser un en-tête ne changeait jamais l'ordre des pistes : il ne faisait qu'entrer dans un groupe ou en sortir | `app/header_drag.rs` |
+| Un glisser pris par le nom de la piste ne faisait rien | `app/channel_name_press.rs` |
+| Après l'ajout d'une piste ou d'un retour, l'ancienne sélection restait surlignée et recevait les gestes de groupe | `domains/arrangement/project_tracks.rs` |
+
+### 30/11/2026 : seconde démo Drum and Bass
+
+Ajout, sans bug corrigé : `assets/demo-liquid.foniq` (« Skyline Drift », 174 BPM,
+la mineur), livrée avec les paquets. Générateur `make_liquid_demo.rs`, outils
+communs avec l'autre démo dans `examples/demo_kit/`. Ses pistes sont toutes
+audibles et elle s'ouvre comme un projet neuf (`demo_project_tests`). Rendu de
+8 mesures du premier drop : crête -1,0 dB, RMS -10,6 dB (autre démo : -10,8 dB).
+Non écoutée.
+
+### 30/11/2026 : plantage à l'étirement d'un son court
+
+| Effet corrigé | Où |
+|---|---|
+| Transposer, étirer ou quantifier un son de quelques dizaines de millisecondes pouvait fermer l'application (violation d'accès) ou rendre du bruit : la bibliothèque lisait après la fin du son, qui est désormais suivi d'un silence lisible | `foniq-dsp/src/time_stretch.rs`, `run_signalsmith` |
+
+Trouvé par le test aléatoire d'enregistrement et réouverture, dont le cas est
+gardé dans `proptest-regressions`. La séquence, répétée, plantait avant la
+correction ; 180 répétitions après passent. 4040 tests réussis.
+
+### 30/11/2026 : les projets passent à `.foniq`
+
+| Effet corrigé | Où |
+|---|---|
+| `.fon`, choisi le même jour, est l'extension des anciennes polices de Windows : les projets s'enregistrent en `.foniq` et les démos sont renommées. Les `.fon` déjà enregistrés s'ouvrent et se réenregistrent sous leur nom | `foniq-project/src/extension.rs`, `assets/` |
 
 ### 30/11/2026 : MIDI, limites levées et fin du renommage dans les textes
 

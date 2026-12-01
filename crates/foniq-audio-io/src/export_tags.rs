@@ -1,5 +1,6 @@
 //! The title and artist an exported file carries: an ID3v2.3 tag ahead of an
-//! MP3's frames, and a Vorbis comment among a FLAC's metadata blocks.
+//! MP3's frames, a Vorbis comment among a FLAC's metadata blocks and an
+//! `INFO` list ahead of a WAV's audio.
 
 /// What a file says of itself; an empty text is left out.
 #[derive(Debug, Clone, Copy, Default)]
@@ -47,6 +48,60 @@ pub fn tag_mp3(mp3: Vec<u8>, tags: Tags<'_>) -> Vec<u8> {
     tagged.extend(frames);
     tagged.extend(mp3);
     tagged
+}
+
+/// Where the chunk `name` of a RIFF file starts.
+fn riff_chunk(riff: &[u8], name: &[u8; 4]) -> Option<usize> {
+    let mut at = 12;
+    while let Some(header) = riff.get(at..at + 8) {
+        if header.starts_with(name) {
+            return Some(at);
+        }
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        at += 8 + size + size % 2;
+    }
+    None
+}
+
+/// `wav` with an `INFO` list ahead of its audio, where readers that stop at
+/// the audio still find it. Its texts are written in UTF-8, which the format
+/// leaves unstated.
+pub fn tag_wav(mut wav: Vec<u8>, tags: Tags<'_>) -> Vec<u8> {
+    if (tags.title.is_empty() && tags.artist.is_empty()) || !wav.starts_with(b"RIFF") {
+        return wav;
+    }
+    let Some(audio) = riff_chunk(&wav, b"data") else {
+        return wav;
+    };
+    let year = tags.year.map(|year| year.to_string()).unwrap_or_default();
+    let mut list = b"INFO".to_vec();
+    for (key, text) in [
+        (b"INAM", tags.title),
+        (b"IART", tags.artist),
+        (b"ICRD", year.as_str()),
+    ] {
+        if !text.is_empty() {
+            // Texts end with a zero, and chunks start on even offsets.
+            list.extend_from_slice(key);
+            list.extend((text.len() as u32 + 1).to_le_bytes());
+            list.extend_from_slice(text.as_bytes());
+            list.push(0);
+            if list.len() % 2 == 1 {
+                list.push(0);
+            }
+        }
+    }
+    let size = u64::from(u32::from_le_bytes([wav[4], wav[5], wav[6], wav[7]]));
+    // A file with no room left in its 32-bit size stays untagged.
+    let Ok(size) = u32::try_from(size + 8 + list.len() as u64) else {
+        return wav;
+    };
+    wav[4..8].copy_from_slice(&size.to_le_bytes());
+    let mut chunk = b"LIST".to_vec();
+    chunk.extend((list.len() as u32).to_le_bytes());
+    chunk.extend(list);
+    wav.splice(audio..audio, chunk);
+    wav
 }
 
 /// Bytes ahead of a FLAC's first metadata block after its stream information:

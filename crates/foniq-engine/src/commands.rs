@@ -44,6 +44,11 @@ pub enum EngineCommand {
     SetRouting(Box<crate::routing::PreparedRouting>),
     /// Start playback from the current transport position.
     Play,
+    /// [`Self::Play`] from a stopped transport behind `bars` of count-in,
+    /// clicked while the song holds its position.
+    PlayWithCountIn {
+        bars: u8,
+    },
     /// Stop playback (transport position is preserved).
     Stop,
     /// Seek the transport to an absolute sample position.

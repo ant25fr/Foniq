@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::domains::audio_settings::AudioBackendPreferences;
 
+/// The count-in lengths offered before an Arrange take, in bars.
+pub const RECORD_COUNT_INS: [u8; 4] = [0, 1, 2, 4];
+
+/// `bars` if it is a length offered, no count-in otherwise.
+pub fn record_count_in(bars: u8) -> u8 {
+    if RECORD_COUNT_INS.contains(&bars) {
+        bars
+    } else {
+        0
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiSettings {
     /// Most recently opened or successfully saved projects, newest first.
@@ -154,6 +166,9 @@ pub struct UiSettings {
     /// replacing them.
     #[serde(default)]
     pub record_overdub: bool,
+    /// Bars counted before an Arrange take starts: 0, 1, 2 or 4.
+    #[serde(default)]
+    pub record_count_in: u8,
     /// How much earlier recorded keys are placed, in milliseconds: the delay
     /// of the keyboard and its driver, which nothing reports.
     #[serde(default)]
@@ -257,6 +272,7 @@ impl Default for UiSettings {
             record_quantize: false,
             record_grid: Default::default(),
             record_overdub: false,
+            record_count_in: 0,
             midi_timing_offset_ms: 0,
             export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
@@ -484,25 +500,25 @@ mod tests {
     #[test]
     fn recent_projects_are_deduplicated_capped_and_promoted() {
         let mut paths = normalize_recent_projects([
-            "/projects/a.fon".into(),
-            "/projects/b.fon".into(),
-            "/projects/a.fon".into(),
-            "/projects/c.fon".into(),
-            "/projects/d.fon".into(),
-            "/projects/e.fon".into(),
-            "/projects/f.fon".into(),
-            "/projects/g.fon".into(),
+            "/projects/a.foniq".into(),
+            "/projects/b.foniq".into(),
+            "/projects/a.foniq".into(),
+            "/projects/c.foniq".into(),
+            "/projects/d.foniq".into(),
+            "/projects/e.foniq".into(),
+            "/projects/f.foniq".into(),
+            "/projects/g.foniq".into(),
         ]);
         assert_eq!(paths.len(), RECENT_PROJECT_LIMIT);
-        assert_eq!(paths[0], PathBuf::from("/projects/a.fon"));
+        assert_eq!(paths[0], PathBuf::from("/projects/a.foniq"));
 
-        remember_recent_project(&mut paths, "/projects/d.fon".into());
-        assert_eq!(paths[0], PathBuf::from("/projects/d.fon"));
+        remember_recent_project(&mut paths, "/projects/d.foniq".into());
+        assert_eq!(paths[0], PathBuf::from("/projects/d.foniq"));
         assert_eq!(paths.len(), RECENT_PROJECT_LIMIT);
         assert_eq!(
             paths
                 .iter()
-                .filter(|path| path.as_path() == std::path::Path::new("/projects/d.fon"))
+                .filter(|path| path.as_path() == std::path::Path::new("/projects/d.foniq"))
                 .count(),
             1
         );
@@ -511,25 +527,25 @@ mod tests {
     #[test]
     fn failed_recent_project_is_pruned_without_touching_other_entries() {
         let mut paths = vec![
-            PathBuf::from("/projects/a.fon"),
-            PathBuf::from("/projects/missing.fon"),
-            PathBuf::from("/projects/b.fon"),
+            PathBuf::from("/projects/a.foniq"),
+            PathBuf::from("/projects/missing.foniq"),
+            PathBuf::from("/projects/b.foniq"),
         ];
 
         assert!(forget_recent_project(
             &mut paths,
-            Path::new("/projects/missing.fon")
+            Path::new("/projects/missing.foniq")
         ));
         assert_eq!(
             paths,
             vec![
-                PathBuf::from("/projects/a.fon"),
-                PathBuf::from("/projects/b.fon")
+                PathBuf::from("/projects/a.foniq"),
+                PathBuf::from("/projects/b.foniq")
             ]
         );
         assert!(!forget_recent_project(
             &mut paths,
-            Path::new("/projects/unknown.fon")
+            Path::new("/projects/unknown.foniq")
         ));
     }
 

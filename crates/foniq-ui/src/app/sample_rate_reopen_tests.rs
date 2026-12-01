@@ -59,7 +59,7 @@ async fn saved_percs_project(directory: &Path) -> (PathBuf, foniq_core::id::Trac
         .arrange
         .clips
         .push(percs_at_two_seconds(track_id, &source));
-    let path = directory.join("Percs.fon");
+    let path = directory.join("Percs.foniq");
     save_project_async(path.clone(), None, project)
         .await
         .unwrap();

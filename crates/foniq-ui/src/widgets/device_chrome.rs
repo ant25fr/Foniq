@@ -185,6 +185,10 @@ pub struct Header<'a> {
     /// the header can spare.
     pub preset: Option<Box<dyn FnOnce(f32) -> Element<'a, Message> + 'a>>,
     pub actions: Vec<Action>,
+    /// A press on the bar, off its buttons, which starts dragging the device.
+    pub grab: Option<Message>,
+    /// The same press on a device that cannot be dragged.
+    pub press: Option<Message>,
 }
 
 impl<'a> Header<'a> {
@@ -197,7 +201,19 @@ impl<'a> Header<'a> {
             hint,
             preset: None,
             actions: Vec::new(),
+            grab: None,
+            press: None,
         }
+    }
+
+    pub fn grab(mut self, grab: Message) -> Self {
+        self.grab = Some(grab);
+        self
+    }
+
+    pub fn press(mut self, press: Message) -> Self {
+        self.press = Some(press);
+        self
     }
 
     pub fn power(mut self, on: bool, toggle: Message) -> Self {
@@ -252,20 +268,32 @@ impl<'a> Header<'a> {
             ));
         }
         bar = bar.push(row![iced::widget::horizontal_space(), actions].width(Length::Fill));
-        column![
-            container(bar)
-                .padding(iced::Padding {
-                    top: 0.0,
-                    right: HEADER_PAD_RIGHT,
-                    bottom: 0.0,
-                    left: HEADER_PAD_LEFT,
-                })
-                .width(Length::Fill)
-                .height(Length::Fixed(HEADER_H))
-                .align_y(iced::Alignment::Center),
-            crate::widgets::device_controls::rule(),
-        ]
-        .into()
+        let bar = container(bar)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: HEADER_PAD_RIGHT,
+                bottom: 0.0,
+                left: HEADER_PAD_LEFT,
+            })
+            .width(Length::Fill)
+            .height(Length::Fixed(HEADER_H))
+            .align_y(iced::Alignment::Center);
+        let bar: Element<'a, Message> = match self.grab {
+            Some(grab) => crate::widgets::help::help(
+                iced::widget::mouse_area(bar)
+                    .on_press(grab)
+                    .interaction(iced::mouse::Interaction::Grab),
+                "Drag to move the device along its chain · double-click to fold it",
+            ),
+            None => match self.press {
+                Some(press) => crate::widgets::help::help(
+                    iced::widget::mouse_area(bar).on_press(press),
+                    "Double-click to fold the instrument",
+                ),
+                None => bar.into(),
+            },
+        };
+        column![bar, crate::widgets::device_controls::rule()].into()
     }
 }
 
@@ -301,6 +329,54 @@ fn power<'a>(on: bool, toggle: Option<Message>, accent: iced::Color) -> Element<
         ),
         None => dot.into(),
     }
+}
+
+/// Width of a folded device card.
+pub const FOLDED_W: f32 = 34.0;
+
+/// A device card folded to a strip: its power switch, if it has one, over its
+/// name written downwards. `press` is sent by a press off the switch, which
+/// twice in a row opens the card again.
+pub fn folded_card<'a>(
+    name: &str,
+    accent: iced::Color,
+    on: bool,
+    toggle: Option<Message>,
+    press: Message,
+) -> Element<'a, Message> {
+    let letters: String = name
+        .chars()
+        .map(|letter| letter.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let name = text(letters)
+        .size(10)
+        .line_height(iced::widget::text::LineHeight::Relative(1.1))
+        .font(NAME_FONT)
+        .color(if on { th::text() } else { th::text_dim() })
+        .align_x(iced::alignment::Horizontal::Center)
+        .shaping(iced::widget::text::Shaping::Advanced);
+    let strip = container(
+        column![power(on, toggle, accent), container(name).clip(true)]
+            .spacing(6)
+            .align_x(iced::Alignment::Center),
+    )
+    .padding([6, 0])
+    .center_x(Length::Fixed(FOLDED_W))
+    .height(Length::Fill)
+    .clip(true)
+    .style(|_theme: &Theme| container::Style {
+        background: Some(th::bg_elevated().into()),
+        border: iced::Border {
+            radius: CARD_RADIUS.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    crate::widgets::hint::with_hint(
+        iced::widget::mouse_area(strip).on_press(press),
+        "Double-click to unfold",
+    )
 }
 
 /// A small filled icon button for a header or a preset group, lit in
@@ -473,11 +549,18 @@ pub fn plugin_instrument_card<'a>(
     latency: String,
     track_color: iced::Color,
 ) -> Element<'a, Message> {
-    let header = Header::new(name, track_color, latency.clone()).action(Action::new(
-        icons::X,
-        "Remove instrument",
-        Message::remove_track_instrument(track_id),
-    ));
+    let header = Header::new(name, track_color, latency.clone())
+        .press(Message::DeviceTitlePressed(
+            foniq_core::effect::FoldedDevice {
+                track_id,
+                effect_id: None,
+            },
+        ))
+        .action(Action::new(
+            icons::X,
+            "Remove instrument",
+            Message::remove_track_instrument(track_id),
+        ));
     shell(
         header,
         plugin_face(

@@ -118,13 +118,15 @@ impl App {
                 })
                 .map(|(_, _, source_frame)| source_frame),
             view: self.state.view.clip_editor_view(clip.id),
-            stretch: self.state.view.timestretch.then_some(clip.stretch),
+            stretch: self.state.view.timestretch.then(|| clip.shown_stretch()),
         };
 
         let waveform_canvas: Element<'_, Message> = canvas(waveform_widget)
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
+        let waveform_canvas =
+            crate::widgets::help::help(waveform_canvas, super::area_help::WAVEFORM);
 
         let label = text("WAVEFORM").size(10).color(th::text_dim());
         let clip_info = text(format!(

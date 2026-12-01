@@ -75,6 +75,29 @@ fn a_stretch_lengthens_the_clip_and_returns_to_the_source() {
 }
 
 #[test]
+fn a_handle_grabbed_before_the_render_counts_from_the_length_shown() {
+    let mut a = arrangement_with_tracks(1);
+    let (tid, cid) = add_audio_clip(&mut a, 0, 0, 1_000);
+    let mut engine = RecordingEngine::default();
+    let first = a.update(stretch(tid, cid, 2.0), &mut engine, ctx());
+    // Not rendered yet: the Clip is still its natural length.
+    assert_eq!(clip(&a, tid).duration, 1_000);
+    assert_eq!(clip(&a, tid).shown_stretch().ratio(), 1.0);
+
+    a.apply_clip_transpose_success(
+        &mut engine,
+        tid,
+        cid,
+        rendered(first.transpose_render.expect("a stretch renders")),
+    );
+    assert_eq!(clip(&a, tid).shown_stretch(), ClipStretch::new(2.0));
+
+    // Straight to the editor: the fixture would put the first timeline back.
+    a.set_clip_stretch(&mut engine, tid, cid, ClipStretch::new(4.0));
+    assert_eq!(clip(&a, tid).shown_stretch().ratio(), 2.0);
+}
+
+#[test]
 fn the_same_stretch_changes_nothing() {
     let mut a = arrangement_with_tracks(1);
     let (tid, cid) = add_audio_clip(&mut a, 0, 0, 1_000);

@@ -255,6 +255,9 @@ impl AudioEngine {
                 otherwise,
             } => self.queue_clips(clips, otherwise, Some(at), allowance),
             EngineCommand::Play => self.command_play(allowance),
+            EngineCommand::PlayWithCountIn { bars } => {
+                self.command_play_with_count_in(bars, allowance)
+            }
             EngineCommand::Stop => self.command_stop(allowance),
             EngineCommand::Seek(pos) => self.command_seek(pos, allowance),
             EngineCommand::QueueJump { at, to } => self.command_queue_jump(at, to, allowance),

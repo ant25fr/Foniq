@@ -18,7 +18,7 @@ use super::timeline_editor::TimelineEditorAdapter;
 use super::EngineHandle;
 use crate::state::{
     ArrangementSelection, ArrangementState, EditDrag, ProjectTrack, ProjectTracksState,
-    TimelineEditorState, TrackTimelineContent, UiNoteClip,
+    TimelineEditorState, TrackPlace, TrackTimelineContent, UiNoteClip,
 };
 
 mod messages;
@@ -160,6 +160,7 @@ impl TimelineEditorState {
 }
 
 mod project_tracks;
+pub(crate) use project_tracks::movable;
 mod takes;
 pub(crate) use takes::recording_passes;
 

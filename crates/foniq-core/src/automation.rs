@@ -77,6 +77,9 @@ pub struct AutomationLane {
     /// Sorted by beat. Editing code must keep this invariant;
     /// [`AutomationLane::insert_point`] does.
     pub points: Vec<AutomationPoint>,
+    /// Stretches of the points handled as Clips, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<crate::automation_clip::AutomationClip>,
 }
 
 impl AutomationLane {
@@ -85,6 +88,7 @@ impl AutomationLane {
             id: LaneId::new(),
             target,
             points: Vec::new(),
+            clips: Vec::new(),
         }
     }
 

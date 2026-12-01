@@ -42,8 +42,8 @@ fn stage(path: PathBuf, id: &str, seed: u8) -> (StagedMedia, Vec<u8>) {
 #[test]
 fn representative_container_roundtrips_incrementally_and_save_as() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("proof.fon");
-    let save_as_path = directory.path().join("proof-copy.fon");
+    let path = directory.path().join("proof.foniq");
+    let save_as_path = directory.path().join("proof-copy.foniq");
     let (staged, media_bytes) = stage(directory.path().join("proof.staged"), "proof-media", 17);
     let staging_path = staged.path.clone();
     let mut document = representative_document();
@@ -101,7 +101,7 @@ fn representative_container_roundtrips_incrementally_and_save_as() {
 #[test]
 fn format_markers_are_explicit_and_file_is_not_zip() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("proof.fon");
+    let path = directory.path().join("proof.foniq");
     let mut document = representative_document();
     let (container, _) = ProjectContainer::create_from_staged(&path, &mut document, &[]).unwrap();
     drop(container);
@@ -125,7 +125,7 @@ fn format_markers_are_explicit_and_file_is_not_zip() {
 #[test]
 fn process_interruption_preserves_last_committed_document_and_media() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("proof.fon");
+    let path = directory.path().join("proof.foniq");
     let (staged, media_bytes) = stage(directory.path().join("proof.staged"), "proof-media", 83);
     let mut document = representative_document();
     let (container, _) =
@@ -200,7 +200,7 @@ fn project_with_source(source: MediaSourceRef) -> Project {
 fn arrange_and_section_share_one_embedded_media_row() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("shared.wav");
-    let destination = directory.path().join("sections.fon");
+    let destination = directory.path().join("sections.foniq");
     let bytes = vec![17_u8; 4096];
     fs::write(&source_path, &bytes).unwrap();
     let track = TrackInfo::new("Audio");
@@ -292,7 +292,7 @@ fn arrange_and_section_share_one_embedded_media_row() {
 fn sliced_drum_rack_pads_and_reconstruction_notes_survive_reopen_with_one_media_row() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("sliced-loop.wav");
-    let destination = directory.path().join("sliced-rack.fon");
+    let destination = directory.path().join("sliced-rack.foniq");
     fs::write(&source_path, vec![23_u8; 4_096]).unwrap();
     let source = || MediaSourceRef::LocalFile {
         path: source_path.clone(),
@@ -391,8 +391,8 @@ fn sliced_drum_rack_pads_and_reconstruction_notes_survive_reopen_with_one_media_
 fn production_save_is_self_contained_incremental_and_save_as_reuses_media() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.wav");
-    let path = directory.path().join("song.fon");
-    let save_as_path = directory.path().join("song-copy.fon");
+    let path = directory.path().join("song.foniq");
+    let save_as_path = directory.path().join("song-copy.foniq");
     let bytes = b"playback-critical-media".repeat(1024);
     fs::write(&source_path, &bytes).unwrap();
     let project = project_with_source(MediaSourceRef::LocalFile {
@@ -437,7 +437,7 @@ fn production_save_is_self_contained_incremental_and_save_as_reuses_media() {
 fn unsaved_project_uses_staged_copy_before_first_save() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("fragile-source.wav");
-    let path = directory.path().join("staged.fon");
+    let path = directory.path().join("staged.foniq");
     let bytes = b"staged-before-save".repeat(512);
     fs::write(&source_path, &bytes).unwrap();
     let staged_source = stage_local_file(&source_path).unwrap();
@@ -470,7 +470,7 @@ fn unsaved_project_uses_staged_copy_before_first_save() {
 fn remote_import_becomes_self_contained_project_media_with_safe_provenance() {
     let directory = tempfile::tempdir().unwrap();
     let materialized = directory.path().join("remote-cache.wav");
-    let project_path = directory.path().join("remote-owned.fon");
+    let project_path = directory.path().join("remote-owned.foniq");
     let bytes = b"complete-remote-media".repeat(512);
     fs::write(&materialized, &bytes).unwrap();
     let staged = stage_remote_file(
@@ -540,7 +540,7 @@ fn remote_import_becomes_self_contained_project_media_with_safe_provenance() {
 #[test]
 fn failed_first_save_leaves_no_container_and_retry_succeeds() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("retry.fon");
+    let path = directory.path().join("retry.foniq");
     let missing = StagedMedia {
         id: "missing".into(),
         file_name: "missing.wav".into(),
@@ -577,8 +577,8 @@ fn save_replaces_existing_destinations() {
     let source_path = directory.path().join("source.wav");
     fs::write(&source_path, b"media".repeat(256)).unwrap();
 
-    // In-place Ctrl+S over an existing legacy JSON .fon converts it to V1.
-    let legacy_path = directory.path().join("legacy.fon");
+    // In-place Ctrl+S over an existing legacy JSON .foniq converts it to V1.
+    let legacy_path = directory.path().join("legacy.foniq");
     let project = project_with_source(MediaSourceRef::LocalFile {
         path: source_path.clone(),
     });
@@ -595,7 +595,7 @@ fn save_replaces_existing_destinations() {
 
     // Save As onto another existing file replaces it via the copy branch;
     // the native dialog already confirmed the overwrite.
-    let copy_path = directory.path().join("copy.fon");
+    let copy_path = directory.path().join("copy.foniq");
     fs::write(&copy_path, b"previous contents").unwrap();
     save_project_v1(&copy_path, Some(&legacy_path), saved.project).unwrap();
     assert_eq!(
@@ -608,7 +608,7 @@ fn save_replaces_existing_destinations() {
 fn vanished_source_container_fails_save_instead_of_dangling_references() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.wav");
-    let container_path = directory.path().join("original.fon");
+    let container_path = directory.path().join("original.foniq");
     fs::write(&source_path, b"bytes".repeat(128)).unwrap();
     let saved = save_project_v1(
         &container_path,
@@ -618,7 +618,7 @@ fn vanished_source_container_fails_save_instead_of_dangling_references() {
     .unwrap();
 
     fs::remove_file(&container_path).unwrap();
-    let rescue_path = directory.path().join("rescue.fon");
+    let rescue_path = directory.path().join("rescue.foniq");
     let error = save_project_v1(&rescue_path, None, saved.project).unwrap_err();
     assert!(matches!(error, ProjectFormatError::MissingMedia(_)));
     assert!(
@@ -630,7 +630,7 @@ fn vanished_source_container_fails_save_instead_of_dangling_references() {
 #[test]
 fn missing_local_source_survives_save_for_relink() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("relink.fon");
+    let path = directory.path().join("relink.foniq");
     let missing = directory.path().join("gone.wav");
     let saved = save_project_v1(
         &path,

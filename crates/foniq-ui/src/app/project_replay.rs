@@ -286,7 +286,19 @@ impl App {
                 }
             }
         }
-        for (current, target) in current_tracks.channels().zip(target_tracks.channels()) {
+        let order = |tracks: &crate::state::ProjectTracksState| {
+            tracks.tracks.iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        if order(&current_tracks) != order(&target_tracks) {
+            self.send_command(EngineCommand::ReorderTracks(order(&target_tracks)));
+        }
+        for target in target_tracks.channels() {
+            let Some(current) = current_tracks
+                .channels()
+                .find(|current| current.id == target.id)
+            else {
+                continue;
+            };
             let key = target_tracks.key;
             crate::domains::arrangement::swap_changed_controls(
                 &mut self.cmd_tx,

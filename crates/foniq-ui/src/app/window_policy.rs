@@ -62,11 +62,11 @@ mod tests {
     #[test]
     fn a_saved_project_titles_with_its_file_stem_not_its_path() {
         assert_eq!(
-            window_title(Some(Path::new("/home/alex/music/Night Drive.fon")), false),
+            window_title(Some(Path::new("/home/alex/music/Night Drive.foniq")), false),
             "FONIQ - Night Drive"
         );
         assert_eq!(
-            project_display_name(Some(Path::new("/home/alex/music/Night Drive.fon"))),
+            project_display_name(Some(Path::new("/home/alex/music/Night Drive.foniq"))),
             "Night Drive"
         );
     }
@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn unsaved_changes_append_the_dirty_marker_for_named_and_untitled_projects() {
         assert_eq!(
-            window_title(Some(Path::new("/tmp/Night Drive.fon")), true),
+            window_title(Some(Path::new("/tmp/Night Drive.foniq")), true),
             "FONIQ - Night Drive *"
         );
         assert_eq!(window_title(None, true), "FONIQ - Untitled *");
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn the_dirty_marker_disappears_once_the_project_is_saved() {
-        let path = Path::new("/tmp/Night Drive.fon");
+        let path = Path::new("/tmp/Night Drive.foniq");
         assert_eq!(window_title(Some(path), true), "FONIQ - Night Drive *");
         assert_eq!(window_title(Some(path), false), "FONIQ - Night Drive");
     }

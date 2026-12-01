@@ -22,6 +22,8 @@ const TAPS_AVERAGED: usize = 5;
 #[derive(Debug, Clone)]
 pub enum TransportMsg {
     Play,
+    /// Play from stopped behind some bars of count-in, as a take starts.
+    PlayWithCountIn(u8),
     Stop,
     TogglePlayback,
     /// Shift+Space: TogglePlayback that starts from where playback last
@@ -199,6 +201,13 @@ impl TransportState {
                     self.playback = PlaybackPhase::Starting;
                 }
                 engine.send(EngineCommand::Play);
+                TransportAction::None
+            }
+            TransportMsg::PlayWithCountIn(bars) => {
+                if self.playback != PlaybackPhase::Playing {
+                    self.playback = PlaybackPhase::Starting;
+                }
+                engine.send(EngineCommand::PlayWithCountIn { bars });
                 TransportAction::None
             }
             TransportMsg::Stop => {

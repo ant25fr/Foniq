@@ -114,7 +114,7 @@ async fn supported_format_matrix_catalogs_auditions_imports_and_reopens() {
         let fades = ClipFades::new(duration / 10, duration / 8, duration)
             .with_fade_in_curve(FadeCurve::new(65))
             .with_fade_out_curve(FadeCurve::new(-45));
-        let project_path = directory.path().join("format-roundtrip.fon");
+        let project_path = directory.path().join("format-roundtrip.foniq");
         let project = Project {
             reduced_latency_monitoring: false,
             sample_rate,
@@ -231,7 +231,7 @@ async fn corrupt_advertised_local_source_never_reaches_staging() {
 async fn warp_arrangement_import_reopens_from_project_media_without_local_source() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("loop.wav");
-    let project_path = directory.path().join("warp-import.fon");
+    let project_path = directory.path().join("warp-import.foniq");
     let raw = one_second_audio();
     foniq_audio_io::file_io::write_wav_file(&source_path, &raw).unwrap();
     let source = foniq_project::project_format_v1::stage_local_file(&source_path).unwrap();
@@ -308,7 +308,7 @@ async fn warp_arrangement_import_reopens_from_project_media_without_local_source
 async fn warp_sampler_import_bakes_heard_audio_into_project_media() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("device-loop.wav");
-    let project_path = directory.path().join("warp-device.fon");
+    let project_path = directory.path().join("warp-device.foniq");
     let raw = one_second_audio();
     foniq_audio_io::file_io::write_wav_file(&source_path, &raw).unwrap();
     let source = foniq_project::project_format_v1::stage_local_file(&source_path).unwrap();
@@ -365,7 +365,7 @@ async fn warp_sampler_import_bakes_heard_audio_into_project_media() {
 async fn v1_reopen_decodes_embedded_audio_after_source_removal() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.wav");
-    let project_path = directory.path().join("self-contained.fon");
+    let project_path = directory.path().join("self-contained.foniq");
     let audio = DecodedAudio {
         channels: vec![vec![0.0, 0.25, -0.5, 0.75, -1.0]],
         sample_rate: 44_100,
@@ -428,7 +428,7 @@ async fn v1_reopen_decodes_embedded_audio_after_source_removal() {
 async fn shortened_section_audio_and_automation_survive_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("shared.wav");
-    let project_path = directory.path().join("sections.fon");
+    let project_path = directory.path().join("sections.foniq");
     let audio = DecodedAudio {
         channels: vec![vec![0.0, 0.25, -0.5, 0.75, -1.0]],
         sample_rate: 44_100,
@@ -567,7 +567,7 @@ async fn legacy_json_reopens_with_an_empty_section_store_and_no_warnings() {
 #[tokio::test]
 async fn unavailable_media_clip_is_kept_for_relink_on_reopen() {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("relink.fon");
+    let project_path = directory.path().join("relink.foniq");
     let track = TrackInfo::new("Audio");
     let clip_id = ClipId::new();
     let project = Project {
@@ -633,7 +633,7 @@ async fn unavailable_media_clip_is_kept_for_relink_on_reopen() {
 #[tokio::test]
 async fn sourceless_audio_clip_survives_reopen_and_re_save() {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("joined.fon");
+    let project_path = directory.path().join("joined.foniq");
     let track = TrackInfo::new("Breaks");
     let clip_id = ClipId::new();
     let fades = ClipFades::new(256, 512, 2_048).with_fade_in_curve(FadeCurve::new(40));
@@ -722,7 +722,7 @@ fn app_with_two_selected_break_clips(directory: &Path) -> (App, foniq_core::id::
 #[tokio::test]
 async fn joined_audio_clips_survive_save_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("jungle.fon");
+    let project_path = directory.path().join("jungle.foniq");
     let (mut app, track_id) = app_with_two_selected_break_clips(directory.path());
 
     super::test_support::join_selected_audio_clips(&mut app).await;
@@ -789,7 +789,7 @@ fn drum_hits() -> Arc<DecodedAudio> {
 #[tokio::test]
 async fn quantized_audio_clip_survives_save_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("quantized.fon");
+    let project_path = directory.path().join("quantized.foniq");
     let mut app = super::test_support::app();
     let track = crate::state::ProjectTrack::new(foniq_core::id::TrackId::new(), "Drums".into(), 0);
     let track_id = track.id;

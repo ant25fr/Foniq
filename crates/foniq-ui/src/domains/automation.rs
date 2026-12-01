@@ -96,6 +96,12 @@ pub enum AutomationMsg {
         lane_id: LaneId,
         height: f32,
     },
+    /// An edit of a lane's automation Clips.
+    Clip {
+        track_id: TrackId,
+        lane_id: LaneId,
+        edit: ClipEdit,
+    },
     /// Toggle pencil (freehand multi-point draw) mode on a lane.
     TogglePencil {
         lane_id: LaneId,
@@ -105,6 +111,27 @@ pub enum AutomationMsg {
         track_id: TrackId,
         lane_id: LaneId,
         points: Vec<(f64, f32)>,
+    },
+}
+
+/// What can be done to a lane's automation Clips.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ClipEdit {
+    Make {
+        start_beat: f64,
+        end_beat: f64,
+    },
+    Move {
+        index: usize,
+        start_beat: f64,
+        copy: bool,
+    },
+    Resize {
+        index: usize,
+        length_beats: f64,
+    },
+    Delete {
+        index: usize,
     },
 }
 
@@ -528,6 +555,7 @@ impl AutomationState {
                     .iter()
                     .position(|p| p.beat == point.beat)
                     .unwrap_or(0);
+                lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
                 self.selected = Some((track_id, lane_id, index));
@@ -574,6 +602,7 @@ impl AutomationState {
                     .iter()
                     .position(|p| p.beat == point.beat)
                     .unwrap_or(0);
+                lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
                 self.selected = Some((track_id, lane_id, new_index));
@@ -593,6 +622,7 @@ impl AutomationState {
                     return action;
                 }
                 lane.points.remove(index);
+                lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
                 if matches!(self.selected, Some((t, l, i)) if t == track_id && l == lane_id && i == index)
@@ -626,6 +656,7 @@ impl AutomationState {
                     return action;
                 }
                 lane.points[index].curve = curve.clamp(-1.0, 1.0);
+                lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
             }
@@ -649,12 +680,68 @@ impl AutomationState {
                 let before = lane.points.len();
                 lane.points.retain(|p| p.beat < lo || p.beat > hi);
                 if lane.points.len() != before {
+                    lane.repeat_clips();
                     let lane = lane.clone();
                     sync_lane(engine, track_id, &lane);
                     if matches!(self.selected, Some((t, l, _)) if t == track_id && l == lane_id) {
                         self.selected = None;
                     }
                     action.status = Some(format!("Erased {} point(s)", before - lane.points.len()));
+                }
+            }
+            AutomationMsg::Clip {
+                track_id,
+                lane_id,
+                edit,
+            } => {
+                let Some(lane) = timeline
+                    .get_mut(track_id)
+                    .and_then(|content| content.automation.iter_mut().find(|l| l.id == lane_id))
+                else {
+                    return action;
+                };
+                let (changed, status) = match edit {
+                    ClipEdit::Make {
+                        start_beat,
+                        end_beat,
+                    } => (
+                        lane.make_clip(start_beat, end_beat),
+                        "Automation Clip made · drag its bar to move it, its end to repeat it",
+                    ),
+                    ClipEdit::Move {
+                        index,
+                        start_beat,
+                        copy,
+                    } => (
+                        lane.move_clip(index, start_beat, copy),
+                        if copy {
+                            "Automation Clip copied"
+                        } else {
+                            "Automation Clip moved"
+                        },
+                    ),
+                    ClipEdit::Resize {
+                        index,
+                        length_beats,
+                    } => (
+                        lane.resize_clip(index, length_beats),
+                        "Automation Clip length changed",
+                    ),
+                    ClipEdit::Delete { index } => {
+                        (lane.delete_clip(index), "Automation Clip deleted")
+                    }
+                };
+                if changed {
+                    let lane = lane.clone();
+                    sync_lane(engine, track_id, &lane);
+                    // The points were laid out anew.
+                    if matches!(self.selected, Some((t, l, _)) if t == track_id && l == lane_id) {
+                        self.selected = None;
+                    }
+                    action.status = Some(status.to_string());
+                } else if matches!(edit, ClipEdit::Make { .. }) {
+                    action.status =
+                        Some("Draw some automation before making a Clip of it".to_string());
                 }
             }
             AutomationMsg::OpenLanePicker(track_id) => {
@@ -744,6 +831,7 @@ impl AutomationState {
                     });
                 }
                 let count = lane.points.len();
+                lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
                 if let Some(last) = lane.points.last() {
@@ -772,6 +860,7 @@ impl AutomationState {
                     };
                     if index < lane.points.len() {
                         lane.points.remove(index);
+                        lane.repeat_clips();
                         let lane = lane.clone();
                         sync_lane(engine, track_id, &lane);
                     }
@@ -1110,6 +1199,53 @@ mod tests {
         let p = timeline.get(tid).unwrap().automation[0].points[0];
         assert_eq!(p.beat, 0.0);
         assert_eq!(p.value, 1.0);
+    }
+
+    #[test]
+    fn a_repeated_clip_follows_edits_of_its_first_pass() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        let mut send = |msg, engine: &mut RecordingEngine, timeline: &mut _| {
+            a.update(msg, engine, &mut tracks, timeline)
+        };
+        let add = AutomationMsg::AddLane {
+            track_id: tid,
+            target: AutomationTarget::TrackGain,
+        };
+        send(add, &mut engine, &mut timeline);
+        let lane_id = timeline.get(tid).unwrap().automation[0].id;
+        let clip = |edit| AutomationMsg::Clip {
+            track_id: tid,
+            lane_id,
+            edit,
+        };
+        let make = clip(ClipEdit::Make {
+            start_beat: 0.0,
+            end_beat: 2.0,
+        });
+        send(make, &mut engine, &mut timeline);
+        let longer = clip(ClipEdit::Resize {
+            index: 0,
+            length_beats: 6.0,
+        });
+        send(longer, &mut engine, &mut timeline);
+        engine.0.clear();
+
+        let point = AutomationMsg::AddPoint {
+            track_id: tid,
+            lane_id,
+            beat: 1.0,
+            value: 0.25,
+        };
+        send(point, &mut engine, &mut timeline);
+
+        let lane = &timeline.get(tid).unwrap().automation[0];
+        for beat in [1.0, 3.0, 5.0] {
+            assert!((lane.value_at(beat).unwrap() - 0.25).abs() < 1e-3, "{beat}");
+        }
+        assert_eq!(engine.0.len(), 1, "one edit is one engine sync");
+        assert!(clip(ClipEdit::Delete { index: 0 }).marks_dirty());
     }
 
     #[test]

@@ -125,7 +125,7 @@ fn failed_restart_invalidates_cached_latency_without_removing_the_insert() {
 #[tokio::test]
 async fn project_save_and_hydration_services_preserve_monitoring_and_bypass() {
     let directory = tempfile::tempdir().unwrap();
-    for extension in ["vibez", "vzp", "fon"] {
+    for extension in ["vibez", "vzp", "fon", "foniq"] {
         let mut project = foniq_project::Project {
             reduced_latency_monitoring: true,
             ..Default::default()

@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn recent_projects_submenu_follows_the_file_menu_and_can_be_cleared() {
         let mut project = ProjectState {
-            recent_project_paths: vec!["/projects/a.fon".into()],
+            recent_project_paths: vec!["/projects/a.foniq".into()],
             ..Default::default()
         };
 

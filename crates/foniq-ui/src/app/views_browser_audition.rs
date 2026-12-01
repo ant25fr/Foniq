@@ -86,6 +86,14 @@ impl App {
             .height(Length::Fixed(26.0))
             .into()
         };
+        let picture = crate::widgets::help::help(
+            picture,
+            if selected_midi {
+                super::area_help::BROWSER_MIDI
+            } else {
+                super::area_help::BROWSER_PREVIEW
+            },
+        );
         let waveform: Element<'_, Message> = container(picture)
             .width(Length::Fill)
             .padding([0, 4])

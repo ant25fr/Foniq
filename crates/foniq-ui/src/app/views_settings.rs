@@ -74,8 +74,7 @@ const SECTIONS: [Section; 9] = [
         tab: SettingsTab::Shortcuts,
         label: "Shortcuts",
         icon: icons::ARROW_RIGHT_LEFT,
-        hint:
-            "Rebind the keyboard shortcuts. Click a binding, then press the new keys; Esc cancels.",
+        hint: "Rebind the keyboard and mouse shortcuts.",
     },
     Section {
         tab: SettingsTab::Updates,

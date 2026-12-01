@@ -85,6 +85,83 @@ fn a_recorded_key_lands_as_one_undoable_clip() {
 }
 
 #[test]
+fn keys_let_go_during_a_count_in_stay_out_of_the_take() {
+    // Over a loop, where an early key could pass for the end of a pass.
+    for loop_region in [None, Some((4.0, 8.0))] {
+        let (mut app, track) = armed_app();
+        let take = &mut app.state.midi_recording;
+        assert!(take.begin(4.0, loop_region));
+        take.wait_for_count_in();
+        let mut key = |pitch, velocity, at| {
+            let token = take.expect(track, pitch, velocity, 0.1).unwrap();
+            take.stamped(token, at);
+        };
+        // Struck and let go while the song stood at the start.
+        key(60, Some(100), 4.0);
+        key(60, None, 4.0);
+        // Held into the take, and played inside it.
+        key(62, Some(100), 4.0);
+        key(62, None, 5.1);
+        key(64, Some(100), 6.1);
+        key(64, None, 7.1);
+        let now = Instant::now();
+        take.stop(7.5, now);
+        let landing = take.finish(now, None).unwrap().unwrap();
+
+        let notes: Vec<_> = landing
+            .notes
+            .iter()
+            .map(|note| (note.pitch, note.start_beat))
+            .collect();
+        assert_eq!(landing.position_beats, 4.0, "{loop_region:?}");
+        assert_eq!(notes, [(62, 0.0), (64, 2.0)], "{loop_region:?}");
+    }
+}
+
+#[test]
+fn a_take_from_stopped_plays_behind_the_count_in_chosen() {
+    let (mut app, _) = armed_app();
+    let _ = app.update(Message::SetRecordCountIn(3));
+    assert_eq!(app.state.record_count_in, 0, "not a length offered");
+    let _ = app.update(Message::SetRecordCountIn(2));
+    assert_eq!(app.state.record_count_in, 2);
+    app.state.view.workspace = crate::state::Workspace::Arrange;
+    app.state.audio_stream_health = crate::state::AudioStreamHealth::Running;
+    let (commands, _sent) = rtrb::RingBuffer::new(64);
+    let (transport, mut played) = foniq_engine::transport_ring::transport_ring();
+    app.cmd_tx = crate::domains::EngineCommandQueue::new(commands, transport);
+
+    let _ = app.toggle_recording();
+
+    let commands: Vec<_> = std::iter::from_fn(|| played.pop().ok()).collect();
+    assert!(
+        commands
+            .iter()
+            .any(|sent| matches!(sent.command(), EngineCommand::PlayWithCountIn { bars: 2 })),
+        "the song is started behind two bars"
+    );
+    assert!(!commands
+        .iter()
+        .any(|sent| matches!(sent.command(), EngineCommand::Play)));
+}
+
+#[test]
+fn perform_does_not_play_during_an_arrange_take() {
+    let (mut app, _) = armed_app();
+    assert!(app.state.midi_recording.begin(0.0, None));
+    app.state.view.workspace = crate::state::Workspace::Perform;
+    app.state.perform.layout = foniq_project::PerformLayout::Clips;
+
+    let _ = app.update(Message::Transport(TransportMsg::Play));
+
+    assert!(!app.state.perform.clip_editor.running);
+    assert_eq!(
+        app.state.status_text,
+        "Stop recording before playing Perform"
+    );
+}
+
+#[test]
 fn a_deleted_track_takes_its_arm_with_it() {
     let (mut app, track) = armed_app();
     Arc::make_mut(&mut app.state.project_tracks)

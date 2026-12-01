@@ -943,6 +943,25 @@ fn a_reversed_clip_turns_the_stretch_it_plays_round() {
 }
 
 #[test]
+fn a_reversed_loop_turns_its_lead_in_round_too() {
+    let mut widget = widget();
+    widget.playback_direction = ClipPlaybackDirection::Reverse;
+    widget.start_marker = 20;
+    assert_eq!(widget.mirrored(30.0), 90.0);
+    assert_eq!(widget.mirrored(90.0), 30.0);
+    assert_eq!(widget.mirrored(10.0), 10.0);
+    // The lead-in is heard last, and the playhead still runs left to right.
+    let shown = |widget: &AudioClipDetailWidget| {
+        widget.mirrored(widget.playhead_timeline_frame().unwrap() as f64)
+    };
+    widget.playhead_frame = Some(widget.duration_samples - 40);
+    let first = shown(&widget);
+    widget.playhead_frame = Some(widget.duration_samples - 10);
+    assert!(first < 100.0, "{first}");
+    assert!(shown(&widget) > first, "{first}");
+}
+
+#[test]
 fn a_transient_of_a_reversed_clip_is_drawn_and_picked_where_it_sounds() {
     let mut widget = widget();
     widget.playback_direction = ClipPlaybackDirection::Reverse;

@@ -204,6 +204,36 @@ impl RackState {
         }
     }
 
+    /// Move a chain's device to another place in it, its mappings with it.
+    /// Returns whether anything moved.
+    pub fn move_device(&mut self, chain: usize, from: usize, to: usize) -> bool {
+        let Some(devices) = self.chains.get_mut(chain).map(|chain| &mut chain.devices) else {
+            return false;
+        };
+        if from == to || from >= devices.len() || to >= devices.len() {
+            return false;
+        }
+        let moved = devices.remove(from);
+        devices.insert(to, moved);
+        for mapping in &mut self.mappings {
+            if usize::from(mapping.chain) != chain {
+                continue;
+            }
+            let at = usize::from(mapping.device);
+            let at = if at == from {
+                to
+            } else if from < at && at <= to {
+                at - 1
+            } else if to <= at && at < from {
+                at + 1
+            } else {
+                at
+            };
+            mapping.device = at as u8;
+        }
+        true
+    }
+
     /// Remove a device, keeping the mappings of the devices after it.
     pub fn remove_device(&mut self, chain: usize, device: usize) {
         let Some(devices) = self.chains.get_mut(chain).map(|chain| &mut chain.devices) else {
@@ -278,6 +308,42 @@ mod tests {
         assert_eq!(rack.mappings, vec![mapping(0, 0), mapping(1, 0)]);
         rack.remove_chain(0);
         assert_eq!(rack.mappings, vec![mapping(0, 0)]);
+    }
+
+    #[test]
+    fn a_moved_device_keeps_its_mappings() {
+        let kinds = [EffectType::Filter, EffectType::Delay, EffectType::Reverb];
+        let mut rack = RackState {
+            chains: vec![RackChain {
+                devices: kinds
+                    .iter()
+                    .map(|&effect_type| RackDevice {
+                        effect_type,
+                        ..device()
+                    })
+                    .collect(),
+            }],
+            mappings: vec![mapping(0, 0), mapping(0, 1), mapping(0, 2)],
+        };
+        let held = |rack: &RackState| {
+            rack.chains[0]
+                .devices
+                .iter()
+                .map(|device| device.effect_type)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(rack.move_device(0, 0, 2));
+        assert_eq!(held(&rack), [kinds[1], kinds[2], kinds[0]]);
+        assert_eq!(rack.mappings, [mapping(0, 2), mapping(0, 0), mapping(0, 1)]);
+
+        assert!(rack.move_device(0, 2, 0));
+        assert_eq!(held(&rack), kinds);
+        assert_eq!(rack.mappings, [mapping(0, 0), mapping(0, 1), mapping(0, 2)]);
+
+        assert!(!rack.move_device(0, 1, 1));
+        assert!(!rack.move_device(0, 0, 3));
+        assert!(!rack.move_device(1, 0, 0));
     }
 
     #[test]

@@ -86,6 +86,36 @@ impl ArrangementState {
         action
     }
 
+    /// Adds a track at the bottom of the list and selects it, or says why not.
+    fn add_track(
+        &mut self,
+        project_tracks: &mut ProjectTracksState,
+        midi: bool,
+        engine: &mut impl EngineHandle,
+        action: &mut ArrangementAction,
+    ) -> Option<TrackId> {
+        let (prefix, kind) = if midi {
+            ("MIDI", TrackKind::Midi)
+        } else {
+            ("Track", TrackKind::Audio)
+        };
+        let Some(id) = project_tracks.add_numbered_track(prefix, kind, engine) else {
+            action.status = Some(super::PROJECT_TRACKS_FULL.to_string());
+            return None;
+        };
+        if midi {
+            project_tracks
+                .find_mut(id)
+                .expect("new Project Track")
+                .has_instrument = false;
+        }
+        Arc::make_mut(&mut self.timeline).ensure(id);
+        self.selected_track = Some(id);
+        self.selected_channels = vec![id];
+        action.status = Some(format!("{} tracks", project_tracks.tracks.len()));
+        Some(id)
+    }
+
     /// Arrange owns Project Track controls and resolves its local timeline
     /// before forwarding editor messages to the shared boundary.
     pub fn update(
@@ -126,28 +156,15 @@ impl ArrangementState {
         };
         match msg {
             ArrangementMsg::AddTrack => {
-                let Some(id) = project_tracks.add_numbered_track("Track", TrackKind::Audio, engine)
-                else {
-                    action.status = Some(super::PROJECT_TRACKS_FULL.to_string());
-                    return action;
-                };
-                Arc::make_mut(&mut self.timeline).ensure(id);
-                self.selected_track = Some(id);
-                action.status = Some(format!("{} tracks", project_tracks.tracks.len()));
+                self.add_track(project_tracks, false, engine, &mut action);
             }
             ArrangementMsg::AddMidiTrack | ArrangementMsg::AddInstrumentTrack => {
-                let Some(id) = project_tracks.add_numbered_track("MIDI", TrackKind::Midi, engine)
-                else {
-                    action.status = Some(super::PROJECT_TRACKS_FULL.to_string());
-                    return action;
-                };
-                project_tracks
-                    .find_mut(id)
-                    .expect("new Project Track")
-                    .has_instrument = false;
-                Arc::make_mut(&mut self.timeline).ensure(id);
-                self.selected_track = Some(id);
-                action.status = Some(format!("{} tracks", project_tracks.tracks.len()));
+                self.add_track(project_tracks, true, engine, &mut action);
+            }
+            ArrangementMsg::InsertTrack { after, midi } => {
+                if let Some(id) = self.add_track(project_tracks, midi, engine, &mut action) {
+                    move_channels(project_tracks, &[id], TrackPlace::After(after), engine);
+                }
             }
             ArrangementMsg::RequestRemoveTrack(track_id) => {
                 if !track_id.is_master()
@@ -400,6 +417,10 @@ impl ArrangementState {
                 }
                 gather(project_tracks, engine);
             }
+            ArrangementMsg::MoveSelectionTo(place) => {
+                let moving = movable(project_tracks, &self.selected_channels);
+                move_channels(project_tracks, &moving, place, engine);
+            }
             ArrangementMsg::ToggleGroupFold(group) => {
                 if let Some(bus) = project_tracks.buses.iter_mut().find(|bus| bus.id == group) {
                     bus.folded = !bus.folded;
@@ -420,6 +441,7 @@ impl ArrangementState {
                 project_tracks.buses.push(bus);
                 Arc::make_mut(&mut self.timeline).ensure(id);
                 self.selected_track = Some(id);
+                self.selected_channels = vec![id];
                 action.status = Some(format!("Added {name}"));
             }
             ArrangementMsg::RemoveBus(bus_id) => {
@@ -549,9 +571,25 @@ impl ArrangementState {
     }
 }
 
+/// Moves `moving`, tracks and groups, to `place`, if they can go there.
+fn move_channels(
+    project_tracks: &mut ProjectTracksState,
+    moving: &[TrackId],
+    place: TrackPlace,
+    engine: &mut impl EngineHandle,
+) {
+    let Some(placement) = project_tracks.placement(moving, place) else {
+        return;
+    };
+    if project_tracks.place(moving, placement) {
+        let order = project_tracks.tracks.iter().map(|t| t.id).collect();
+        engine.send(EngineCommand::ReorderTracks(order));
+    }
+}
+
 /// The tracks and groups among `selected`, leaving out those already inside
 /// another selected group.
-fn movable(project_tracks: &ProjectTracksState, selected: &[TrackId]) -> Vec<TrackId> {
+pub(crate) fn movable(project_tracks: &ProjectTracksState, selected: &[TrackId]) -> Vec<TrackId> {
     let groupable = |id: TrackId| {
         project_tracks.tracks.iter().any(|track| track.id == id)
             || project_tracks

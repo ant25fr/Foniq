@@ -67,7 +67,7 @@ async fn clip_project_reopens_audio_midi_and_independent_arrange_content() {
         },
         launch: Default::default(),
     });
-    let destination = directory.path().join("Clip project.fon");
+    let destination = directory.path().join("Clip project.foniq");
     save_project_async(destination.clone(), None, project)
         .await
         .unwrap();
@@ -123,7 +123,7 @@ fn legacy_documents_keep_sections_and_discover_launcher_ids() {
 #[tokio::test]
 async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_media() {
     let directory = tempfile::tempdir().unwrap();
-    for extension in ["fon", "vzp", "vibez"] {
+    for extension in ["foniq", "fon", "vzp", "vibez"] {
         let track = foniq_core::track::TrackInfo::new("Recorded hats");
         let id = ClipId::new();
         let outcome = super::audio_take_finalization::finalize_audio_take(
@@ -191,10 +191,10 @@ async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_m
             assert!(save_project_async(path.clone(), None, project)
                 .await
                 .unwrap_err()
-                .contains(".fon"));
+                .contains(".foniq"));
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing project");
-            // The two container saves and the untouched JSON file.
-            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 3);
+            // The three container saves and the untouched JSON file.
+            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 4);
             continue;
         }
         save_project_async(path.clone(), None, project)

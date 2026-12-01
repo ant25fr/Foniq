@@ -122,7 +122,7 @@ fn stale_warp_markers_do_not_reach_the_engine_when_a_project_opens() {
         ..Default::default()
     };
     app.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
-        path: "stale-warps.fon".into(),
+        path: "stale-warps.foniq".into(),
         project,
         clips: vec![crate::message::LoadedTimelineClip {
             location: TimelineLocation::Arrange,

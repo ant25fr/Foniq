@@ -76,7 +76,7 @@ impl App {
     ) -> WarpTarget {
         let clip = self
             .timeline_content_at(location, track_id)
-            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id));
+            .and_then(|content| content.audio_clip(clip_id));
         match clip {
             None => WarpTarget::Gone,
             Some(clip)
@@ -353,6 +353,7 @@ impl App {
             {
                 if take.warped {
                     take.position = (take.position as f64 * position_ratio).round() as u64;
+                    warped.push((foniq_project::TimelineLocation::Arrange, *track_id, take.id));
                 }
             }
             for clip in &mut content.clips {
@@ -460,7 +461,7 @@ impl App {
             self.state.status_text = "Track not found".to_string();
             return Task::none();
         };
-        let Some(clip) = content.clips.iter().find(|c| c.id == clip_id) else {
+        let Some(clip) = content.audio_clip(clip_id) else {
             self.state.status_text = "Clip not found".to_string();
             return Task::none();
         };
@@ -739,7 +740,8 @@ impl App {
     }
 
     pub(super) fn handle_rewarp_all_clips(&mut self) -> Task<Message> {
-        // Arrange, Sections and launcher Clips alike.
+        // Arrange, Sections and launcher Clips alike, takes included: a
+        // comp made after the tempo changed must find them in time.
         let targets: Vec<_> = self
             .project_for_save()
             .timelines()
@@ -747,9 +749,7 @@ impl App {
                 timeline
                     .clips
                     .iter()
-                    .filter(|clip| {
-                        clip.warped && clip.original_bpm.is_some() && clip.take_lane.is_none()
-                    })
+                    .filter(|clip| clip.warped && clip.original_bpm.is_some())
                     .map(move |clip| (location, clip.track_id, clip.id))
             })
             .collect();

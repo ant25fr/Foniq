@@ -40,6 +40,7 @@ impl std::fmt::Debug for ResidentSection {
 }
 
 use crate::domains::audio_settings::{AudioDeviceChoice, AudioSampleRate};
+use crate::state::TrackPlace;
 use crate::state::{
     AuditionImportInput, AuditionMode, BrowserTaggable, GridCommand, SettingsTab, UndoGestureId,
 };
@@ -88,6 +89,27 @@ pub enum MenuOverlay {
 #[path = "message_results.rs"]
 mod results;
 pub use results::*;
+
+/// Where a header dragged in Arrange would land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeaderDropTarget {
+    /// Between rows of the track list.
+    Place(TrackPlace),
+    /// Inside this group.
+    Into(TrackId),
+}
+
+impl HeaderDropTarget {
+    /// The row the target belongs to; `None` is the space below the tracks.
+    pub fn row(self) -> Option<TrackId> {
+        match self {
+            Self::Place(TrackPlace::Before(row) | TrackPlace::After(row)) | Self::Into(row) => {
+                Some(row)
+            }
+            Self::Place(TrackPlace::End) => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -229,6 +251,8 @@ pub enum Message {
     SetRecordGrid(crate::domains::midi_recording::RecordGrid),
     /// Whether a take joins the clips it lands on or replaces them.
     ToggleRecordOverdub,
+    /// How many bars are counted before an Arrange take starts.
+    SetRecordCountIn(u8),
     /// Moves recorded keys earlier or later by some milliseconds.
     NudgeMidiTimingOffset(i32),
     /// Plays instrument tracks from the computer keyboard, or stops.
@@ -309,9 +333,21 @@ pub enum Message {
 
     // File menu
     NewProject,
-    SelectNewProjectLayout(foniq_project::PerformLayout),
-    ConfirmNewProject,
-    CancelNewProject,
+    /// Read an Arrange Audio Clip's drum hits or melody into a new MIDI
+    /// track.
+    ConvertAudioToMidi {
+        track_id: TrackId,
+        clip_id: ClipId,
+        reading: foniq_core::audio_to_midi::Reading,
+    },
+    /// The notes read from the Clip that played `source`.
+    AudioToMidiRead {
+        track_id: TrackId,
+        clip_id: ClipId,
+        reading: foniq_core::audio_to_midi::Reading,
+        source: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
+        notes: Result<Vec<foniq_core::audio_to_midi::HeardNote>, String>,
+    },
     ImportLauncherClip {
         track_id: TrackId,
         row: u32,
@@ -720,10 +756,47 @@ pub enum Message {
     /// A track or group header was pressed in Arrange: select it, and it
     /// may be dragged.
     HeaderPressed(TrackId),
-    /// The button was released over this header.
-    HeaderReleased(TrackId),
-    /// Forget a header drag that ended anywhere else.
+    /// A dragged header is over a place it could land.
+    HeaderDragOver(HeaderDropTarget),
+    /// A dragged header left this row, or with `None` the space below the
+    /// tracks.
+    HeaderDragLeft(Option<TrackId>),
+    /// The button was released: drop the dragged header where it is.
     EndHeaderDrag,
+    /// An effect's header was pressed: the device may be dragged along its
+    /// chain.
+    DeviceGrabbed {
+        track_id: TrackId,
+        effect_id: EffectId,
+    },
+    /// The title of a card that cannot be dragged was pressed, or a folded
+    /// strip: twice in a row folds or unfolds it.
+    DeviceTitlePressed(foniq_core::effect::FoldedDevice),
+    /// Folds a device card to a strip, or opens it again.
+    ToggleDeviceFold(foniq_core::effect::FoldedDevice),
+    /// A dragged device is over this place in the chain, counted between the
+    /// effects, or with `None` off the chain.
+    DeviceDragOver(Option<usize>),
+    /// An Effect Rack's device was pressed: show it, and it may be dragged
+    /// along its chain.
+    RackDeviceGrabbed {
+        track_id: TrackId,
+        effect_id: EffectId,
+        chain: usize,
+        device: usize,
+    },
+    RackDeviceEntered {
+        effect_id: EffectId,
+        chain: usize,
+        device: usize,
+    },
+    RackDeviceLeft {
+        effect_id: EffectId,
+        chain: usize,
+        device: usize,
+    },
+    /// The button was released: drop the dragged device where it is.
+    EndDeviceDrag,
     /// Move the other selected channels into the selected group.
     AddSelectionToSelectedGroup,
     BounceSelectedTrackInPlace,

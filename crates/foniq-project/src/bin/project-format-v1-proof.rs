@@ -29,8 +29,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 fn run_measurement(output_dir: &Path) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(output_dir)?;
-    let container_path = output_dir.join("project-format-v1-proof.fon");
-    let save_as_path = output_dir.join("project-format-v1-proof-save-as.fon");
+    let container_path = output_dir.join("project-format-v1-proof.foniq");
+    let save_as_path = output_dir.join("project-format-v1-proof-save-as.foniq");
     for path in [&container_path, &save_as_path] {
         if path.exists() {
             fs::remove_file(path)?;

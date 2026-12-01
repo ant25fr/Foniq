@@ -4,7 +4,7 @@ use std::path::Path;
 
 use foniq_core::wav_depth::{Dither, ExportFormat, ExportSettings, Mp3Rate, WavBitDepth};
 
-use crate::export_tags::{tag_flac, tag_mp3, year_of, Tags};
+use crate::export_tags::{tag_flac, tag_mp3, tag_wav, year_of, Tags};
 
 use crate::file_io::{DecodedAudio, FileIoError};
 
@@ -32,7 +32,7 @@ pub fn write_audio_file_as(
 /// Write `audio` to `path` as `format`, creating the folder if needed. The
 /// settings give the sample format of WAV and FLAC, dithered when it holds
 /// integers, the bit rate of MP3 and the artist. `title` and the artist are
-/// written into the tags of FLAC and MP3.
+/// written into the file's tags.
 pub fn write_audio_file_dithered(
     path: &Path,
     audio: &DecodedAudio,
@@ -64,7 +64,10 @@ pub fn write_audio_file_dithered(
             .map(|since| year_of(since.as_secs())),
     };
     let bytes = match format {
-        ExportFormat::Wav => return crate::wav_encode::write_wav_file_as(path, audio, depth),
+        ExportFormat::Wav => {
+            crate::wav_encode::check_wav_size(audio, depth)?;
+            tag_wav(crate::wav_encode::encode_wav_as(audio, depth), tags)
+        }
         ExportFormat::Flac => tag_flac(encode_flac(audio, depth)?, tags),
         ExportFormat::Mp3 => tag_mp3(mp3_frames(audio, mp3_rate)?, tags),
     };

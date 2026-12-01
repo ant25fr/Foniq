@@ -115,6 +115,29 @@ impl App {
                 false,
             ),
         ));
+        let count_in = crate::ui_settings::RECORD_COUNT_INS.map(|bars| {
+            let label = match bars {
+                0 => "Off".to_string(),
+                1 => "1 bar".to_string(),
+                bars => format!("{bars} bars"),
+            };
+            action(
+                label,
+                Some(Message::SetRecordCountIn(bars)),
+                self.state.record_count_in == bars,
+            )
+        });
+        midi.push(setting_row(
+            "Recording count-in",
+            Some(
+                hint(
+                    "Bars clicked before an audio or MIDI take starts in Arrange, with \
+                     the song held. A take started while playing begins at once.",
+                )
+                .into(),
+            ),
+            iced::widget::Row::with_children(count_in).spacing(6),
+        ));
         midi.push(setting_row(
             "Recording offset",
             Some(

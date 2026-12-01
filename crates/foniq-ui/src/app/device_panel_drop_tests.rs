@@ -227,7 +227,7 @@ async fn a_drop_on_a_drum_rack_card_off_its_pads_loads_the_selected_pad() {
 #[tokio::test]
 async fn the_implied_sampler_and_its_sample_survive_save_and_reopen() {
     let directory = tempfile::tempdir().unwrap();
-    let project_path = directory.path().join("implied-sampler.fon");
+    let project_path = directory.path().join("implied-sampler.foniq");
     let (mut app, track_id) = app_with_midi_track();
     drop_on_panel(&mut app, track_id, kick(directory.path())).await;
     let heard = app

@@ -119,6 +119,16 @@ impl App {
         }
     }
 
+    /// Whether an Arrange MIDI take keeps Perform from playing: it would go on
+    /// with the positions of another clock. Says so when it does.
+    pub(super) fn refuse_perform_during_take(&mut self) -> bool {
+        let recording = self.state.midi_recording.is_recording();
+        if recording {
+            self.state.status_text = "Stop recording before playing Perform".into();
+        }
+        recording
+    }
+
     /// Queue `request` on each Clip's own quantization, or at the end of a
     /// follow action's time. False when nothing could be handed to the engine.
     fn queue_clip_launch(
@@ -129,6 +139,14 @@ impl App {
         use crate::domains::perform::ClipLaunchRequest;
         use foniq_engine::{commands::EngineCommand, playback_source::PreparedClipPlayback};
         if self.state.perform.layout != PerformLayout::Clips {
+            return false;
+        }
+        // Stopping a Clip is always allowed.
+        if matches!(
+            request,
+            ClipLaunchRequest::Clip(_) | ClipLaunchRequest::Row(_)
+        ) && self.refuse_perform_during_take()
+        {
             return false;
         }
         let targets: Vec<_> = match request {

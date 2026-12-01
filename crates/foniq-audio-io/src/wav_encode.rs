@@ -21,7 +21,18 @@ pub fn write_wav_file_as(
     audio: &DecodedAudio,
     depth: WavBitDepth,
 ) -> Result<(), FileIoError> {
-    // A WAV file states its sizes in 32 bits.
+    check_wav_size(audio, depth)?;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    std::fs::write(path, encode_wav_as(audio, depth))?;
+    Ok(())
+}
+
+/// Refuses audio too long for a WAV file, which states its sizes in 32 bits.
+pub(crate) fn check_wav_size(audio: &DecodedAudio, depth: WavBitDepth) -> Result<(), FileIoError> {
     let bytes = audio.num_channels().max(1) as u64
         * audio.num_frames() as u64
         * u64::from(depth.bits() / 8);
@@ -31,12 +42,6 @@ pub fn write_wav_file_as(
             "the audio is too long for a WAV file (4 GB limit)",
         )));
     }
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-    std::fs::write(path, encode_wav_as(audio, depth))?;
     Ok(())
 }
 

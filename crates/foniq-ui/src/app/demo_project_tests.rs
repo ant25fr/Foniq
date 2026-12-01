@@ -6,7 +6,7 @@ use foniq_engine::render::BounceMode;
 
 #[tokio::test]
 async fn every_track_of_the_demo_projects_is_heard() {
-    for file in ["demo.fon", "demo-dnb.fon"] {
+    for file in ["demo.foniq", "demo-dnb.foniq", "demo-liquid.foniq"] {
         assert_every_track_is_heard(file).await;
     }
 }
@@ -54,7 +54,7 @@ async fn assert_every_track_is_heard(file: &str) {
 /// Opening a demonstration never lets a save, automatic or not, write over it.
 #[tokio::test]
 async fn a_demo_project_opens_as_a_new_one() {
-    for file in ["demo.fon", "demo-dnb.fon"] {
+    for file in ["demo.foniq", "demo-dnb.foniq", "demo-liquid.foniq"] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets")
             .join(file);

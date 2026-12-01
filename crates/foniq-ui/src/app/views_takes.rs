@@ -151,6 +151,7 @@ impl App {
             })
             .width(Length::Fill)
             .height(Length::Fixed(TAKE_ROW_H));
+            let body = crate::widgets::help::help(body, super::area_help::TAKE_LANE);
             rows = rows.push(
                 column![row![frame.around(header.into()), body]].height(Length::Fixed(TAKE_ROW_H)),
             );

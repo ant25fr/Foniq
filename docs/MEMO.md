@@ -1,4 +1,111 @@
+# Mémo du 01/12/2026
+
+## Demandes : Perform en Clips, trois bugs, priorités 29 et 39, aide au survol
+
+Faits ; détail et limites dans [BUGS.md](BUGS.md). Un projet à Sections s'ouvre
+en Clips (une rangée par Section) et garde ses Sections dans le fichier.
+**Rien n'a été essayé à la souris ni écouté.** Dernière vérification : 4092
+tests réussis, 4 ignorés ; Clippy et formatage réussis. Non validé dans git.
+
+## Demande : points 48, 49 et 50 des priorités
+
+Faits, voir [PRIORITES.md](PRIORITES.md). Le décompte est calé à l'échantillon
+dans le moteur et se règle dans Settings > MIDI (aucun par défaut). Les cartes se
+replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.**
+
+## Demandes : état du travail en attente, ménage, limites et vérifications
+
+- Le travail du 30/11 au soir était entier : formatage, Clippy et 4056 tests réussis, 4 ignorés, avant tout changement.
+- Ménage `vibez` fait (détail dans [BUGS.md](BUGS.md)). Hors dépôt, non touchés :
+  `%APPDATA%\vibez` (anciens réglages, déjà copiés) et des dossiers `vibez*` du
+  dossier temporaire.
+- Limites : cinq défauts ou limites corrigés. **Les autres limites du chapitre 3
+  restent** : choix de conception, limites de format ou fonctions entières.
+- Vérifications du chapitre 2 : celles possibles sans interface ni écoute.
+- Dernière vérification : 4070 tests réussis, 4 ignorés ; Clippy et
+  formatage réussis.
+- **Non validé dans git.**
+
+## À faire
+
+- Valider et pousser (penser à `assets/demo-liquid.foniq` et aux nouveaux
+  fichiers non suivis).
+- Relancer la tâche macOS arm64 de la version 0.9.0 : le site en dépend.
+- Le skill « Conception -instrument-effet-dsp » demande des courbes à points
+  éditables à la souris : les appareils existants n'ont pas été passés en revue.
+
+---
+
 # Mémo du 30/11/2026
+
+## Demandes : ordre des effets, limites et contrôles du chapitre 2
+
+- Un effet se glisse par son en-tête ; dans l'Effect Rack, par son nom. Échap
+  annule.
+- Limites levées : Échap pendant un glisser, Ctrl+T et Ctrl+Maj+T sous la piste
+  sélectionnée, projet marqué modifié quand l'armement change. **La grande
+  majorité des limites du chapitre 3 reste** : choix de conception, limites de
+  format ou fonctions entières (contrôleurs MIDI enregistrés, décompte, plugins
+  dans les racks, multibande du Duck…). À décider : lesquelles traiter.
+- Non fait volontairement : désactiver la transposition en Re-Pitch (comme Live)
+  changerait le son de projets déjà enregistrés.
+- Contrôles du chapitre 2 faits en partie, à l'écran : liste dans
+  [BUGS.md](BUGS.md). Rien n'a été écouté ; Windows, macOS, matériel MIDI et
+  boîtes de fichiers restent.
+- Les deux anciens fichiers `vibez-plugin-*.rs` de `src/bin` ont été supprimés :
+  `cargo build --workspace` réussit de nouveau.
+- Dernière vérification : 4057 tests réussis, 4 ignorés, aucun échec sur tout le
+  workspace ; Clippy et formatage réussis, après nettoyage de `target`.
+- Restent d'avant le renommage, non suivis par git et sans effet sur la
+  compilation : `crates/vibez-*`, `assets/icon/vibez*`,
+  `assets/linux/vibez.desktop`, `packaging/windows/vibez.iss`.
+- Non validé dans git.
+
+## Demandes : place des nouvelles pistes et déplacement à la souris
+
+- Clic droit sur la ligne d'une piste, « Add Audio Track » ou « Add MIDI
+  Track » : la piste arrive juste dessous, dans le même groupe. Sous la dernière
+  piste et avec Ctrl+T, elle va en bas.
+- Glisser un en-tête (nom compris) : moitié haute d'une ligne pour passer
+  au-dessus, moitié basse pour passer dessous ; sur un groupe, le bord haut place
+  avant lui, le reste fait entrer dedans. Lâcher hors de la liste annule.
+- Essayé à la souris sur un affichage séparé (trois pistes, sans groupe) ; les
+  groupes ne sont couverts que par les tests.
+- Dernière vérification : 4049 tests réussis, 4 ignorés, aucun échec ; Clippy
+  (les deux commandes de l'intégration continue, sans le paquet racine) et
+  formatage réussis. Le dossier `target` a été nettoyé avant la compilation.
+- **Non validé dans git.**
+- Repéré, non corrigé : annuler un déplacement de piste recharge les plugins.
+  Détail dans [BUGS.md](BUGS.md).
+
+## État à la fin de la journée
+
+- Poussé sur `main` jusqu'à `d48bce73`.
+- **Pas encore validé** : projets en `.foniq`, correction du plantage à
+  l'étirement et ce mémo.
+- Dernière vérification : 4040 tests réussis, 4 ignorés, aucun échec ; Clippy
+  (les deux commandes de l'intégration continue) et formatage réussis. Pas de
+  release compilée depuis ces changements.
+- Rien n'a été écouté ni essayé à la souris ou avec un clavier MIDI par
+  l'assistant.
+- GitHub : la
+  [CI de `d48bce73`](https://github.com/ant25fr/Vybe/actions/runs/46466860128)
+  et la
+  [version 0.9.0](https://github.com/ant25fr/Vybe/actions/runs/46414708279)
+  (troisième essai) sont en échec, les tâches macOS arm64 annulées faute
+  d'exécuteur ; les autres tâches ont réussi. Le site n'est donc pas publié et
+  affiche encore « vibez ».
+
+## À faire
+
+- Valider et pousser les changements en attente.
+- Relancer plus tard les tâches macOS (« Re-run failed jobs »).
+- À décider : rendre l'étirement au-delà du double reproductible (copie de la
+  bibliothèque dans `third_party/`, avec une graine fixe).
+- Essayer dans l'application : liste au chapitre 2 de [BUGS.md](BUGS.md),
+  surtout le plugin Kickstart, les poignées d'étirement, le clavier
+  d'ordinateur et l'export DAWproject relu par Bitwig.
+- Tourner une nouvelle vidéo : celle du site montre la v0.6.0.
 
 ## Demande : emplacements de scan des plugins
 
@@ -24,7 +131,7 @@ Plugins).
   [BUGS.md](BUGS.md).
 - À faire : relancer la tâche en échec de la version 0.9.0 (image macOS arm64),
   [run 46414708279](https://github.com/ant25fr/Vybe/actions/runs/46414708279).
-- Rien n'est validé ni poussé, rien n'a été écouté.
+- Validé et poussé depuis (`bbf7abc5`) ; l'extension a changé, voir plus bas.
 
 ## Demandes : étirement à la souris et copie de clips
 
@@ -36,6 +143,55 @@ Plugins).
   gauche ; il marche aussi sur les clips.
 - Consigne : pas de compilation en fin de session. Le hook
   `.claude/hooks/compile-on-stop.sh` compile tout de même à chaque arrêt.
+
+## Demandes : réglage des raccourcis, recherche et correction de bugs
+
+- Les deux gestes de copie d'un clip se réassignent dans Settings > Shortcuts
+  (Ctrl ou Alt avec un bouton de souris).
+- Recherche dans l'application, par sondages, consignée dans
+  [BUGS.md](BUGS.md), puis corrigée groupe par groupe :
+  - perte de travail : question avant d'ouvrir ou de créer un projet,
+    préférences illisibles mises de côté (`*.rejected`), écritures qui ne
+    tronquent plus les fichiers, confirmation avant de remplacer un kit ;
+  - quantification audio et « Re-warp all » ;
+  - exports DAWproject (les clips traités sont rendus en WAV) et MIDI (tempo et
+    signatures) ;
+  - liaisons MIDI d'une piste supprimée, tempo hors limites, tests qui
+    touchaient les vrais réglages.
+- README et textes du site mis à jour ; une trace est gardée si les tests
+  Windows plantent sur GitHub.
+
+## Demandes : MIDI et suite du renommage
+
+- Clavier d'ordinateur comme clavier MIDI (Ctrl+Alt+K), overdub, prise dessinée
+  pendant l'enregistrement, décalage d'enregistrement réglable, piste armée
+  gardée dans le projet.
+- Vibrato par la molette de modulation et l'aftertouch, sur les instruments
+  intégrés seulement.
+- Corrigés : pédale restée enfoncée pendant le MIDI learn, saisie pas à pas
+  bloquée après un débranchement, quelques autres.
+- Restent : contrôleurs non enregistrés, plugins sans molette, pas de décompte,
+  une seule piste armée.
+- `vibez` ne subsiste que pour lire les anciens projets et réglages, remplacer
+  les anciennes installations et dans l'historique. Le dépôt GitHub s'appelle
+  toujours « Vybe ».
+
+## Plantage à l'étirement
+
+Un son très court étiré ou transposé pouvait fermer l'application : corrigé.
+Reste que l'étirement au-delà du double n'est pas reproductible (voir
+[BUGS.md](BUGS.md)).
+
+## Demande : seconde démo Drum and Bass
+
+`assets/demo-liquid.foniq` (« Skyline Drift »), composition originale dans
+l'esprit énergique et mélodique de « Gravity » de Metrik, avec les seuls
+instruments intégrés. À écouter ; pas encore validée.
+
+## Extension des projets : `.foniq`
+
+`.fon` est abandonnée (polices Windows) ; les fichiers déjà enregistrés sous
+ce nom s'ouvrent toujours.
 
 ---
 

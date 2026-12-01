@@ -193,7 +193,7 @@ mod tests {
     #[tokio::test]
     async fn recorded_take_reopens_from_project_media_at_the_same_position() {
         let directory = tempfile::tempdir().unwrap();
-        let project_path = directory.path().join("recording-roundtrip.fon");
+        let project_path = directory.path().join("recording-roundtrip.foniq");
         let track = foniq_core::track::TrackInfo::new("Vocal");
         let outcome = finalize_audio_take(FinalizeAudioTake {
             track_id: track.id,

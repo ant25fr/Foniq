@@ -115,7 +115,7 @@ async fn track_launch_quantization_reopens_with_the_project() {
         "only tracks off the default are written"
     );
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("jungle.fon");
+    let path = directory.path().join("jungle.foniq");
     super::save_project_async(path.clone(), None, project)
         .await
         .unwrap();
@@ -221,7 +221,7 @@ async fn a_clip_launch_quantization_survives_duplicate_save_and_reopen() {
         .iter()
         .all(|(_, q)| *q == Some(MusicalBoundary::Sixteenth)));
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("jungle.fon");
+    let path = directory.path().join("jungle.foniq");
     super::save_project_async(path.clone(), None, app.project_from_state())
         .await
         .unwrap();
@@ -319,7 +319,7 @@ async fn track_launch_mode_reopens_with_the_project() {
         }]
     );
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("jungle.fon");
+    let path = directory.path().join("jungle.foniq");
     super::save_project_async(path.clone(), None, project)
         .await
         .unwrap();
@@ -464,7 +464,7 @@ async fn a_clip_launch_mode_survives_duplicate_save_and_reopen() {
         .collect();
     assert_eq!(ids.len(), 2);
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("jungle.fon");
+    let path = directory.path().join("jungle.foniq");
     super::save_project_async(path.clone(), None, app.project_from_state())
         .await
         .unwrap();

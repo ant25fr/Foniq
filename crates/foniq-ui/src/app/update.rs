@@ -175,12 +175,21 @@ impl App {
             return Task::none();
         }
         if matches!(&message, Message::View(ViewMsg::MouseReleased))
-            && self.dragged_header.is_some()
+            && (self.dragged_header.is_some() || self.dragged_device_card.is_some())
         {
-            let source = self.dragged_header.take();
+            let header = self.dragged_header.take();
+            let device = self.dragged_device_card.take();
             let rest = self.update(message);
-            self.dragged_header = source;
-            return Task::batch([rest, Task::done(Message::EndHeaderDrag)]);
+            let mut ends = vec![rest];
+            if header.is_some() {
+                ends.push(Task::done(Message::EndHeaderDrag));
+            }
+            if device.is_some() {
+                ends.push(Task::done(Message::EndDeviceDrag));
+            }
+            self.dragged_header = header;
+            self.dragged_device_card = device;
+            return Task::batch(ends);
         }
         self.observe_midi_learn(&message);
         // A right-click outside the selection moves it to that header, so
@@ -563,6 +572,9 @@ impl App {
                             | crate::domains::transport::TransportMsg::Play
                     )
                 {
+                    if self.refuse_perform_during_take() {
+                        return Task::none();
+                    }
                     self.state.perform.clip_editor.running = true;
                     self.send_command(foniq_engine::commands::EngineCommand::BeginClipPerformance);
                     let resume = std::mem::take(&mut self.state.perform.clip_editor.resume);
@@ -958,17 +970,18 @@ impl App {
             // -- Snap grid --
 
             // -- File menu --
-            Message::SelectNewProjectLayout(layout) => {
-                if self.state.project.new_project_layout.is_some() {
-                    self.state.project.new_project_layout = Some(layout);
-                }
-            }
-            Message::CancelNewProject => self.state.project.new_project_layout = None,
-            Message::ConfirmNewProject => {
-                if let Some(layout) = self.state.project.new_project_layout.take() {
-                    return self.request_replacement(crate::state::ProjectReplacement::New(layout));
-                }
-            }
+            Message::ConvertAudioToMidi {
+                track_id,
+                clip_id,
+                reading,
+            } => return self.convert_audio_to_midi(track_id, clip_id, reading),
+            Message::AudioToMidiRead {
+                track_id,
+                clip_id,
+                reading,
+                source,
+                notes,
+            } => self.on_audio_to_midi_read(track_id, clip_id, reading, &source, notes),
             Message::ImportLauncherClip { track_id, row } => {
                 if self.state.perform.layout != foniq_project::PerformLayout::Clips {
                     return Task::none();
@@ -1245,8 +1258,42 @@ impl App {
                 }
             }
             Message::HeaderPressed(track) => return self.press_header(track),
-            Message::HeaderReleased(track) => return self.release_over_header(track),
-            Message::EndHeaderDrag => self.dragged_header = None,
+            Message::HeaderDragOver(target) => self.drag_header_over(target),
+            Message::HeaderDragLeft(row) => self.drag_header_off(row),
+            Message::EndHeaderDrag => return self.drop_header(),
+            Message::DeviceGrabbed {
+                track_id,
+                effect_id,
+            } => {
+                self.grab_device(track_id, effect_id);
+                let device = foniq_core::effect::FoldedDevice {
+                    track_id,
+                    effect_id: Some(effect_id),
+                };
+                self.press_device_title(device, std::time::Instant::now());
+            }
+            Message::DeviceTitlePressed(device) => {
+                self.press_device_title(device, std::time::Instant::now());
+            }
+            Message::ToggleDeviceFold(device) => self.toggle_device_fold(device),
+            Message::DeviceDragOver(gap) => self.drag_device_over(gap),
+            Message::RackDeviceGrabbed {
+                track_id,
+                effect_id,
+                chain,
+                device,
+            } => return self.grab_rack_device(track_id, effect_id, chain, device),
+            Message::RackDeviceEntered {
+                effect_id,
+                chain,
+                device,
+            } => self.enter_rack_device(effect_id, chain, device),
+            Message::RackDeviceLeft {
+                effect_id,
+                chain,
+                device,
+            } => self.leave_rack_device(effect_id, chain, device),
+            Message::EndDeviceDrag => return self.drop_device(),
             Message::AudioCatalogScanned(backend, result) => {
                 return self.handle_audio_catalog_scanned(backend, result);
             }
@@ -1441,6 +1488,10 @@ impl App {
             }
             Message::ToggleRecordOverdub => {
                 self.state.record_overdub = !self.state.record_overdub;
+                self.persist_ui_settings();
+            }
+            Message::SetRecordCountIn(bars) => {
+                self.state.record_count_in = crate::ui_settings::record_count_in(bars);
                 self.persist_ui_settings();
             }
             Message::NudgeMidiTimingOffset(by) => {

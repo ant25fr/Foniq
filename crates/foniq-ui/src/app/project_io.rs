@@ -103,7 +103,6 @@ impl App {
             .editor
             .discard_audio_clip_inspector_edits();
         self.state.perform.sections = Arc::new(crate::domains::perform::SectionStore::default());
-        self.state.project.new_project_layout = None;
         self.state.perform.layout = Default::default();
         self.state.perform.clips = Default::default();
         self.state.perform.clip_editor.reset_project();
@@ -313,6 +312,7 @@ impl App {
         Arc::make_mut(&mut self.state.project_tracks)
             .midi_mappings
             .clear();
+        self.state.folded_devices.clear();
         Arc::make_mut(&mut self.state.project_tracks).cue_markers = Default::default();
         Arc::make_mut(&mut self.state.project_tracks).key = None;
         self.state.cue_marker_selected = None;
@@ -399,6 +399,7 @@ impl App {
             record_quantize: self.state.record_quantize,
             record_grid: self.state.record_grid,
             record_overdub: self.state.record_overdub,
+            record_count_in: self.state.record_count_in,
             midi_timing_offset_ms: self.state.midi_timing_offset_ms,
             interface_scale: self.interface_scale,
             colour_strength: crate::theme::colour_strength(),
@@ -466,6 +467,7 @@ impl App {
             armed_midi_track: self.state.midi_recording.armed,
             reduced_latency_monitoring: self.state.project_tracks.reduced_latency_monitoring,
             midi_mappings: self.state.project_tracks.midi_mappings.clone(),
+            folded_devices: self.folded_devices_to_save(),
             cue_markers: self.state.project_tracks.cue_markers.clone(),
             key: self.state.project_tracks.key,
             name: super::window_policy::project_display_name(
@@ -626,6 +628,7 @@ impl App {
             loaded.project.reduced_latency_monitoring;
         Arc::make_mut(&mut self.state.project_tracks).midi_mappings =
             loaded.project.midi_mappings.clone();
+        self.state.folded_devices = loaded.project.folded_devices.iter().copied().collect();
         Arc::make_mut(&mut self.state.project_tracks).cue_markers =
             loaded.project.cue_markers.clone();
         Arc::make_mut(&mut self.state.project_tracks).key = loaded.project.key;

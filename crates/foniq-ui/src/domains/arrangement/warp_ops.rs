@@ -22,15 +22,15 @@ impl TimelineEditorState {
     ) -> ArrangementAction {
         let mut action = ArrangementAction::default();
         // The clip may have gone, or been edited, while it rendered.
-        let applies = self.find_content(track_id).is_some_and(|content| {
-            content.clips.iter().any(|clip| {
-                clip.id == clip_id
-                    && success
-                        .expected
-                        .as_ref()
-                        .is_none_or(|expected| expected.matches(clip))
-            })
-        });
+        let applies = self
+            .find_content(track_id)
+            .and_then(|content| content.audio_clip(clip_id))
+            .is_some_and(|clip| {
+                success
+                    .expected
+                    .as_ref()
+                    .is_none_or(|expected| expected.matches(clip))
+            });
         if !applies {
             return action;
         }
@@ -47,7 +47,7 @@ impl TimelineEditorState {
         });
         if let Some(clip) = self
             .find_content_mut(track_id)
-            .and_then(|track| track.clips.iter_mut().find(|clip| clip.id == clip_id))
+            .and_then(|track| track.audio_clip_mut(clip_id))
         {
             let source_ratio =
                 success.audio.num_frames() as f64 / clip.audio.num_frames().max(1) as f64;

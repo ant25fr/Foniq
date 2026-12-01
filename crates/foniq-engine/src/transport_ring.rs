@@ -13,6 +13,7 @@ impl EngineCommand {
         matches!(
             self,
             Self::Play
+                | Self::PlayWithCountIn { .. }
                 | Self::Stop
                 | Self::Seek(_)
                 | Self::SetArrangementLoop(_)

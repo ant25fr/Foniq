@@ -319,9 +319,12 @@ impl App {
         }
 
         column![
-            container(canvas(program).width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill),
+            container(crate::widgets::help::help(
+                canvas(program).width(Length::Fill).height(Length::Fill),
+                super::area_help::SAMPLE_MAP,
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill),
             container(legend)
                 .padding(iced::Padding {
                     top: 4.0,

@@ -141,6 +141,11 @@ pub struct AudioInputBridge {
     recording_stopped: AtomicBool,
     record_start_position: AtomicU64,
     output_clock_recording: AtomicBool,
+    /// The take waits for a count-in: nothing is recorded yet.
+    counting_in: AtomicBool,
+    /// The input of the latest block heard while waiting, in case the count
+    /// ends inside it.
+    counted: StereoRing,
     overflowed: AtomicBool,
     underrun_frames: AtomicU64,
     peak_l: AtomicU32,
@@ -166,6 +171,8 @@ impl AudioInputBridge {
             recording_stopped: AtomicBool::new(true),
             record_start_position: AtomicU64::new(u64::MAX),
             output_clock_recording: AtomicBool::new(false),
+            counting_in: AtomicBool::new(false),
+            counted: StereoRing::new(capacity_frames),
             overflowed: AtomicBool::new(false),
             underrun_frames: AtomicU64::new(0),
             peak_l: AtomicU32::new(0),
@@ -227,7 +234,36 @@ impl AudioInputBridge {
     }
 
     pub fn begin_output_clock_recording(&self) {
-        self.begin_recording_with_clock(true);
+        self.begin_recording_with_clock(true, false);
+    }
+
+    /// Starts a take that records nothing until [`Self::end_count_in`].
+    pub fn begin_recording_after_count_in(&self) {
+        self.begin_recording_with_clock(false, true);
+    }
+
+    pub fn is_counting_in(&self) -> bool {
+        self.counting_in.load(Ordering::Acquire)
+    }
+
+    /// The count-in ended `from` frames into the block just clocked: the take
+    /// starts there, at `arrangement_position`. Called on the audio thread.
+    pub fn end_count_in(&self, from: usize, arrangement_position: u64) {
+        if !self.counting_in.swap(false, Ordering::AcqRel) || !self.is_recording() {
+            return;
+        }
+        let mut skip = from;
+        while let Some(frame) = self.counted.pop() {
+            if skip > 0 {
+                skip -= 1;
+            } else if !self.recorded.push(frame) {
+                self.overflowed.store(true, Ordering::Release);
+            }
+        }
+        // A resampled take latches as its first frames are captured.
+        if self.resample_source_track_raw().is_none() {
+            self.latch_record_start_position(arrangement_position);
+        }
     }
 
     pub fn uses_output_clock(&self) -> bool {
@@ -235,10 +271,11 @@ impl AudioInputBridge {
     }
 
     pub fn begin_recording(&self) {
-        self.begin_recording_with_clock(false);
+        self.begin_recording_with_clock(false, false);
     }
 
-    fn begin_recording_with_clock(&self, output_clock: bool) {
+    fn begin_recording_with_clock(&self, output_clock: bool, counting_in: bool) {
+        self.counting_in.store(counting_in, Ordering::Release);
         self.output_clock_recording
             .store(output_clock, Ordering::Release);
         self.recorded.drain();
@@ -310,9 +347,14 @@ impl AudioInputBridge {
     ) -> Option<u64> {
         let target = self.target_track_raw();
         let monitoring = target.is_some() && self.monitoring.load(Ordering::Acquire);
-        let recording = target.is_some()
+        let armed = target.is_some()
             && self.resample_source_track_raw().is_none()
             && self.recording.load(Ordering::Acquire);
+        let counting_in = armed && self.is_counting_in();
+        let recording = armed && !counting_in;
+        if counting_in {
+            self.counted.drain();
+        }
         if recording {
             self.latch_record_start_position(if self.uses_output_clock() {
                 output_position
@@ -332,6 +374,9 @@ impl AudioInputBridge {
             };
             if recording && !self.recorded.push(input) {
                 self.overflowed.store(true, Ordering::Release);
+            }
+            if counting_in {
+                self.counted.push(input);
             }
             for sample in frame.iter_mut() {
                 *sample = 0.0;
@@ -367,7 +412,8 @@ impl AudioInputBridge {
         if self.resample_source_track_raw().is_none() {
             return;
         }
-        let recording = self.recording.load(Ordering::Acquire);
+        let armed = self.recording.load(Ordering::Acquire);
+        let recording = armed && !self.is_counting_in();
         if recording {
             self.latch_record_start_position(if self.uses_output_clock() {
                 output_position
@@ -393,7 +439,7 @@ impl AudioInputBridge {
         }
         self.peak_l.fetch_max(peak_l.to_bits(), Ordering::Relaxed);
         self.peak_r.fetch_max(peak_r.to_bits(), Ordering::Relaxed);
-        if !recording {
+        if !armed {
             self.recording_stopped.store(true, Ordering::Release);
         }
     }
@@ -644,6 +690,32 @@ mod tests {
         assert_eq!(bridge.record_start_position(), None);
         bridge.latch_record_start_position(120);
         assert_eq!(bridge.record_start_position(), Some(120));
+    }
+
+    #[test]
+    fn a_take_behind_a_count_in_starts_on_the_frame_the_count_ends() {
+        let bridge = AudioInputBridge::new(8);
+        bridge.set_target(Some(TrackId::new()), false);
+        bridge.set_route(AudioInputRoute::Stereo { left: 0 });
+        bridge.begin_recording_after_count_in();
+        let mut monitor = [0.0; 4];
+        let mut take = Vec::new();
+        // A block wholly inside the count, then the one it ends in.
+        for input in [[0.1f32, 0.1, 0.2, 0.2], [0.3, 0.3, 0.4, 0.4]] {
+            bridge.push_interleaved(&input, 2);
+            bridge.clock_output(&mut monitor, 2, 0, 4_800);
+        }
+        bridge.drain_recorded(&mut take);
+        assert!(take.is_empty());
+        assert_eq!(bridge.record_start_position(), None);
+
+        bridge.end_count_in(1, 4_800);
+        bridge.push_interleaved(&[0.5f32, 0.5, 0.6, 0.6], 2);
+        bridge.clock_output(&mut monitor, 2, 0, 4_801);
+        bridge.drain_recorded(&mut take);
+
+        assert_eq!(take, vec![[0.4; 2], [0.5; 2], [0.6; 2]]);
+        assert_eq!(bridge.record_start_position(), Some(4_800));
     }
 
     #[test]

@@ -180,7 +180,7 @@ pub fn export(
     export_with(project, container, out, &ExportMedia::default())
 }
 
-/// Writes `project` to `out` as a `.dawproject`. `container` is the `.fon`
+/// Writes `project` to `out` as a `.dawproject`. `container` is the `.foniq`
 /// the project was opened from, used to fetch its embedded media. Returns
 /// the names of audio clips whose media could not be read and were skipped.
 pub fn export_with(

@@ -8,7 +8,7 @@ use foniq_core::track::{ClipTranspose, MediaSourceRef};
 
 use super::audio_join::{AudioJoinRequest, PreparedAudioJoin};
 use crate::state::{
-    ArrangementSelection, AudioClipInspectorField, AudioClipRotaryField, ClipDragStep,
+    ArrangementSelection, AudioClipInspectorField, AudioClipRotaryField, ClipDragStep, TrackPlace,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +64,11 @@ pub enum ArrangementMsg {
     AddTrack,
     AddMidiTrack,
     AddInstrumentTrack,
+    /// Add an audio or MIDI track just below this one, in its group.
+    InsertTrack {
+        after: TrackId,
+        midi: bool,
+    },
     RequestRemoveTrack(TrackId),
     CancelRemoveTrack,
     ConfirmRemoveTrack(TrackId),
@@ -95,6 +100,8 @@ pub enum ArrangementMsg {
     RemoveSelectionFromGroup,
     /// Move the selected tracks and groups out of every group.
     MoveSelectionToTopLevel,
+    /// Move the selected tracks and groups to a place in the track list.
+    MoveSelectionTo(TrackPlace),
     ToggleGroupFold(TrackId),
     /// The MIDI effects ahead of a track's instrument.
     SetMidiEffects(TrackId, foniq_core::midi_effects::MidiEffects),

@@ -32,6 +32,25 @@ impl Default for ProjectTracksState {
     }
 }
 
+/// Where tracks and groups land when they are moved in the track list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackPlace {
+    /// Above this track or group, in the group that holds it.
+    Before(TrackId),
+    /// Below this track or group, in the group that holds it.
+    After(TrackId),
+    /// At the bottom of the list, outside every group.
+    End,
+}
+
+/// What a move gives: the group the moved channels join, and the tracks in
+/// their new order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    pub parent: Option<TrackId>,
+    pub order: Vec<TrackId>,
+}
+
 /// [`ProjectTracksState::send_would_loop`] for views that hold the buses.
 pub fn send_would_loop(buses: &[ProjectTrack], from: TrackId, to: TrackId) -> bool {
     let mut pending = vec![to];
@@ -156,6 +175,67 @@ impl ProjectTracksState {
             self.tracks[moved.start..other.end].rotate_left(moved.len());
         }
         true
+    }
+
+    /// How the tracks and groups of `moving`, none inside another, would
+    /// land at `place`. `None` when they cannot go there or are already
+    /// there.
+    pub fn placement(&self, moving: &[TrackId], place: TrackPlace) -> Option<Placement> {
+        let holds =
+            |track: TrackId, unit: TrackId| track == unit || self.ancestors(track).contains(&unit);
+        let parent = match place {
+            TrackPlace::Before(anchor) | TrackPlace::After(anchor) => {
+                if moving.iter().any(|&unit| holds(anchor, unit)) {
+                    return None;
+                }
+                self.sender(anchor)?.output
+            }
+            TrackPlace::End => None,
+        };
+        if moving.is_empty() {
+            return None;
+        }
+        let current: Vec<TrackId> = self.tracks.iter().map(|track| track.id).collect();
+        let (moved, mut order): (Vec<TrackId>, Vec<TrackId>) = current
+            .iter()
+            .copied()
+            .partition(|&track| moving.iter().any(|&unit| holds(track, unit)));
+        // An empty group has no place among the tracks: it counts as the end.
+        let at = match place {
+            TrackPlace::Before(anchor) => order.iter().position(|&track| holds(track, anchor)),
+            TrackPlace::After(anchor) => order
+                .iter()
+                .rposition(|&track| holds(track, anchor))
+                .map(|at| at + 1),
+            TrackPlace::End => None,
+        }
+        .unwrap_or(order.len());
+        order.splice(at..at, moved);
+        let regrouped = moving.iter().any(|&unit| {
+            self.sender(unit)
+                .is_some_and(|channel| channel.output != parent)
+        });
+        (regrouped || order != current).then_some(Placement { parent, order })
+    }
+
+    /// Moves `moving` as [`Self::placement`] says. Returns whether the track
+    /// order changed.
+    pub fn place(&mut self, moving: &[TrackId], placement: Placement) -> bool {
+        let before: Vec<TrackId> = self.tracks.iter().map(|track| track.id).collect();
+        for &unit in moving {
+            if let Some(channel) = self.sender_mut(unit) {
+                channel.output = placement.parent;
+            }
+        }
+        self.tracks.sort_by_key(|track| {
+            placement
+                .order
+                .iter()
+                .position(|&id| id == track.id)
+                .unwrap_or(usize::MAX)
+        });
+        self.gather_groups();
+        self.tracks.iter().map(|track| track.id).ne(before)
     }
 
     /// Reorders the tracks so each group's members sit together, where its

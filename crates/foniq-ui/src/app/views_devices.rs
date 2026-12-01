@@ -11,6 +11,7 @@ use foniq_core::id::TrackId;
 use crate::message::Message;
 use crate::state::UiTrack;
 use crate::theme as th;
+use crate::widgets::device_chrome::{folded_card, FOLDED_W};
 use crate::widgets::effect_slot::{view_effect_slot, view_sidechain, DeviceBody};
 
 use super::*;
@@ -194,6 +195,48 @@ pub(super) fn is_native_type(
     effect.effect_type == effect_type && effect.plugin_ref.is_none() && effect.plugin_name.is_none()
 }
 
+/// The name a folded instrument card shows.
+fn instrument_name(track: &UiTrack) -> String {
+    track
+        .plugin_instrument_name
+        .clone()
+        .or_else(|| track.instrument_kind.map(|kind| kind.name().to_string()))
+        .unwrap_or_else(|| "Instrument".to_string())
+}
+
+/// Thickness of the line marking where a dragged device would land.
+const DROP_LINE_W: f32 = 2.0;
+
+/// `card`, `width` wide, with a line down `edge` where a dragged device would
+/// land. The stack stays without a line, so the card keeps its widgets' state.
+fn card_drop_line<'a>(
+    card: Element<'a, Message>,
+    edge: Option<iced::alignment::Horizontal>,
+    width: f32,
+) -> Element<'a, Message> {
+    let line: Element<'a, Message> = match edge {
+        Some(edge) => container(
+            container(iced::widget::Space::new(
+                Length::Fixed(DROP_LINE_W),
+                Length::Fill,
+            ))
+            .style(|_theme: &Theme| container::Style {
+                background: Some(th::accent().into()),
+                ..Default::default()
+            }),
+        )
+        .width(Length::Fixed(width))
+        .height(Length::Fill)
+        .align_x(edge)
+        .into(),
+        None => iced::widget::Space::new(Length::Shrink, Length::Shrink).into(),
+    };
+    iced::widget::stack![card, line]
+        .width(Length::Fixed(width))
+        .height(Length::Fill)
+        .into()
+}
+
 impl App {
     /// The automation values at the playhead for one track's device
     /// controls, keyed by (device slot, param index). Lanes overridden by a
@@ -296,6 +339,13 @@ impl App {
                 track_id,
             },
         ));
+        // Leaving the chain with a device in hand drops it nowhere; between
+        // two cards it keeps the last place shown.
+        let panel = if self.dragging_device_of(track_id) {
+            panel.on_exit(Message::DeviceDragOver(None))
+        } else {
+            panel
+        };
         // A dragged device lands on the rack itself.
         let panel = match self.device_drop_target(track, panel.into()) {
             Ok(target) => return target,
@@ -341,15 +391,53 @@ impl App {
         // device can take its share of whatever width the section has left.
         let mut cards: Vec<Option<Element<'a, Message>>> = Vec::new();
         let mut used = 0.0;
-        let native = NativeInstrument::of(track);
-        if native.is_some() {
+        let instrument = foniq_core::effect::FoldedDevice {
+            track_id,
+            effect_id: None,
+        };
+        let instrument_folded = track.has_instrument && self.is_device_folded(instrument);
+        let native = NativeInstrument::of(track).filter(|_| !instrument_folded);
+        if instrument_folded {
+            cards.push(Some(folded_card(
+                &instrument_name(track),
+                track_color,
+                true,
+                None,
+                Message::DeviceTitlePressed(instrument),
+            )));
+            used += FOLDED_W;
+        } else if native.is_some() {
             cards.push(None);
         } else if let Some((card, width)) = self.instrument_card(track_id, track, track_color) {
             cards.push(Some(card));
             used += width;
         }
         let mut flexible = Vec::new();
+        // Where each effect's card sits among them, and how wide it is.
+        let mut effect_cards = Vec::new();
         for effect in &track.effects {
+            let folded = foniq_core::effect::FoldedDevice {
+                track_id,
+                effect_id: Some(effect.id),
+            };
+            if self.is_device_folded(folded) {
+                effect_cards.push((cards.len(), Some(FOLDED_W), false));
+                used += FOLDED_W;
+                cards.push(Some(folded_card(
+                    effect
+                        .plugin_name
+                        .as_deref()
+                        .unwrap_or_else(|| effect.effect_type.name()),
+                    track_color,
+                    !effect.bypass,
+                    Some(Message::toggle_effect_bypass(track_id, effect.id)),
+                    Message::DeviceGrabbed {
+                        track_id,
+                        effect_id: effect.id,
+                    },
+                )));
+                continue;
+            }
             let sidechain = view_sidechain(
                 track_id,
                 effect,
@@ -417,12 +505,15 @@ impl App {
                 None
             };
             if let Some(kind) = kind {
+                effect_cards.push((cards.len(), None, sidechain.is_some()));
                 used += card_width(effect, Some(0.0), sidechain.is_some());
                 flexible.push((cards.len(), effect, sidechain, kind));
                 cards.push(None);
                 continue;
             }
-            used += card_width(effect, None, sidechain.is_some());
+            let width = card_width(effect, None, sidechain.is_some());
+            effect_cards.push((cards.len(), Some(width), sidechain.is_some()));
+            used += width;
             cards.push(Some(view_effect_slot(
                 track_id,
                 effect,
@@ -473,6 +564,9 @@ impl App {
             for (position, effect, sidechain, kind) in flexible {
                 let width = kind.card_width(share, available_width);
                 chain_width += width;
+                if let Some(card) = effect_cards.iter_mut().find(|card| card.0 == position) {
+                    card.1 = Some(card_width(effect, Some(width), card.2));
+                }
                 let body = match kind {
                     Flexible::Gain => self.gain_device_body(track_id, effect, track_color, width),
                     Flexible::Eq => self.eq_device_body(track_id, effect, track_color, width),
@@ -555,13 +649,54 @@ impl App {
                 ));
             }
         }
+        // Each effect's card takes a dragged device, as do the cards around
+        // them for the two ends of the chain.
+        let effect_count = effect_cards.len();
+        let landing = self.device_landing(track_id).map(|(gap, _)| gap);
+        for (index, (position, width, _)) in effect_cards.into_iter().enumerate() {
+            let (Some(card), Some(width)) = (cards[position].take(), width) else {
+                continue;
+            };
+            let edge = if landing == Some(index) {
+                Some(iced::alignment::Horizontal::Left)
+            } else if index + 1 == effect_count && landing == Some(effect_count) {
+                Some(iced::alignment::Horizontal::Right)
+            } else {
+                None
+            };
+            let mut area = mouse_area(card_drop_line(card, edge, width));
+            if self.dragging_device_of(track_id) {
+                area = area.on_move(move |point| {
+                    let after = usize::from(point.x >= width / 2.0);
+                    Message::DeviceDragOver(Some(index + after))
+                });
+            }
+            cards[position] = Some(area.into());
+        }
+        let dragging = self.dragging_device_of(track_id);
+        let chain_end = move |card: Element<'a, Message>, gap: usize| -> Element<'a, Message> {
+            let mut area = mouse_area(card);
+            if dragging {
+                area = area.on_move(move |_| Message::DeviceDragOver(Some(gap)));
+            }
+            area.into()
+        };
+        // The instrument stays ahead of the effects.
+        if native.is_some() || track.has_instrument || track.kind.is_midi() {
+            if let Some(card) = cards.first_mut().filter(|_| {
+                native.is_some() || instrument_folded || self.instrument_card_shown(track)
+            }) {
+                *card = card.take().map(|card| chain_end(card, 0));
+            }
+        }
+        let midi_card = midi_card.map(|card| chain_end(card, 0));
         // Modulators close the chain: they move it rather than pass through it.
-        let modulator_card = self.view_modulator_card(track, track_color);
+        let modulator_card = chain_end(self.view_modulator_card(track, track_color), effect_count);
         let devices_row = row(midi_card
             .into_iter()
             .chain(cards.into_iter().flatten())
             .chain(std::iter::once(modulator_card)))
-        .push(
+        .push(chain_end(
             container(
                 text(add_hint(track.kind.is_midi()))
                     .size(10)
@@ -571,8 +706,10 @@ impl App {
             )
             .padding([0, 8])
             .width(CHAIN_END_ROOM)
-            .center_y(Length::Fill),
-        )
+            .center_y(Length::Fill)
+            .into(),
+            effect_count,
+        ))
         .spacing(CHAIN_SPACING)
         .height(Length::Fill);
 
@@ -591,6 +728,16 @@ impl App {
             chain.into()
         } else {
             column![chain, iced::widget::Space::with_height(CHAIN_PAD_BELOW)].into()
+        }
+    }
+
+    /// Whether the chain opens with a plugin instrument or the placeholder
+    /// offering one.
+    fn instrument_card_shown(&self, track: &UiTrack) -> bool {
+        if track.has_instrument {
+            track.plugin_instrument_name.is_some()
+        } else {
+            track.kind.is_midi()
         }
     }
 

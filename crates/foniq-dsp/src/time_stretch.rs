@@ -180,7 +180,11 @@ fn run_signalsmith(
     let ch = audio.channels.len().max(1);
     let src_frames = audio.num_frames();
 
-    let mut input = vec![0.0f32; src_frames * ch];
+    // The library first reads its input latency's worth of frames without
+    // asking how many there are: a shorter sound is followed by silence it
+    // can read, though it is not told about it.
+    let readable = src_frames.max(stretch.input_latency() + 1);
+    let mut input = vec![0.0f32; readable * ch];
     for (c, channel) in audio.channels.iter().enumerate() {
         for (f, s) in channel.iter().enumerate() {
             input[f * ch + c] = *s;
@@ -189,7 +193,7 @@ fn run_signalsmith(
     let mut output = vec![0.0f32; target_frames * ch];
 
     stretch.set_transpose_factor_semitones(semitones, None);
-    if !stretch.exact(&input, &mut output) {
+    if !stretch.exact(&input[..src_frames * ch], &mut output) {
         return (
             stretch_to(audio, target_frames),
             semitones.abs() >= f32::EPSILON,
@@ -803,5 +807,53 @@ mod stretch_quality_tests {
         let audio = sine(440.0, 0.5, 44_100);
         let out = pitch_preserving_stretch(&audio, 44_100 * 5);
         assert_eq!(out.num_frames(), 44_100 * 5);
+    }
+
+    /// Past a ratio of 2 the library gives phases at random, from a seed of
+    /// our choosing: a reopened project sounds as it was saved.
+    #[test]
+    fn a_long_stretch_renders_the_same_twice() {
+        let audio = DecodedAudio {
+            channels: vec![(0..22_050).map(|n| (n as f32 * 0.07).sin() * 0.5).collect()],
+            sample_rate: 44_100,
+        };
+        for frames in [22_050 * 3, 22_050 * 4] {
+            let first = pitch_preserving_stretch(&audio, frames);
+            let again = pitch_preserving_stretch(&audio, frames);
+            assert_eq!(first.channels, again.channels, "{frames} frames");
+        }
+        let first = signalsmith_fine(&audio, 22_050 * 3, 3.0).0;
+        let again = signalsmith_fine(&audio, 22_050 * 3, 3.0).0;
+        assert_eq!(first.channels, again.channels);
+    }
+
+    /// Sounds shorter than the library's latency once made it read past
+    /// their end: it rendered whatever lay there, or crashed.
+    #[test]
+    fn a_sound_shorter_than_the_latency_renders_from_its_own_samples() {
+        for frames in [64usize, 500, 2_048, 2_300, 2_600, 3_000, 3_400] {
+            let audio = DecodedAudio {
+                channels: vec![(0..frames).map(|n| (n as f32 * 0.07).sin() * 0.5).collect()],
+                sample_rate: 44_100,
+            };
+            for _ in 0..20 {
+                // What a read past the end would find: far louder than the
+                // sound.
+                drop(std::hint::black_box(vec![1.0e30f32; frames * 3]));
+                let renders = [
+                    pitch_preserving_stretch(&audio, frames * 4),
+                    pitch_preserving_stretch_transposed(&audio, 12_000, 3.0),
+                    signalsmith_fine(&audio, 16_000, 3.0).0,
+                ];
+                for render in &renders {
+                    assert!(
+                        render.channels[0]
+                            .iter()
+                            .all(|sample| sample.is_finite() && sample.abs() < 4.0),
+                        "{frames} frames"
+                    );
+                }
+            }
+        }
     }
 }

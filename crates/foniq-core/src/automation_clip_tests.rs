@@ -1,0 +1,121 @@
+//! Moving, copying and repeating stretches of a lane.
+
+use super::*;
+use crate::automation::AutomationTarget;
+
+/// A lane rising from 0 at beat 0 to 1 at beat 4, then holding.
+fn ramp() -> AutomationLane {
+    let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
+    for (beat, value) in [(0.0, 0.0), (4.0, 1.0)] {
+        lane.insert_point(AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+        });
+    }
+    lane
+}
+
+fn value(lane: &AutomationLane, beat: f64) -> f32 {
+    lane.value_at(beat).unwrap()
+}
+
+fn close(left: f32, right: f32) {
+    assert!((left - right).abs() < 1e-3, "{left} {right}");
+}
+
+#[test]
+fn making_a_clip_changes_nothing_that_plays() {
+    let mut lane = ramp();
+    assert!(lane.make_clip(1.0, 3.0));
+
+    for beat in [0.0, 0.5, 1.0, 2.0, 2.99, 3.0, 4.0, 6.0] {
+        close(value(&lane, beat), value(&ramp(), beat));
+    }
+    assert_eq!(lane.clips.len(), 1);
+    assert!(!AutomationLane::new(AutomationTarget::TrackGain).make_clip(0.0, 4.0));
+    assert!(!lane.make_clip(1.0, 1.1));
+}
+
+#[test]
+fn a_repeated_clip_plays_its_first_pass_again() {
+    let mut lane = ramp();
+    lane.make_clip(0.0, 2.0);
+    assert!(lane.resize_clip(0, 5.0));
+
+    for pass in [0.0, 2.0] {
+        close(value(&lane, pass + 0.5), 0.125);
+        close(value(&lane, pass + 1.5), 0.375);
+    }
+    // The last pass is cut a beat in.
+    close(value(&lane, 4.5), 0.125);
+    close(value(&lane, 4.999), 0.25);
+
+    // Shortened, the repeats go; never below one pass.
+    assert!(lane.resize_clip(0, 1.0));
+    assert_eq!(lane.clips[0].length_beats, 2.0);
+}
+
+#[test]
+fn an_edit_of_the_first_pass_reaches_its_repeats() {
+    let mut lane = ramp();
+    lane.make_clip(0.0, 2.0);
+    lane.resize_clip(0, 6.0);
+
+    lane.insert_point(AutomationPoint {
+        beat: 1.0,
+        value: 0.9,
+        curve: 0.0,
+    });
+    lane.repeat_clips();
+
+    for pass in [0.0, 2.0, 4.0] {
+        close(value(&lane, pass + 1.0), 0.9);
+    }
+}
+
+#[test]
+fn a_moved_clip_takes_its_points_and_a_copy_leaves_them() {
+    let mut lane = ramp();
+    lane.make_clip(0.0, 2.0);
+
+    assert!(lane.move_clip(0, 8.0, true));
+    close(value(&lane, 9.0), 0.25);
+    close(value(&lane, 1.0), 0.25);
+    assert_eq!(lane.clips.len(), 2);
+
+    assert!(lane.move_clip(1, 12.0, false));
+    close(value(&lane, 13.0), 0.25);
+    let starts: Vec<f64> = lane.clips.iter().map(|clip| clip.start_beat).collect();
+    assert_eq!(starts, [0.0, 12.0]);
+    assert!(!lane.points.iter().any(|p| (8.0..10.0).contains(&p.beat)));
+
+    // A Clip dropped on another takes its place.
+    assert!(lane.move_clip(1, 1.0, false));
+    assert_eq!(lane.clips.len(), 1);
+    assert_eq!(lane.clips[0].start_beat, 1.0);
+}
+
+#[test]
+fn a_deleted_clip_takes_what_it_held() {
+    let mut lane = ramp();
+    lane.make_clip(1.0, 3.0);
+
+    assert!(lane.delete_clip(0));
+
+    assert!(lane.clips.is_empty());
+    assert!(!lane.points.iter().any(|p| (1.0..3.0).contains(&p.beat)));
+    assert!(!lane.delete_clip(0));
+}
+
+#[test]
+fn a_lane_without_clips_is_saved_as_before() {
+    let lane = ramp();
+    let json = serde_json::to_string(&lane).unwrap();
+    assert!(!json.contains("clips"));
+    let mut held = ramp();
+    held.make_clip(0.0, 2.0);
+    let read: AutomationLane =
+        serde_json::from_str(&serde_json::to_string(&held).unwrap()).unwrap();
+    assert_eq!(read, held);
+}

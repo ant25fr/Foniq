@@ -147,6 +147,7 @@ impl App {
                 track_id: track.id,
                 lane_id: lane.id,
                 points: lane.points.clone(),
+                clips: lane.clips.clone(),
                 color: track_color,
                 zoom_level: layout.zoom_level,
                 scroll_offset_beats: layout.scroll_offset_beats,
@@ -165,7 +166,7 @@ impl App {
 
             parts.push(AutomationLanePart {
                 header: header.into(),
-                body: body.into(),
+                body: crate::widgets::help::help(body, super::area_help::AUTOMATION_LANE),
                 height,
             });
         }

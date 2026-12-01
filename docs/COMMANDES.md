@@ -33,7 +33,7 @@ cargo run --release --bin foniq
 Ouvrir directement un projet :
 
 ```bash
-cargo run --release --bin foniq -- assets/demo-dnb.fon
+cargo run --release --bin foniq -- assets/demo-dnb.foniq
 ```
 
 Afficher la version :
@@ -202,6 +202,10 @@ cargo run -p foniq-ui --example make_demo
 cargo run -p foniq-ui --example make_dnb_demo
 ```
 
+```bash
+cargo run -p foniq-ui --example make_liquid_demo
+```
+
 Coût d'un effet ou d'un instrument, en part d'un cœur :
 
 ```bash
@@ -231,7 +235,7 @@ cargo run -p foniq-plugin-host --example vst3_probe -- /chemin/plugin.vst3
 Écrire un projet vide :
 
 ```bash
-cargo run -p foniq-project --example empty_project -- /tmp/vide.fon
+cargo run -p foniq-project --example empty_project -- /tmp/vide.foniq
 ```
 
 Galeries de cartes d'appareils, pour les captures d'écran (`eq_device`,

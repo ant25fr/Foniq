@@ -112,6 +112,8 @@ impl App {
         let name = track.name.clone();
         if self.state.midi_recording.armed == Some(track_id) {
             self.state.midi_recording.armed = None;
+            // The armed track is saved with the project.
+            self.state.project.dirty = true;
             self.state.status_text = format!("{name} disarmed");
             return Task::none();
         }
@@ -132,6 +134,7 @@ impl App {
             task = self.update(Message::ToggleAudioTrackArm(audio));
         }
         self.state.midi_recording.armed = Some(track_id);
+        self.state.project.dirty = true;
         self.state.status_text = if self.midi_ports.open.is_empty() {
             format!("{name} armed · turn on a MIDI input in Settings > MIDI")
         } else {
@@ -197,6 +200,14 @@ impl App {
         if !self.state.midi_recording.begin(start, loop_region) {
             return Task::none();
         }
+        let count_in = if playing {
+            0
+        } else {
+            self.state.record_count_in
+        };
+        if count_in > 0 {
+            self.state.midi_recording.wait_for_count_in();
+        }
         // The take may run past the last clip: this goes ahead of Play so
         // the song does not stop at its old end.
         self.send_command(EngineCommand::SetArrangementRecording(true));
@@ -208,8 +219,17 @@ impl App {
         if playing {
             Task::none()
         } else {
-            self.update(Message::Transport(TransportMsg::Play))
+            self.play_for_take(count_in)
         }
+    }
+
+    /// Starts the song for a take, behind `count_in` bars.
+    pub(super) fn play_for_take(&mut self, count_in: u8) -> Task<Message> {
+        self.update(Message::Transport(if count_in > 0 {
+            TransportMsg::PlayWithCountIn(count_in)
+        } else {
+            TransportMsg::Play
+        }))
     }
 
     /// Ends the take where the song is now; it lands once its last keys are

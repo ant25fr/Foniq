@@ -57,7 +57,7 @@ async fn midi_from_reopens_with_the_project() {
     let (mut app, source, receiver) = routed_app();
     let _ = app.update(Message::SetMidiFrom(receiver, Some(source)));
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("routed.fon");
+    let path = directory.path().join("routed.foniq");
     super::save_project_async(path.clone(), None, app.project_from_state())
         .await
         .unwrap();

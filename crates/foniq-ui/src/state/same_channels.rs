@@ -5,7 +5,9 @@ use super::{ProjectTrack, ProjectTracksState, UiDrumPad, UiEffect};
 
 impl ProjectTracksState {
     /// Mixer values, send levels, built-in device values and the key may
-    /// differ, since undo sends them as control commands. Meter readings and reported
+    /// differ, since undo sends them as control commands, as may the tracks'
+    /// order, sent the same way, and the groups they play into, which reach
+    /// the engine through the routing sync. Meter readings and reported
     /// latencies change while the song plays, descriptors and GUI flags
     /// follow from the device itself, names and colours are only drawn, and
     /// MIDI From reaches the engine through the routing sync after any
@@ -24,9 +26,19 @@ impl ProjectTracksState {
         *reduced_latency_monitoring == other.reduced_latency_monitoring
             && *next_track_number == other.next_track_number
             && same_track(master, &other.master)
-            && all_same(tracks, &other.tracks, same_track)
+            && same_in_any_order(tracks, &other.tracks)
             && all_same(buses, &other.buses, same_track)
     }
+}
+
+/// Whether both lists hold the same channels, wherever each stands.
+fn same_in_any_order(left: &[ProjectTrack], right: &[ProjectTrack]) -> bool {
+    left.len() == right.len()
+        && left.iter().all(|track| {
+            right
+                .iter()
+                .any(|other| other.id == track.id && same_track(track, other))
+        })
 }
 
 fn all_same<T>(left: &[T], right: &[T], same: impl Fn(&T, &T) -> bool) -> bool {
@@ -50,7 +62,7 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         effects,
         sends,
         pre_fader_sends: _,
-        output,
+        output: _,
         is_group,
         folded: _,
         frozen_clip: _,
@@ -82,7 +94,6 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
             .zip(&other.sends)
             .all(|((bus, _), (other_bus, _))| bus == other_bus)
         && *kind == other.kind
-        && *output == other.output
         && *is_group == other.is_group
         && *has_instrument == other.has_instrument
         && *instrument_kind == other.instrument_kind

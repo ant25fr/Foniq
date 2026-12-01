@@ -2,7 +2,6 @@
 
 use crate::domains::browser::BrowserMsg;
 use foniq_core::follow_action::{FollowAction, FollowKind, FollowTime};
-use foniq_project::PerformLayout;
 use iced::widget::{
     button, canvas, center, column, container, horizontal_space, mouse_area, pick_list, row, stack,
     text, text_input, tooltip,
@@ -27,28 +26,6 @@ fn surface(_theme: &Theme) -> container::Style {
         background: Some(th::bg_surface().into()),
         border: iced::Border {
             color: th::border(),
-            width: 1.0,
-            radius: 4.0.into(),
-        },
-        ..Default::default()
-    }
-}
-
-fn choice_style(selected: bool, status: button::Status) -> button::Style {
-    button::Style {
-        background: Some(
-            if selected {
-                th::perform_active_surface()
-            } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
-                th::bg_hover()
-            } else {
-                th::bg_elevated()
-            }
-            .into(),
-        ),
-        text_color: th::text(),
-        border: iced::Border {
-            color: if selected { th::accent() } else { th::border() },
             width: 1.0,
             radius: 4.0.into(),
         },
@@ -131,107 +108,6 @@ pub(super) const MIN_CLIP_DOCK_WIDTH: f32 = 900.0;
 pub(super) const LAUNCHER_NAME_INPUT_ID: &str = "launcher-name";
 
 impl App {
-    pub(super) fn view_new_project_overlay(&self) -> Element<'_, Message> {
-        let selected = self.state.project.new_project_layout.unwrap_or_default();
-        let choice = |layout: PerformLayout, subtitle: &'static str, detail: &'static str| {
-            let active = layout == selected;
-            let mut preview = column![].spacing(4);
-            for r in 0..4 {
-                let mut line = row![].spacing(4);
-                for c in 0..4 {
-                    let accent = if layout == PerformLayout::Sections {
-                        r == 0 && c == 0
-                    } else {
-                        r == c
-                    };
-                    line = line.push(
-                        container(text(if accent { "•" } else { " " }).size(12))
-                            .width(Length::Fill)
-                            .height(22)
-                            .style(move |_theme: &Theme| container::Style {
-                                background: Some(
-                                    if accent {
-                                        th::accent_dim()
-                                    } else {
-                                        th::bg_dark()
-                                    }
-                                    .into(),
-                                ),
-                                text_color: Some(th::accent()),
-                                border: iced::Border {
-                                    radius: 2.0.into(),
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            }),
-                    );
-                }
-                preview = preview.push(line);
-            }
-            button(
-                column![
-                    row![
-                        text(layout.label()).font(PERFORM_DISPLAY).size(19),
-                        horizontal_space(),
-                        text(if active { "SELECTED" } else { "" })
-                            .font(PERFORM_TECH)
-                            .size(9)
-                            .color(th::accent())
-                    ],
-                    text(subtitle).size(12).color(th::text_dim()),
-                    preview,
-                    text(detail).size(11).color(th::text_dim()),
-                ]
-                .spacing(12),
-            )
-            .padding(16)
-            .width(Length::Fill)
-            .on_press(Message::SelectNewProjectLayout(layout))
-            .style(move |_theme: &Theme, status| choice_style(active, status))
-        };
-        let choices = row![
-            choice(
-                PerformLayout::Sections,
-                "Play complete musical sections",
-                "Build multitrack loops and launch them from pads."
-            ),
-            choice(
-                PerformLayout::Clips,
-                "Combine individual parts freely",
-                "Launch Audio and MIDI Clips from a keyboard grid."
-            ),
-        ]
-        .spacing(12)
-        .width(Length::Fill);
-        let create = button(text("Create Project").size(12))
-            .on_press(Message::ConfirmNewProject)
-            .padding([9, 18])
-            .style(|_theme: &Theme, _status| button::Style {
-                background: Some(th::accent().into()),
-                text_color: th::bg_dark(),
-                border: iced::Border {
-                    radius: 3.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-        let card = container(column![
-            text("NEW PROJECT").font(PERFORM_TECH).size(10).color(th::accent()),
-            text("How do you want to perform?").font(PERFORM_DISPLAY).size(23).color(th::text()),
-            choices,
-            text("Your Perform layout stays with this project. Both layouts share Arrange and Mix.").size(11).color(th::text_dim()),
-            row![horizontal_space(), button(text("Cancel").size(12)).on_press(Message::CancelNewProject).padding([9, 14]).style(|_theme, status| choice_style(false, status)), create].spacing(8),
-        ].spacing(16)).padding(24).max_width(620).style(surface);
-        container(center(card))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|_theme: &Theme| container::Style {
-                background: Some(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.65).into()),
-                ..Default::default()
-            })
-            .into()
-    }
-
     pub(super) fn view_clip_perform(&self) -> Element<'_, Message> {
         let width = self.browser_workspace_width();
         let content = if self.state.perform.mode == PerformMode::Sections {
@@ -753,6 +629,8 @@ impl App {
                         border: iced::Border::default(),
                         ..Default::default()
                     });
+                    let slot_cell =
+                        crate::widgets::help::help(slot_cell, super::area_help::CLIP_SLOT);
                     let cell: Element<'_, Message> =
                         if slot.is_none() && self.state.browser.drag_lands_on(track.kind) {
                             let slot = crate::state::BrowserDropTarget::ClipSlot {
@@ -776,7 +654,7 @@ impl App {
                                 },
                             )
                         } else {
-                            slot_cell.into()
+                            slot_cell
                         };
                     let play: Element<'_, Message> = if let Some(clip) = slot {
                         let triggered = self.state.perform.clip_is_triggered(clip);

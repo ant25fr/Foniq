@@ -51,7 +51,6 @@ impl UndoGestureId {
 /// the dirty flag, and the undo/redo history.
 #[derive(Debug, Default)]
 pub struct ProjectState {
-    pub new_project_layout: Option<foniq_project::PerformLayout>,
     pub file_menu_open: bool,
     pub recent_projects_open: bool,
     pub recent_project_paths: Vec<PathBuf>,

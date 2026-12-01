@@ -33,6 +33,12 @@ impl App {
             self.state.transport.sample_rate,
         );
         let header = Header::new(name, accent, latency)
+            .press(Message::DeviceTitlePressed(
+                foniq_core::effect::FoldedDevice {
+                    track_id,
+                    effect_id: None,
+                },
+            ))
             .preset(move |selector_w| {
                 self.view_device_preset_bar(track_id, device, accent, selector_w)
             })

@@ -2,14 +2,16 @@
 //! rolling piece played by the built-in instruments only.
 //! Run: cargo run -p foniq-ui --example make_dnb_demo
 
-use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
-use foniq_core::effect::{EffectInfo, EffectType, ParamDescriptor};
-use foniq_core::id::{ClipId, EffectId, TrackId};
-use foniq_core::midi::{InstrumentKind, MidiNote, NoteClipInfo, TrackKind};
-use foniq_core::modulation::{ModDivision, ModShape, ModulationLink, Modulator, ModulatorSettings};
-use foniq_core::routing::{ExternalInputId, SidechainAssignment, SourceTap};
+mod demo_kit;
+
+use demo_kit::*;
+use foniq_core::automation::AutomationTarget;
+use foniq_core::effect::EffectType;
+use foniq_core::id::TrackId;
+use foniq_core::midi::{InstrumentKind, MidiNote};
+use foniq_core::modulation::{ModDivision, ModShape};
 use foniq_core::scale::{Scale, ScaleKind};
-use foniq_core::track::{InstrumentStateInfo, TrackInfo};
+use foniq_core::track::InstrumentStateInfo;
 use foniq_instruments::analog_drums::param as drum;
 use foniq_instruments::fm_params::param as fm;
 use foniq_instruments::synth_params::{self, param as synth};
@@ -18,7 +20,6 @@ use foniq_instruments::wavetables::table;
 use foniq_project::{Project, TimelineAutomationInfo, TimelineInfo};
 
 const BPM: f64 = 172.0;
-const BAR: f64 = 4.0;
 
 // The form, in bars.
 const INTRO: u32 = 0;
@@ -36,176 +37,8 @@ const AB1: u8 = 32;
 const DB1: u8 = 25;
 const EB1: u8 = 27;
 
-const KICK: u8 = 36;
-const SNARE: u8 = 38;
-const CLAP: u8 = 39;
-const HAT: u8 = 42;
-const OPEN_HAT: u8 = 46;
 const LOW_TOM: u8 = 45;
 const HIGH_TOM: u8 = 50;
-const CYMBAL: u8 = 49;
-
-fn beat(bar: u32) -> f64 {
-    f64::from(bar) * BAR
-}
-
-fn note(pitch: u8, velocity: u8, start_beat: f64, duration_beats: f64) -> MidiNote {
-    MidiNote {
-        play: Default::default(),
-        pitch,
-        velocity,
-        start_beat,
-        duration_beats,
-    }
-}
-
-/// A clip from bar `from` to bar `to`, `bar` writing each of its bars from
-/// the bar's number in the song.
-fn clip(
-    track: &TrackInfo,
-    name: &str,
-    from: u32,
-    to: u32,
-    bar: impl Fn(u32) -> Vec<MidiNote>,
-) -> NoteClipInfo {
-    let notes = (from..to)
-        .flat_map(|number| {
-            let offset = beat(number - from);
-            bar(number).into_iter().map(move |mut note| {
-                note.start_beat += offset;
-                note
-            })
-        })
-        .collect();
-    NoteClipInfo {
-        start_marker_beats: None,
-        id: ClipId::new(),
-        track_id: track.id,
-        name: name.to_string(),
-        position_beats: beat(from),
-        duration_beats: beat(to - from),
-        notes,
-        loop_enabled: false,
-        loop_start_beats: 0.0,
-        loop_end_beats: 0.0,
-        groove_grid: foniq_core::perform::GrooveGrid::Off,
-        scale: None,
-        color_index: None,
-    }
-}
-
-/// Every value of a device: its defaults, with `edits`.
-fn values(descriptors: &[ParamDescriptor], edits: &[(usize, f32)]) -> Vec<f32> {
-    let mut values: Vec<f32> = descriptors.iter().map(|d| d.default).collect();
-    for &(index, value) in edits {
-        let range = descriptors[index].min..=descriptors[index].max;
-        assert!(
-            range.contains(&value),
-            "{} cannot be {value}",
-            descriptors[index].name
-        );
-        values[index] = value;
-    }
-    values
-}
-
-fn effect(effect_type: EffectType, edits: &[(usize, f32)]) -> EffectInfo {
-    let device = foniq_dsp::factory::create_effect(effect_type, 48_000.0);
-    EffectInfo {
-        id: EffectId::new(),
-        effect_type,
-        bypass: false,
-        params: values(device.param_descriptors(), edits),
-        plugin: None,
-        sidechains: Vec::new(),
-        inactive_sidechains: Vec::new(),
-        rack: None,
-    }
-}
-
-/// A Duck pulled down by `source`.
-fn ducked_by(source: &TrackInfo, amount: f32, release_ms: f32) -> EffectInfo {
-    use foniq_dsp::duck::{param, trigger};
-    let mut duck = effect(
-        EffectType::Duck,
-        &[
-            (param::TRIGGER, trigger::SIDECHAIN as f32),
-            (param::AMOUNT, amount),
-            (param::ATTACK, 1.0),
-            (param::HOLD, 25.0),
-            (param::RELEASE, release_ms),
-            (param::THRESHOLD, -30.0),
-        ],
-    );
-    duck.sidechains.push(SidechainAssignment {
-        input_id: ExternalInputId(0),
-        input_name: "Sidechain".into(),
-        source: source.id,
-        source_name: source.name.clone(),
-        tap: SourceTap::BeforeEffects,
-    });
-    duck
-}
-
-fn midi_track(name: &str, kind: InstrumentKind, color_index: u8, gain: f32) -> TrackInfo {
-    let mut track = TrackInfo::new(name);
-    track.kind = TrackKind::Midi;
-    track.instrument = Some(kind);
-    track.color_index = color_index;
-    track.gain = gain;
-    track
-}
-
-fn channel(name: &str, color_index: u8, gain: f32) -> TrackInfo {
-    let mut channel = TrackInfo::new(name);
-    channel.color_index = color_index;
-    channel.gain = gain;
-    channel
-}
-
-fn drum_machine(name: &str, color: u8, gain: f32, edits: &[(usize, f32)]) -> TrackInfo {
-    let mut track = midi_track(name, InstrumentKind::AnalogDrums, color, gain);
-    let device = foniq_instruments::create_instrument(InstrumentKind::AnalogDrums, 48_000.0);
-    track.native_instrument = Some(InstrumentStateInfo::AnalogDrums {
-        params: values(device.param_descriptors(), edits),
-    });
-    track
-}
-
-fn instrument_values(kind: InstrumentKind, edits: &[(usize, f32)]) -> Vec<f32> {
-    let device = foniq_instruments::create_instrument(kind, 48_000.0);
-    values(device.param_descriptors(), edits)
-}
-
-/// A lane through `(bar, value)` points, `value` from 0 to 1.
-fn lane(target: AutomationTarget, points: &[(u32, f32)]) -> AutomationLane {
-    let mut lane = AutomationLane::new(target);
-    for &(bar, value) in points {
-        lane.insert_point(AutomationPoint {
-            beat: beat(bar),
-            value,
-            curve: 0.0,
-        });
-    }
-    lane
-}
-
-fn lfo(shape: ModShape, division: ModDivision, links: &[(usize, f32)]) -> Modulator {
-    Modulator {
-        settings: ModulatorSettings {
-            shape,
-            division,
-            ..ModulatorSettings::default()
-        },
-        links: links
-            .iter()
-            .map(|&(param_index, amount)| ModulationLink {
-                target: AutomationTarget::InstrumentParam { param_index },
-                amount,
-            })
-            .collect(),
-    }
-}
 
 /// The two-step: kick on the one and the "and" of three, snare on two and four.
 fn kick_snare_bar(bar: u32) -> Vec<MidiNote> {
@@ -810,6 +643,7 @@ fn demo() -> Project {
         demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),
+        folded_devices: Vec::new(),
         cue_markers,
         key: Some(Scale {
             root: 5,
@@ -840,7 +674,7 @@ fn demo() -> Project {
 }
 
 fn main() {
-    let path = std::path::Path::new("assets/demo-dnb.fon");
+    let path = std::path::Path::new("assets/demo-dnb.foniq");
     demo().save_to_file(path).expect("save demo project");
     println!("wrote {}", path.display());
 }

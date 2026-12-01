@@ -121,6 +121,8 @@ struct Take {
     waiting: HashMap<u32, Waiting>,
     /// Where the take ends, once stopped, and when that was asked.
     stopped: Option<(f64, Instant)>,
+    /// A count-in came first: the song stood at the start while it ran.
+    counted_in: bool,
 }
 
 impl Take {
@@ -130,6 +132,10 @@ impl Take {
         let Some((start, velocity)) = self.held.remove(&pitch) else {
             return;
         };
+        // Let go before the count-in was over: not part of the take.
+        if self.counted_in && end <= self.start_beats && start <= self.start_beats {
+            return;
+        }
         let end = match self.loop_region {
             Some((_, loop_end)) if end < start => loop_end,
             _ => end,
@@ -243,6 +249,7 @@ impl MidiRecordingState {
             held: HashMap::new(),
             waiting: HashMap::new(),
             stopped: None,
+            counted_in: false,
         })
     }
 
@@ -259,8 +266,17 @@ impl MidiRecordingState {
             held: HashMap::new(),
             waiting: HashMap::new(),
             stopped: None,
+            counted_in: false,
         });
         true
+    }
+
+    /// The take just begun starts behind a count-in. Keys let go during it
+    /// are left out; keys still down when it ends open the take.
+    pub fn wait_for_count_in(&mut self) {
+        if let Some(take) = &mut self.take {
+            take.counted_in = true;
+        }
     }
 
     /// Notes a key of the recorded track; the token to have it stamped with,
@@ -297,7 +313,10 @@ impl MidiRecordingState {
             return;
         };
         let mut beat = position_beats - key.lead_beats;
-        match take.loop_region {
+        // The song stands at the start during a count-in: a key heard then
+        // belongs there, not to the end of a loop's earlier pass.
+        let counting = take.counted_in && position_beats <= take.start_beats;
+        match take.loop_region.filter(|_| !counting) {
             // Just after the loop turned, a key may belong to the end of the
             // pass before.
             Some((start, end)) if beat < start && position_beats >= start => beat += end - start,

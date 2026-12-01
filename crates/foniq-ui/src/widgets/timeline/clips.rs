@@ -210,7 +210,7 @@ impl TrackClipCanvas {
                         .map(|b| (b - bpm).abs() > 0.01)
                         .unwrap_or(false),
                 color: c.color_index.map(crate::theme::clip_color),
-                stretch: c.stretch,
+                stretch: c.shown_stretch(),
             })
             .collect();
         let clips_by_id: HashMap<_, _> = clips.iter().map(|clip| (clip.clip_id, clip)).collect();
@@ -789,13 +789,13 @@ impl canvas::Program<Message> for TrackClipCanvas {
                         }
                     }
 
-                    // No clip, no time selection — show arrangement-empty context menu
+                    // No clip, no time selection — show the lane's own menu
                     return (
                         canvas::event::Status::Captured,
                         Some(Message::View(ViewMsg::ShowContextMenu {
                             x: screen_x,
                             y: screen_y,
-                            target: ContextMenuTarget::ArrangementEmpty,
+                            target: ContextMenuTarget::ArrangementLane { track_id },
                         })),
                     );
                 }

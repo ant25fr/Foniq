@@ -638,10 +638,13 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
+        let piano_canvas = crate::widgets::help::help(piano_canvas, super::area_help::PIANO_ROLL);
         let velocity_canvas: Element<'_, Message> = canvas(velocity_widget)
             .width(Length::Fill)
             .height(Length::Fixed(VelocityLaneWidget::HEIGHT))
             .into();
+        let velocity_canvas =
+            crate::widgets::help::help(velocity_canvas, super::area_help::VELOCITY_LANE);
 
         // ── Clip properties bar (shown when a clip is selected) ──
         let mut content_col = column![].spacing(2).padding(4);

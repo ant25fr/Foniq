@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 7928c49a19b967bbd1a7ea7e5eccc2fd74b36fea03f0a672115c2da12ce03364 # shrinks to edits = [Quantize { clip: 6 }, Split { clip: 0, at: 0.7655209205216441 }, Warp { clip: 3, source_bpm: 100.0 }]
+cc ae5902bcb492e304f823cccf35ea5dadcc43fcdb4e5df99cb31d6044b88da722 # shrinks to edits = [Split { clip: 6, at: 0.6322519831944688 }, Move { clip: 4, beats: -3.5 }, Undo, Move { clip: 4, beats: -1.5 }, Quantize { clip: 6 }, Join { clip: 3 }]

@@ -416,7 +416,7 @@ mod project_load_error_tests {
     #[tokio::test]
     async fn a_missing_top_level_project_is_classified_for_recent_path_pruning() {
         let directory = tempfile::tempdir().unwrap();
-        let missing = directory.path().join("removed.fon");
+        let missing = directory.path().join("removed.foniq");
 
         let error = load_project_async(missing, foniq_core::constants::DEFAULT_SAMPLE_RATE)
             .await
@@ -431,7 +431,7 @@ mod project_load_error_tests {
     #[tokio::test]
     async fn an_existing_but_invalid_project_is_not_classified_as_missing() {
         let directory = tempfile::tempdir().unwrap();
-        let invalid = directory.path().join("invalid.fon");
+        let invalid = directory.path().join("invalid.foniq");
         std::fs::write(&invalid, "not a FONIQ project").unwrap();
 
         let error = load_project_async(invalid, foniq_core::constants::DEFAULT_SAMPLE_RATE)

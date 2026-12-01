@@ -304,7 +304,7 @@ fn loaded_lane_payloads_reach_engine_after_real_app_request_servicing() {
         ..Default::default()
     };
     app.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
-        path: "lane-ingress-test.fon".into(),
+        path: "lane-ingress-test.foniq".into(),
         project,
         clips: vec![],
         unresolved_clips: vec![],

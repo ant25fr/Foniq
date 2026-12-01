@@ -12,7 +12,7 @@ pub(super) struct MultitrackRenderBlock<'a> {
     pub live_input: Option<LiveInputBlock<'a>>,
 }
 
-fn split_track_output_capture<'a>(
+pub(super) fn split_track_output_capture<'a>(
     capture: Option<&'a mut TrackOutputCapture<'_>>,
     split: usize,
 ) -> (

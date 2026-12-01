@@ -82,6 +82,8 @@ pub(super) fn app() -> super::App {
         section_residency_request: Default::default(),
         midi_ports: Default::default(),
         dragged_header: None,
+        dragged_device_card: None,
+        device_title_clicks: Default::default(),
         pending_track_render: None,
         midi_learn: Default::default(),
         hardware_keys: Default::default(),

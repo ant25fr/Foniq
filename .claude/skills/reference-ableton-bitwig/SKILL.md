@@ -1,16 +1,15 @@
 ---
 name: reference-ableton-bitwig
-description: Se calquer sur Ableton Live ou Bitwig Studio pour le design et les fonctions de l'application. À utiliser avant de concevoir ou modifier une interface (carte d'effet ou d'instrument, mixeur, transport, piano roll, réglages), un raccourci, ou le comportement d'une fonction musicale.
+description: Se calquer sur Ableton Live, Bitwig Studio ou Cubase pour le design et les fonctions de l'application. À utiliser avant de concevoir ou modifier une interface (carte d'effet ou d'instrument, mixeur, transport, piano roll, réglages), un raccourci, ou le comportement d'une fonction musicale.
 ---
 
 # Référence : Ableton Live et Bitwig Studio
 
-Pour tout choix de design ou de comportement, partir de ce que font Ableton Live
-ou Bitwig Studio. Ne pas inventer une convention quand l'une des deux en a une.
+Pour tout choix de design ou de comportement, partir de ce que font Ableton Live, Bitwig Studio ou Cubase. Ne pas inventer une convention quand l'une des deux en a une.
 
 ## Avant de coder
 
-1. Dire comment Live et Bitwig traitent la fonction : emplacement, nom, geste,
+1. Dire comment Live, Bitwig et Cubase traitent la fonction : emplacement, nom, geste,
    comportement par défaut, cas limites.
 2. S'ils diffèrent, choisir celui qui s'accorde le mieux avec l'existant et le
    dire en une phrase.
@@ -31,7 +30,7 @@ La référence guide le fonctionnement ; l'apparence reste celle de l'applicatio
 
 ## Limites
 
-- Reprendre des conventions, jamais des ressources protégées : pas de logos,
+- Reprendre des conventions, des comportements, jamais des ressources protégées : pas de logos,
   d'icônes, de presets, d'échantillons, de textes ni de marques copiés.
 - Si la demande de l'utilisateur s'écarte de la référence, sa demande prime ;
   signaler l'écart en une phrase.

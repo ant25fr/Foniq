@@ -17,8 +17,8 @@ fn edited_app() -> App {
 }
 
 fn new_project(app: &mut App) {
+    // New Project asks nothing but whether to keep unsaved edits.
     let _ = app.update(Message::NewProject);
-    let _ = app.update(Message::ConfirmNewProject);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn an_untouched_project_is_replaced_without_a_question() {
 #[test]
 fn opening_over_unsaved_edits_asks_first_and_save_keeps_the_destination() {
     let mut app = edited_app();
-    let other = PathBuf::from("other.fon");
+    let other = PathBuf::from("other.foniq");
 
     let _ = app.update(Message::ProjectOpenPathSelected(Some(other.clone())));
 
@@ -82,6 +82,35 @@ fn backing_out_of_save_as_forgets_the_destination() {
 
     assert!(app.state.project.pending_replacement.is_none());
     assert!(app.state.project.dirty);
+}
+
+#[tokio::test]
+async fn saving_a_saved_project_writes_it_and_then_goes_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("kept.foniq");
+    let mut app = edited_app();
+    app.state.project.current_path = Some(path.clone());
+    new_project(&mut app);
+
+    // What Save starts, run here to its end.
+    app.state.project.close_confirm_open = false;
+    let token = app.save_runtime.begin_save(false).unwrap();
+    let project = app.project_for_save();
+    let saved = super::save_project_async(path.clone(), Some(path.clone()), project).await;
+    let _ = app.update(Message::ProjectSaved(Box::new(
+        crate::message::ProjectSaveCompleted {
+            token,
+            result: saved,
+        },
+    )));
+
+    assert!(app.state.project_tracks.tracks.is_empty());
+    assert!(app.state.project.pending_replacement.is_none());
+    assert!(!app.state.project.dirty);
+    let loaded = super::load_project_async(path, 48_000).await.unwrap();
+    let mut reopened = test_support::app();
+    reopened.rebuild_from_loaded_project(loaded);
+    assert_eq!(reopened.state.project_tracks.tracks.len(), 1);
 }
 
 /// An app that asked to open a project, and that project once loaded.

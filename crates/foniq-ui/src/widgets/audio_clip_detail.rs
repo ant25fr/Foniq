@@ -267,13 +267,26 @@ impl AudioClipDetailWidget {
         })
     }
 
+    /// The lead-in a looped reversed clip plays before its loop, from a start
+    /// marker ahead of it: turned round on its own, where it lies.
+    fn turned_lead_in(&self) -> Option<(u64, u64)> {
+        (self.playback_direction == ClipPlaybackDirection::Reverse
+            && self.timeline().is_looping()
+            && self.start_marker < self.loop_start)
+            .then_some((self.start_marker, self.loop_start))
+    }
+
     /// Where a content frame is shown, and equally the content frame shown
-    /// at a place: the turned span is its own inverse.
+    /// at a place: each turned span is its own inverse.
     fn mirrored(&self, frame: f64) -> f64 {
-        match self.turned_span() {
-            Some((start, end)) if (start as f64..=end as f64).contains(&frame) => {
-                (start + end) as f64 - frame
+        let turn = |(start, end): (u64, u64)| (start + end) as f64 - frame;
+        if let Some(span @ (start, end)) = self.turned_span() {
+            if (start as f64..=end as f64).contains(&frame) {
+                return turn(span);
             }
+        }
+        match self.turned_lead_in() {
+            Some(span @ (start, end)) if frame > start as f64 && frame < end as f64 => turn(span),
             _ => frame,
         }
     }

@@ -15,8 +15,10 @@ use crate::domains::view::ViewMsg;
 use foniq_core::id::{ClipId, TrackId};
 
 use crate::icons;
-use crate::message::Message;
-use crate::state::{ArrangementSelection, ContextMenuTarget, TrackTimelineContent, UiNoteClip};
+use crate::message::{HeaderDropTarget, Message};
+use crate::state::{
+    ArrangementSelection, ContextMenuTarget, TrackPlace, TrackTimelineContent, UiNoteClip,
+};
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::timeline_snap::SnapTargets;
@@ -35,9 +37,13 @@ use crate::widgets::track_header::{
     TRACK_HEADER_TOTAL_WIDTH,
 };
 
+use super::header_drag::{group_row_target, track_row_target};
 use super::*;
 use crate::domains::browser::DragMedia;
 use crate::domains::drop_ghost::DropGhost;
+
+/// Thickness of the line marking where a dragged header would land.
+const DROP_LINE_HEIGHT: f32 = 2.0;
 
 /// The height of the row where a drop adds a track.
 const NEW_TRACK_ROW_HEIGHT: f32 = 54.0;
@@ -204,6 +210,7 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fixed(ARRANGE_RULER_HEIGHT))
             .into();
+        let ruler_canvas = crate::widgets::help::help(ruler_canvas, super::area_help::BEAT_RULER);
 
         let (tracks_label, clips_label) = arrangement_size_labels(
             self.state.project_tracks.tracks.len(),
@@ -277,6 +284,7 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fixed(OVERVIEW_HEIGHT))
             .into();
+        let minimap_canvas = crate::widgets::help::help(minimap_canvas, super::area_help::OVERVIEW);
         let minimap_row = row![minimap_spacer, minimap_canvas];
 
         // Collect track IDs and kinds for cross-track drag
@@ -549,11 +557,12 @@ impl App {
             let compatible = refusal.is_none();
             let grid = self.state.view.arrange_grid;
             let track_geometry = geometry;
-            let mut clip_canvas_area = mouse_area(
+            let mut clip_canvas_area = mouse_area(crate::widgets::help::help(
                 canvas(clip_canvas_widget)
                     .width(Length::Fill)
                     .height(Length::Fixed(span.lane_height)),
-            );
+                super::area_help::CLIP_LANE,
+            ));
             if browser_drag_active {
                 clip_canvas_area = clip_canvas_area
                     .on_move(move |point| {
@@ -592,23 +601,29 @@ impl App {
                 crate::domains::desktop_pointer::PointerTarget::Lane(track_id),
             );
 
-            let header = drop_cue(header_frame.around(header), self.drop_would_move(track.id));
-            let header = mouse_area(header)
-                .on_release(Message::HeaderReleased(track.id))
-                .on_right_press(Message::View(ViewMsg::ShowContextMenu {
+            let header = mouse_area(header_frame.around(header)).on_right_press(Message::View(
+                ViewMsg::ShowContextMenu {
                     x: self.state.view.cursor_x,
                     y: self.state.view.cursor_y,
                     target: ContextMenuTarget::TrackHeader { track_id: track.id },
-                }));
+                },
+            ));
             let track_row = row![header, clip_canvas].height(Length::Fixed(span.lane_height));
 
-            track_rows = track_rows.push(track_row);
-            track_rows = self.push_take_lanes(track_rows, timeline, track, geometry, &takes_frame);
+            let mut block = column![track_row];
+            block = self.push_take_lanes(block, timeline, track, geometry, &takes_frame);
 
             if automation_open {
-                track_rows =
-                    self.push_automation_lanes(track_rows, timeline, track, track_color, &frame);
+                block = self.push_automation_lanes(block, timeline, track, track_color, &frame);
             }
+            track_rows = track_rows.push(
+                self.header_drag_row(block, track.id, span.height, track_row_target)
+                    .on_right_press(Message::View(ViewMsg::ShowContextMenu {
+                        x: self.state.view.cursor_x,
+                        y: self.state.view.cursor_y,
+                        target: ContextMenuTarget::ArrangementLane { track_id: track.id },
+                    })),
+            );
         }
 
         // Folded groups after the last shown track, then empty ones.
@@ -772,7 +787,7 @@ impl App {
 
         let track_body = quiet_scroll::vertical_above(
             track_rows,
-            self.view_new_track_space(TRACK_HEADER_TOTAL_WIDTH, geometry),
+            self.header_drag_end(self.view_new_track_space(TRACK_HEADER_TOTAL_WIDTH, geometry)),
         );
         let channel_footer =
             container(quiet_scroll::vertical(channel_rows)).max_height(CHANNEL_FOOTER_MAX_HEIGHT);
@@ -786,6 +801,7 @@ impl App {
         .width(Length::Fill)
         .height(Length::Fixed(TIME_RULER_HEIGHT))
         .into();
+        let time_ruler = crate::widgets::help::help(time_ruler, super::area_help::TIME_RULER);
         let time_row = row![
             arrange_corner(
                 "Time".into(),
@@ -965,13 +981,39 @@ fn new_track_drop<'a>(
 
 /// The lane of the track a drop adds, with `ghost` in it.
 fn new_track_lane<'a>(ghost: &DropGhost<'_>, geometry: TimelineGeometry) -> Element<'a, Message> {
-    canvas(NewTrackLane {
+    let lane = canvas(NewTrackLane {
         ghost: LaneGhost::new(ghost, geometry.pixels_per_beat()),
         geometry,
     })
     .width(Length::Fill)
-    .height(Length::Fixed(NEW_TRACK_ROW_HEIGHT))
-    .into()
+    .height(Length::Fixed(NEW_TRACK_ROW_HEIGHT));
+    crate::widgets::help::help(lane, super::area_help::NEW_TRACK_LANE)
+}
+
+/// `row` with a line along `edge` marking where a dragged header would land.
+/// The stack stays without a line, so the row keeps its widgets' state.
+fn drop_line<'a>(
+    row: impl Into<Element<'a, Message>>,
+    edge: Option<iced::alignment::Vertical>,
+    height: Length,
+) -> Element<'a, Message> {
+    let line: Element<'a, Message> = match edge {
+        Some(edge) => container(
+            container(iced::widget::Space::new(
+                Length::Fill,
+                Length::Fixed(DROP_LINE_HEIGHT),
+            ))
+            .style(|_theme: &Theme| container::Style {
+                background: Some(th::accent().into()),
+                ..Default::default()
+            }),
+        )
+        .height(height)
+        .align_y(edge)
+        .into(),
+        None => iced::widget::Space::new(Length::Shrink, Length::Shrink).into(),
+    };
+    iced::widget::stack![row.into(), line].into()
 }
 
 /// `header` outlined while a dragged header would land on it.
@@ -1058,18 +1100,18 @@ impl App {
     /// A group's row with its automation lanes under it.
     fn push_group_row<'a>(
         &'a self,
-        mut rows: iced::widget::Column<'a, Message>,
+        rows: iced::widget::Column<'a, Message>,
         timeline: &'a crate::state::TimelineEditorState,
         group: TrackId,
     ) -> iced::widget::Column<'a, Message> {
-        rows = rows.push(self.view_group_row(timeline, group));
+        let mut block = column![self.view_group_row(timeline, group)];
         let bus = self
             .state
             .project_tracks
             .buses
             .iter()
             .find(|b| b.id == group);
-        match bus {
+        block = match bus {
             Some(bus) if self.state.automation_ui.expanded.contains(&group) => {
                 // A group's own lanes carry its band too.
                 let color = th::track_color(bus.color_index);
@@ -1078,10 +1120,56 @@ impl App {
                 if bus.folded {
                     frame.closing = 0;
                 }
-                self.push_automation_lanes(rows, timeline, bus, color, &frame)
+                self.push_automation_lanes(block, timeline, bus, color, &frame)
             }
-            _ => rows,
+            _ => block,
+        };
+        let height = self.group_row_height(timeline, group);
+        rows.push(self.header_drag_row(block, group, height, group_row_target))
+    }
+
+    /// A row of the track list, `height` tall, which a dragged header can be
+    /// dropped on; `target` says where from the pointer's height in it.
+    fn header_drag_row<'a>(
+        &self,
+        row: impl Into<Element<'a, Message>>,
+        id: TrackId,
+        height: f32,
+        target: fn(TrackId, f32, f32) -> HeaderDropTarget,
+    ) -> iced::widget::MouseArea<'a, Message> {
+        let edge = match self.header_drop_on(Some(id)) {
+            Some(HeaderDropTarget::Place(TrackPlace::Before(_))) => {
+                Some(iced::alignment::Vertical::Top)
+            }
+            Some(HeaderDropTarget::Place(TrackPlace::After(_))) => {
+                Some(iced::alignment::Vertical::Bottom)
+            }
+            _ => None,
+        };
+        let mut area = mouse_area(drop_line(row, edge, Length::Fixed(height)));
+        if self.dragging_header() {
+            area = area
+                .on_move(move |point| Message::HeaderDragOver(target(id, point.y, height)))
+                .on_exit(Message::HeaderDragLeft(Some(id)));
         }
+        if self.header_drag_travelled() {
+            area = area.interaction(iced::mouse::Interaction::Grabbing);
+        }
+        area
+    }
+
+    /// `space` under the track list, where a dragged header goes to the end.
+    fn header_drag_end<'a>(&self, space: Element<'a, Message>) -> Element<'a, Message> {
+        let end = HeaderDropTarget::Place(TrackPlace::End);
+        let edge =
+            (self.header_drop_on(None) == Some(end)).then_some(iced::alignment::Vertical::Top);
+        let mut area = mouse_area(drop_line(space, edge, Length::Fill));
+        if self.dragging_header() {
+            area = area
+                .on_move(move |_| Message::HeaderDragOver(end))
+                .on_exit(Message::HeaderDragLeft(None));
+        }
+        area.into()
     }
 
     /// How much room a group's row takes, open automation lanes included.
@@ -1147,9 +1235,9 @@ impl App {
             y: self.state.view.cursor_y,
             target: ContextMenuTarget::TrackHeader { track_id: group },
         });
-        let header = mouse_area(drop_cue(frame.around(header), self.drop_would_move(group)))
-            .on_release(Message::HeaderReleased(group))
-            .on_right_press(menu.clone());
+        let joining = self.header_drop_on(Some(group)) == Some(HeaderDropTarget::Into(group));
+        let header =
+            mouse_area(drop_cue(frame.around(header), joining)).on_right_press(menu.clone());
         let lane = canvas(GroupLaneWidget {
             group,
             rows: group_clip_rows(
@@ -1169,6 +1257,7 @@ impl App {
         })
         .width(Length::Fill)
         .height(Length::Fixed(height));
+        let lane = crate::widgets::help::help(lane, super::area_help::GROUP_LANE);
         row![header, mouse_area(lane).on_right_press(menu)]
             .height(Length::Fixed(height))
             .into()

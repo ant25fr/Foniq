@@ -8,7 +8,6 @@ use iced::Task;
 
 use crate::domains::view::ViewMsg;
 use crate::message::Message;
-use crate::widgets::track_header::header_click;
 
 use super::App;
 
@@ -41,6 +40,7 @@ impl App {
             };
         }
         self.state.view.name_press = Some((track_id, now));
-        self.update(header_click(track_id, held))
+        // The name drags its header too, as the rest of it does.
+        self.press_header(track_id)
     }
 }

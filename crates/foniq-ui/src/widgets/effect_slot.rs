@@ -94,6 +94,10 @@ pub fn view_effect_slot<'a>(
         header = header.action(advanced);
     }
     let header = header
+        .grab(Message::DeviceGrabbed {
+            track_id,
+            effect_id: effect.id,
+        })
         .action(Action::new(
             icons::CHEVRON_UP,
             "Move earlier",

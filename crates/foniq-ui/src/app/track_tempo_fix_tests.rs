@@ -100,3 +100,62 @@ fn re_warp_all_reaches_the_clips_of_a_section() {
         app.state.status_text
     );
 }
+
+#[tokio::test]
+async fn a_take_is_re_warped_like_any_clip() {
+    let mut app = test_support::app();
+    let track = crate::state::ProjectTrack::new(TrackId::new(), "Audio".into(), 0);
+    let track_id = track.id;
+    Arc::make_mut(&mut app.state.project_tracks)
+        .tracks
+        .push(track);
+    let mut take = crate::state::UiClip::test_clip(0, 4_800);
+    take.warped = true;
+    take.original_bpm = Some(100.0);
+    take.warped_to_bpm = Some(100.0);
+    let take_id = take.id;
+    Arc::make_mut(&mut app.state.arrangement.timeline)
+        .ensure(track_id)
+        .take_lanes
+        .push(crate::state::TakeLane {
+            id: 0,
+            name: "Take 1".into(),
+            clips: vec![take.clone()],
+        });
+    app.state.transport.bpm = 50.0;
+
+    let _ = app.handle_rewarp_all_clips();
+    assert!(
+        app.state.status_text.contains("Re-warping 1 clip(s)"),
+        "{}",
+        app.state.status_text
+    );
+
+    let input = crate::warp::WarpClipInput {
+        audio: Arc::clone(&take.audio),
+        fields_frames: take.audio.num_frames() as u64,
+        source_offset: take.source_offset,
+        start_marker: take.start_marker,
+        duration: take.duration,
+        loop_start: take.loop_start,
+        loop_end: take.loop_end,
+        clip_bpm: 100.0,
+        project_bpm: 50.0,
+        transpose_semitones: 0,
+        stretch: take.stretch,
+    };
+    let success = crate::warp::warp_clip_async(input).await.unwrap();
+    let _ = app.update(Message::ClipWarpReady {
+        location: foniq_project::TimelineLocation::Arrange,
+        track_id,
+        clip_id: take_id,
+        record_undo: true,
+        result: Ok(success),
+    });
+
+    let content = app.state.arrange_content(track_id).unwrap();
+    let warped = content.audio_clip(take_id).unwrap();
+    assert_eq!(warped.duration, take.duration * 2);
+    assert_eq!(warped.warped_to_bpm, Some(50.0));
+    assert!(app.state.project.dirty);
+}

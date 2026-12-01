@@ -49,6 +49,12 @@ pub enum DevicesMsg {
     },
     MoveEffectUp(TrackId, EffectId),
     MoveEffectDown(TrackId, EffectId),
+    /// Put the effect at this place in its chain, as a drag does.
+    MoveEffect {
+        track_id: TrackId,
+        effect_id: EffectId,
+        to: usize,
+    },
     SetTrackInstrument(TrackId, InstrumentKind),
     RemoveTrackInstrument(TrackId),
     SetInstrumentParam(TrackId, usize, f32),
@@ -454,6 +460,26 @@ impl DevicesState {
                                 track_id,
                                 effect_id,
                                 new_index: idx + 1,
+                            });
+                        }
+                    }
+                }
+            }
+            DevicesMsg::MoveEffect {
+                track_id,
+                effect_id,
+                to,
+            } => {
+                if let Some(track) = find_track_mut(tracks, master, buses, track_id) {
+                    if let Some(from) = track.effects.iter().position(|e| e.id == effect_id) {
+                        let to = to.min(track.effects.len() - 1);
+                        if from != to {
+                            let effect = track.effects.remove(from);
+                            track.effects.insert(to, effect);
+                            engine.send(EngineCommand::MoveEffect {
+                                track_id,
+                                effect_id,
+                                new_index: to,
                             });
                         }
                     }

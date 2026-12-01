@@ -24,7 +24,7 @@ impl App {
             ),
             setting_row(
                 "Artist",
-                Some(hint("Written into exported FLAC and MP3 files, with their title.").into()),
+                Some(hint("Written into exported audio files, with their title.").into()),
                 text_input("None", &self.state.export_artist)
                     .on_input(Message::SetExportArtist)
                     .size(12)

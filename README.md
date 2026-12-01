@@ -10,32 +10,27 @@ records a live performance into the arrangement so you can edit it afterwards.
 
 [![Watch vibez v0.6.0, now FONIQ: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
 
-![Perform: launching Sections from the pad grid, with the Browser and a Sampler](docs/perform-sections.png)
+![The clip launcher: a column of clips per track, with the selected clip's waveform below](docs/perform-clips.png)
 
 ## Perform
 
-Perform is built around **Sections**: reusable multitrack loops that share your
-project's tracks, instruments, effects and mixer. You author a Section with the
-same editor you use in Arrange, then launch it from a pad grid.
+Perform is a clip launcher: every track has its own column of clips, sharing
+your project's tracks, instruments, effects and mixer. You edit a clip with the
+same editor you use in Arrange.
 
-- **Sections mode** launches Sections on a musical boundary (immediate, 1 beat,
-  1 bar, or end of section), so a Section triggered slightly late still lands
-  where you meant it
-- **Instrument mode** turns the same 16 pads into a playable instrument for the
+- **Clips mode** launches, copies, pastes and drags clips, records a take into
+  the selected cell with F4, and Play picks up whatever was playing when you
+  stopped
+- **Launch options** per track, which any clip can override: the boundary a
+  launch waits for, and a mode. Play starts from the top, Legato picks up
+  where the outgoing clip had reached, and At End waits for it to finish
+- **Instrument mode** turns the 16 pads into a playable instrument for the
   selected track, with Full Level, 16 Levels, and Note Repeat
 - **Track Mutes mode** mutes and unmutes tracks on that same grid, through an
   anti-click ramp so tails gate cleanly instead of clicking
 - **Swing** modelled on the MPC2000XL, set per project, per track, or per clip
-- **Section Record** with count-in, overdub and replace, timed against the audio
-  engine's sample clock rather than the UI frame rate
-- **Clips mode** gives every track its own column of clips instead: launch,
-  copy, paste and drag them, record a take into the selected cell with F4, and
-  Play picks up whatever was playing when you stopped
-- **Launch options** per track, which any clip can override: the boundary a
-  launch waits for, and a mode. Play starts from the top, Legato picks up
-  where the outgoing clip had reached, and At End waits for it to finish
 
-![The clip launcher: a column of clips per track, with the selected clip's waveform below](docs/perform-clips.png)
+A project made with the former Sections opens as clips, one row per Section.
 
 The pad grid works from the computer keyboard, so you do not need a MIDI
 controller to start. A controller plays the selected instrument track, or the
@@ -44,10 +39,10 @@ armed one, through as many input ports as you enable.
 ## Arrange
 
 Arrange is the linear timeline, and it is where a performance lands. **Capture**
-records an entire performance, Section launches, live playing, mutes and
+records an entire performance, clip launches, live playing, mutes and
 automation gestures, and writes it here as ordinary clips and automation lanes
 you can edit afterwards. Captured material keeps no reference back to its
-Sections, so editing a Section later never rewrites a take you already
+launcher clips, so editing one later never rewrites a take you already
 recorded.
 
 ![A captured performance written into the Arrangement, with the track's EQ and Echo below](docs/arrange-capture.png)
@@ -61,6 +56,9 @@ of Arrange applies to it unchanged:
   click never nudges a clip, and undo keeps playback running
 - **Snapping** to an adaptive grid that follows the zoom, measured from the
   edge you drag, with magnetic pull towards nearby clips and markers
+- **Automation clips** that move, copy and repeat a stretch of a lane
+- **Convert to MIDI**: the drum hits or the melody of an audio clip become notes
+  on a new track
 - **Clip loops** set apart from the clip's length, and a looped clip extends
   backwards as well as forwards
 - A pinned ruler and minimap, zoom to selection, and resizable track heights
@@ -129,7 +127,7 @@ more room.
 v0.9.0, and still early.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
-Projects save to a self-contained versioned `.fon` container (earlier `.vzp`
+Projects save to a self-contained versioned `.foniq` container (earlier `.fon`, `.vzp`
 and `.vibez` projects still open), but breaking
 format changes are still possible: treat this as a working alpha rather than a
 stability promise.
@@ -158,9 +156,10 @@ Then:
 cargo run --release
 ```
 
-Open `assets/demo.fon` (File, then Open) to hear and see something immediately.
-`assets/demo-dnb.fon` is a longer dark Drum and Bass piece using only the
-built-in instruments and effects.
+Open `assets/demo.foniq` (File, then Open) to hear and see something immediately.
+`assets/demo-dnb.foniq` is a longer dark Drum and Bass piece using only the
+built-in instruments and effects. `assets/demo-liquid.foniq` is a second one,
+bright and anthemic.
 
 ## Architecture
 
@@ -174,7 +173,7 @@ FONIQ is a Cargo workspace:
 | `foniq-dsp` | Effects and time-stretching |
 | `foniq-instruments` | Built-in synth, sampler, drum rack |
 | `foniq-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
-| `foniq-project` | Project file format: self-contained `.fon`, legacy JSON |
+| `foniq-project` | Project file format: self-contained `.foniq`, legacy JSON |
 | `foniq-ui` | The app: iced GUI, domain modules, message router |
 
 The UI is organized into domain modules (transport, arrangement, perform, piano

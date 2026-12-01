@@ -32,7 +32,7 @@
 | 26 | Bitwig | Sauvegardes versionnées du projet | Faible | À faire |
 | 27 | Bitwig | Mesure LUFS sur le master | Moyen | Fait : momentané, court terme, intégré, crête vraie et plage (LRA) sur la tranche du master |
 | 28 | Bitwig | Clips liés | Moyen à élevé | À faire |
-| 29 | Bitwig | Clips d'automation | Élevé | À faire |
+| 29 | Bitwig | Clips d'automation | Élevé | Fait dans Arrange : créer, déplacer, copier, répéter, supprimer (voir BUGS.md ; non essayé à la souris) |
 | 30 | Bitwig | Sampler multi-échantillons | Élevé | À faire |
 | 31 | Bitwig | Environnement modulaire | Très élevé | À faire |
 | 32 | Sandyne | Accordeur (effet Tuner) | Faible | À faire |
@@ -42,7 +42,7 @@
 | 36 | Sandyne | Écriture d’automation en jouant les contrôles (modes Touch, Latch, Write) | Moyen | À faire |
 | 37 | Sandyne | Rendu en ligne de commande, sans interface | Faible à moyen | À faire |
 | 38 | Sandyne | Génération de parties (batterie, basse, accords) suivant la tonalité du projet | Moyen à élevé | À faire |
-| 39 | Sandyne | Conversion audio vers MIDI (rythme, mélodie) | Élevé | À faire |
+| 39 | Sandyne | Conversion audio vers MIDI (rythme, mélodie) | Élevé | Fait : batterie (grosse caisse, caisse claire, charleston) et mélodie à une voix, essayée sur des sons de synthèse seulement |
 | 40 | Sandyne | Mixeur visuel : pistes placées sur un plan panoramique et niveau | Moyen | À faire |
 | 41 | Sandyne | Import de projets Reaper (.rpp) | Moyen à élevé | À faire |
 | 42 | Sandyne | Télécommande du transport et du mixeur depuis un navigateur | Moyen à élevé | À faire |
@@ -51,8 +51,9 @@
 | 45 | Ajout | Glisser un appareil du navigateur sur le rack | Faible | Fait |
 | 46 | Ajout | Aide au survol en bas à gauche, section MIDI des réglages | Faible | Fait |
 | 47 | Ajout | Enregistrer la molette, la pédale et les contrôleurs ; modulation et aftertouch vers les instruments | Moyen | À faire |
-| 48 | Ajout | Clavier d'ordinateur comme clavier MIDI dans Arrange | Faible | À faire |
-| 49 | Ajout | Décompte à l'enregistrement et notes visibles pendant la prise | Faible à moyen | À faire |
+| 48 | Ajout | Clavier d'ordinateur comme clavier MIDI dans Arrange | Faible | Fait : Ctrl+Alt+K (non essayé sur un vrai AZERTY) |
+| 49 | Ajout | Décompte à l'enregistrement et notes visibles pendant la prise | Faible à moyen | Fait : décompte de 1, 2 ou 4 mesures (Settings > MIDI) pour l'audio et le MIDI d'Arrange, notes dessinées pendant la prise (décompte non écouté) |
+| 50 | Ajout | Possibilité de replier les cartes d'instrument et d'effet | Faible à moyen | Fait : double-clic sur le titre, état gardé avec le projet (non essayé à la souris) |
 
 ## Notes
 

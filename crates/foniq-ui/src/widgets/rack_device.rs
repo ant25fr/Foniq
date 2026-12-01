@@ -1,10 +1,10 @@
 //! The Effect Rack's card body: macros over the chains, and the controls of
 //! the chosen device.
 
-use foniq_core::effect::EffectType;
+use foniq_core::effect::{EffectType, ParamDescriptor};
 use foniq_core::id::TrackId;
 use foniq_core::rack::{RackState, CHAIN_ON, CHAIN_VOLUME, MACROS, MAX_CHAINS, MAX_CHAIN_DEVICES};
-use iced::widget::{button, canvas, column, container, pick_list, row, text, Space};
+use iced::widget::{button, canvas, column, container, mouse_area, pick_list, row, text, Space};
 use iced::{Alignment, Color, Element, Length};
 
 use crate::domains::devices::DevicesMsg;
@@ -47,7 +47,14 @@ impl std::fmt::Display for Insert {
     }
 }
 
-fn value_label(value: f32, unit: &str) -> String {
+fn value_label(value: f32, descriptor: &ParamDescriptor) -> String {
+    let unit = descriptor.unit;
+    // A share of one in percent reads out of a hundred, as on its own card.
+    let value = if unit == "%" && descriptor.max <= 1.0 {
+        value * 100.0
+    } else {
+        value
+    };
     let number = if value.abs() >= 100.0 {
         format!("{value:.0}")
     } else {
@@ -65,6 +72,21 @@ fn small_button<'a>(label: String, lit: Option<Color>, message: Message) -> Elem
         .on_press(message)
         .padding([2, 5])
         .style(control_style::style(lit))
+        .into()
+}
+
+/// A chain's device, lit while shown. A mouse area around it takes the press,
+/// so it can be dragged as well as clicked.
+fn device_tab<'a>(name: text::Text<'a>, lit: bool, accent: Color) -> Element<'a, Message> {
+    let style = control_style::styled(lit.then_some(accent), button::Status::Active);
+    container(name)
+        .padding([2, 6])
+        .style(move |_theme: &iced::Theme| container::Style {
+            background: style.background,
+            border: style.border,
+            text_color: Some(style.text_color),
+            ..Default::default()
+        })
         .into()
 }
 
@@ -187,24 +209,33 @@ pub fn body<'a>(
     let held = rack.chains.get(chain).map_or(&[][..], |c| &c.devices[..]);
     let mut devices = row![].spacing(2).align_y(Alignment::Center);
     for (index, slot) in held.iter().enumerate() {
-        devices = devices.push(toggle(
-            text(slot.effect_type.name())
-                .size(9)
-                .color(if slot.bypass {
-                    th::text_muted()
-                } else if index == device {
-                    th::bg_dark()
-                } else {
-                    th::text()
+        let name = text(slot.effect_type.name()).size(9).color(if slot.bypass {
+            th::text_muted()
+        } else if index == device {
+            th::bg_dark()
+        } else {
+            th::text()
+        });
+        devices = devices.push(
+            mouse_area(device_tab(name, index == device, accent))
+                .on_press(Message::RackDeviceGrabbed {
+                    track_id,
+                    effect_id,
+                    chain,
+                    device: index,
                 })
-                .into(),
-            index == device,
-            message(RackEdit::Select {
-                chain,
-                device: index,
-            }),
-            accent,
-        ));
+                .on_enter(Message::RackDeviceEntered {
+                    effect_id,
+                    chain,
+                    device: index,
+                })
+                .on_exit(Message::RackDeviceLeft {
+                    effect_id,
+                    chain,
+                    device: index,
+                })
+                .interaction(iced::mouse::Interaction::Grab),
+        );
     }
     if held.len() < MAX_CHAIN_DEVICES {
         let choices: Vec<Insert> = EffectType::all()
@@ -290,7 +321,7 @@ pub fn body<'a>(
                         canvas(control)
                             .width(Length::Fixed(PARAM_KNOB))
                             .height(Length::Fixed(PARAM_KNOB)),
-                        text(value_label(value, descriptor.unit))
+                        text(value_label(value, descriptor))
                             .font(typography::PERFORM_TECH)
                             .size(9)
                             .color(th::text()),
@@ -328,4 +359,22 @@ pub fn body<'a>(
         quiet_scroll::vertical(container(grid).padding([2, 8])).height(Length::Fill),
     ]
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_share_of_one_reads_out_of_a_hundred() {
+        let mix = |max| ParamDescriptor {
+            name: "Mix",
+            min: 0.0,
+            max,
+            default: 1.0,
+            unit: "%",
+        };
+        assert_eq!(value_label(1.0, &mix(1.0)), "100 %");
+        assert_eq!(value_label(40.0, &mix(100.0)), "40.00 %");
+    }
 }

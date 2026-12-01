@@ -3,6 +3,7 @@
 
 //! Split out of app.rs; inherent methods on [`super::App`].
 
+use foniq_core::id::TrackId;
 use iced::widget::{
     button, center, column, container, horizontal_space, mouse_area, row, text, text_input,
     vertical_space,
@@ -38,7 +39,7 @@ const CONTEXT_MENU_CARD_PADDING: f32 = 8.0;
 const CONTEXT_MENU_CLIP_WIDTH: f32 = 220.0 + CONTEXT_MENU_CARD_PADDING;
 
 /// Room the clip menu needs: its rows and colour swatches.
-const CONTEXT_MENU_CLIP_HEIGHT: f32 = 470.0;
+const CONTEXT_MENU_CLIP_HEIGHT: f32 = 526.0;
 
 /// `y`, raised as far as a menu `height` tall needs to end inside the window.
 fn context_menu_y(y: f32, height: f32, window_height: f32) -> f32 {
@@ -49,7 +50,9 @@ fn context_menu_y(y: f32, height: f32, window_height: f32) -> f32 {
 fn context_menu_width(target: &ContextMenuTarget) -> f32 {
     match target {
         ContextMenuTarget::Clip { .. } => CONTEXT_MENU_CLIP_WIDTH,
-        ContextMenuTarget::TimeSelection { .. } | ContextMenuTarget::ArrangementEmpty => {
+        ContextMenuTarget::TimeSelection { .. }
+        | ContextMenuTarget::ArrangementEmpty
+        | ContextMenuTarget::ArrangementLane { .. } => {
             super::views_grid_menu::TIMELINE_MENU_WIDTH + CONTEXT_MENU_CARD_PADDING
         }
         ContextMenuTarget::AudioClipDetail { .. } | ContextMenuTarget::TrackHeader { .. } => {
@@ -97,6 +100,25 @@ fn menu_ctx_item(icon_char: char, label_text: String, msg: Message) -> Element<'
         .into(),
         Message::menu_item(MenuOverlay::ArrangementContext, msg),
     )
+}
+
+/// The rows adding a track, below `after` or at the bottom of the list.
+fn add_track_rows(after: Option<TrackId>) -> [Element<'static, Message>; 2] {
+    let message = |midi| {
+        Message::Arrangement(match after {
+            Some(after) => ArrangementMsg::InsertTrack { after, midi },
+            None if midi => ArrangementMsg::AddInstrumentTrack,
+            None => ArrangementMsg::AddTrack,
+        })
+    };
+    [
+        menu_ctx_item(
+            icons::AUDIO_WAVEFORM,
+            "Add Audio Track".into(),
+            message(false),
+        ),
+        menu_ctx_item(icons::MUSIC, "Add MIDI Track".into(), message(true)),
+    ]
 }
 
 /// A "Color" caption plus one swatch per palette entry (rows of 8), each
@@ -659,43 +681,43 @@ impl App {
             item(
                 icons::COPY,
                 "Copy",
-                "Ctrl+C",
+                &shortcut_of(crate::shortcuts::ShortcutAction::Copy),
                 Message::Arrangement(ArrangementMsg::CopySelectedClips),
             ),
             item(
                 icons::SCISSORS,
                 "Cut",
-                "Ctrl+X",
+                &shortcut_of(crate::shortcuts::ShortcutAction::Cut),
                 Message::Arrangement(ArrangementMsg::CutSelectedClips),
             ),
             item(
                 icons::COPY,
                 "Paste",
-                "Ctrl+V",
+                &shortcut_of(crate::shortcuts::ShortcutAction::Paste),
                 Message::Arrangement(ArrangementMsg::PasteClips),
             ),
             item(
                 icons::COPY,
                 "Duplicate",
-                "",
+                &shortcut_of(crate::shortcuts::ShortcutAction::Duplicate),
                 Message::Arrangement(ArrangementMsg::DuplicateSelectedClip),
             ),
             item(
                 icons::REPEAT,
                 "Toggle Clip Loop",
-                "Ctrl+Shift+L",
+                &shortcut_of(crate::shortcuts::ShortcutAction::ToggleClipLoop),
                 Message::Arrangement(ArrangementMsg::ToggleSelectedClipLoop),
             ),
             item(
                 icons::SCISSORS,
                 "Split Selection",
-                "Ctrl+E",
+                &shortcut_of(crate::shortcuts::ShortcutAction::SplitAtPlayhead),
                 Message::split_selected_at_playhead(),
             ),
             item(
                 icons::COPY,
                 "Join Clips",
-                "Ctrl+J",
+                &shortcut_of(crate::shortcuts::ShortcutAction::JoinClips),
                 Message::join_selected_clips(),
             ),
             item(
@@ -1054,6 +1076,15 @@ impl App {
             .into()
     }
 
+    /// The menu of Arrange's free space.
+    fn view_add_track_menu(&self, after: Option<TrackId>) -> Element<'_, Message> {
+        iced::widget::Column::with_children(add_track_rows(after))
+            .push_maybe(self.timeline_on_screen().then(|| self.view_grid_menu()))
+            .spacing(0)
+            .width(Length::Fixed(super::views_grid_menu::TIMELINE_MENU_WIDTH))
+            .into()
+    }
+
     pub(super) fn view_context_menu_overlay(&self) -> Element<'_, Message> {
         let menu = self.state.view.context_menu.as_ref().unwrap();
         let x = context_menu_x(
@@ -1408,6 +1439,26 @@ impl App {
                         clip_id,
                     }),
                 ));
+                for (label, reading) in [
+                    (
+                        "Convert Drums to MIDI",
+                        foniq_core::audio_to_midi::Reading::Drums,
+                    ),
+                    (
+                        "Convert Melody to MIDI",
+                        foniq_core::audio_to_midi::Reading::Melody,
+                    ),
+                ] {
+                    col = col.push(menu_btn(
+                        icons::MUSIC,
+                        label.into(),
+                        Message::ConvertAudioToMidi {
+                            track_id,
+                            clip_id,
+                            reading,
+                        },
+                    ));
+                }
                 col.into()
             }
             ContextMenuTarget::TrackHeader { track_id } => {
@@ -1458,22 +1509,10 @@ impl App {
                 ));
                 col.into()
             }
-            ContextMenuTarget::ArrangementEmpty => column![
-                menu_btn(
-                    icons::AUDIO_WAVEFORM,
-                    "Add Audio Track".into(),
-                    Message::Arrangement(ArrangementMsg::AddTrack),
-                ),
-                menu_btn(
-                    icons::MUSIC,
-                    "Add MIDI Track".into(),
-                    Message::Arrangement(ArrangementMsg::AddInstrumentTrack),
-                ),
-            ]
-            .push_maybe(self.timeline_on_screen().then(|| self.view_grid_menu()))
-            .spacing(0)
-            .width(Length::Fixed(super::views_grid_menu::TIMELINE_MENU_WIDTH))
-            .into(),
+            ContextMenuTarget::ArrangementEmpty => self.view_add_track_menu(None),
+            ContextMenuTarget::ArrangementLane { track_id } => {
+                self.view_add_track_menu(Some(*track_id))
+            }
             ContextMenuTarget::BrowserEntry { source } => {
                 let source = source.clone();
                 let pinned = self.state.browser.is_pinned(&source);

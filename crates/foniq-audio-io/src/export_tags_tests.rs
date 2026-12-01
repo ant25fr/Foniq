@@ -34,7 +34,9 @@ fn tags_of(path: &std::path::Path) -> Vec<(StandardTagKey, String)> {
     let mut take = |revision: &symphonia::core::meta::MetadataRevision| {
         for tag in revision.tags() {
             if let Some(key) = tag.std_key {
-                found.push((key, tag.value.to_string()));
+                // A WAV text ends with a zero, which the decoder keeps.
+                let text = tag.value.to_string();
+                found.push((key, text.trim_end_matches('\0').to_string()));
             }
         }
     };
@@ -50,9 +52,9 @@ fn tags_of(path: &std::path::Path) -> Vec<(StandardTagKey, String)> {
 }
 
 #[test]
-fn a_title_and_artist_beyond_latin_1_come_back_from_both_formats() {
+fn a_title_and_artist_beyond_latin_1_come_back_from_every_format() {
     let folder = tempfile::tempdir().unwrap();
-    for format in [ExportFormat::Flac, ExportFormat::Mp3] {
+    for format in [ExportFormat::Wav, ExportFormat::Flac, ExportFormat::Mp3] {
         let path = folder.path().join(format!("a.{}", format.extension()));
         let settings = ExportSettings {
             depth: WavBitDepth::Int24,
@@ -78,6 +80,7 @@ fn a_title_and_artist_beyond_latin_1_come_back_from_both_formats() {
 fn nothing_to_say_leaves_a_file_untouched() {
     assert_eq!(tag_mp3(vec![1, 2], Tags::default()), [1, 2]);
     assert_eq!(tag_flac(vec![1, 2], Tags::default()), [1, 2]);
+    assert_eq!(tag_wav(vec![1, 2], Tags::default()), [1, 2]);
 }
 
 #[test]

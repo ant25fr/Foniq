@@ -173,6 +173,7 @@ fn main() {
         demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),
+        folded_devices: Vec::new(),
         cue_markers: Default::default(),
         key: None,
         reduced_latency_monitoring: false,
@@ -194,7 +195,7 @@ fn main() {
         launcher_tracks: Vec::new(),
         track_heights: Vec::new(),
     };
-    let path = std::path::Path::new("assets/demo.fon");
+    let path = std::path::Path::new("assets/demo.foniq");
     project.save_to_file(path).expect("save demo project");
     println!("wrote {}", path.display());
 }

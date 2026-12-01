@@ -189,8 +189,6 @@ impl App {
         // answer to "are you about to lose work" has to be the visible one.
         let overlay: Element<'_, Message> = if self.state.project.close_confirm_open {
             self.view_close_confirm_overlay()
-        } else if self.state.project.new_project_layout.is_some() {
-            self.view_new_project_overlay()
         } else if self
             .state
             .arrangement

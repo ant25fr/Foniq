@@ -172,6 +172,19 @@ impl super::App {
                 return self.cancel_rename();
             }
         }
+        // Escape drops a header or a device in hand where it was.
+        if matches!(
+            event,
+            iced::keyboard::Event::KeyPressed {
+                key: iced::keyboard::Key::Named(Named::Escape),
+                ..
+            }
+        ) && (self.dragged_header.is_some() || self.dragged_device_card.is_some())
+        {
+            self.dragged_header = None;
+            self.dragged_device_card = None;
+            return iced::Task::none();
+        }
         // While a shortcut is being rebound in Settings → Shortcuts, the next
         // key press becomes the action's new binding; Escape cancels.
         if let Some(action) = self.state.view.shortcut_capture {
@@ -216,23 +229,7 @@ impl super::App {
             }
             return iced::Task::none();
         }
-        if self.state.project.new_project_layout.is_none()
-            && self.play_computer_keyboard(&event, occurred_at)
-        {
-            return iced::Task::none();
-        }
-        if self.state.project.new_project_layout.is_some() {
-            if let iced::keyboard::Event::KeyPressed { key, .. } = event {
-                return match key {
-                    iced::keyboard::Key::Named(Named::Escape) => {
-                        self.update(Message::CancelNewProject)
-                    }
-                    iced::keyboard::Key::Named(Named::Enter) => {
-                        self.update(Message::ConfirmNewProject)
-                    }
-                    _ => iced::Task::none(),
-                };
-            }
+        if self.play_computer_keyboard(&event, occurred_at) {
             return iced::Task::none();
         }
         if let iced::keyboard::Event::KeyPressed {
@@ -411,9 +408,44 @@ impl super::App {
                 .or_else(|| global_key_handler(key, modifiers, &self.shortcuts))?;
                 self.edge_shortcuts
                     .should_dispatch(&key_id, &message, occurred_at)
-                    .then_some(message)
+                    .then(|| self.after_selected_track(message))
             })
             .map_or_else(iced::Task::none, iced::Task::done)
+    }
+
+    /// The add-track shortcut places the track below the selected one, as
+    /// Live does; Perform and a selected master keep it at the bottom.
+    pub(super) fn after_selected_track(&self, message: Message) -> Message {
+        let midi = match message {
+            Message::Arrangement(ArrangementMsg::AddTrack) => false,
+            Message::Arrangement(ArrangementMsg::AddInstrumentTrack) => true,
+            _ => return message,
+        };
+        if self.state.view.workspace == crate::state::Workspace::Perform {
+            return message;
+        }
+        let project = &self.state.project_tracks;
+        let Some(selected) = self
+            .state
+            .arrangement
+            .selected_track
+            .filter(|&id| project.sender(id).is_some())
+        else {
+            return message;
+        };
+        // A track inside a folded group would hide the new one: it goes after
+        // the outermost folded group instead.
+        let after = project
+            .ancestors(selected)
+            .into_iter()
+            .rfind(|group| {
+                project
+                    .buses
+                    .iter()
+                    .any(|bus| bus.id == *group && bus.folded)
+            })
+            .unwrap_or(selected);
+        Message::Arrangement(ArrangementMsg::InsertTrack { after, midi })
     }
 }
 
