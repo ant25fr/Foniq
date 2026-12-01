@@ -89,6 +89,29 @@ impl NoteOutput {
     }
 }
 
+/// Adds `note` to a queue of notes waiting for a plugin, without growing it.
+/// Once the queue is crowded no more notes start, and what room is left holds
+/// one release for each pitch still held, so no key stays down. False when the
+/// note was dropped.
+pub fn queue_note(queue: &mut Vec<BlockNote>, note: BlockNote) -> bool {
+    let reserve = NoteOutput::NOTE_OFF_RESERVE;
+    if queue.len() >= queue.capacity().saturating_sub(reserve) {
+        if note.on {
+            return false;
+        }
+        // The newest edge of this pitch already releases it.
+        let newest = queue.iter().rev().find(|held| held.pitch == note.pitch);
+        if newest.is_some_and(|held| !held.on) {
+            return true;
+        }
+    }
+    if queue.len() == queue.capacity() {
+        return false;
+    }
+    queue.push(note);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +162,28 @@ mod tests {
             .all(|pitch| output.push(BlockNote::off(1, pitch as u8))));
         assert!(!output.push(BlockNote::off(1, 0)));
         assert_eq!(output.dropped(), NoteOutput::NOTE_OFF_RESERVE as u64 + 1);
+    }
+
+    #[test]
+    fn a_crowded_input_queue_still_releases_every_pitch() {
+        let mut queue = Vec::with_capacity(512);
+        let accepted = (0..1_000)
+            .filter(|_| queue_note(&mut queue, BlockNote::on(0, 60, 100)))
+            .count();
+        assert_eq!(accepted, 512 - NoteOutput::NOTE_OFF_RESERVE);
+
+        // Releases repeated for one pitch take one place between them.
+        for _ in 0..1_000 {
+            assert!(queue_note(&mut queue, BlockNote::off(0, 60)));
+        }
+        assert!((0..128).all(|pitch| queue_note(&mut queue, BlockNote::off(0, pitch))));
+
+        assert_eq!(queue.capacity(), 512, "the queue never grows");
+        for pitch in 0..128 {
+            assert!(
+                queue.iter().any(|note| !note.on && note.pitch == pitch),
+                "{pitch}"
+            );
+        }
     }
 }

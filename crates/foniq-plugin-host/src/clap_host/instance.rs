@@ -722,39 +722,31 @@ impl PluginInstance for ClapPluginInstance {
     }
 
     fn note_on(&mut self, pitch: u8, velocity: u8) {
-        if self.note_events.len() == self.note_events.capacity() {
-            return;
-        }
-        self.note_events
-            .push(foniq_core::note_output::BlockNote::on(0, pitch, velocity));
+        foniq_core::note_output::queue_note(
+            &mut self.note_events,
+            foniq_core::note_output::BlockNote::on(0, pitch, velocity),
+        );
     }
 
     fn note_off(&mut self, pitch: u8) {
-        if self.note_events.len() == self.note_events.capacity() {
-            return;
-        }
-        self.note_events
-            .push(foniq_core::note_output::BlockNote::off(0, pitch));
+        foniq_core::note_output::queue_note(
+            &mut self.note_events,
+            foniq_core::note_output::BlockNote::off(0, pitch),
+        );
     }
 
     fn note_on_at(&mut self, pitch: u8, velocity: u8, frame_offset: u32) {
-        if self.note_events.len() == self.note_events.capacity() {
-            return;
-        }
-        self.note_events
-            .push(foniq_core::note_output::BlockNote::on(
-                frame_offset,
-                pitch,
-                velocity,
-            ));
+        foniq_core::note_output::queue_note(
+            &mut self.note_events,
+            foniq_core::note_output::BlockNote::on(frame_offset, pitch, velocity),
+        );
     }
 
     fn note_off_at(&mut self, pitch: u8, frame_offset: u32) {
-        if self.note_events.len() == self.note_events.capacity() {
-            return;
-        }
-        self.note_events
-            .push(foniq_core::note_output::BlockNote::off(frame_offset, pitch));
+        foniq_core::note_output::queue_note(
+            &mut self.note_events,
+            foniq_core::note_output::BlockNote::off(frame_offset, pitch),
+        );
     }
 
     fn note_output(&self) -> Option<&foniq_core::note_output::NoteOutput> {

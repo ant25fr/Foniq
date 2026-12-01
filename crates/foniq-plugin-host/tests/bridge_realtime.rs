@@ -155,6 +155,36 @@ fn notes_reach_the_plugin_and_its_notes_come_back() {
     );
 }
 
+/// The bridge may take the events off the ring before the next block, as a
+/// loaded machine lets it: the plugin's own queue is then the one that fills,
+/// and a release must still find room in it.
+#[test]
+fn a_release_reaches_a_plugin_whose_note_queue_is_full() {
+    let fixture = Fixture::new();
+    let (mut plugin, child) = load(&fixture, "foniq.fixture.instrument", true, None);
+    child.set_offline(true);
+    for _ in 0..3_000 {
+        plugin.note_on_at(60, 100, 0);
+    }
+    // Longer than the bridge sleeps between two looks at the ring.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    plugin.note_off_at(60, 0);
+    plugin.note_off_at(61, 0);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+
+    let mut audio = vec![0.0; 512 * 2];
+    plugin.process_audio(&mut audio, 2);
+
+    let played = plugin.note_output().expect("note output").notes();
+    for pitch in [72, 73] {
+        assert!(
+            played.iter().any(|note| !note.on && note.pitch == pitch),
+            "the release of {pitch} is lost among {} notes",
+            played.len()
+        );
+    }
+}
+
 #[test]
 fn nothing_the_audio_thread_calls_touches_the_heap() {
     let fixture = Fixture::new();
