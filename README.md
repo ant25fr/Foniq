@@ -161,7 +161,8 @@ Open `assets/demo.foniq` (File, then Open) to hear and see something immediately
 built-in instruments and effects. `assets/demo-liquid.foniq` is a second one,
 bright and anthemic, and `assets/demo-jumpup.foniq` a dark, hard jump-up one.
 `assets/demo-perform.foniq` holds that last piece as Clips and scenes to play
-in Perform.
+in Perform. `assets/demo-anthem.foniq` is a melodic piece, a lead hook over
+layered basses.
 
 ## Architecture
 

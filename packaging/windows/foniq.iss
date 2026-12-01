@@ -37,6 +37,7 @@ Source: "..\..\assets\demo-dnb.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-liquid.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-jumpup.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-perform.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-anthem.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]

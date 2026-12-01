@@ -31,6 +31,7 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
+| Démo « Northern Signal » (`demo-anthem.foniq`) : à écouter ; niveaux, équilibre grave et aigu, tonalité et absence de clips superposés vérifiés | `examples/make_anthem_demo.rs` |
 | Tempo changé pendant la lecture de clips (scène, saisie, Tap) : à l'oreille, avec MIDI, audio warpé, métronome, follow actions et plugins synchronisés | `engine_clip_tempo.rs` |
 | Signature de scène (7/8, 3/4) : accents du métronome, départ à la mesure, compteur | `engine_clip_tempo.rs`, `engine_metronome.rs` |
 | Scènes à la souris : glisser un nom pour déplacer, insérer, dupliquer, supprimer pendant la lecture, puis annuler | `app/views_session.rs`, `domains/perform/scenes.rs` |
@@ -446,6 +447,12 @@ Du plus récent au plus ancien. Dernier lancement complet des tests : 4095 réus
 | Effet corrigé | Où |
 |---|---|
 | La hauteur d'une voie ne se réglait que par une bande de 6 px au bas de la courbe : le bas de son en-tête se tire aussi, comme pour une piste | `app/views_automation.rs`, `domains/automation.rs` |
+
+### 01/12/2026 : démo « Northern Signal »
+
+Ajout sans bug corrigé. La revue de la nouvelle démo (notes dans la tonalité,
+clips sans chevauchement, chaque piste audible) n'a rien trouvé à corriger dans
+l'application.
 
 ### 01/12/2026 : revue, dépôt renommé et démos assombries
 

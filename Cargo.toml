@@ -151,6 +151,7 @@ assets = [
     ["assets/demo-liquid.foniq", "usr/share/foniq/demo-liquid.foniq", "644"],
     ["assets/demo-jumpup.foniq", "usr/share/foniq/demo-jumpup.foniq", "644"],
     ["assets/demo-perform.foniq", "usr/share/foniq/demo-perform.foniq", "644"],
+    ["assets/demo-anthem.foniq", "usr/share/foniq/demo-anthem.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.

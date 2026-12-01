@@ -1,5 +1,19 @@
 # Mémo du 01/12/2026
 
+## Demande : une démo de plus, grosses basses et mélodie
+
+- « Northern Signal » (`assets/demo-anthem.foniq`, 174 BPM, fa dièse mineur,
+  128 mesures) : thème de huit mesures au clavier puis au lead, arpèges et
+  cordes, sur un sub, une basse rebondissante, une basse « parlante » et un
+  reese réunis dans un groupe. Générateur : `make_anthem_demo`.
+- Repères tirés de pages publiques, non d'une écoute : basses très travaillées
+  et sombres (Black Sun Empire), mélodies, accroches et drops puissants
+  (Metrik), écriture mélodique et cinématique (Camo & Krooked), jump-up
+  rebondissant (Turno). Composition originale, rien repris de leurs morceaux.
+- Sous 120 Hz, le drop dépasse les autres démos (-10,7 dB contre -11,9 à
+  -12,9) ; niveau -9,5 à -10,2 dB RMS. À écouter.
+- Les démos « Black Furnace » sont gardées.
+
 ## Demandes : démos plus sombres, dépôt renommé, bugs, compilation et envoi
 
 - Démos réécrites sous le titre « Black Furnace » : mi phrygien, basses en
