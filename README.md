@@ -2,13 +2,12 @@
 
 A free and open source DAW for electronic music, written in Rust.
 
-[Download the latest release](https://github.com/ant25fr/Foniq/releases/latest) · [Watch it work](https://youtu.be/7NR65r6sl3c)
+[Download the latest release](https://github.com/ant25fr/Foniq/releases/latest) 
 
 FONIQ is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
-[![Watch vibez v0.6.0, now FONIQ: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
 
 ![Perform as a session view: a column of clips per track, scenes on the right, a mixer under each column and the selected clip in the piano roll](docs/perform-clips.png)
 
