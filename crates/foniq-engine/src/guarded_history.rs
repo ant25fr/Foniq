@@ -44,6 +44,12 @@ impl<T: Copy + Default> GuardedHistory<T> {
         self.written = previous.written;
         true
     }
+    /// Changes every value kept, in place: the audio thread may call it.
+    pub(crate) fn map_in_place(&mut self, mut change: impl FnMut(T) -> T) {
+        for value in &mut self.values {
+            *value = change(*value);
+        }
+    }
     pub(crate) fn push(&mut self, position: T) {
         let index = (self.written % self.values.len() as u64) as usize;
         self.values[index] = position;

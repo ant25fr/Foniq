@@ -200,6 +200,9 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             bounds.size(),
             Color::from_rgba(0.0, 0.0, 0.0, 0.18),
         );
+        // Clips first, as MIDI clips sit under their notes: the curve and
+        // its points stay on top.
+        self.draw_clips(&mut frame, state.clip_drag, bounds.size());
 
         // Dotted reference: where the knob sits without automation.
         if let Some(reference) = self.reference {
@@ -372,8 +375,6 @@ impl canvas::Program<Message> for AutomationLaneWidget {
                 );
             }
         }
-
-        self.draw_clips(&mut frame, state.clip_drag, bounds.size());
 
         // The bottom edge is the lane's resize handle: highlight it while
         // dragged or hovered.

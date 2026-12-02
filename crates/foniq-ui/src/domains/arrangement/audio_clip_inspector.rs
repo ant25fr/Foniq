@@ -139,6 +139,16 @@ fn retranspose_request(
 }
 
 impl TimelineEditorState {
+    /// A render that failed leaves its Clip as it was: nothing waits for it.
+    pub fn forget_clip_render(&mut self, clip_id: ClipId) {
+        self.audio_clip_pending_stretch.remove(&clip_id);
+    }
+
+    /// Whether a Clip's new length is still rendering.
+    pub fn renders_stretch(&self) -> bool {
+        !self.audio_clip_pending_stretch.is_empty()
+    }
+
     pub fn apply_clip_transpose_success(
         &mut self,
         engine: &mut impl EngineHandle,
@@ -154,6 +164,12 @@ impl TimelineEditorState {
             return action;
         };
         if clip.transpose != success.transpose || clip.stretch != success.stretch {
+            // Undo or Redo gave the Clip another stretch while its length
+            // was rendering: render that one, so the length follows the
+            // percentage shown.
+            if success.geometry.is_some() && self.audio_clip_pending_stretch.contains(&clip_id) {
+                action.transpose_render = Some(resize_request(track_id, clip, clip.warped));
+            }
             return action;
         }
         let stale_audio = !Arc::ptr_eq(&clip.audio, &success.expected_audio);

@@ -145,6 +145,11 @@ fn is_note_repeat_release(
 }
 
 impl super::App {
+    /// Whether a dialog covers the project, which keys must not reach.
+    pub(super) fn keys_are_covered(&self) -> bool {
+        self.state.welcome.open || self.state.welcome.naming.is_some() || self.state.about_open
+    }
+
     pub(super) fn handle_keyboard_input(
         &mut self,
         event: iced::keyboard::Event,
@@ -154,6 +159,15 @@ impl super::App {
 
         if let iced::keyboard::Event::ModifiersChanged(modifiers) = event {
             self.state.view.held_modifiers = modifiers;
+        }
+        // The welcome screen, About and the template name keep the project
+        // behind them out of reach: only Escape acts. Releases still pass, so
+        // nothing held stays down.
+        if self.keys_are_covered()
+            && matches!(&event, iced::keyboard::Event::KeyPressed { key, .. }
+                if *key != iced::keyboard::Key::Named(Named::Escape))
+        {
+            return iced::Task::none();
         }
         // A focused text field keeps the Escape press, so the release is
         // what discards a signature typed but not entered.
@@ -166,6 +180,9 @@ impl super::App {
         ) {
             self.state.transport.signature_text = None;
             self.state.cue_marker_name = None;
+            if self.state.welcome.naming.take().is_some() {
+                return iced::Task::none();
+            }
             if self.state.view.editing_track_name.is_some()
                 || self.state.view.editing_clip_name.is_some()
                 || self.state.view.editing_scene.is_some()

@@ -69,6 +69,10 @@ pub struct ProjectState {
     /// dialog first), so the intent to quit has to outlive the message that
     /// expressed it.
     pub exit_after_save: bool,
+    /// A save asked for while a Clip's new length was rendering: it is
+    /// written once the length is in place, so the file never holds a
+    /// percentage its Clip does not have.
+    pub save_after_stretch: bool,
     /// The project the producer asked for while this one had unsaved edits,
     /// waiting for the dialog's answer or for its Save to complete.
     pub pending_replacement: Option<ProjectReplacement>,
@@ -81,7 +85,7 @@ pub struct ProjectState {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProjectReplacement {
     Open(PathBuf),
-    New(foniq_project::PerformLayout),
+    Template(crate::domains::welcome::ProjectTemplate),
 }
 
 #[derive(Debug, Default)]

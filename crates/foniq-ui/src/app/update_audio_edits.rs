@@ -141,10 +141,17 @@ impl App {
                         self.with_timeline_editor_at(location, |editor, _tracks, engine| {
                             editor.apply_clip_render(engine, track_id, clip_id, success, spb)
                         });
-                    return self.apply_arrangement_action_at(action, location);
+                    let follow = self.apply_arrangement_action_at(action, location);
+                    return Task::batch([follow, self.save_held_for_stretch()]);
                 }
                 Err(error) => {
+                    let _: crate::domains::arrangement::ArrangementAction = self
+                        .with_timeline_editor_at(location, |editor, _tracks, _engine| {
+                            editor.forget_clip_render(clip_id);
+                            Default::default()
+                        });
                     self.state.status_text = format!("Transpose failed: {error}");
+                    return self.save_held_for_stretch();
                 }
             },
             Message::CommitAudioClipTransposeAfterDelay {

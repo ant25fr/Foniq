@@ -84,6 +84,10 @@ pub enum MenuOverlay {
     /// The About dialog joins the menus rather than the Settings modal so
     /// that Escape and a backdrop press close it, which Settings predates.
     About,
+    /// The welcome screen, closed the same ways.
+    Welcome,
+    /// The dialog asking for a template's name.
+    TemplateName,
 }
 
 #[path = "message_results.rs"]
@@ -131,6 +135,36 @@ pub enum Message {
     /// A lane drag cancelled by Escape: its gesture's edits are taken back
     /// and leave no undo step.
     CancelUndoGesture(UndoGestureId),
+    /// A channel moved on the visual mixer: its fader and its pan at once,
+    /// one step of Undo with the rest of `gesture`.
+    /// Keep an Effect Rack in a file, to bring it onto another track.
+    SaveRackPreset {
+        track_id: foniq_core::id::TrackId,
+        effect_id: foniq_core::id::EffectId,
+    },
+    RackPresetSaved(foniq_core::id::EffectId, Result<std::path::PathBuf, String>),
+    /// Add the rack saved in `path` to the end of a track's chain.
+    InsertRackPreset {
+        track_id: foniq_core::id::TrackId,
+        path: std::path::PathBuf,
+    },
+    /// Ask for a rack preset file to load into a rack.
+    OpenRackPreset {
+        track_id: foniq_core::id::TrackId,
+        effect_id: foniq_core::id::EffectId,
+    },
+    /// Load the rack saved in `path` into a rack.
+    LoadRackPreset {
+        track_id: foniq_core::id::TrackId,
+        effect_id: foniq_core::id::EffectId,
+        path: std::path::PathBuf,
+    },
+    PlaceChannel {
+        track_id: foniq_core::id::TrackId,
+        gain: f32,
+        pan: f32,
+        gesture: UndoGestureId,
+    },
     /// Transport domain (playback, tempo, arrangement loop).
     Transport(crate::domains::transport::TransportMsg),
     /// Devices domain (effect chain, instruments, drum pads, menu).
@@ -332,7 +366,6 @@ pub enum Message {
     GridShortcutPressed(GridCommand),
 
     // File menu
-    NewProject,
     /// Read an Arrange Audio Clip's drum hits or melody into a new MIDI
     /// track.
     ConvertAudioToMidi {
@@ -579,6 +612,11 @@ pub enum Message {
 
     // About
     OpenAbout,
+    Welcome(crate::domains::welcome::WelcomeMsg),
+    /// Asks for a name to keep the open project under as a template.
+    SaveAsTemplate,
+    /// Where the template was written, or why it was not.
+    TemplateSaved(Result<std::path::PathBuf, String>),
     /// Hand a link to the system browser. Every URL reaching this variant is
     /// a compile-time constant, so there is nothing here to validate.
     OpenUrl(&'static str),

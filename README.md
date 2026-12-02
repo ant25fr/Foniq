@@ -10,7 +10,7 @@ records a live performance into the arrangement so you can edit it afterwards.
 
 [![Watch vibez v0.6.0, now FONIQ: under-it-all, built live in the clip launcher, then arranged and mixed](docs/video-thumbnail.png)](https://youtu.be/7NR65r6sl3c)
 
-![The clip launcher: a column of clips per track, with the selected clip's waveform below](docs/perform-clips.png)
+![Perform as a session view: a column of clips per track, scenes on the right, a mixer under each column and the selected clip in the piano roll](docs/perform-clips.png)
 
 ## Perform
 
@@ -45,7 +45,7 @@ you can edit afterwards. Captured material keeps no reference back to its
 launcher clips, so editing one later never rewrites a take you already
 recorded.
 
-![A captured performance written into the Arrangement, with the track's EQ and Echo below](docs/arrange-capture.png)
+![Arrange: the drop of the Northern Signal demo, with the lead's folded synth, the Vinyl and the Cabinet below](docs/arrange-capture.png)
 
 Everything Capture writes is material you could have drawn by hand, so the rest
 of Arrange applies to it unchanged:
@@ -86,7 +86,7 @@ EQ, the master is an actual channel, and the device rack below follows the
 selected one. Drag the divider between them to give the strips or the rack
 more room.
 
-![Mix: channel strips with EQ, the master, and the device rack below](docs/mix.png)
+![Mix: channel strips with EQ and sends above, and the Visual Mix placing every track by pan and level](docs/mix.png)
 
 - **Channel strips** with a four-band EQ, named sends, pan, a fader with a dB
   scale, LED metering, mute and solo
@@ -124,7 +124,7 @@ more room.
 
 ## Status
 
-v0.9.0, and still early.
+v1.0.0.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
 Projects save to a self-contained versioned `.foniq` container (earlier `.fon`, `.vzp`

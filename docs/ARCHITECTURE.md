@@ -965,6 +965,26 @@ quantized launch, so the engine needs nothing new and Capture records it.
   as one `QueueScene`; the change applies at the boundary its Clips start
   on, and the interface adopts what `ClipTrackState` reports. A signature
   counts Perform's bars from that boundary (`PerformMeter`).
+- A template is a project marked `demonstration`, so opening it starts an
+  untitled one; the user's own live in the settings folder (`templates`).
+- While a dialog covers the project (`App::keys_are_covered`), only Escape
+  among key presses acts; releases still pass. Canvases hear keys through
+  overlays, so one that edits on a key must be told as well.
+- A project asked for drops the one still loading (`drop_pending_load`).
+- A change of Perform tempo rescales the positions still to be heard
+  (presentation history and channel clocks) with the rest of the clock.
+- Velocity and Humanize run after the Arpeggiator inside `MidiProcessor`;
+  notes held back sit in a fixed queue, and an instrument renders up to each
+  (`MidiProcessor::timed`).
+- A project keeps the view it was saved in (`Project::view`); one without it
+  opens in Arrange unless only Perform's launcher holds clips.
+- Rack presets are JSON files (`.foniqrack`) in the settings folder's `racks`;
+  adding one goes through `DevicesMsg::AddRackPreset`, so it is one step of
+  Undo.
+- The samples that come with FONIQ are one more browser root,
+  `BrowserState::samples_root`, never saved with the user's roots.
+- Extra factory presets live in `domains/device_presets_extra.rs`, appended
+  to each device's own by `with_extras`.
 - `third_party/iced_tiny_skia` is a patched copy of the software renderer
   (see its VENDORED.md).
 - Perform offers Clips only: a Sections project is turned into them as it

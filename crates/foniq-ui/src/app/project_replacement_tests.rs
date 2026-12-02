@@ -18,7 +18,9 @@ fn edited_app() -> App {
 
 fn new_project(app: &mut App) {
     // New Project asks nothing but whether to keep unsaved edits.
-    let _ = app.update(Message::NewProject);
+    let _ = app.update(Message::Welcome(crate::domains::welcome::WelcomeMsg::New(
+        crate::domains::welcome::ProjectTemplate::Empty,
+    )));
 }
 
 #[test]
@@ -173,4 +175,52 @@ async fn a_load_left_for_a_new_project_is_dropped() {
     finish_loading(&mut app, path, loaded);
 
     assert_eq!(app.state.project.current_path, None);
+}
+
+#[tokio::test]
+async fn a_project_opens_in_the_view_it_was_saved_in() {
+    use crate::state::Workspace;
+    let folder = tempfile::tempdir().unwrap();
+    for view in [Workspace::Arrange, Workspace::Mix, Workspace::Perform] {
+        let path = folder.path().join("viewed.foniq");
+        let mut app = edited_app();
+        app.state.view.workspace = view;
+        let project = app.project_for_save();
+        super::save_project_async(path.clone(), None, project)
+            .await
+            .unwrap();
+
+        let mut reopened = test_support::app();
+        // Whatever view was showing before the project came.
+        reopened.state.view.workspace = Workspace::Perform;
+        if view == Workspace::Perform {
+            reopened.state.view.workspace = Workspace::Arrange;
+        }
+        let loaded = super::load_project_async(path, 48_000).await.unwrap();
+        reopened.rebuild_from_loaded_project(loaded);
+        assert_eq!(reopened.state.view.workspace, view);
+    }
+}
+
+#[test]
+fn an_older_file_opens_in_perform_only_when_its_clips_are_all_in_the_launcher() {
+    use crate::state::Workspace;
+    let mut project = foniq_project::Project::default();
+    assert_eq!(
+        super::project_io::opening_view(&project),
+        Workspace::Arrange
+    );
+    project
+        .launcher_clips
+        .push(foniq_project::LauncherClipInfo {
+            id: foniq_core::id::ClipId::new(),
+            track_id: foniq_core::id::TrackId::new(),
+            row: 0,
+            timeline: Default::default(),
+            launch: Default::default(),
+        });
+    assert_eq!(
+        super::project_io::opening_view(&project),
+        Workspace::Perform
+    );
 }

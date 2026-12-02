@@ -1,6 +1,8 @@
 //! The control bar's transport buttons and recessed position display.
 
-use iced::widget::{button, canvas, column, container, pick_list, row, text, text_input};
+use iced::widget::{
+    button, canvas, column, container, mouse_area, pick_list, row, text, text_input,
+};
 use iced::{Alignment, Element, Length, Size};
 
 use crate::domains::midi_recording::RecordGrid;
@@ -347,11 +349,22 @@ impl App {
         ]
         .spacing(1);
 
+        let value = column![bpm_input, label]
+            .spacing(1)
+            .align_x(Alignment::Center);
+        // The wheel over the value turns the tempo, a BPM a notch, as in Live.
+        let value: Element<'_, Message> = if automated.is_some() {
+            value.into()
+        } else {
+            mouse_area(value)
+                .on_scroll(|delta| {
+                    Message::Transport(TransportMsg::NudgeBpm(wheel_bpm_steps(delta)))
+                })
+                .into()
+        };
         container(
             row![
-                column![bpm_input, label]
-                    .spacing(1)
-                    .align_x(Alignment::Center),
+                value,
                 nudges,
                 button(text("Tap").font(typography::PERFORM_DISPLAY).size(10))
                     .on_press_with(|| {
@@ -418,6 +431,16 @@ impl App {
 
 /// "bar.beat.sixteenth" of Perform's beat `beats`, counted from the bar line
 /// its signature began on.
+/// Whole BPM a wheel turn asks for: one a notch up or down, and one per
+/// 30 pixels of a touchpad's scroll.
+fn wheel_bpm_steps(delta: iced::mouse::ScrollDelta) -> f64 {
+    let steps = match delta {
+        iced::mouse::ScrollDelta::Lines { y, .. } => y,
+        iced::mouse::ScrollDelta::Pixels { y, .. } => y / 30.0,
+    };
+    f64::from(steps.round())
+}
+
 fn perform_position(state: &AppState, beats: f64) -> String {
     let meter = state.perform.clip_editor.meter;
     let signature = meter.signature;
@@ -476,6 +499,62 @@ mod tests {
                 time: "00:03.25".into(),
                 time_label: "TIME",
             }
+        );
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use iced::{mouse, Point};
+
+    use crate::app::test_support::app;
+    use crate::app::view_harness::events_at;
+    use crate::domains::transport::TransportMsg;
+    use crate::message::Message;
+
+    /// The tempo a wheel notch over the control bar asks for, where any does.
+    fn wheel_over_the_bar(app: &crate::app::App, notches: f32) -> Option<Message> {
+        (300..1100).step_by(4).find_map(|x| {
+            let point = Point::new(x as f32, 72.0);
+            events_at(
+                app,
+                point,
+                &[
+                    iced::Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                    iced::Event::Mouse(mouse::Event::WheelScrolled {
+                        delta: mouse::ScrollDelta::Lines { x: 0.0, y: notches },
+                    }),
+                ],
+            )
+            .into_iter()
+            .find(|message| matches!(message, Message::Transport(TransportMsg::NudgeBpm(_))))
+        })
+    }
+
+    #[test]
+    fn the_wheel_over_the_tempo_turns_it_a_bpm_a_notch() {
+        let mut app = app();
+        app.state.view.window_width = 1_600.0;
+        app.state.view.window_height = 900.0;
+        let up = wheel_over_the_bar(&app, 1.0).expect("the tempo hears the wheel");
+        assert!(matches!(up, Message::Transport(TransportMsg::NudgeBpm(step)) if step == 1.0));
+
+        let before = app.state.transport.bpm;
+        let _ = app.update(up);
+        let _ = app.update(wheel_over_the_bar(&app, -3.0).unwrap());
+        assert_eq!(app.state.transport.bpm, before - 2.0);
+    }
+
+    #[test]
+    fn a_touchpad_moves_the_tempo_by_its_distance() {
+        use super::wheel_bpm_steps;
+        assert_eq!(
+            wheel_bpm_steps(mouse::ScrollDelta::Pixels { x: 0.0, y: 10.0 }),
+            0.0
+        );
+        assert_eq!(
+            wheel_bpm_steps(mouse::ScrollDelta::Pixels { x: 0.0, y: -61.0 }),
+            -2.0
         );
     }
 }

@@ -509,14 +509,17 @@ impl Engine {
                 paint,
                 stroke,
             } => {
+                // FONIQ: a straight line's path has no width or no height;
+                // the stroke has, and must not be culled as empty.
                 let physical_bounds = {
                     let bounds = path.bounds();
+                    let half = stroke.width / 2.0 + 1.0;
 
                     Rectangle {
-                        x: bounds.x(),
-                        y: bounds.y(),
-                        width: bounds.width(),
-                        height: bounds.height(),
+                        x: bounds.x() - half,
+                        y: bounds.y() - half,
+                        width: bounds.width() + 2.0 * half,
+                        height: bounds.height() + 2.0 * half,
                     } * transformation
                 };
 

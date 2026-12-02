@@ -387,18 +387,41 @@ impl canvas::Program<Message> for PluckedStrings {
         let x1 = (bounds.width - X_INSET).max(x0 + 1.0);
         let fret_x = |n: f32| x0 + n / FRETS * (x1 - x0);
         let pointer = cursor.position_in(bounds);
+        // A rosewood board with a little grain.
+        let wood = Color::from_rgb(0.22, 0.13, 0.08);
+        frame.fill_rectangle(
+            Point::new(x0, 1.0),
+            Size::new(x1 - x0, bounds.height - 2.0),
+            wood,
+        );
+        for line in 0..(bounds.height / 3.0) as usize {
+            let y = 1.5 + line as f32 * 3.0;
+            frame.fill_rectangle(
+                Point::new(x0, y),
+                Size::new(x1 - x0, 0.6),
+                th::with_alpha(Color::from_rgb(0.33, 0.2, 0.12), 0.35),
+            );
+        }
+        // The bone nut.
+        frame.fill_rectangle(
+            Point::new(x0 - 4.0, 1.0),
+            Size::new(4.0, bounds.height - 2.0),
+            Color::from_rgb(0.9, 0.86, 0.74),
+        );
         // Fret wires, with heavier ones at the octave and the inlay frets.
         for n in 1..=FRETS as usize {
             let x = fret_x(n as f32);
             let strong = matches!(n, 5 | 7 | 12);
-            frame.stroke(
-                &canvas::Path::line(Point::new(x, 2.0), Point::new(x, bounds.height - 2.0)),
-                canvas::Stroke::default()
-                    .with_color(th::with_alpha(
-                        th::border(),
-                        if strong { 0.55 } else { 0.28 },
-                    ))
-                    .with_width(if n == 12 { 1.6 } else { 1.0 }),
+            // Filled, not stroked: thin straight lines show the same in
+            // every renderer.
+            let wire = if n == 12 { 2.4 } else { 1.6 };
+            frame.fill_rectangle(
+                Point::new(x - wire / 2.0, 2.0),
+                Size::new(wire, bounds.height - 4.0),
+                th::with_alpha(
+                    Color::from_rgb(0.78, 0.78, 0.8),
+                    if strong { 0.95 } else { 0.7 },
+                ),
             );
         }
         // Inlay dots between the wires, centred on the board.
@@ -407,7 +430,7 @@ impl canvas::Program<Message> for PluckedStrings {
             let x = (fret_x(n - 1.0) + fret_x(n)) / 2.0;
             frame.fill(
                 &canvas::Path::circle(Point::new(x, mid), 2.0),
-                th::with_alpha(th::text_muted(), 0.22),
+                Color::from_rgb(0.86, 0.84, 0.78),
             );
         }
         for (i, _) in STRINGS.iter().enumerate() {
@@ -436,22 +459,28 @@ impl canvas::Program<Message> for PluckedStrings {
                         .with_width(base + 5.0),
                 );
             }
-            frame.stroke(
-                &path,
-                canvas::Stroke::default()
-                    .with_color(if active {
-                        self.accent
-                    } else {
-                        th::with_alpha(th::text_dim(), 0.65)
-                    })
-                    .with_width(if active { base + 1.0 } else { base }),
-            );
-            // Nut.
-            frame.fill_rectangle(
-                Point::new(x0 - 3.0, y - sh * 0.35),
-                Size::new(2.0, sh * 0.7),
-                th::with_alpha(th::text_muted(), 0.5),
-            );
+            let color = if active {
+                self.accent
+            } else if i < STRINGS.len() / 2 {
+                // The wound bass strings are bronze, the rest steel.
+                Color::from_rgb(0.8, 0.66, 0.42)
+            } else {
+                Color::from_rgb(0.86, 0.87, 0.9)
+            };
+            if active {
+                frame.stroke(
+                    &path,
+                    canvas::Stroke::default()
+                        .with_color(color)
+                        .with_width(base + 1.0),
+                );
+            } else {
+                frame.fill_rectangle(
+                    Point::new(x0, y - base / 2.0),
+                    Size::new(x1 - x0, base),
+                    color,
+                );
+            }
         }
         // Where the pitch under the pointer sits on the held string.
         if let (Some(p), Some(i)) = (pointer, state.last_string.filter(|_| state.held.is_some())) {

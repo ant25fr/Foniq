@@ -70,6 +70,14 @@ pub struct SectionInfo {
     pub timeline: TimelineInfo,
 }
 
+/// The views of the application a project can open in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectView {
+    Arrange,
+    Perform,
+    Mix,
+}
+
 /// A serializable project containing tracks and clips.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
@@ -124,6 +132,9 @@ pub struct Project {
     pub sections: Vec<SectionInfo>,
     #[serde(default)]
     pub perform_layout: PerformLayout,
+    /// The view the project was saved in, shown again when it opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ProjectView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launcher_clips: Vec<LauncherClipInfo>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -161,6 +172,7 @@ impl Default for Project {
             buses: Vec::new(),
             sections: Vec::new(),
             perform_layout: PerformLayout::default(),
+            view: None,
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
             launcher_scenes: Vec::new(),
@@ -512,6 +524,7 @@ mod tests {
             cue_markers: Default::default(),
             key: None,
             perform_layout: PerformLayout::Clips,
+            view: None,
             ..Default::default()
         };
         let result = project.save_to_file(&path);
@@ -719,6 +732,7 @@ mod tests {
             },
             sections: Vec::new(),
             perform_layout: Default::default(),
+            view: None,
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
             launcher_scenes: Vec::new(),
@@ -809,6 +823,7 @@ mod tests {
             buses: Vec::new(),
             sections: Vec::new(),
             perform_layout: Default::default(),
+            view: None,
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
             launcher_scenes: Vec::new(),
@@ -930,6 +945,7 @@ mod tests {
             },
             sections: Vec::new(),
             perform_layout: Default::default(),
+            view: None,
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
             launcher_scenes: Vec::new(),
@@ -993,6 +1009,7 @@ mod tests {
             arrange: TimelineInfo::default(),
             sections: Vec::new(),
             perform_layout: Default::default(),
+            view: None,
             launcher_clips: Vec::new(),
             launcher_tracks: Vec::new(),
             launcher_scenes: Vec::new(),

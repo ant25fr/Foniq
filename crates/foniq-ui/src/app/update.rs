@@ -237,6 +237,7 @@ impl App {
                 )) | Message::Project(ProjectMsg::Undo | ProjectMsg::Redo)
                     | Message::SaveProject
                     | Message::SaveProjectAs
+                    | Message::SaveAsTemplate
                     | Message::Arrangement(
                         ArrangementMsg::RequestRemoveTrack(_)
                             | ArrangementMsg::RemoveTrack(_)
@@ -520,6 +521,43 @@ impl App {
                 unreachable!("undo gesture wrappers are removed before routing")
             }
             Message::CancelUndoGesture(gesture) => self.cancel_drag(gesture),
+            Message::SaveRackPreset {
+                track_id,
+                effect_id,
+            } => return self.save_rack_preset(track_id, effect_id),
+            Message::RackPresetSaved(effect_id, result) => {
+                self.rack_preset_saved(effect_id, result)
+            }
+            Message::InsertRackPreset { track_id, path } => {
+                return self.insert_rack_preset(track_id, &path);
+            }
+            Message::OpenRackPreset {
+                track_id,
+                effect_id,
+            } => return self.open_rack_preset(track_id, effect_id),
+            Message::LoadRackPreset {
+                track_id,
+                effect_id,
+                path,
+            } => return self.load_rack_preset(track_id, effect_id, &path),
+            Message::PlaceChannel {
+                track_id,
+                gain,
+                pan,
+                gesture,
+            } => {
+                // Each through its own message, so automation, capture and
+                // linked channels hear it as they hear a fader or a knob.
+                let fader =
+                    self.update(Message::set_track_gain(track_id, gain).in_undo_gesture(gesture));
+                let panner = self.update(
+                    Message::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackPan(
+                        track_id, pan,
+                    ))
+                    .in_undo_gesture(gesture),
+                );
+                return Task::batch([fader, panner]);
+            }
             Message::KeyboardInput { event, occurred_at } => {
                 return self.handle_keyboard_input(event, occurred_at);
             }
@@ -1040,9 +1078,6 @@ impl App {
                     );
                 }
             }
-            Message::NewProject => {
-                return self.route_new_project();
-            }
             Message::OpenProject => {
                 return self.route_open_project();
             }
@@ -1064,6 +1099,11 @@ impl App {
             Message::ProjectSaved(result) => {
                 return self.route_project_saved(*result);
             }
+            Message::Welcome(message) => return self.route_welcome(message),
+            Message::SaveAsTemplate => {
+                return self.route_welcome(crate::domains::welcome::WelcomeMsg::NameTemplate);
+            }
+            Message::TemplateSaved(result) => self.route_template_saved(result),
             Message::ProjectSampleRateConverted(converted) => {
                 self.finish_sample_rate_conversion(*converted);
             }
@@ -1293,6 +1333,7 @@ impl App {
                 let device = foniq_core::effect::FoldedDevice {
                     track_id,
                     effect_id: Some(effect_id),
+                    midi: false,
                 };
                 self.press_device_title(device, std::time::Instant::now());
             }

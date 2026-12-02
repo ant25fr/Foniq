@@ -155,6 +155,23 @@ impl App {
                 }
             }
             BrowserCategory::Fx => {
+                for (name, path) in &self.state.rack_presets {
+                    if !matches_search(name, "") {
+                        continue;
+                    }
+                    let item = BrowserTaggable::Effect(EffectType::Rack);
+                    list = list.push(category_row(
+                        icons::LAYERS,
+                        name.clone(),
+                        "RACK".into(),
+                        track_id.map(|track_id| Message::InsertRackPreset {
+                            track_id,
+                            path: path.clone(),
+                        }),
+                        item,
+                        Vec::new(),
+                    ));
+                }
                 for &effect in EffectType::all() {
                     let name = effect.name();
                     if !matches_search(name, "") {
@@ -174,38 +191,21 @@ impl App {
                         dots,
                     ));
                 }
-                let mut plugins: Vec<&PluginInfo> = self
-                    .state
-                    .plugin_settings
-                    .cache
-                    .iter()
-                    .filter(|plugin| plugin.category.is_effect())
-                    .filter(|plugin| matches_search(&plugin.name, &plugin.vendor))
-                    .collect();
-                plugins.sort_by_key(|plugin| plugin.name.to_lowercase());
-                for plugin in plugins {
-                    let item = BrowserTaggable::Plugin(plugin.id.clone());
-                    if !passes_tags(&item) {
-                        continue;
-                    }
-                    let dots = tag_dots_of(&item);
-                    list = list.push(category_row(
-                        icons::PLUG,
-                        plugin.name.clone(),
-                        plugin_badge(plugin),
-                        track_id
-                            .map(|track_id| Message::AddPluginToTrack(track_id, plugin.id.clone())),
-                        item,
-                        dots,
-                    ));
-                }
             }
-            BrowserCategory::Plugins => {
+            BrowserCategory::Plugins
+            | BrowserCategory::PluginInstruments
+            | BrowserCategory::PluginEffects => {
+                let kind = category;
                 let mut plugins: Vec<&PluginInfo> = self
                     .state
                     .plugin_settings
                     .cache
                     .iter()
+                    .filter(|plugin| match kind {
+                        BrowserCategory::PluginInstruments => plugin.category.is_instrument(),
+                        BrowserCategory::PluginEffects => plugin.category.is_effect(),
+                        _ => true,
+                    })
                     .filter(|plugin| matches_search(&plugin.name, &plugin.vendor))
                     .collect();
                 plugins.sort_by_key(|plugin| plugin.name.to_lowercase());

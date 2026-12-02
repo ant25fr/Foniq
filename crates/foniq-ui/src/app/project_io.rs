@@ -328,13 +328,20 @@ impl App {
     }
 
     /// The preferences as ui.json saves them.
-    fn ui_settings(&self) -> UiSettings {
+    pub(super) fn ui_settings(&self) -> UiSettings {
         UiSettings {
             recent_project_paths: self.state.project.recent_project_paths.clone(),
             perform_input_mapping: self.state.perform.input_mapping.clone(),
             fixed_computer_velocity: self.state.perform.fixed_computer_velocity(),
             track_mute_quantization: self.state.perform.track_mute_quantization(),
-            sample_library_roots: self.state.browser.roots.clone(),
+            sample_library_roots: self
+                .state
+                .browser
+                .roots
+                .iter()
+                .filter(|root| Some(*root) != self.state.browser.samples_root.as_ref())
+                .cloned()
+                .collect(),
             browser_pins: self
                 .state
                 .browser
@@ -369,6 +376,8 @@ impl App {
             detail_panel_height: self.state.view.detail_panel_height,
             automation_lane_heights: self.state.automation_ui.saved_lane_heights(),
             shortcut_overrides: self.shortcuts.overrides().clone(),
+            show_welcome_screen: self.state.welcome.show_at_startup,
+            default_template: self.state.welcome.default_template.clone(),
             mix_detail_panel_height: self.state.view.mix_detail_panel_height,
             session_mixer_hidden: self.state.view.session_mixer_hidden,
             session_mixer_height: self.state.view.session_mixer_height,
@@ -484,6 +493,11 @@ impl App {
             sample_rate: self.state.transport.sample_rate,
             tracks,
             perform_layout: self.state.perform.layout,
+            view: Some(match self.state.view.workspace {
+                crate::state::Workspace::Arrange => foniq_project::ProjectView::Arrange,
+                crate::state::Workspace::Perform => foniq_project::ProjectView::Perform,
+                crate::state::Workspace::Mix => foniq_project::ProjectView::Mix,
+            }),
             launcher_scenes: self.state.perform.clips.launcher_scenes(),
             launcher_tracks: self.state.perform.clips.launcher_tracks(
                 self.state
@@ -590,6 +604,7 @@ impl App {
         self.state.track_heights =
             crate::domains::track_heights::TrackHeights::from_saved(&loaded.project.track_heights);
         self.state.perform.layout = loaded.project.perform_layout;
+        self.state.view.workspace = opening_view(&loaded.project);
         let mut clips = crate::domains::perform::ClipStore::default();
         clips.clips = loaded
             .project
@@ -1136,8 +1151,11 @@ impl App {
         };
 
         if demonstration {
-            self.state.status_text =
-                "Opened a demonstration as a new project: Save keeps your own copy".into();
+            self.state.status_text = if crate::domains::welcome::is_template(&loaded.path) {
+                "New project from your template: Save keeps your own copy".into()
+            } else {
+                "Opened a demonstration as a new project: Save keeps your own copy".into()
+            };
         }
 
         // A hand-edited or imported file may scatter a group's tracks.
@@ -1212,6 +1230,26 @@ pub(super) fn drum_rack_pads_for_save(pads: &[UiDrumPad]) -> Vec<foniq_core::tra
         .max(foniq_core::track::DRUM_RACK_BANK_SIZE)
         .min(pads.len());
     pads[..stored].iter().map(UiDrumPad::to_state).collect()
+}
+
+/// The view a project opens in: the one it was saved in, or for a file that
+/// does not say, Perform when only its launcher holds clips.
+pub(super) fn opening_view(project: &foniq_project::Project) -> crate::state::Workspace {
+    use crate::state::Workspace;
+    match project.view {
+        Some(foniq_project::ProjectView::Arrange) => Workspace::Arrange,
+        Some(foniq_project::ProjectView::Perform) => Workspace::Perform,
+        Some(foniq_project::ProjectView::Mix) => Workspace::Mix,
+        None => {
+            let arranged =
+                !project.arrange.clips.is_empty() || !project.arrange.note_clips.is_empty();
+            if !arranged && !project.launcher_clips.is_empty() {
+                Workspace::Perform
+            } else {
+                Workspace::Arrange
+            }
+        }
+    }
 }
 
 #[cfg(test)]

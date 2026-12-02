@@ -271,43 +271,47 @@ impl App {
         // LIBRARY section: the whole catalog and the device categories.
         places = places.push(self.places_section_header("LIBRARY"));
         if self.state.browser.section_open("LIBRARY") {
-            places = places.push(
-                PlaceRow {
-                    lit: local_active,
-                    ..PlaceRow::new(
-                        icons::HARD_DRIVE,
-                        "Local",
-                        Message::Browser(BrowserMsg::SetSampleBrowserMode(
-                            SampleBrowserMode::Local,
-                        )),
-                    )
+            // The samples that come with FONIQ, and their folders.
+            if let Some(samples) = self.state.browser.samples_root.clone() {
+                let expanded = self.state.browser.expanded_local_folders.contains(&samples);
+                let selected = local_active
+                    && self.state.browser.category.is_none()
+                    && self.state.browser.special_place.is_none()
+                    && self.state.browser.current_folder.as_ref() == Some(&samples);
+                // In line with the categories under it; a press opens or
+                // closes its folders.
+                places = places.push(
+                    PlaceRow {
+                        indent: BROWSER_TREE_INDENT_STEP,
+                        lit: selected,
+                        selected,
+                        ..PlaceRow::new(
+                            icons::AUDIO_LINES,
+                            "Samples",
+                            Message::Browser(BrowserMsg::ToggleLocalFolder(samples.clone())),
+                        )
+                    }
+                    .view(),
+                );
+                if expanded {
+                    let mut rows = Vec::new();
+                    self.render_local_places_tree(&samples, &samples, 2, &mut rows);
+                    for row in rows {
+                        places = places.push(row);
+                    }
                 }
-                .view(),
-            );
-            places = places.push(
-                PlaceRow {
-                    indent: BROWSER_TREE_INDENT_STEP,
-                    selected: local_active
-                        && self.state.browser.current_folder.is_none()
-                        && self.state.browser.special_place.is_none()
-                        && self.state.browser.category.is_none(),
-                    ..PlaceRow::new(
-                        icons::LAYERS,
-                        "All Roots",
-                        Message::Browser(BrowserMsg::SelectLocalFolder(None)),
-                    )
-                }
-                .view(),
-            );
-            for category in [
-                BrowserCategory::Instruments,
-                BrowserCategory::Fx,
-                BrowserCategory::Plugins,
+            }
+            for (category, depth) in [
+                (BrowserCategory::Instruments, 1.0),
+                (BrowserCategory::Fx, 1.0),
+                (BrowserCategory::Plugins, 1.0),
+                (BrowserCategory::PluginInstruments, 2.0),
+                (BrowserCategory::PluginEffects, 2.0),
             ] {
                 let active = self.state.browser.category == Some(category);
                 places = places.push(
                     PlaceRow {
-                        indent: BROWSER_TREE_INDENT_STEP,
+                        indent: BROWSER_TREE_INDENT_STEP * depth,
                         lit: active,
                         selected: active,
                         ..PlaceRow::new(
@@ -326,6 +330,10 @@ impl App {
         if self.state.browser.section_open("FOLDERS") {
             let mut local_tree_rows = Vec::new();
             for root in &self.state.browser.roots {
+                // Listed under Library as Samples.
+                if Some(root) == self.state.browser.samples_root.as_ref() {
+                    continue;
+                }
                 let active = local_active
                     && self
                         .state

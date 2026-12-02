@@ -18,6 +18,10 @@ pub enum BrowserCategory {
     Instruments,
     Fx,
     Plugins,
+    /// The plugins that play notes, under Plugins.
+    PluginInstruments,
+    /// The plugins that change a sound, under Plugins.
+    PluginEffects,
 }
 
 impl BrowserCategory {
@@ -26,6 +30,8 @@ impl BrowserCategory {
             Self::Instruments => "Instruments",
             Self::Fx => "FX",
             Self::Plugins => "Plugins",
+            Self::PluginInstruments => "Instruments",
+            Self::PluginEffects => "Effects",
         }
     }
 
@@ -35,6 +41,8 @@ impl BrowserCategory {
             Self::Instruments => "INSTRUMENTS",
             Self::Fx => "FX",
             Self::Plugins => "PLUGINS",
+            Self::PluginInstruments => "PLUGIN INSTRUMENTS",
+            Self::PluginEffects => "PLUGIN EFFECTS",
         }
     }
 
@@ -43,6 +51,8 @@ impl BrowserCategory {
             Self::Instruments => crate::icons::MUSIC,
             Self::Fx => crate::icons::SLIDERS_VERTICAL,
             Self::Plugins => crate::icons::PLUG,
+            Self::PluginInstruments => crate::icons::MUSIC,
+            Self::PluginEffects => crate::icons::SLIDERS_VERTICAL,
         }
     }
 }
@@ -213,6 +223,9 @@ pub struct BrowserState {
     pub dock_resize_active: bool,
     pub search: String,
     pub roots: Vec<PathBuf>,
+    /// The samples that come with FONIQ, shown as Library > Samples; one of
+    /// the roots, but neither saved nor listed with the user's folders.
+    pub samples_root: Option<PathBuf>,
     pub entries: Vec<SampleBrowserEntry>,
     pub folders: Vec<SampleBrowserFolder>,
     /// Bumped whenever `entries`/`folders` change so memoized result
@@ -402,6 +415,7 @@ impl Default for BrowserState {
             dock_resize_active: false,
             search: String::new(),
             roots: Vec::new(),
+            samples_root: None,
             entries: Vec::new(),
             folders: Vec::new(),
             catalog_revision: 0,
@@ -1332,6 +1346,38 @@ impl BrowserState {
         let results_width =
             self.effective_dock_width(window_width) - self.places_pane_width(window_width);
         results_width >= 400.0
+    }
+}
+
+/// Where the samples that come with FONIQ are: beside the program once
+/// installed, or in the source tree while developing.
+pub fn bundled_samples_dir() -> Option<PathBuf> {
+    let beside_program = std::env::current_exe().ok().and_then(|exe| {
+        let folder = exe.parent()?.to_path_buf();
+        Some([
+            folder.join("samples"),
+            folder.join("../Resources/samples"),
+            folder.join("assets").join("sample"),
+        ])
+    });
+    beside_program
+        .into_iter()
+        .flatten()
+        .chain(std::iter::once(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sample"),
+        ))
+        .find(|folder| folder.is_dir())
+        .and_then(|folder| folder.canonicalize().ok().or(Some(folder)))
+        .map(dunce_free)
+}
+
+/// A canonical Windows path without its `\\?\` prefix, which the rest of the
+/// browser does not use.
+fn dunce_free(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
     }
 }
 

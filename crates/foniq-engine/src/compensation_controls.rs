@@ -93,6 +93,14 @@ impl ChannelClock {
             self.last_break = previous.last_break;
         }
     }
+    /// Moves every position kept, and the one the next block carries on from,
+    /// as a change of tempo moves the Clip they belong to.
+    pub fn rescale(&mut self, mut moved: impl FnMut(u64) -> u64) {
+        self.positions
+            .map_in_place(|position| moved(position & !MARKS) | (position & MARKS));
+        self.next = moved(self.next);
+        self.history_start = moved(self.history_start);
+    }
     /// Records a block that plays one position per output frame, or stands.
     pub fn record(&mut self, position: u64, frames: usize, advancing: bool) {
         self.record_span(position, frames, if advancing { frames } else { 0 });

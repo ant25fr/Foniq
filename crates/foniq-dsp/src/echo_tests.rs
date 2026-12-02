@@ -211,3 +211,39 @@ fn the_tape_reads_between_frames_smoothly() {
     assert_eq!(tape.read(10.0), 90.0);
     assert!((tape.read(10.5) - 89.5).abs() < 1e-4);
 }
+
+#[test]
+fn a_worn_echo_falls_silent_once_the_song_stops() {
+    let mut echo = EchoEffect::new(RATE);
+    for (index, value) in [
+        (param::WEAR, 1.0),
+        (param::CHARACTER, 1.0),
+        (param::FEEDBACK, 0.98),
+        (param::MIX, 1.0),
+    ] {
+        echo.set_param(index, value);
+    }
+    let context = |playing| foniq_core::audio_context::DeviceAudioContext {
+        musical_sample: 0,
+        continuous_sample: 0,
+        sample_rate: RATE as u32,
+        bpm: 120.0,
+        playing,
+    };
+    echo.set_audio_context(context(true));
+    let mut block = vec![0.0; 1024];
+    block[0] = 0.8;
+    for _ in 0..50 {
+        echo.process(&mut block, 2);
+        block.fill(0.0);
+    }
+
+    echo.set_audio_context(context(false));
+    // Its own hiss, fed back, once kept it at -50 dB for good.
+    for _ in 0..(40.0 * RATE / 512.0) as usize {
+        block.fill(0.0);
+        echo.process(&mut block, 2);
+    }
+
+    assert!(block.iter().all(|sample| *sample == 0.0));
+}

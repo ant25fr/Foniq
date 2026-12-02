@@ -31,7 +31,26 @@ code ; sinon « Probable ».
 
 | À vérifier | Piste |
 |---|---|
-| Démo « Northern Signal » (`demo-anthem.foniq`) : à écouter ; niveaux, équilibre grave et aigu, tonalité et absence de clips superposés vérifiés | `examples/make_anthem_demo.rs` |
+| Cartes Vocoder, Cabinet et Vinyl : dessins à la souris et au rendu GPU (le disque tourne pendant la lecture), carte Plucked String | `widgets/picture_fx_device.rs`, `widgets/plucked_device.rs` |
+| Effect Rack : liste des racks, flèches, dossier et disquette ; le rack dans Browser > FX sur une autre piste ; Annuler | `app/rack_presets.rs` |
+| Browser : Library > Samples aligné, FX sans plugins, Plugins > Instruments et Effects | `app/views_browser_places.rs` |
+| Visual Mix au rendu GPU : couleurs des pastilles, mire de la piste choisie | `widgets/visual_mixer.rs` |
+| Browser > Library > Samples : dossiers, écoute et glisser vers une piste | `app/views_browser_places.rs` | OK mais pas aligné verticalement au reste
+| Visual Mix : molette pour zoomer, glisser le fond pour se déplacer, double-clic pour tout revoir | `widgets/visual_mixer.rs` |
+| Clips d'automation dans Arrange : Maj + glisser en haut d'une voie, déplacer, répéter, supprimer | `widgets/automation_lane_clips.rs` |
+| Projet enregistré en Arrange, Mix ou Perform : rouvert dans sa vue | `app/project_io.rs` |
+| Souffle sous Linux après la lecture : disparu avec un Echo usé (Wear) ? Sinon, noter les appareils du projet | `echo.rs` |
+| Perform avec un limiteur ou un plugin à latence sur le master : tempo baissé puis remis pendant la lecture, curseurs des clips et du panneau du bas | `engine_clip_tempo.rs` |
+| Vocoder (voix + scie, bruit, sidechain), Cabinet (cinq baffles, micro, distance), Vinyl (craquements à l'arrêt et en lecture) : à l'oreille | `vocoder.rs`, `cabinet.rs`, `vinyl.rs` |
+| Velocity et Humanize dans la carte MIDI Effects : jouer au clavier, enregistrer, arpège | `midi_effects.rs`, `app/midi_effect_devices.rs` |
+| Mix > Visual Mix : glisser les pastilles, double-clic, Échap, Annuler ; fenêtre étroite | `widgets/visual_mixer.rs` |
+| Molette sur le BPM (souris et pavé tactile), noms tournés des cartes repliées, carte MIDI Effects repliée | `app/views_transport.rs`, `widgets/device_chrome.rs` |
+| Presets ajoutés (environ 200) : à écouter appareil par appareil | `domains/device_presets_extra.rs` |
+| Export MP3 V0 et V2 : lecture dans d'autres lecteurs, durée affichée | `export_encode.rs` |
+| Écran d'accueil : affichage au démarrage, à l'ouverture d'un fichier par l'explorateur et par File > New Project, chaque modèle (son des retours compris), projets récents, « Open a project... », « Show at startup », Échap | `app/welcome.rs`, `app/views_welcome.rs` |
+| Modèles personnels : « Save as Template » (nom, « Replace »), renommage dans l'écran (Entrée, Échap), suppression, « Set default » puis redémarrage | `app/welcome.rs`, `domains/welcome.rs` |
+| Aperçu au survol d'un modèle ou d'un projet récent, dont un gros projet ; flèches et Espace sans effet derrière l'écran, le piano roll compris | `app/welcome.rs`, `app/keyboard.rs` |
+| Démo « Northern Signal » (`demo-anthem.foniq`) : à écouter ; niveaux, équilibre grave et aigu, tonalité et absence de clips superposés vérifiés | `examples/make_anthem_demo.rs` | OK
 | Tempo changé pendant la lecture de clips (scène, saisie, Tap) : à l'oreille, avec MIDI, audio warpé, métronome, follow actions et plugins synchronisés | `engine_clip_tempo.rs` |
 | Signature de scène (7/8, 3/4) : accents du métronome, départ à la mesure, compteur | `engine_clip_tempo.rs`, `engine_metronome.rs` |
 | Scènes à la souris : glisser un nom pour déplacer, insérer, dupliquer, supprimer pendant la lecture, puis annuler | `app/views_session.rs`, `domains/perform/scenes.rs` |
@@ -41,7 +60,7 @@ code ; sinon « Probable ».
 | Mini-mixeur de Perform : fader, panoramique et sends à la souris, activateur, Solo, armement d'une piste audio et MIDI, pendant la lecture ; bouton « Mixer », réglage de la hauteur par le bord haut, hauteur retrouvée au redémarrage, petite fenêtre | `app/views_session.rs` |
 | Pistes de retour dans Perform : « + Return », sends A à F, renommage et « Delete Return » au clic droit (aussi dans Mix) | `app/views_session.rs`, `app/views_overlays.rs` |
 | Scènes : double-clic pour renommer, clic droit (couleur, tempo), tempo pris au lancement à l'arrêt, enregistrement et réouverture | `domains/perform/scenes.rs` |
-| Démos sombres « Black Furnace » (`demo-jumpup.foniq`, `demo-perform.foniq`) : à écouter et à jouer ; seuls les niveaux ont été mesurés | `examples/make_jump_up_demo.rs` |
+| Démos sombres « Black Furnace » (`demo-jumpup.foniq`, `demo-perform.foniq`) : à écouter et à jouer ; seuls les niveaux ont été mesurés | `examples/make_jump_up_demo.rs` | OK
 | Affichage logiciel dans une vraie fenêtre, après la correction de la découpe (vérifié sur des images) | `third_party/iced_tiny_skia` |
 | Vue Clips avec beaucoup de pistes (flèches), en modes Track Mutes et Instrument, et lisibilité dans les autres thèmes (Charcoal et Porcelain vus sur images) | `app/views_clip_launcher.rs` |
 | « Convert Drums / Melody to MIDI » depuis le menu d'un clip audio d'Arrange | `app/views_overlays.rs` |
@@ -51,7 +70,7 @@ code ; sinon « Probable ».
 | Pièce jointe `windows-crash-dumps` : jamais produite, les tests Windows n'ayant pas replanté | `.github/workflows/ci.yml` |
 | Boîte « Save / Discard / Cancel » à la souris, avec la fenêtre de choix du fichier (la suite après Save est couverte par un test) | `app/update_project.rs`, `app/views_close_confirm.rs` |
 | `.foniq` : enregistrer, rouvrir et rouvrir un ancien `.fon` par les boîtes de fichiers (couvert par des tests) | `foniq-project/src/extension.rs` |
-| Export WAV avec titre et artiste, relu par un lecteur du commerce | `export_tags.rs` |
+| Export WAV avec titre et artiste, relu par un lecteur du commerce | `export_tags.rs` | OK
 | Glisser un en-tête : plusieurs pistes sélectionnées, voies d'automation ou de prises ouvertes, groupe replié, pendant la lecture avec des plugins | `app/header_drag.rs` |
 | Glisser un effet dans Mix, avec un plugin, vers la fin de la chaîne ou devant l'instrument, et pendant la lecture | `app/device_drag.rs` |
 | Clic droit « Add Audio/MIDI Track » sur une voie de prises et dans l'éditeur de Section | `views_overlays.rs`, `view_add_track_menu` |
@@ -179,6 +198,14 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 ## 3. Limites connues
 
+### Écran d'accueil et modèles
+
+| Effet | Piste | Statut |
+|---|---|---|
+| L'aperçu est un texte (tempo, pistes, retours, scènes, clips), sans image ni écoute ; les fichiers DAWproject n'en ont pas | `app/welcome.rs` | Limite connue |
+| Un modèle par défaut qui contient du son se charge après l'apparition de l'écran ; choisir autre chose entre-temps annule ce chargement | `app/welcome.rs` | Choix |
+| Un modèle renommé ou déplacé hors de l'application n'est plus le modèle par défaut au démarrage suivant | `app/welcome.rs` | Choix |
+
 ### Perform, clips d'automation et conversion en MIDI
 
 | Effet | Piste | Statut |
@@ -193,7 +220,6 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Sur une petite fenêtre le mixeur passe en forme compacte (volume, activateur, Solo, armement) pour garder six rangées ; tirer son bord haut rend le mixeur entier avec trois rangées au moins. La place est estimée | `app/views_session.rs`, `mixer_height` | Choix |
 | Les actions d'une case (enregistrer, boucle, supprimer) ne se montrent qu'au survol, sans bulle propre | `widgets/clip_slot.rs` | Choix, comme une vue Session |
 | La grille montre au plus 128 rangées à partir de la première choisie ; les flèches atteignent les suivantes | `app/views_clip_launcher.rs` | Choix |
-| L'image `docs/perform-clips.png` montre l'ancienne grille | `docs/` | À refaire |
 | Le code des Sections reste dans l'application, sans accès depuis l'interface ; les Sections d'un projet converti sont gardées dans le fichier | `domains/perform` | Choix, pour ne rien perdre |
 | Conversion d'une Section : une piste n'y garde qu'un clip audio, le premier, ramené au début ; les notes sont réunies en un clip | `app/perform_clips_adoption.rs` | Limite connue |
 | Un clip d'automation répète son premier passage : seules ses retouches y durent. Déplacer des clips d'Arrange, Capture ou effacer du temps change les points sans déplacer le clip d'automation | `foniq-core/src/automation_clip.rs` | Limite connue |
@@ -217,12 +243,11 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Les modèles portent les noms de Live sans en reprendre les algorithmes : Complex et Complex Pro viennent de Signalsmith, les autres sont plus simples, sans réglages (grain, découpage, formants) | `stretch_modes.rs` | Limite connue |
 | Complex Pro ne diffère de Complex que par une analyse plus fine et le maintien des formants sous transposition | `time_stretch.rs`, `signalsmith_fine` | Limite connue |
 | Beats découpe aux attaques détectées à la sensibilité par défaut, pas aux marqueurs de transitoires du clip | `stretch_modes.rs`, `beats` | Limite connue |
-| Re-Pitch applique la transposition avant de changer la vitesse ; Live désactive la transposition dans ce mode | `stretch_modes.rs` | Écart avec Live |
 | Un seul repère, à la fin de l'audio ou de la boucle : il étire tout le clip, sans points intermédiaires (les marqueurs de warp en jouent le rôle) | `audio_stretch_marker.rs` | Limite connue |
 | La poignée prend le coin inférieur droit du clip, qui redimensionnait auparavant | `stretch_handle.rs` | Choix |
 | Un geste de copie réglé sur Alt ignore aussi l'aimantation, qu'Alt suspend pendant un glissement | `shortcuts.rs`, `drag_steps.rs` | Limite connue |
 | Un geste de copie demande Ctrl (Cmd sur macOS) ou Alt : un clic simple ou avec Maj reste une sélection | `shortcuts.rs`, `KeyCombo::pointer` | Choix |
-| Le rendu se fait en arrière-plan : annuler, rétablir ou enregistrer avant son arrivée peut laisser un pourcentage affiché que la longueur du clip ne suit pas encore | `domains/arrangement/audio_clip_inspector.rs` | Probable |
+| Le rendu se fait en arrière-plan : une sauvegarde demandée pendant ce temps attend sa fin, l'autosauvegarde aussi | `app/update_project.rs` | Choix |
 | Un clip raccourci puis rallongé ne rend pas aux clips voisins ce qu'il avait recouvert ; Annuler le fait | `overwrite.rs` | Choix, comme tout clip allongé |
 
 ### Maximizer, loudness et formats d'export
@@ -231,14 +256,29 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Au-delà de deux canaux, le Maximizer limite chaque paire séparément (quatre paires au plus) ; Density ne suréchantillonne pas, son gain étant trop lent pour replier le spectre | `maximizer.rs` | Choix de conception |
 | La loudness mesure la paire principale, sans le métronome ni l'écoute du navigateur, comme l'export | `engine.rs` | Choix de conception |
-| FLAC n'a pas d'échantillons flottants : 16 ou 24 bits ; MP3 à débit constant | `export_encode.rs` | Limite du format ou choix |
+| FLAC n'a pas d'échantillons flottants : 16 ou 24 bits. MP3 à débit constant (128 à 320) ou variable (V0, V2), sans réglage plus fin | `export_encode.rs` | Limite du format ou choix |
+
+### Nouveaux appareils (priorité 35) et mixeur visuel (priorité 40)
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Les dessins du Vocoder, du Cabinet et de Vinyl suivent les réglages, pas le son : ni niveaux par bande, ni vu-mètre ; Carrier et Cabinet se choisissent par un potard à crans | `widgets/picture_fx_device.rs` | Limite connue |
+| Les samples fournis (Clark Audio) apparaissent dans Library > Samples depuis le dossier source ou à côté du programme, mais ne sont pas ajoutés aux paquets de version : leur licence de diffusion n'est pas connue | `state/browser_state.rs` | À décider |
+| Le zoom du Visual Mix n'est pas gardé quand on change d'onglet ou de vue | `widgets/visual_mixer.rs` | Limite connue |
+| Un clip d'automation porte le titre « Automation », pas le nom du paramètre ; un point en haut de la voie passe sur sa barre de titre | `widgets/automation_lane_clips.rs` | Limite connue |
+| Cabinet : cinq réponses intégrées, calculées ; pas de chargement d'un fichier de réponse impulsionnelle | `cabinet.rs` | Limite connue |
+| Vocoder : porteuse bruit, scie ou sidechain (entrée « Carrier »), sans suivi de hauteur du modulateur ni porteuse stéréo | `vocoder.rs` | Limite connue |
+| Humanize ne fait qu'avancer le retard : une note n'arrive jamais en avance ; au-delà de 64 notes retenues à la fois, les suivantes ne sont pas décalées | `midi_effects.rs` | Choix |
+| Velocity et Humanize se règlent par menus à pas fixes, pas par potards | `app/midi_effect_devices.rs` | Limite connue |
+| Visual Mix montre les pistes et les retours, pas le master ni les groupes ; deux pastilles au même endroit se recouvrent | `widgets/visual_mixer.rs` | Limite connue |
 
 ### Repos des appareils
 
 | Effet | Piste | Statut |
 |---|---|---|
 | Un VST3 placé en effet qui jouerait seul sans se déclarer « Generator » resterait muet après 10 s de silence, jusqu'au prochain son, réglage ou départ de lecture, éditeur fermé | `vst3_host/sleep.rs` | Choix de conception, comme la suspension de Cubase |
-| À l'arrêt, le souffle de l'Echo et le dithering de Bitcrush se coupent après 10 s de silence ; ils jouent tant que le morceau tourne | `echo.rs`, `bitcrush.rs` | Choix de conception |
+| À l'arrêt, l'Echo ne pose plus de souffle sur sa bande : ses répétitions s'éteignent puis il se repose. Le dithering de Bitcrush se coupe après 10 s de silence | `echo.rs`, `bitcrush.rs` | Choix de conception |
+| Plugins d'instrument : ni pitch bend, ni molette de modulation, ni aftertouch ne leur parviennent (aucune voie de contrôleurs MIDI vers CLAP, VST3 et le pont) | `foniq-plugin-host` | Limite connue |
 
 ### Pont des plugins
 
@@ -254,7 +294,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Seules les notes sont enregistrées : ni molette de pitch, ni contrôleurs ; la pédale allonge les notes. Enregistrer les contrôleurs demande qu'un clip les contienne, les rejoue et les montre | `domains/midi_recording.rs`, `NoteClipInfo` | Limite connue |
 | La molette de modulation et l'aftertouch de canal donnent un vibrato fixe (5,5 Hz, un demi-ton au plus) aux instruments intégrés qui ont une hauteur ; les plugins ne les reçoivent pas, l'aftertouch par touche et les changements de programme sont ignorés | `pitch_bend.rs`, `midi_input.rs` | Limite connue |
 | Le décompte ne vaut que pour les prises d'Arrange lancées à l'arrêt ; il se règle dans Settings > MIDI et non sur le métronome comme dans Live ; ses clics ne sont pas retardés de la compensation de latence | `engine_count_in.rs` | Limite connue |
-| Les cartes MIDI Effects et Modulators ne se replient pas ; replier ne s'annule pas, et un instrument remplacé reste replié | `app/views_devices.rs`, `app/device_drag.rs` | Limite connue |
+| La carte Modulators ne se replie pas ; replier ne s'annule pas, comme dans Live | `app/views_devices.rs`, `app/device_drag.rs` | Limite connue |
 | En overdub, les clips repris sont réunis en un seul, leurs boucles écrites passage par passage | `domains/midi_recording.rs`, `Landing::take_in` | Choix |
 | La quantization s'applique à l'arrêt de la prise, avec le réglage du moment ; elle déplace le début des notes, pas leur fin, sur une grille comptée depuis le début du morceau | `domains/midi_recording.rs`, `quantize` | Comme Live |
 | La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px depuis l'ajout du bouton Q (1600 auparavant) | `app/views_control_bar.rs` | Choix |
@@ -321,7 +361,8 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Ajouter, retirer, déplacer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
 | Seuls les macros et les volumes de chaîne sont automatisables, pas les paramètres internes | `domains/rack.rs` | Limite connue |
 | Une macro couvre toute la plage du paramètre : pas de réglage de plage | `domains/rack.rs`, `Map` | Limite connue |
-| Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack, pas de préréglages de rack | `app/views_devices.rs` | Limite connue |
+| Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack | `app/views_devices.rs` | Limite connue |
+| Depuis le Browser, un rack enregistré s'ajoute en fin de chaîne ; depuis la barre d'un rack, il remplace son contenu. Ses étiquettes du Browser sont celles de l'Effect Rack | `app/rack_presets.rs` | Choix |
 | Les follow actions sont déclenchées par le rafraîchissement de l'interface : une interface bloquée peut les retarder d'un pas | `domains/perform/follow_actions.rs` | Limite connue |
 
 ### Prises, groupes, gel et MIDI
@@ -433,8 +474,48 @@ sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
 
-Du plus récent au plus ancien. Dernier lancement complet des tests : 4095 réussis,
-4 ignorés, aucun échec (01/12/2026, workspace complet).
+Du plus récent au plus ancien. Dernier lancement complet des tests : 4179 réussis,
+4 ignorés, aucun échec (02/12/2026, workspace complet).
+
+### 02/12/2026 : retours sur le Browser, le Cabinet, le Visual Mix et le rack
+
+| Effet corrigé | Où |
+|---|---|
+| Après Mix > Visual Mix puis une autre vue, le panneau des appareils se redimensionnait, contre la hauteur fixe décidée le 29/11/2026 : l'onglet repasse sur Devices et garde 320 px, Visual Mix compris | `domains/view.rs`, `app/views_detail.rs` |
+| Les pastilles du Visual Mix pouvaient perdre la couleur de leur piste : elles étaient dessinées dans une zone découpée, abandonnée | `widgets/visual_mixer.rs` |
+| Samples n'était pas aligné avec Instruments, FX et Plugins | `app/views_browser_places.rs` |
+
+Changements demandés : FX ne liste que les effets intégrés et les racks
+enregistrés ; Plugins a deux sous-catégories, Instruments et Effects ; micro du
+Cabinet vu de face ; mire et valeurs de la piste choisie dans le Visual Mix ;
+barre de presets complète sur l'Effect Rack.
+
+### 02/12/2026 : cartes dessinées, presets de rack, Samples, clips d'automation
+
+| Effet corrigé | Où |
+|---|---|
+| Un projet s'ouvrait dans la vue affichée à ce moment : il s'ouvre dans celle où il a été enregistré (Arrange pour un ancien fichier, sauf s'il n'a que des clips de Perform) | `app/project_io.rs` |
+| En rendu logiciel, les traits droits verticaux ou horizontaux disparaissaient (grilles, cordes et frettes) : leur boîte d'élimination n'avait pas de largeur | `third_party/iced_tiny_skia/src/engine.rs` |
+
+Ajouts : cartes Vocoder, Cabinet (baffle d'ampli et micro) et Vinyl (disque qui
+tourne) ; carte Plucked String redessinée ; presets de rack (Save Rack, Add
+Rack, Browser > FX) ; Library > Samples ; zoom du Visual Mix ; clips
+d'automation dessinés comme des clips MIDI. Chaque défaut a son test.
+
+### 02/12/2026 : curseurs de Perform, souffle, priorités 35 et 40, presets, limites
+
+| Effet corrigé | Où |
+|---|---|
+| Avec une latence sur le master (limiteur, plugin), les curseurs des clips de Perform restaient figés après un tempo baissé puis remis, aussi longtemps que la moitié du temps déjà joué : les positions encore à entendre gardaient l'ancien tempo | `engine_clip_tempo.rs`, `compensation_clock.rs` |
+| Souffle après la lecture (signalé sous Linux) : un Echo usé réinjectait son propre souffle à -50 dB, au-dessus du seuil qui l'arrête, et ne se reposait jamais | `echo.rs` |
+| Le preset « Harmony +12 » du Pitch Shifter réglait un Mix que l'appareil n'a pas : renommé « Smooth Octave », ce qu'il fait | `domains/device_presets.rs` |
+| Annuler pendant le rendu d'un étirement laissait le clip en attente ; une sauvegarde pendant ce rendu écrivait un pourcentage sans la longueur | `audio_clip_inspector.rs`, `app/update_project.rs` |
+| Re-Pitch appliquait la transposition : elle est mise de côté, comme dans Live | `stretch_modes.rs`, `app/views_audio_clip.rs` |
+| La carte MIDI Effects ne se repliait pas ; un instrument remplacé restait replié | `app/views_devices.rs`, `app/actions.rs` |
+
+Ajouts : Vocoder, Cabinet, Vinyl ; Velocity et Humanize dans les effets MIDI ;
+onglet Visual Mix sous le mixeur ; molette sur le BPM ; noms tournés des cartes
+repliées ; environ 200 presets ; MP3 V0 et V2. Chaque défaut a son test.
 
 ### 01/12/2026 : notes coincées dans un plugin (échec de la CI)
 
@@ -447,6 +528,25 @@ Du plus récent au plus ancien. Dernier lancement complet des tests : 4095 réus
 | Effet corrigé | Où |
 |---|---|
 | La hauteur d'une voie ne se réglait que par une bande de 6 px au bas de la courbe : le bas de son en-tête se tire aussi, comme pour une piste | `app/views_automation.rs`, `domains/automation.rs` |
+
+### 01/12/2026 : limites de l'écran d'accueil
+
+| Effet corrigé | Où |
+|---|---|
+| « New Project » créait le projet vide sans proposer les modèles : le menu ouvre l'écran d'accueil | `app/views_file_menu.rs` |
+| Un modèle ne se nommait que dans la fenêtre d'enregistrement et se renommait dans l'explorateur de fichiers : nom et renommage dans l'application | `app/welcome.rs` |
+| Ni modèle au démarrage ni aperçu : « Set default » et aperçu au survol | `domains/welcome.rs` |
+| Les raccourcis agissaient derrière l'écran d'accueil et About, flèches du piano roll comprises | `app/keyboard.rs`, `app/views_detail.rs` |
+| Pendant l'ajout : un modèle par défaut encore en chargement pouvait remplacer le projet choisi entre-temps | `app/update_project.rs` |
+| Pendant l'ajout : fermer l'écran pendant un renommage aurait laissé le clavier bloqué | `domains/welcome.rs` |
+| Pendant l'ajout : l'aperçu ne comptait que les scènes nommées | `domains/welcome.rs` |
+
+### 01/12/2026 : écran d'accueil (priorité 34)
+
+| Effet corrigé | Où |
+|---|---|
+| Pendant l'ajout : un modèle enregistré sous le nom d'un modèle existant, depuis un autre dossier, l'aurait remplacé sans le demander | `app/welcome.rs` |
+| Pendant l'ajout : partir d'un modèle aurait laissé enfoncées les touches tenues sur le projet quitté | `app/welcome.rs` |
 
 ### 01/12/2026 : démo « Northern Signal »
 

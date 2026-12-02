@@ -54,6 +54,8 @@ enum Flexible {
     Maximizer,
     Spyglass,
     Rack,
+    /// The Vocoder, Cabinet and Vinyl: a picture above the knobs.
+    Picture(crate::widgets::picture_fx_device::Picture),
 }
 
 /// A built-in instrument whose card takes a flexible share like the
@@ -127,6 +129,7 @@ impl Flexible {
             Self::Phaser => phaser_device::WIDTHS,
             Self::AutoPan => auto_pan_device::WIDTHS,
             Self::Duck => duck_device::WIDTHS,
+            Self::Picture(picture) => picture.widths(),
             Self::MultibandDynamics => multiband_dynamics_device::WIDTHS,
             Self::Chorus
             | Self::Flanger
@@ -394,6 +397,7 @@ impl App {
         let instrument = foniq_core::effect::FoldedDevice {
             track_id,
             effect_id: None,
+            midi: false,
         };
         let instrument_folded = track.has_instrument && self.is_device_folded(instrument);
         let native = NativeInstrument::of(track).filter(|_| !instrument_folded);
@@ -419,6 +423,7 @@ impl App {
             let folded = foniq_core::effect::FoldedDevice {
                 track_id,
                 effect_id: Some(effect.id),
+                midi: false,
             };
             if self.is_device_folded(folded) {
                 effect_cards.push((cards.len(), Some(FOLDED_W), false));
@@ -501,6 +506,18 @@ impl App {
                 Some(Flexible::Spyglass)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Rack) {
                 Some(Flexible::Rack)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Vocoder) {
+                Some(Flexible::Picture(
+                    crate::widgets::picture_fx_device::Picture::Vocoder,
+                ))
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Cabinet) {
+                Some(Flexible::Picture(
+                    crate::widgets::picture_fx_device::Picture::Cabinet,
+                ))
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Vinyl) {
+                Some(Flexible::Picture(
+                    crate::widgets::picture_fx_device::Picture::Vinyl,
+                ))
             } else {
                 None
             };
@@ -526,12 +543,29 @@ impl App {
         let shares = flexible.len() + usize::from(native.is_some());
         // MIDI effects head an instrument track's chain, as in Live. Plugin
         // instruments take their notes directly.
-        let midi_card = (track.kind.is_midi()
-            && track.has_instrument
-            && track.plugin_instrument_name.is_none())
-        .then(|| self.view_midi_effects_card(track));
+        let midi_shown =
+            track.kind.is_midi() && track.has_instrument && track.plugin_instrument_name.is_none();
+        let midi_fold = foniq_core::effect::FoldedDevice::midi_effects(track.id);
+        let midi_folded = self.is_device_folded(midi_fold);
+        let midi_card = midi_shown.then(|| {
+            if midi_folded {
+                folded_card(
+                    "MIDI Effects",
+                    track_color,
+                    !track.midi_effects.is_neutral(),
+                    None,
+                    Message::DeviceTitlePressed(midi_fold),
+                )
+            } else {
+                self.view_midi_effects_card(track)
+            }
+        });
         if midi_card.is_some() {
-            used += super::midi_effect_devices::MIDI_CARD_W + CHAIN_SPACING;
+            used += if midi_folded {
+                FOLDED_W
+            } else {
+                super::midi_effect_devices::MIDI_CARD_W
+            } + CHAIN_SPACING;
         }
         used += self.modulator_card_width(track) + CHAIN_SPACING;
         let spacing = CHAIN_SPACING * cards.len() as f32;
@@ -608,6 +642,9 @@ impl App {
                     Flexible::StereoWidener => {
                         self.stereo_widener_device_body(track_id, effect, track_color, width)
                     }
+                    Flexible::Picture(picture) => {
+                        self.picture_fx_device_body(track_id, effect, track_color, width, picture)
+                    }
                     Flexible::MultibandDynamics => {
                         self.multiband_dynamics_device_body(track_id, effect, track_color, width)
                     }
@@ -628,7 +665,14 @@ impl App {
                             ),
                             width,
                             padding: iced::Padding::ZERO,
-                            preset: None,
+                            preset: Some(Box::new(move |selector_w| {
+                                self.view_rack_preset_bar(
+                                    track_id,
+                                    effect.id,
+                                    track_color,
+                                    selector_w,
+                                )
+                            })),
                             advanced: None,
                         }
                     }
@@ -781,6 +825,44 @@ impl App {
             accent,
             entry: self.param_entry.as_ref(),
             spectrum: self.widener_devices.spectrum_for(effect.id),
+        };
+        DeviceBody {
+            content: iced::widget::responsive(move |size| view().view(size)).into(),
+            width,
+            padding: iced::Padding::ZERO,
+            preset: Some(Box::new(move |selector_w| {
+                self.view_device_preset_bar(track_id, effect, accent, selector_w)
+            })),
+            advanced: None,
+        }
+    }
+
+    /// The Vocoder's, the Cabinet's or Vinyl's body: its picture over its
+    /// knobs.
+    fn picture_fx_device_body<'a>(
+        &'a self,
+        track_id: TrackId,
+        effect: &'a crate::state::UiEffect,
+        accent: Color,
+        width: f32,
+        picture: crate::widgets::picture_fx_device::Picture,
+    ) -> DeviceBody<'a> {
+        let device = crate::domains::device_params::DeviceParams::from(effect);
+        // The record turns with the song, and stands where it stopped.
+        let transport = &self.state.transport;
+        let played = if self.state.view.workspace == crate::state::Workspace::Perform {
+            self.state.perform.performance_position_samples
+        } else {
+            transport.position_samples
+        };
+        let seconds = played as f64 / f64::from(transport.sample_rate.max(1));
+        let view = move || crate::widgets::picture_fx_device::PictureFxView {
+            picture,
+            track_id,
+            device,
+            accent,
+            entry: self.param_entry.as_ref(),
+            seconds,
         };
         DeviceBody {
             content: iced::widget::responsive(move |size| view().view(size)).into(),

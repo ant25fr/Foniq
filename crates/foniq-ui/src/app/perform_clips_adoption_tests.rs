@@ -120,7 +120,9 @@ async fn the_converted_project_saves_and_opens_again() {
 fn a_new_project_is_a_clip_project_without_asking() {
     let mut app = super::super::test_support::app();
 
-    let _ = app.update(Message::NewProject);
+    let _ = app.update(Message::Welcome(crate::domains::welcome::WelcomeMsg::New(
+        crate::domains::welcome::ProjectTemplate::Empty,
+    )));
 
     assert_eq!(app.state.perform.layout, PerformLayout::Clips);
 }

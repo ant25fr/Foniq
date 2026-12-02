@@ -1,5 +1,6 @@
 //! A track's MIDI effects, ahead of its instrument: Chord, then Scale, then
-//! the Arpeggiator. [`MidiProcessor`] runs them without allocating.
+//! the Arpeggiator, then Velocity and the Humanizer on every note sent on.
+//! [`MidiProcessor`] runs them without allocating.
 
 use serde::{Deserialize, Serialize};
 
@@ -97,6 +98,56 @@ impl Default for Arpeggiator {
     }
 }
 
+/// Live's Velocity device: a curve, an output range and some randomness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VelocityShape {
+    /// Bends the curve: above zero soft playing comes out louder, below it
+    /// quieter. -100 to 100.
+    pub drive: i8,
+    /// The velocities the curve is laid between, 1 to 127.
+    pub low: u8,
+    pub high: u8,
+    /// At most this much is added or taken at random, 0 to 64.
+    pub random: u8,
+}
+
+impl Default for VelocityShape {
+    fn default() -> Self {
+        Self {
+            drive: 0,
+            low: 1,
+            high: 127,
+            random: 0,
+        }
+    }
+}
+
+impl VelocityShape {
+    /// The velocity sent on for `velocity`, `noise` being uniform in -1..1.
+    pub fn apply(self, velocity: u8, noise: f32) -> u8 {
+        if self == Self::default() {
+            return velocity;
+        }
+        let x = f32::from(velocity.min(127)) / 127.0;
+        let bent = x.powf(2f32.powf(-f32::from(self.drive.clamp(-100, 100)) / 50.0));
+        let (low, high) = (
+            f32::from(self.low.clamp(1, 127)),
+            f32::from(self.high.clamp(1, 127)),
+        );
+        let shaped = low + bent * (high - low) + noise * f32::from(self.random.min(64));
+        shaped.round().clamp(1.0, 127.0) as u8
+    }
+}
+
+/// Small random shifts in the time and the force of each note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Humanize {
+    /// A note comes up to this late, 0 to 60 ms; it never comes early.
+    pub timing_ms: u8,
+    /// At most this much is added or taken from its velocity, 0 to 40.
+    pub velocity: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MidiEffects {
     #[serde(default)]
@@ -108,6 +159,132 @@ pub struct MidiEffects {
     pub follow_key: bool,
     #[serde(default)]
     pub arpeggiator: Option<Arpeggiator>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub velocity: VelocityShape,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub humanize: Humanize,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Notes the Humanizer holds back at once; past it they are not delayed.
+const DELAYED: usize = 64;
+
+/// What Velocity and the Humanizer do to the notes sent on.
+#[derive(Debug, Clone)]
+struct Shaper {
+    /// Notes held back: frames to wait, and the note.
+    queue: [(u32, MidiOut); DELAYED],
+    len: usize,
+    /// How late each pitch's last note on went, so its note off follows it.
+    delay: [u32; 128],
+    random: u32,
+}
+
+impl Default for Shaper {
+    fn default() -> Self {
+        Self {
+            queue: [(0, MidiOut::Off { pitch: 0 }); DELAYED],
+            len: 0,
+            delay: [0; 128],
+            random: 0x9E37_79B9,
+        }
+    }
+}
+
+impl Shaper {
+    fn next_random(&mut self) -> u32 {
+        self.random ^= self.random << 13;
+        self.random ^= self.random >> 17;
+        self.random ^= self.random << 5;
+        self.random
+    }
+
+    /// Uniform in -1..1.
+    fn noise(&mut self) -> f32 {
+        self.next_random() as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    /// Sends `event` on, `offset` frames into the block, or holds it back.
+    fn pass(
+        &mut self,
+        event: MidiOut,
+        offset: u32,
+        settings: MidiEffects,
+        sample_rate: f32,
+        out: &mut impl FnMut(MidiOut),
+    ) {
+        let delay = match event {
+            MidiOut::On { pitch, velocity } => {
+                let noise = self.noise();
+                let mut velocity = settings.velocity.apply(velocity, noise);
+                if settings.humanize.velocity > 0 {
+                    let spread = f32::from(settings.humanize.velocity.min(40));
+                    velocity = (f32::from(velocity) + self.noise() * spread)
+                        .round()
+                        .clamp(1.0, 127.0) as u8;
+                }
+                let most = (f32::from(settings.humanize.timing_ms.min(60)) / 1000.0 * sample_rate)
+                    .round() as u32;
+                let delay = if most > 0 {
+                    self.next_random() % (most + 1)
+                } else {
+                    0
+                };
+                self.delay[usize::from(pitch.min(127))] = delay;
+                return self.send(MidiOut::On { pitch, velocity }, offset, delay, out);
+            }
+            MidiOut::Off { pitch } => self.delay[usize::from(pitch.min(127))],
+        };
+        self.send(event, offset, delay, out);
+    }
+
+    fn send(&mut self, event: MidiOut, offset: u32, delay: u32, out: &mut impl FnMut(MidiOut)) {
+        if delay == 0 || self.len == DELAYED {
+            out(event);
+        } else {
+            self.queue[self.len] = (offset + delay, event);
+            self.len += 1;
+        }
+    }
+
+    fn frames_to_event(&self) -> Option<u32> {
+        self.queue[..self.len].iter().map(|(left, _)| *left).min()
+    }
+
+    fn advance(&mut self, frames: u32) {
+        for (left, _) in &mut self.queue[..self.len] {
+            *left = left.saturating_sub(frames);
+        }
+    }
+
+    /// Sends what is due, in the order it was held back.
+    fn fire(&mut self, out: &mut impl FnMut(MidiOut)) {
+        let mut kept = 0;
+        for index in 0..self.len {
+            let (left, event) = self.queue[index];
+            if left == 0 {
+                out(event);
+            } else {
+                self.queue[kept] = (left, event);
+                kept += 1;
+            }
+        }
+        self.len = kept;
+    }
+
+    /// Lets go: notes still held back are dropped, their note offs sent.
+    fn release(&mut self, out: &mut impl FnMut(MidiOut)) {
+        for &(_, event) in &self.queue[..self.len] {
+            if let MidiOut::Off { .. } = event {
+                out(event);
+            }
+        }
+        self.len = 0;
+        self.delay = [0; 128];
+    }
 }
 
 impl MidiEffects {
@@ -152,6 +329,7 @@ pub struct MidiProcessor {
     bpm: f64,
     /// The song position in samples while the transport plays.
     position: Option<u64>,
+    shaper: Shaper,
 }
 
 impl Default for MidiProcessor {
@@ -168,6 +346,7 @@ impl Default for MidiProcessor {
             sample_rate: 48_000.0,
             bpm: 120.0,
             position: None,
+            shaper: Shaper::default(),
         }
     }
 }
@@ -180,6 +359,28 @@ impl MidiProcessor {
     /// Whether the arpeggiator times notes itself.
     pub fn arpeggiating(&self) -> bool {
         self.settings.arpeggiator.is_some()
+    }
+
+    /// Whether notes come at times of their own, from the arpeggiator or the
+    /// Humanizer: the instrument then renders up to each of them.
+    pub fn timed(&self) -> bool {
+        self.arpeggiating() || self.settings.humanize.timing_ms > 0 || self.shaper.len > 0
+    }
+
+    /// Runs `raw` with its notes sent through Velocity and the Humanizer.
+    fn shaped<R>(
+        &mut self,
+        offset: u32,
+        out: &mut impl FnMut(MidiOut),
+        raw: impl FnOnce(&mut Self, &mut dyn FnMut(MidiOut)) -> R,
+    ) -> R {
+        let mut shaper = std::mem::take(&mut self.shaper);
+        let (settings, sample_rate) = (self.settings, self.sample_rate);
+        let result = raw(self, &mut |event| {
+            shaper.pass(event, offset, settings, sample_rate, out)
+        });
+        self.shaper = shaper;
+        result
     }
 
     pub fn set_clock(&mut self, sample_rate: f32, bpm: f64) {
@@ -223,6 +424,12 @@ impl MidiProcessor {
     }
 
     pub fn release_all(&mut self, out: &mut impl FnMut(MidiOut)) {
+        self.shaper.release(out);
+        self.shaped(0, out, |midi, out| midi.release_held(out));
+        self.shaper.release(out);
+    }
+
+    fn release_held(&mut self, out: &mut dyn FnMut(MidiOut)) {
         if self.arpeggiating() {
             if let Some(pitch) = self.sounding {
                 out(MidiOut::Off { pitch });
@@ -239,6 +446,8 @@ impl MidiProcessor {
 
     /// Forgets every note without a word, as the instrument resets.
     pub fn clear(&mut self) {
+        self.shaper.len = 0;
+        self.shaper.delay = [0; 128];
         self.held = [([0; CHORD_NOTES], 0); 128];
         self.wanted = [(0, 0); 128];
         self.next_step = None;
@@ -248,12 +457,36 @@ impl MidiProcessor {
     }
 
     pub fn note_on(&mut self, pitch: u8, velocity: u8, out: &mut impl FnMut(MidiOut)) {
+        self.note_on_at(pitch, velocity, 0, out);
+    }
+
+    /// A key down `offset` frames into the block about to render: notes sent
+    /// at once are the caller's to place there; notes held back count it.
+    pub fn note_on_at(
+        &mut self,
+        pitch: u8,
+        velocity: u8,
+        offset: u32,
+        out: &mut impl FnMut(MidiOut),
+    ) {
+        self.shaped(offset, out, |midi, out| midi.key_down(pitch, velocity, out));
+    }
+
+    pub fn note_off(&mut self, pitch: u8, out: &mut impl FnMut(MidiOut)) {
+        self.note_off_at(pitch, 0, out);
+    }
+
+    pub fn note_off_at(&mut self, pitch: u8, offset: u32, out: &mut impl FnMut(MidiOut)) {
+        self.shaped(offset, out, |midi, out| midi.key_up(pitch, out));
+    }
+
+    fn key_down(&mut self, pitch: u8, velocity: u8, out: &mut dyn FnMut(MidiOut)) {
         let pitch = pitch.min(127);
         if velocity == 0 {
-            return self.note_off(pitch, out);
+            return self.key_up(pitch, out);
         }
         if self.held[usize::from(pitch)].1 > 0 {
-            self.note_off(pitch, out);
+            self.key_up(pitch, out);
         }
         let (mut notes, count) = self.settings.chord.notes(pitch, self.settings.scale);
         if let Some(scale) = self.settings.scale {
@@ -282,7 +515,7 @@ impl MidiProcessor {
         }
     }
 
-    pub fn note_off(&mut self, pitch: u8, out: &mut impl FnMut(MidiOut)) {
+    fn key_up(&mut self, pitch: u8, out: &mut dyn FnMut(MidiOut)) {
         let (notes, count) = std::mem::take(&mut self.held[usize::from(pitch.min(127))]);
         for &note in &notes[..usize::from(count)] {
             let entry = &mut self.wanted[usize::from(note)];
@@ -297,12 +530,12 @@ impl MidiProcessor {
         }
     }
 
-    /// Frames until the arpeggiator has something to do.
+    /// Frames until the arpeggiator or a note held back has something to do.
     pub fn frames_to_event(&self) -> Option<u32> {
-        match (self.next_step, self.note_end) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.next_step, self.note_end, self.shaper.frames_to_event()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Moves time on by `frames`, at most [`Self::frames_to_event`].
@@ -316,10 +549,17 @@ impl MidiProcessor {
         {
             *left = left.saturating_sub(frames);
         }
+        self.shaper.advance(frames);
     }
 
     /// Plays what is due now.
     pub fn fire(&mut self, out: &mut impl FnMut(MidiOut)) {
+        self.shaper.fire(out);
+        self.shaped(0, out, |midi, out| midi.step(out));
+        self.shaper.fire(out);
+    }
+
+    fn step(&mut self, out: &mut dyn FnMut(MidiOut)) {
         let Some(settings) = self.settings.arpeggiator else {
             return;
         };
@@ -390,6 +630,96 @@ impl MidiProcessor {
 mod tests {
     use super::*;
     use crate::scale::ScaleKind;
+
+    #[test]
+    fn velocity_bends_soft_notes_up_and_keeps_its_range() {
+        let shape = VelocityShape {
+            drive: 50,
+            low: 20,
+            high: 110,
+            random: 0,
+        };
+        assert_eq!(shape.apply(127, 0.0), 110);
+        assert_eq!(shape.apply(0, 0.0), 20);
+        // Half way up the keys, more than half way up the range.
+        assert!(shape.apply(64, 0.0) > 65);
+        assert_eq!(VelocityShape::default().apply(37, 1.0), 37);
+        let random = VelocityShape {
+            random: 10,
+            ..Default::default()
+        };
+        assert_eq!(random.apply(100, 1.0), 110);
+        assert_eq!(random.apply(1, -1.0), 1);
+    }
+
+    /// Plays one key `length` frames long through `midi`, and returns when
+    /// its note on and note off were heard, counted from the key.
+    fn humanized_key(midi: &mut MidiProcessor, length: u32) -> Vec<(u32, MidiOut)> {
+        let mut heard = Vec::new();
+        let mut frame = 0;
+        midi.note_on(60, 100, &mut |event| heard.push((0, event)));
+        midi.note_off_at(60, length, &mut |event| heard.push((length, event)));
+        while let Some(wait) = midi.frames_to_event() {
+            frame += wait;
+            midi.advance(wait);
+            midi.fire(&mut |event| heard.push((frame, event)));
+        }
+        heard
+    }
+
+    #[test]
+    fn a_humanized_note_comes_late_and_its_note_off_follows_it() {
+        let mut midi = MidiProcessor::default();
+        midi.set_clock(1_000.0, 120.0);
+        let settings = MidiEffects {
+            humanize: Humanize {
+                timing_ms: 50,
+                velocity: 0,
+            },
+            ..Default::default()
+        };
+        midi.set(settings, &mut |_| {});
+        assert!(midi.timed());
+        let mut starts = Vec::new();
+        for _ in 0..20 {
+            let heard = humanized_key(&mut midi, 10);
+            assert_eq!(heard.len(), 2, "{heard:?}");
+            let (on, off) = (heard[0].0, heard[1].0);
+            assert!(matches!(heard[0].1, MidiOut::On { .. }));
+            assert!(on <= 50);
+            assert_eq!(off - on, 10, "{heard:?}");
+            starts.push(on);
+        }
+        assert!(starts.iter().any(|on| *on != starts[0]), "{starts:?}");
+    }
+
+    #[test]
+    fn letting_go_drops_notes_held_back_and_ends_those_sounding() {
+        let mut midi = MidiProcessor::default();
+        midi.set_clock(1_000.0, 120.0);
+        let settings = MidiEffects {
+            humanize: Humanize {
+                timing_ms: 60,
+                velocity: 0,
+            },
+            ..Default::default()
+        };
+        let mut events = Vec::new();
+        midi.set(settings, &mut |event| events.push(event));
+        for pitch in 60..70 {
+            midi.note_on(pitch, 100, &mut |event| events.push(event));
+        }
+        midi.release_all(&mut |event| events.push(event));
+        assert_eq!(midi.frames_to_event(), None);
+        for event in &events {
+            if let MidiOut::On { pitch, .. } = event {
+                assert!(
+                    events.contains(&MidiOut::Off { pitch: *pitch }),
+                    "{events:?}"
+                );
+            }
+        }
+    }
 
     fn collect(run: impl FnOnce(&mut dyn FnMut(MidiOut))) -> Vec<MidiOut> {
         let mut events = Vec::new();

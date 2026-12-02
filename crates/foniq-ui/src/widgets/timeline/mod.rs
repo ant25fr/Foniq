@@ -239,15 +239,15 @@ pub(super) const RESIZE_EDGE_MAX_FRACTION: f32 = 0.25;
 pub(super) const RESIZABLE_CLIP_MIN_PX: f32 = 6.0;
 
 /// Height of the clip title bar zone (move/resize). Below this is the body zone (seek/region select).
-pub(super) const CLIP_TITLE_HEIGHT: f32 = 16.0;
+pub(crate) const CLIP_TITLE_HEIGHT: f32 = 16.0;
 /// Top padding of clips within the track canvas.
 pub(super) const CLIP_Y: f32 = 2.0;
 pub(super) const FADE_HANDLE_Y: f32 = CLIP_Y + CLIP_TITLE_HEIGHT + 6.0;
 pub(super) const FADE_HANDLE_HIT_RADIUS: f32 = 7.0;
 
-mod clip_colors;
+pub(crate) mod clip_colors;
 mod clip_drag;
-mod clip_frame;
+pub(crate) mod clip_frame;
 mod clip_title;
 mod clips;
 mod clips_draw;

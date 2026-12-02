@@ -81,13 +81,17 @@ impl App {
             .chain(std::iter::once(&project.master))
             .flat_map(|track| {
                 let instrument = track.has_instrument.then_some(None);
+                let midi = (track.has_instrument && track.kind.is_midi())
+                    .then(|| FoldedDevice::midi_effects(track.id));
                 instrument
                     .into_iter()
                     .chain(track.effects.iter().map(|effect| Some(effect.id)))
                     .map(|effect_id| FoldedDevice {
                         track_id: track.id,
                         effect_id,
+                        midi: false,
                     })
+                    .chain(midi)
             })
             .filter(|&device| self.is_device_folded(device))
             .collect()

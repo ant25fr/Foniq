@@ -206,6 +206,16 @@ impl App {
             self.view_settings_modal()
         } else if self.state.about_open {
             self.view_about_modal()
+        } else if self
+            .state
+            .welcome
+            .naming
+            .as_ref()
+            .is_some_and(|naming| naming.renaming.is_none())
+        {
+            self.view_template_name()
+        } else if self.state.welcome.open {
+            self.view_welcome()
         } else if self.state.project.file_menu_open {
             self.view_file_menu_overlay()
         } else if self.state.view.edit_menu_open {

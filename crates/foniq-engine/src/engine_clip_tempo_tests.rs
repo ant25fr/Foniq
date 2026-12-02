@@ -233,3 +233,107 @@ fn no_stretch_of_a_clip_is_skipped_when_the_tempo_changes() {
         }
     }
 }
+
+/// The playhead the interface draws, block after block: the Perform position
+/// heard, less where the Clip it plays was heard to start.
+#[test]
+fn a_clip_playhead_heard_late_follows_a_tempo_and_its_return() {
+    use crate::test_support::DelayProbe;
+    use foniq_core::id::EffectId;
+    use foniq_core::routing::*;
+
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let track = TrackId::new();
+    let effect = EffectId::new();
+    commands.push(EngineCommand::SetSampleRate(100)).unwrap();
+    commands.push(EngineCommand::SetBpm(60.0)).unwrap();
+    commands.push(EngineCommand::add_track(track)).unwrap();
+    commands
+        .push(EngineCommand::InsertEffect {
+            track_id: track,
+            effect_id: effect,
+            effect: Box::new(DelayProbe::new(30)),
+            position: None,
+        })
+        .unwrap();
+    let channel = |id, effects: Vec<EffectId>, is_bus| RoutingChannel {
+        id,
+        is_bus,
+        sends: vec![],
+        effects: effects
+            .into_iter()
+            .map(|id| RoutingEffect {
+                inactive_inputs: vec![],
+                id,
+                inputs: vec![],
+                assignments: vec![],
+            })
+            .collect(),
+        output: None,
+        midi_from: None,
+    };
+    let model = [
+        channel(track, vec![effect], false),
+        channel(TrackId::MASTER, vec![], true),
+    ];
+    let reports = [(
+        RoutingNode {
+            channel: track,
+            stage: NodeStage::Effect(effect),
+        },
+        30,
+    )];
+    commands
+        .push(EngineCommand::SetRouting(
+            crate::routing::PreparedRouting::prepare_compensated(&model, 10, &reports, &[], 1)
+                .unwrap(),
+        ))
+        .unwrap();
+    commands
+        .push(EngineCommand::QueueClips {
+            clips: vec![clip(track, 1)],
+            quantization: MusicalBoundary::Immediate,
+        })
+        .unwrap();
+
+    let mut start = None;
+    let mut drawn = Vec::new();
+    for block in 0..60 {
+        match block {
+            15 => commands.push(EngineCommand::SetBpm(30.0)).unwrap(),
+            30 => commands.push(EngineCommand::SetBpm(60.0)).unwrap(),
+            _ => {}
+        }
+        engine.process(&mut [0.0; 20], 2);
+        let mut heard = None;
+        while let Ok(event) = events.pop() {
+            match event {
+                EngineEvent::ClipTransitioned {
+                    effective_at_samples,
+                    ..
+                } => start = Some(effective_at_samples),
+                EngineEvent::ClipStateResynced(state) => {
+                    if let Some(playing) = state.playing {
+                        start = Some(state.effective_at_samples.saturating_sub(playing.position));
+                    }
+                }
+                EngineEvent::PerformancePosition(position) => heard = Some(position),
+                _ => {}
+            }
+        }
+        let length = if (15..30).contains(&block) { 200 } else { 100 };
+        if let (Some(start), Some(heard)) = (start, heard) {
+            drawn.push(heard.saturating_sub(start) % length);
+        }
+    }
+
+    // Once what was rendered before the tempo came back is heard, the
+    // playhead moves ten samples a block; it stood still for as long as the
+    // positions still to be heard kept the old tempo.
+    let last = &drawn[drawn.len() - 24..];
+    assert!(
+        last.windows(2)
+            .all(|pair| (pair[1] + 100 - pair[0]) % 100 == 10),
+        "{drawn:?}"
+    );
+}

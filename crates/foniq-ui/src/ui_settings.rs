@@ -76,6 +76,12 @@ pub struct UiSettings {
     /// None until that mixer's top edge is first dragged.
     #[serde(default)]
     pub session_mixer_height: Option<f32>,
+    /// Whether the welcome screen opens with the application.
+    #[serde(default = "default_show_welcome_screen")]
+    pub show_welcome_screen: bool,
+    /// The template the application starts with.
+    #[serde(default)]
+    pub default_template: Option<crate::domains::welcome::TemplateRef>,
     /// None until Mix's divider is first dragged.
     #[serde(default)]
     pub mix_detail_panel_height: Option<f32>,
@@ -251,6 +257,8 @@ impl Default for UiSettings {
             shortcut_overrides: Default::default(),
             session_mixer_hidden: false,
             session_mixer_height: None,
+            show_welcome_screen: true,
+            default_template: None,
             mix_detail_panel_height: None,
             arrange_grid: crate::state::GridConfig::default(),
             clip_grid: crate::state::GridConfig::default(),
@@ -426,6 +434,10 @@ pub(crate) fn settings_folder() -> PathBuf {
 #[cfg(test)]
 pub(crate) fn settings_folder() -> PathBuf {
     std::env::temp_dir().join(format!("foniq-test-settings-{}", std::process::id()))
+}
+
+fn default_show_welcome_screen() -> bool {
+    true
 }
 
 fn default_sample_browser_open() -> bool {

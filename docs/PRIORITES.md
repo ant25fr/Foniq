@@ -37,7 +37,7 @@
 | 31 | Bitwig | Environnement modulaire | Très élevé | À faire |
 | 32 | Sandyne | Accordeur (effet Tuner) | Faible | À faire |
 | 33 | Sandyne | Export MP3 et FLAC | Faible à moyen | Fait : mixage et stems en FLAC 16/24 bits ou MP3 128 à 320 kbit/s, avec titre et artiste |
-| 34 | Sandyne | Écran d’accueil : projets récents et modèles de projet | Faible à moyen | À faire |
+| 34 | Sandyne | Écran d’accueil : projets récents et modèles de projet | Faible à moyen | Fait : écran au démarrage (désactivable), cinq modèles et modèles personnels (nommés, renommés, par défaut), aperçu, projets récents (voir BUGS.md ; non essayé à la souris) |
 | 35 | Sandyne | Appareils suivants : Vocoder, cabinet par réponse impulsionnelle, Vinyl, Humanizer et courbe de vélocité (MIDI) | Moyen | À faire |
 | 36 | Sandyne | Écriture d’automation en jouant les contrôles (modes Touch, Latch, Write) | Moyen | À faire |
 | 37 | Sandyne | Rendu en ligne de commande, sans interface | Faible à moyen | À faire |

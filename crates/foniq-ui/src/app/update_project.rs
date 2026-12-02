@@ -66,16 +66,6 @@ impl App {
         Task::none()
     }
 
-    pub(super) fn route_new_project(&mut self) -> Task<Message> {
-        let release = self.update(Message::Perform(
-            crate::domains::perform::PerformMsg::WindowUnfocused,
-        ));
-        self.state.project.file_menu_open = false;
-        let replace =
-            self.request_replacement(ProjectReplacement::New(foniq_project::PerformLayout::Clips));
-        Task::batch([release, replace])
-    }
-
     pub(super) fn route_open_project(&mut self) -> Task<Message> {
         Task::perform(
             async {
@@ -91,7 +81,27 @@ impl App {
         )
     }
 
+    /// Whether a Clip's new length is still rendering somewhere.
+    fn stretch_rendering(&self) -> bool {
+        self.state.arrangement.editor.renders_stretch()
+            || self.state.perform.timeline_editor().renders_stretch()
+    }
+
+    /// The save held while a stretch rendered, once none still does.
+    pub(super) fn save_held_for_stretch(&mut self) -> Task<Message> {
+        if !self.state.project.save_after_stretch || self.stretch_rendering() {
+            return Task::none();
+        }
+        self.state.project.save_after_stretch = false;
+        self.route_save_project()
+    }
+
     pub(super) fn route_save_project(&mut self) -> Task<Message> {
+        if self.stretch_rendering() && self.state.project.current_path.is_some() {
+            self.state.project.save_after_stretch = true;
+            self.state.status_text = "Saving once the Clip's new length is ready...".into();
+            return Task::none();
+        }
         let project = self.project_for_save();
         if let Some(path) = self.state.project.current_path.clone() {
             return self.start_project_save(path.clone(), Some(path), project, false);
@@ -110,6 +120,10 @@ impl App {
         let Some(path) = self.state.project.current_path.clone() else {
             return Task::none();
         };
+        // The next tick saves it, once the Clip has its new length.
+        if self.stretch_rendering() {
+            return Task::none();
+        }
         let project = self.project_for_save();
         self.start_project_save(path.clone(), Some(path), project, true)
     }
@@ -157,9 +171,11 @@ impl App {
 
     fn replace_project(&mut self, replacement: ProjectReplacement) -> Task<Message> {
         self.state.project.pending_replacement = None;
+        // The last project asked for wins over one still loading.
+        self.drop_pending_load();
         match replacement {
-            ProjectReplacement::New(layout) => {
-                self.start_new_project(layout);
+            ProjectReplacement::Template(template) => {
+                self.start_from_template(template);
                 Task::none()
             }
             ProjectReplacement::Open(path) => {
@@ -168,22 +184,18 @@ impl App {
                     Some((path.clone(), self.save_runtime.project_revision()));
                 let completed_path = path.clone();
                 let sample_rate = self.state.transport.sample_rate;
-                Task::perform(load_project_async(path, sample_rate), move |result| {
-                    Message::ProjectLoaded {
-                        path: completed_path.clone(),
-                        result: Box::new(result),
-                    }
-                })
+                let (load, handle) =
+                    Task::perform(load_project_async(path, sample_rate), move |result| {
+                        Message::ProjectLoaded {
+                            path: completed_path.clone(),
+                            result: Box::new(result),
+                        }
+                    })
+                    .abortable();
+                self.load_abort = Some(handle);
+                load
             }
         }
-    }
-
-    fn start_new_project(&mut self, layout: foniq_project::PerformLayout) {
-        self.reset_to_new_project();
-        self.state.perform.layout = layout;
-        self.state.perform.mode = crate::domains::perform::PerformMode::Sections;
-        self.state.view.workspace = crate::state::Workspace::Perform;
-        self.state.status_text = format!("New {} project", layout.label());
     }
 
     pub(super) fn route_project_save_path_selected(
@@ -223,7 +235,10 @@ impl App {
                 let path = loaded.path.clone();
                 self.rebuild_from_loaded_project(loaded);
                 self.adopt_clip_layout();
-                self.remember_recent_project(path);
+                // A template is something to start from, listed on its own.
+                if !crate::domains::welcome::is_template(&path) {
+                    self.remember_recent_project(path);
+                }
             }
             Err(err) => {
                 if err.is_missing_project() {

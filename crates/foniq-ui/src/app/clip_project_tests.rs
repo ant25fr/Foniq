@@ -171,6 +171,7 @@ async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_m
             reduced_latency_monitoring: false,
             sample_rate: 48_000,
             perform_layout: PerformLayout::Clips,
+            view: None,
             tracks: vec![track.clone()],
             launcher_clips: vec![LauncherClipInfo {
                 id,

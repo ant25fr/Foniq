@@ -11,6 +11,7 @@ use iced::widget::{
 use iced::{Element, Length, Theme};
 
 use crate::domains::project::ProjectMsg;
+use crate::domains::welcome::WelcomeMsg;
 
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
@@ -60,7 +61,12 @@ impl App {
             })
         };
 
-        let new_btn = make_menu_btn("New Project...", icons::PLUS, Message::NewProject);
+        // New projects start from the welcome screen's templates.
+        let new_btn = make_menu_btn(
+            "New Project...",
+            icons::PLUS,
+            Message::Welcome(WelcomeMsg::Open),
+        );
         let export_btn = make_menu_btn(
             "Export Audio...",
             icons::AUDIO_WAVEFORM,
@@ -126,7 +132,7 @@ impl App {
         ]
         .spacing(2)
         .align_y(iced::Alignment::Center);
-        for rate in Mp3Rate::ALL {
+        for rate in Mp3Rate::ALL.into_iter().chain(Mp3Rate::VARIABLE) {
             rates = rates.push(toggle(
                 text(rate.label()).size(10).into(),
                 rate == self.state.export_mp3_rate,
@@ -216,6 +222,8 @@ impl App {
         };
         let save_btn = make_menu_btn(save_label, icons::COPY, Message::SaveProject);
         let save_as_btn = make_menu_btn("Save As...", icons::COPY, Message::SaveProjectAs);
+        let template_btn =
+            make_menu_btn("Save as Template...", icons::COPY, Message::SaveAsTemplate);
         let settings_btn = button(
             row![
                 icons::icon(icons::SLIDERS_VERTICAL)
@@ -251,6 +259,7 @@ impl App {
             .push(recent_btn)
             .push(save_btn)
             .push(save_as_btn)
+            .push(template_btn)
             .push(format_row)
             .push(if self.state.export_format == ExportFormat::Mp3 {
                 rate_row

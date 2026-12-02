@@ -81,6 +81,16 @@ fn midi_effects() -> [MidiEffects; 3] {
             octaves: 4,
             gate: 100,
         }),
+        velocity: foniq_core::midi_effects::VelocityShape {
+            drive: 40,
+            low: 20,
+            high: 120,
+            random: 10,
+        },
+        humanize: foniq_core::midi_effects::Humanize {
+            timing_ms: 30,
+            velocity: 10,
+        },
     };
     let faster = MidiEffects {
         arpeggiator: Some(Arpeggiator {

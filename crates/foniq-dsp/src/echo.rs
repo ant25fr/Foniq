@@ -528,7 +528,11 @@ impl AudioEffect for EchoEffect {
         let drive = 1.0 + 5.0 * saturation;
         let tone = self.one_pole(600.0 * 30f32.powf(params[param::TONE]));
         let worn = self.one_pole(18_000.0 * (1.0 - 0.75 * wear.min(1.0)));
-        let hiss_level = 0.0008 * wear;
+        // The tape hisses while it runs: with the song stopped and nothing
+        // heard, no fresh hiss is laid down, so the loop dies away and the
+        // Echo can rest. Hiss fed back above the idle ceiling never let it.
+        let tape_runs = self.playing || !Quiet::silence(buffer);
+        let hiss_level = if tape_runs { 0.0008 * wear } else { 0.0 };
         let span = f64::from(MOTION_FRAMES);
         let (wow_step, drift_step, flutter_step) = (
             WOW_HZ / rate * span,

@@ -278,6 +278,8 @@ impl TransportState {
                     TransportAction::None
                 }
             },
+            // A wheel turned less than a notch moves nothing.
+            TransportMsg::NudgeBpm(0.0) => TransportAction::None,
             TransportMsg::NudgeBpm(delta) => {
                 if ctx.perform_tempo_locked {
                     self.bpm_text = format!("{:.0}", self.bpm);

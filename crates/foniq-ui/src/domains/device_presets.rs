@@ -398,6 +398,47 @@ const EXCITER_KEYS: [(usize, &str, bool); 3] = {
     ]
 };
 
+const VOCODER_KEYS: [(usize, &str, bool); 10] = {
+    use foniq_dsp::vocoder::param::*;
+    [
+        (CARRIER, "carrier", true),
+        (PITCH, "pitch", false),
+        (BANDS, "bands", true),
+        (LOW, "low", false),
+        (HIGH, "high", false),
+        (FORMANT, "formant", false),
+        (ATTACK, "attack", false),
+        (RELEASE, "release", false),
+        (MIX, "mix", false),
+        (GAIN, "gain", false),
+    ]
+};
+
+const CABINET_KEYS: [(usize, &str, bool); 5] = {
+    use foniq_dsp::cabinet::param::*;
+    [
+        (MODEL, "cabinet", true),
+        (MIC, "mic", false),
+        (DISTANCE, "distance", false),
+        (MIX, "mix", false),
+        (OUTPUT, "output", false),
+    ]
+};
+
+const VINYL_KEYS: [(usize, &str, bool); 8] = {
+    use foniq_dsp::vinyl::param::*;
+    [
+        (TRACING, "tracing", false),
+        (TRACING_FREQUENCY, "tracing_frequency", false),
+        (PINCH, "pinch", false),
+        (CRACKLE, "crackle", false),
+        (DENSITY, "density", false),
+        (AGE, "age", false),
+        (WOW, "wow", false),
+        (MIX, "mix", false),
+    ]
+};
+
 const MICROSHIFT_KEYS: [(usize, &str, bool); 3] = {
     use foniq_dsp::microshift::param::*;
     [
@@ -743,6 +784,9 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         EffectType::Microshift => Ok(MICROSHIFT_KEYS.to_vec()),
         EffectType::Duck => Ok(DUCK_KEYS.to_vec()),
         EffectType::Maximizer => Ok(MAXIMIZER_KEYS.to_vec()),
+        EffectType::Vocoder => Ok(VOCODER_KEYS.to_vec()),
+        EffectType::Cabinet => Ok(CABINET_KEYS.to_vec()),
+        EffectType::Vinyl => Ok(VINYL_KEYS.to_vec()),
         EffectType::Spyglass => Ok(SPYGLASS_KEYS.to_vec()),
         EffectType::Rack => Err("Racks have no presets yet".into()),
     }
@@ -818,13 +862,18 @@ pub fn prepare_updates<'a>(
 pub fn presets_for(kind: DevicePresetKind) -> Vec<DevicePreset> {
     match kind {
         DevicePresetKind::Effect(effect_type) => factory_presets(effect_type),
-        DevicePresetKind::Instrument(InstrumentKind::SubtractiveSynth) => synth_factory_presets(),
-        DevicePresetKind::Instrument(InstrumentKind::Sampler) => sampler_factory_presets(),
-        DevicePresetKind::Instrument(InstrumentKind::WavetableSynth) => wavetable_factory_presets(),
-        DevicePresetKind::Instrument(InstrumentKind::FmSynth) => fm_factory_presets(),
-        DevicePresetKind::Instrument(InstrumentKind::PluckedString) => plucked_factory_presets(),
-        DevicePresetKind::Instrument(InstrumentKind::AnalogDrums) => analog_drums_factory_presets(),
-        DevicePresetKind::Instrument(_) => Vec::new(),
+        DevicePresetKind::Instrument(instrument) => with_extras(
+            kind,
+            match instrument {
+                InstrumentKind::SubtractiveSynth => synth_factory_presets(),
+                InstrumentKind::Sampler => sampler_factory_presets(),
+                InstrumentKind::WavetableSynth => wavetable_factory_presets(),
+                InstrumentKind::FmSynth => fm_factory_presets(),
+                InstrumentKind::PluckedString => plucked_factory_presets(),
+                InstrumentKind::AnalogDrums => analog_drums_factory_presets(),
+                _ => return Vec::new(),
+            },
+        ),
     }
 }
 
@@ -1414,6 +1463,45 @@ fn synth_factory_presets() -> Vec<DevicePreset> {
 }
 
 pub fn factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
+    let kind = DevicePresetKind::Effect(effect_type);
+    with_extras(kind, first_factory_presets(effect_type))
+}
+
+/// `presets` followed by the presets [`extra`] adds for `kind`.
+fn with_extras(kind: DevicePresetKind, mut presets: Vec<DevicePreset>) -> Vec<DevicePreset> {
+    let extras = extra::extras(kind);
+    if extras.is_empty() {
+        return presets;
+    }
+    let descriptors = match kind {
+        DevicePresetKind::Effect(effect_type) => {
+            foniq_dsp::factory::create_effect(effect_type, 44_100.0).param_descriptors()
+        }
+        DevicePresetKind::Instrument(instrument) => foniq_instruments::descriptors_for(instrument),
+    };
+    let defaults: Vec<f32> = descriptors
+        .iter()
+        .map(|descriptor| descriptor.default)
+        .collect();
+    let device = DeviceParams {
+        slot: crate::domains::device_params::DeviceSlot::Instrument,
+        kind,
+        params: &defaults,
+        descriptors,
+        bypass: false,
+        plugin: false,
+    };
+    let Ok(keys) = parameter_keys(&device) else {
+        return presets;
+    };
+    presets.extend(keyed_presets(kind, &keys, descriptors, extras));
+    presets
+}
+
+#[path = "device_presets_extra.rs"]
+mod extra;
+
+fn first_factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
     match effect_type {
         EffectType::Gain => gain_factory_presets(),
         EffectType::Eq => eq_factory_presets(),
@@ -1441,6 +1529,9 @@ pub fn factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
         EffectType::Microshift => microshift_factory_presets(),
         EffectType::Duck => duck_factory_presets(),
         EffectType::Maximizer => maximizer_factory_presets(),
+        EffectType::Vocoder => vocoder_factory_presets(),
+        EffectType::Cabinet => cabinet_factory_presets(),
+        EffectType::Vinyl => vinyl_factory_presets(),
         EffectType::Spyglass => spyglass_factory_presets(),
         EffectType::Rack => Vec::new(),
     }
@@ -1482,6 +1573,197 @@ fn tape_factory_presets() -> Vec<DevicePreset> {
         DevicePresetKind::Effect(EffectType::Tape),
         &TAPE_KEYS,
         foniq_dsp::tape::TAPE_PARAMS,
+        &presets,
+    )
+}
+
+fn vocoder_factory_presets() -> Vec<DevicePreset> {
+    use foniq_dsp::vocoder::carrier;
+    let presets: [(&str, &[(&str, f32)]); 9] = [
+        ("Init", &[]),
+        (
+            "Robot Voice",
+            &[("pitch", 45.0), ("bands", 20.0), ("release", 40.0)],
+        ),
+        (
+            "Whisper",
+            &[
+                ("carrier", carrier::NOISE as f32),
+                ("bands", 24.0),
+                ("high", 12_000.0),
+            ],
+        ),
+        (
+            "Deep Choir",
+            &[
+                ("pitch", 36.0),
+                ("bands", 32.0),
+                ("formant", -5.0),
+                ("attack", 12.0),
+                ("release", 180.0),
+            ],
+        ),
+        (
+            "Chipmunk",
+            &[("pitch", 60.0), ("formant", 7.0), ("bands", 16.0)],
+        ),
+        (
+            "Talking Synth",
+            &[
+                ("carrier", carrier::SIDECHAIN as f32),
+                ("bands", 24.0),
+                ("release", 50.0),
+            ],
+        ),
+        (
+            "Drum Noise",
+            &[
+                ("carrier", carrier::NOISE as f32),
+                ("bands", 8.0),
+                ("attack", 0.5),
+                ("release", 20.0),
+                ("mix", 0.6),
+            ],
+        ),
+        (
+            "Lo-Fi Radio",
+            &[
+                ("bands", 8.0),
+                ("low", 300.0),
+                ("high", 3_500.0),
+                ("gain", 6.0),
+            ],
+        ),
+        (
+            "Pad Former",
+            &[
+                ("carrier", carrier::SIDECHAIN as f32),
+                ("bands", 32.0),
+                ("attack", 30.0),
+                ("release", 400.0),
+                ("mix", 0.8),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Vocoder),
+        &VOCODER_KEYS,
+        foniq_dsp::vocoder::VOCODER_PARAMS,
+        &presets,
+    )
+}
+
+fn cabinet_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 9] = [
+        ("Init", &[]),
+        ("Combo Clean", &[("cabinet", 0.0), ("mic", 0.2)]),
+        (
+            "Open Back Jangle",
+            &[("cabinet", 1.0), ("mic", 0.1), ("distance", 0.4)],
+        ),
+        ("Stack On Axis", &[("mic", 0.0), ("distance", 0.0)]),
+        ("Stack Off Axis", &[("mic", 0.8), ("distance", 0.1)]),
+        ("Bright Ten", &[("cabinet", 3.0), ("mic", 0.3)]),
+        (
+            "Bass Fridge",
+            &[("cabinet", 4.0), ("mic", 0.2), ("distance", 0.3)],
+        ),
+        (
+            "Room Mic",
+            &[("cabinet", 1.0), ("mic", 0.5), ("distance", 1.0)],
+        ),
+        (
+            "Parallel Grit",
+            &[("cabinet", 0.0), ("mix", 0.5), ("output", 2.0)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Cabinet),
+        &CABINET_KEYS,
+        foniq_dsp::cabinet::CABINET_PARAMS,
+        &presets,
+    )
+}
+
+fn vinyl_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 9] = [
+        ("Init", &[]),
+        (
+            "Fresh Pressing",
+            &[
+                ("tracing", 0.1),
+                ("crackle", 0.08),
+                ("density", 0.2),
+                ("age", 0.05),
+                ("wow", 0.03),
+            ],
+        ),
+        (
+            "Dusty Crate",
+            &[
+                ("crackle", 0.7),
+                ("density", 0.6),
+                ("age", 0.55),
+                ("wow", 0.2),
+            ],
+        ),
+        (
+            "Old 78",
+            &[
+                ("tracing", 0.6),
+                ("crackle", 0.9),
+                ("density", 0.8),
+                ("age", 0.95),
+                ("wow", 0.35),
+            ],
+        ),
+        (
+            "Warped Record",
+            &[("wow", 1.0), ("crackle", 0.3), ("age", 0.4)],
+        ),
+        (
+            "Pinched Groove",
+            &[
+                ("tracing", 0.5),
+                ("pinch", 0.8),
+                ("tracing_frequency", 5_000.0),
+            ],
+        ),
+        (
+            "Crackle Only",
+            &[
+                ("tracing", 0.0),
+                ("crackle", 0.6),
+                ("age", 0.0),
+                ("wow", 0.0),
+            ],
+        ),
+        (
+            "Lo-Fi Beat",
+            &[
+                ("tracing", 0.4),
+                ("crackle", 0.45),
+                ("density", 0.5),
+                ("age", 0.7),
+                ("wow", 0.15),
+                ("mix", 0.8),
+            ],
+        ),
+        (
+            "Sampled Loop",
+            &[
+                ("tracing", 0.25),
+                ("crackle", 0.2),
+                ("density", 0.3),
+                ("age", 0.45),
+                ("wow", 0.0),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Vinyl),
+        &VINYL_KEYS,
+        foniq_dsp::vinyl::VINYL_PARAMS,
         &presets,
     )
 }
@@ -1764,10 +2046,8 @@ fn pitch_shifter_factory_presets() -> Vec<DevicePreset> {
         ("Up an Octave", &[("semitones", 12.0)]),
         ("Down a Fifth", &[("semitones", -7.0)]),
         ("Detune", &[("fine", 12.0), ("grain", 60.0)]),
-        (
-            "Harmony +12",
-            &[("semitones", 12.0), ("grain", 100.0), ("mix", 0.0)],
-        ),
+        // The device has no Mix: a harmony needs it in a Rack beside the dry.
+        ("Smooth Octave", &[("semitones", 12.0), ("grain", 100.0)]),
     ];
     keyed_presets(
         DevicePresetKind::Effect(EffectType::PitchShifter),
@@ -3657,6 +3937,113 @@ mod presentation_tests {
                 .collect(),
             descriptors,
             ..gain()
+        }
+    }
+
+    /// A built-in effect of `effect_type` at its defaults.
+    fn native(effect_type: EffectType) -> UiEffect {
+        let descriptors =
+            foniq_dsp::factory::create_effect(effect_type, 44_100.0).param_descriptors();
+        UiEffect {
+            effect_type,
+            params: descriptors
+                .iter()
+                .map(|descriptor| descriptor.default)
+                .collect(),
+            descriptors,
+            ..gain()
+        }
+    }
+
+    #[test]
+    fn every_instrument_has_presets_that_apply_and_read_back() {
+        use crate::domains::device_params::DeviceSlot;
+        for instrument in [
+            InstrumentKind::SubtractiveSynth,
+            InstrumentKind::Sampler,
+            InstrumentKind::WavetableSynth,
+            InstrumentKind::FmSynth,
+            InstrumentKind::PluckedString,
+            InstrumentKind::AnalogDrums,
+        ] {
+            let kind = DevicePresetKind::Instrument(instrument);
+            let descriptors = foniq_instruments::descriptors_for(instrument);
+            let defaults: Vec<f32> = descriptors.iter().map(|d| d.default).collect();
+            fn device<'a>(
+                kind: DevicePresetKind,
+                params: &'a [f32],
+                descriptors: &'static [foniq_core::effect::ParamDescriptor],
+            ) -> DeviceParams<'a> {
+                DeviceParams {
+                    slot: DeviceSlot::Instrument,
+                    kind,
+                    params,
+                    descriptors,
+                    bypass: false,
+                    plugin: false,
+                }
+            }
+            let presets = presets_for(kind);
+            assert!(presets.len() >= 12, "{instrument:?}: {}", presets.len());
+            let mut names: Vec<_> = presets.iter().map(DevicePreset::name).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), presets.len(), "{instrument:?} repeats a name");
+            for preset in &presets[1..] {
+                let mut applied = defaults.clone();
+                for (index, value) in
+                    prepare_updates(device(kind, &defaults, descriptors), preset).unwrap()
+                {
+                    applied[index] = value;
+                }
+                assert_ne!(applied, defaults, "{instrument:?} {}", preset.name());
+                assert_eq!(
+                    capture(device(kind, &applied, descriptors), preset.name()).as_ref(),
+                    Ok(preset),
+                    "{instrument:?} {}",
+                    preset.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_effect_has_presets_that_apply_and_read_back() {
+        for &effect_type in EffectType::all() {
+            if effect_type == EffectType::Rack {
+                continue;
+            }
+            let effect = native(effect_type);
+            let presets = factory_presets(effect_type);
+            assert!(presets.len() >= 6, "{effect_type:?}: {}", presets.len());
+            // The first is where the device starts: Init, or Unity for Gain.
+            assert_eq!(
+                prepare_updates(&effect, &presets[0]),
+                Ok(Vec::new()),
+                "{effect_type:?}"
+            );
+            let mut names: Vec<_> = presets.iter().map(DevicePreset::name).collect();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), presets.len(), "{effect_type:?} repeats a name");
+            for preset in &presets[1..] {
+                let mut applied = native(effect_type);
+                for (index, value) in prepare_updates(&effect, preset).unwrap() {
+                    applied.params[index] = value;
+                }
+                assert_ne!(
+                    applied.params,
+                    effect.params,
+                    "{effect_type:?} {}",
+                    preset.name()
+                );
+                assert_eq!(
+                    capture(&applied, preset.name()).as_ref(),
+                    Ok(preset),
+                    "{effect_type:?} {}",
+                    preset.name()
+                );
+            }
         }
     }
 

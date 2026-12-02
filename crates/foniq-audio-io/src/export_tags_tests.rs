@@ -111,3 +111,29 @@ fn years_turn_over_at_new_year() {
     // A leap day.
     assert_eq!(year_of(1_709_164_800), 2024);
 }
+
+#[test]
+fn a_variable_rate_mp3_decodes_and_spends_less_on_a_plain_tone() {
+    let folder = tempfile::tempdir().unwrap();
+    let write = |mp3_rate| {
+        let path = folder.path().join(format!("{mp3_rate:?}.mp3"));
+        let settings = ExportSettings {
+            mp3_rate,
+            ..Default::default()
+        };
+        write_audio_file_dithered(&path, &second(), ExportFormat::Mp3, settings, "").unwrap();
+        path
+    };
+    let constant = std::fs::metadata(write(Mp3Rate::Kbps320)).unwrap().len();
+    for rate in Mp3Rate::VARIABLE {
+        let path = write(rate);
+        assert!(
+            std::fs::metadata(&path).unwrap().len() < constant,
+            "{rate:?}"
+        );
+        let decoded = crate::file_io::decode_audio_file(&path).unwrap();
+        // About the second it holds, with the encoder's padding.
+        let seconds = decoded.num_frames() as f64 / f64::from(decoded.sample_rate);
+        assert!((0.98..1.1).contains(&seconds), "{rate:?}: {seconds}");
+    }
+}

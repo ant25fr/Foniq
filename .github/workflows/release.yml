@@ -38,8 +38,11 @@ jobs:
           # this pins that floor at 2.35: Mint 21+, Ubuntu 22.04+, Debian 12+.
           - os: ubuntu-22.04
             label: linux-x86_64
-          - os: macos-latest
+          # Apple Silicon is cross-built on an Intel Mac: GitHub's arm64
+          # runners often never pick a job up, and the release lacked it.
+          - os: macos-15-intel
             label: macos-arm64
+            target: aarch64-apple-darwin
           - os: macos-15-intel
             label: macos-x86_64
           - os: windows-latest
@@ -48,9 +51,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: ./.github/actions/setup-asio-sdk
         if: runner.os == 'Windows'
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.label }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libdbus-1-dev
@@ -70,7 +77,15 @@ jobs:
           echo "bare=${BARE}" >> "$GITHUB_OUTPUT"
 
       - name: Build
-        run: cargo build --release -p foniq --bins
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release -p foniq --bins --target "${{ matrix.target }}"
+            echo "BIN_DIR=target/${{ matrix.target }}/release" >> "$GITHUB_ENV"
+          else
+            cargo build --release -p foniq --bins
+            echo "BIN_DIR=target/release" >> "$GITHUB_ENV"
+          fi
 
       - name: Verify Windows executable resources
         if: runner.os == 'Windows'
@@ -121,7 +136,9 @@ jobs:
         run: |
           APP="stage/FONIQ.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "${APP}/Contents/MacOS/"
+          cp "${BIN_DIR}/foniq" "${BIN_DIR}/foniq-plugin-scan" "${BIN_DIR}/foniq-plugin-bridge" "${APP}/Contents/MacOS/"
+          # The package holds what its label says.
+          file "${APP}/Contents/MacOS/foniq"
           cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"

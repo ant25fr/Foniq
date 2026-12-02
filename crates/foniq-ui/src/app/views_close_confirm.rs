@@ -69,7 +69,7 @@ impl App {
                     Some(ProjectReplacement::Open(_)) => {
                         "Discarding opens the other project and loses every edit since the last save."
                     }
-                    Some(ProjectReplacement::New(_)) => {
+                    Some(ProjectReplacement::Template(_)) => {
                         "Discarding starts a new project and loses every edit since the last save."
                     }
                     None => "Discarding closes FONIQ and loses every edit since the last save.",

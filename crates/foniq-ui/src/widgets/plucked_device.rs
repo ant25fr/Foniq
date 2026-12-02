@@ -14,10 +14,23 @@ use crate::widgets::device_controls::{heading, plot_band, rule, vertical_rule};
 use crate::widgets::knob_rows::{KnobRows, COL_W, GAP, PAD, ROW_H};
 use crate::widgets::plucked_display::{EnvelopePlot, LoopFilterPlot, PluckedStrings};
 
-const SCOPE_H: f32 = 84.0;
-const STRINGS_H: f32 = 56.0;
-/// Share of the card's spare height given to the scopes.
-const SCOPE_SHARE: f32 = 0.7;
+const SCOPE_H: f32 = 76.0;
+const STRINGS_H: f32 = 64.0;
+/// Share of the card's spare height given to the scopes; the strings, the
+/// card's picture, take the rest.
+const SCOPE_SHARE: f32 = 0.45;
+/// The knobs by what they shape: the note's envelope, then the string and
+/// the output.
+const GROUPS: &[&[(&str, &[usize])]] = {
+    use foniq_instruments::plucked::param::*;
+    &[
+        &[("Envelope", &[ATTACK, DECAY, SUSTAIN, RELEASE])],
+        &[
+            ("String", &[DAMPING, STRETCH]),
+            ("Output", &[VELOCITY, VOICES, VOLUME_DB]),
+        ],
+    ]
+};
 /// Five knobs per row, two rows: the card's one-line width.
 pub const COMPACT_W: f32 = PAD * 2.0 + 5.0 * COL_W + 4.0 * GAP;
 pub const MAX_W: f32 = COMPACT_W + 200.0;
@@ -52,8 +65,8 @@ impl<'a> PluckedView<'a> {
             accent,
             entry: self.entry,
         };
-        let (knobs, knobs_h) = if size.height >= 2.0 * ROW_H + 1.0 + STRINGS_H {
-            knobs.tall()
+        let (knobs, knobs_h) = if size.height >= 2.0 * (ROW_H + 12.0) + 1.0 + STRINGS_H {
+            knobs.grouped(GROUPS)
         } else {
             knobs.lines(size.width)
         };
@@ -109,7 +122,7 @@ impl<'a> PluckedView<'a> {
             body = body
                 .push(plot_band(
                     column![
-                        heading("Strings"),
+                        heading("Strings: click or drag to play"),
                         canvas(PluckedStrings {
                             track_id: self.track_id,
                             accent,

@@ -22,7 +22,7 @@ const MIN_LOOP_PASS_PX: f32 = 8.0;
 const LOOP_TICK_INSET: f32 = 2.0;
 
 /// The rectangle a clip's body, contents and border are painted in.
-pub(super) fn clip_box(clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32) -> Rectangle {
+pub(crate) fn clip_box(clip_x: f32, clip_y: f32, clip_w: f32, clip_h: f32) -> Rectangle {
     Rectangle {
         x: clip_x,
         y: clip_y,
@@ -95,14 +95,14 @@ pub(super) fn loop_tick_xs(
 /// A looped clip's passes in pixels: where the first repeat begins after
 /// the clip start, and how long each pass is.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct LoopPasses {
+pub(crate) struct LoopPasses {
     pub first_wrap_px: f32,
     pub pass_px: f32,
 }
 
 /// Paint a clip's title strip, see-through body and loop-pass ticks, under
 /// its contents.
-pub(super) fn draw_clip_back(
+pub(crate) fn draw_clip_back(
     frame: &mut canvas::Frame,
     body: Rectangle,
     colors: &ClipColors,
@@ -149,7 +149,7 @@ pub(super) fn draw_clip_back(
 }
 
 /// Paint a clip's selection edge and name over its contents.
-pub(super) fn draw_clip_front(
+pub(crate) fn draw_clip_front(
     frame: &mut canvas::Frame,
     body: Rectangle,
     colors: &ClipColors,

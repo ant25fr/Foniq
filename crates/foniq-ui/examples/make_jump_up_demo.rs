@@ -730,6 +730,7 @@ fn project(band: Band, name: &str) -> Project {
         arrange: TimelineInfo::default(),
         sections: Vec::new(),
         perform_layout: Default::default(),
+        view: None,
         launcher_clips: Vec::new(),
         launcher_tracks: Vec::new(),
         launcher_scenes: Vec::new(),

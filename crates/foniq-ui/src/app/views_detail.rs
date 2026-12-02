@@ -341,7 +341,76 @@ impl App {
         }
     }
 
+    /// The detail panel's tabs: Mix adds its visual mixer.
+    fn detail_tabs(&self) -> Element<'_, Message> {
+        let tab = self.state.view.detail_panel_tab;
+        let mut choices = vec![
+            ("Clip", DetailPanelTab::Clip),
+            ("Devices", DetailPanelTab::Devices),
+        ];
+        if self.state.view.workspace == crate::state::Workspace::Mix {
+            choices.push(("Visual Mix", DetailPanelTab::VisualMix));
+        }
+        let tabs =
+            choices
+                .into_iter()
+                .map(|(label, choice)| crate::widgets::segment_group::Choice {
+                    label,
+                    shortcut: None,
+                    selected: tab == choice,
+                    on_press: Message::View(ViewMsg::SwitchDetailTab(choice)),
+                });
+        crate::widgets::help::help(
+            crate::widgets::segment_group::switch(tabs),
+            "Clip edits the selected clip; Devices shows the track's rack; Visual Mix places every channel by pan and level",
+        )
+    }
+
+    /// Every channel on the visual mixer's stage: the tracks, then the
+    /// returns.
+    fn view_visual_mix(&self) -> Element<'_, Message> {
+        let project = &self.state.project_tracks;
+        let channels = project
+            .tracks
+            .iter()
+            .filter(|track| !project.is_folded_away(track.id))
+            .chain(crate::widgets::mixer_strip::returns(&project.buses))
+            .map(|track| {
+                let (left, right) = self
+                    .track_meter_peaks
+                    .get(&track.id)
+                    .copied()
+                    .unwrap_or_default();
+                crate::widgets::visual_mixer::Channel {
+                    id: track.id,
+                    name: track.name.clone(),
+                    color: th::track_color(track.color_index),
+                    gain: track.gain,
+                    pan: track.pan,
+                    level: left.max(right),
+                    selected: self.state.arrangement.selected_track == Some(track.id),
+                }
+            })
+            .collect();
+        let stage = iced::widget::canvas(crate::widgets::visual_mixer::VisualMixer { channels })
+            .width(Length::Fill)
+            .height(Length::Fill);
+        column![self.detail_tabs(), stage]
+            .spacing(DETAIL_CARD_PADDING)
+            .height(Length::Fill)
+            .into()
+    }
+
     pub(super) fn view_detail_panel(&self) -> Element<'_, Message> {
+        if self.state.view.detail_panel_tab == DetailPanelTab::VisualMix
+            && self.state.view.workspace == crate::state::Workspace::Mix
+        {
+            return crate::widgets::shell_card::shell_card(
+                container(self.view_visual_mix()).padding(DETAIL_CARD_PADDING),
+            )
+            .height(Length::Fill)
+            .into();
+        }
         let detail_content: Element<'_, Message> = if let Some(track) = self
             .state
             .active_timeline_editor()
@@ -351,22 +420,8 @@ impl App {
             let track_id = track.id;
             let track_color = th::track_color(track.color_index);
 
-            let tab = self.state.view.detail_panel_tab;
-            let tabs = [
-                ("Clip", DetailPanelTab::Clip),
-                ("Devices", DetailPanelTab::Devices),
-            ]
-            .map(|(label, choice)| crate::widgets::segment_group::Choice {
-                label,
-                shortcut: None,
-                selected: tab == choice,
-                on_press: Message::View(ViewMsg::SwitchDetailTab(choice)),
-            });
             let tab_bar = row![
-                crate::widgets::help::help(
-                    crate::widgets::segment_group::switch(tabs),
-                    "Clip edits the selected clip; Devices shows the track's rack",
-                ),
+                self.detail_tabs(),
                 text(&track.name)
                     .shaping(crate::typography::USER_TEXT_SHAPING)
                     .size(12)
@@ -406,7 +461,10 @@ impl App {
                         }
                     }
                 }
-                DetailPanelTab::Devices => self.view_device_chain(track_id, track, track_color),
+                // Out of Mix the visual mixer's tab shows the rack.
+                DetailPanelTab::Devices | DetailPanelTab::VisualMix => {
+                    self.view_device_chain(track_id, track, track_color)
+                }
             };
 
             column![tab_bar, tab_content]
@@ -474,8 +532,14 @@ impl App {
 
     /// Whether the detail card shows a channel's devices, whose height is
     /// fixed.
+    /// Whether the panel shows the rack, or Mix's visual mixer in its place:
+    /// both keep the device panel's fixed height, never dragged.
     pub(super) fn device_panel_shown(&self) -> bool {
-        self.state.view.detail_panel_tab == DetailPanelTab::Devices
+        let tab = self.state.view.detail_panel_tab;
+        if tab == DetailPanelTab::VisualMix {
+            return true;
+        }
+        tab == DetailPanelTab::Devices
             && self
                 .state
                 .active_timeline_editor()
@@ -641,11 +705,11 @@ impl App {
         velocity_widget.view = clip_view;
         velocity_widget.lane = self.state.piano_roll.lane;
         piano_widget.step_velocity = self.state.piano_roll.step_velocity;
-        piano_widget.reserve_arrow_keys = self.state.view.workspace
-            == crate::state::Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips
-            && self.state.perform.mode == crate::domains::perform::PerformMode::Sections
-            && !self.piano_roll_has_selected_notes();
+        piano_widget.reserve_arrow_keys = self.keys_are_covered()
+            || (self.state.view.workspace == crate::state::Workspace::Perform
+                && self.state.perform.layout == foniq_project::PerformLayout::Clips
+                && self.state.perform.mode == crate::domains::perform::PerformMode::Sections
+                && !self.piano_roll_has_selected_notes());
         let piano_canvas: Element<'_, Message> = canvas(piano_widget)
             .width(Length::Fill)
             .height(Length::Fill)

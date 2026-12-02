@@ -263,15 +263,31 @@ impl App {
                 ClipGainDb::MIN,
                 ClipGainDb::MAX,
             ),
-            parameter(
-                "PITCH",
-                AudioClipRotaryField::Transpose,
-                f32::from(clip.transpose.semitones()),
-                clip.transpose.semitones().to_string(),
-                "st",
-                f32::from(ClipTranspose::MIN),
-                f32::from(ClipTranspose::MAX),
-            ),
+            if clip.stretch.mode() == foniq_core::clip_stretch::StretchMode::RePitch {
+                // The speed sets the pitch in Re-Pitch, as in Live.
+                Element::from(
+                    container(
+                        column![
+                            text("PITCH").size(8).color(th::text_dim()),
+                            text("Follows the speed").size(10).color(th::text_dim()),
+                        ]
+                        .spacing(3),
+                    )
+                    .padding([4, 6])
+                    .width(Length::Fixed(116.0)),
+                )
+            } else {
+                parameter(
+                    "PITCH",
+                    AudioClipRotaryField::Transpose,
+                    f32::from(clip.transpose.semitones()),
+                    clip.transpose.semitones().to_string(),
+                    "st",
+                    f32::from(ClipTranspose::MIN),
+                    f32::from(ClipTranspose::MAX),
+                )
+                .into()
+            },
         ]
         .spacing(8);
 

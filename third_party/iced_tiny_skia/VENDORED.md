@@ -12,5 +12,12 @@ Local change:
   window's corner lost its shapes in software rendering. Covered by
   `foniq-ui`'s `app/software_canvas_tests.rs`.
 
-On an update, check whether the clip bounds carry the transformation before
-carrying this over.
+- `src/engine.rs`, `draw_primitive`: a stroke is culled by its path's bounds
+  widened by half the stroke's width. A straight vertical or horizontal line
+  has bounds with no width or no height, so upstream skipped it: grid lines,
+  strings and fret wires vanished in software rendering. Covered by the same
+  test file.
+
+On an update, check whether the clip bounds carry the transformation, and
+whether strokes are still culled by their bare path bounds, before carrying
+these over.

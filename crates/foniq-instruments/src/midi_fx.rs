@@ -87,17 +87,18 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
     fn note_on_at(&mut self, pitch: u8, velocity: u8, frame_offset: u32) {
         let inner = &mut self.inner;
         self.midi
-            .note_on(pitch, velocity, &mut |event| match event {
+            .note_on_at(pitch, velocity, frame_offset, &mut |event| match event {
                 MidiOut::On { pitch, velocity } => inner.note_on_at(pitch, velocity, frame_offset),
                 MidiOut::Off { pitch } => inner.note_off_at(pitch, frame_offset),
             });
     }
     fn note_off_at(&mut self, pitch: u8, frame_offset: u32) {
         let inner = &mut self.inner;
-        self.midi.note_off(pitch, &mut |event| match event {
-            MidiOut::On { pitch, velocity } => inner.note_on_at(pitch, velocity, frame_offset),
-            MidiOut::Off { pitch } => inner.note_off_at(pitch, frame_offset),
-        });
+        self.midi
+            .note_off_at(pitch, frame_offset, &mut |event| match event {
+                MidiOut::On { pitch, velocity } => inner.note_on_at(pitch, velocity, frame_offset),
+                MidiOut::Off { pitch } => inner.note_off_at(pitch, frame_offset),
+            });
     }
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.inner.set_pitch_bend(semitones);
@@ -106,10 +107,10 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
         self.inner.set_modulation(amount);
     }
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
-        if !self.midi.arpeggiating() || channels == 0 {
+        if !self.midi.timed() || channels == 0 {
             return self.inner.render(buffer, channels);
         }
-        // Render up to each arpeggiator event, then play it.
+        // Render up to each arpeggiator step or note held back, then play it.
         let frames = buffer.len() / channels;
         let mut done = 0;
         while done < frames {
@@ -147,8 +148,8 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
         self.inner.finish_offline_processing();
     }
     fn supports_batch_render(&self) -> bool {
-        // The arpeggiator needs its keys as they come.
-        !self.midi.arpeggiating() && self.inner.supports_batch_render()
+        // The arpeggiator and the Humanizer need the keys as they come.
+        !self.midi.timed() && self.inner.supports_batch_render()
     }
     fn load_sample(&mut self, sample: Arc<DecodedAudio>, name: String) -> InstrumentMediaOwners {
         self.inner.load_sample(sample, name)

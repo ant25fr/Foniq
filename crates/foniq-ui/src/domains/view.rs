@@ -206,6 +206,12 @@ impl ViewState {
         match msg {
             ViewMsg::SwitchWorkspace(ws) => {
                 self.workspace = ws;
+                // The visual mixer is Mix's: elsewhere the rack takes its tab.
+                if ws != crate::state::Workspace::Mix
+                    && self.detail_panel_tab == crate::state::DetailPanelTab::VisualMix
+                {
+                    self.detail_panel_tab = crate::state::DetailPanelTab::Devices;
+                }
             }
             ViewMsg::SwitchDetailTab(tab) => {
                 self.detail_panel_tab = tab;

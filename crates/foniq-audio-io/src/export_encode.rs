@@ -207,7 +207,7 @@ pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoEr
 /// the encoder.
 fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoError> {
     use mp3lame_encoder::{
-        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushNoGap, MonoPcm, Quality,
+        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushNoGap, MonoPcm, Quality, VbrMode,
     };
 
     /// Frames handed to the encoder at a time.
@@ -219,7 +219,7 @@ fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoErro
         Mp3Rate::Kbps128 => Bitrate::Kbps128,
         Mp3Rate::Kbps192 => Bitrate::Kbps192,
         Mp3Rate::Kbps256 => Bitrate::Kbps256,
-        Mp3Rate::Kbps320 => Bitrate::Kbps320,
+        Mp3Rate::Kbps320 | Mp3Rate::V0 | Mp3Rate::V2 => Bitrate::Kbps320,
     };
     let channels = heard(audio);
     let failed = |error: &dyn std::fmt::Debug| invalid(format!("MP3 encoding: {error:?}"));
@@ -230,7 +230,23 @@ fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoErro
     builder
         .set_sample_rate(audio.sample_rate)
         .map_err(|error| failed(&error))?;
-    builder.set_brate(bitrate).map_err(|error| failed(&error))?;
+    match rate.variable_quality() {
+        // A variable rate spends bits where the music needs them.
+        Some(quality) => {
+            builder
+                .set_vbr_mode(VbrMode::Mtrh)
+                .map_err(|error| failed(&error))?;
+            let quality = if quality == 0 {
+                Quality::Best
+            } else {
+                Quality::NearBest
+            };
+            builder
+                .set_vbr_quality(quality)
+                .map_err(|error| failed(&error))?;
+        }
+        None => builder.set_brate(bitrate).map_err(|error| failed(&error))?,
+    }
     builder
         .set_quality(Quality::Best)
         .map_err(|error| failed(&error))?;

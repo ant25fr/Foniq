@@ -56,6 +56,14 @@ impl PresentationHistory {
         // mix. Only their previous Perform lifetime becomes unavailable.
         self.performance_rebase_written = self.positions.written();
     }
+    /// Moves every Perform position still draining through the mix, so the
+    /// positions heard after a change of tempo are counted as the new ones.
+    pub fn rescale_performance(&mut self, mut moved: impl FnMut(u64) -> u64) {
+        self.positions.map_in_place(|mut position| {
+            position.perform = moved(position.perform);
+            position
+        });
+    }
     fn position(&self, index: u64) -> Option<PresentationPosition> {
         self.positions.get(index).map(|mut position| {
             if index < self.performance_rebase_written {

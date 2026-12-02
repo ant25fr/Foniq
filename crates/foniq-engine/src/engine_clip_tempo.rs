@@ -78,6 +78,17 @@ impl AudioEngine {
             scene.at = moved(scene.at);
         }
         self.perform_meter.anchor = moved(self.perform_meter.anchor);
+        // What is still to be heard was counted at the old tempo: counted at
+        // the new one, the interface finds each Clip where it plays.
+        let routing = self.routing.as_mut();
+        routing
+            .presentation
+            .rescale_performance(|position| moved_playhead(position, ratio));
+        for (channel, clock) in routing.channels.iter().zip(&mut routing.channel_clocks) {
+            if matches!(channel.binding, crate::routing::ChannelIndex::Track(_)) {
+                clock.rescale(|position| moved_playhead(position, ratio));
+            }
+        }
         self.reschedule_note_repeats();
         // The interface counts each Clip's playhead from where it started.
         self.clip_resync_track = Some(0);

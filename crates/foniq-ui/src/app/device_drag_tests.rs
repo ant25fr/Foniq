@@ -161,6 +161,7 @@ fn two_presses_on_a_title_fold_a_card_and_two_more_open_it() {
         app.is_device_folded(FoldedDevice {
             track_id,
             effect_id: Some(effect_id),
+            midi: false,
         })
     };
     let press = |app: &mut App, effect_id| {
@@ -197,6 +198,7 @@ async fn folded_cards_are_saved_with_the_project() {
     let device = |effect_id| FoldedDevice {
         track_id,
         effect_id: Some(effect_id),
+        midi: false,
     };
     let _ = app.update(Message::ToggleDeviceFold(device(delay)));
     // A fold of a device that is gone is not kept.

@@ -40,6 +40,7 @@ pub(super) fn app() -> super::App {
     super::App {
         state: AppState::default(),
         edge_shortcuts: Default::default(),
+        load_abort: None,
         shortcuts: Default::default(),
         cmd_tx: Default::default(),
         event_rx: None,

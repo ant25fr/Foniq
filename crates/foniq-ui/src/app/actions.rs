@@ -564,6 +564,14 @@ impl App {
         if let Some(track_id) = msg.instrument_change_track() {
             self.plugin_load_requests
                 .cancel(PluginGuiKey::Instrument { track_id });
+            // Another instrument comes in unfolded, as in Live.
+            self.state
+                .folded_devices
+                .remove(&foniq_core::effect::FoldedDevice::instrument(track_id));
+        }
+        // A rack built anew asks the engine for a routing plan.
+        if matches!(msg, crate::domains::devices::DevicesMsg::ReplaceRack(..)) {
+            self.state.devices.last_routing = None;
         }
         let routing_edit = matches!(
             msg,

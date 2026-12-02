@@ -59,6 +59,9 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Exciter => Box::new(ExciterEffect::new(sample_rate)),
         EffectType::Microshift => Box::new(MicroshiftEffect::new(sample_rate)),
         EffectType::Duck => Box::new(DuckEffect::new(sample_rate)),
+        EffectType::Vocoder => Box::new(crate::vocoder::VocoderEffect::new(sample_rate)),
+        EffectType::Cabinet => Box::new(crate::cabinet::CabinetEffect::new(sample_rate)),
+        EffectType::Vinyl => Box::new(crate::vinyl::VinylEffect::new(sample_rate)),
         EffectType::Rack => Box::new(crate::rack::RackEffect::new(
             &Default::default(),
             sample_rate,

@@ -29,6 +29,14 @@ use crate::state::{DeviceContextMenu, DeviceMenuCategory, ProjectTrack, UiDrumPa
 #[derive(Debug, Clone)]
 pub enum DevicesMsg {
     AddEffect(TrackId, EffectType),
+    /// A saved Effect Rack, added at the end of the track's chain.
+    AddRackPreset(TrackId, Box<crate::domains::rack_presets::RackPreset>),
+    /// A saved rack's chains, mappings and macros in place of a rack's.
+    ReplaceRack(
+        TrackId,
+        EffectId,
+        Box<crate::domains::rack_presets::RackPreset>,
+    ),
     RemoveEffect(TrackId, EffectId),
     SetEffectParam(TrackId, EffectId, usize, f32),
     /// Set several parameters of one effect atomically (the EQ
@@ -340,6 +348,103 @@ impl DevicesState {
                         routing,
                     )
                 }));
+            }
+            DevicesMsg::ReplaceRack(track_id, effect_id, preset) => {
+                let Some(track) = find_track_mut(tracks, master, buses, track_id) else {
+                    return action;
+                };
+                let Some(position) = track
+                    .effects
+                    .iter()
+                    .position(|effect| effect.id == effect_id && effect.rack.is_some())
+                else {
+                    return action;
+                };
+                let effect = &mut track.effects[position];
+                for (index, value) in effect.params.iter_mut().enumerate() {
+                    if let (Some(saved), Some(descriptor)) =
+                        (preset.params.get(index), effect.descriptors.get(index))
+                    {
+                        if saved.is_finite() {
+                            *value = saved.clamp(descriptor.min, descriptor.max);
+                        }
+                    }
+                }
+                effect.rack = Some(preset.rack.clone());
+                let (insert, latency) = crate::domains::rack::insert_command(
+                    track_id,
+                    effect,
+                    &preset.rack,
+                    sample_rate,
+                    Some(position),
+                );
+                effect.latency_samples = Some(latency);
+                let bypass = effect.bypass;
+                engine.send(EngineCommand::RemoveEffect(track_id, effect_id));
+                engine.send(insert);
+                engine.send(EngineCommand::SetEffectBypass {
+                    track_id,
+                    effect_id,
+                    bypass,
+                });
+                action.status = Some(format!("Loaded the rack {}", preset.name));
+            }
+            DevicesMsg::AddRackPreset(track_id, preset) => {
+                if find_track_mut(tracks, master, buses, track_id)
+                    .is_some_and(|track| !track.has_device_room())
+                {
+                    action.status = Some(DEVICE_CHAIN_FULL.to_string());
+                    return action;
+                }
+                let effect_type = foniq_core::effect::EffectType::Rack;
+                let fx = foniq_dsp::factory::create_effect(effect_type, sample_rate as f32);
+                let descriptors = fx.param_descriptors();
+                // Saved values where the file has them, defaults past them.
+                let params: Vec<f32> = descriptors
+                    .iter()
+                    .enumerate()
+                    .map(|(index, descriptor)| {
+                        preset
+                            .params
+                            .get(index)
+                            .copied()
+                            .filter(|value| value.is_finite())
+                            .unwrap_or(descriptor.default)
+                            .clamp(descriptor.min, descriptor.max)
+                    })
+                    .collect();
+                let effect = UiEffect {
+                    rack: Some(preset.rack.clone()),
+                    reconfiguration_failed: false,
+                    latency_samples: None,
+                    inactive_sidechains: Default::default(),
+                    sidechains: Default::default(),
+                    external_inputs: Vec::new(),
+                    id: EffectId::new(),
+                    effect_type,
+                    bypass: false,
+                    params,
+                    descriptors,
+                    plugin_name: None,
+                    has_plugin_gui: false,
+                    plugin_ref: None,
+                };
+                let (command, latency) = crate::domains::rack::insert_command(
+                    track_id,
+                    &effect,
+                    &preset.rack,
+                    sample_rate,
+                    None,
+                );
+                if let Some(track) = find_track_mut(tracks, master, buses, track_id) {
+                    track.effects.push(UiEffect {
+                        latency_samples: Some(latency),
+                        ..effect
+                    });
+                }
+                engine.send(command);
+                self.context_menu = None;
+                action.status = Some(format!("Added the rack {}", preset.name));
             }
             DevicesMsg::AddEffect(track_id, effect_type) => {
                 if find_track_mut(tracks, master, buses, track_id)

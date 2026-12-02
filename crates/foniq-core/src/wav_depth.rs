@@ -57,7 +57,8 @@ impl Dither {
     }
 }
 
-/// The constant bit rates an MP3 export can take, in kbit/s.
+/// The bit rates an MP3 export can take: constant ones in kbit/s, or a
+/// variable one at LAME's quality V0 or V2.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mp3Rate {
     Kbps128,
@@ -65,17 +66,27 @@ pub enum Mp3Rate {
     Kbps256,
     #[default]
     Kbps320,
+    /// About 245 kbit/s on average, more where the music needs it.
+    V0,
+    /// About 190 kbit/s on average.
+    V2,
 }
 
 impl Mp3Rate {
+    /// The constant rates.
     pub const ALL: [Self; 4] = [Self::Kbps128, Self::Kbps192, Self::Kbps256, Self::Kbps320];
+    /// The variable rates, best first.
+    pub const VARIABLE: [Self; 2] = [Self::V0, Self::V2];
 
+    /// The rate, or a variable one's usual average.
     pub const fn kbps(self) -> u32 {
         match self {
             Self::Kbps128 => 128,
             Self::Kbps192 => 192,
             Self::Kbps256 => 256,
             Self::Kbps320 => 320,
+            Self::V0 => 245,
+            Self::V2 => 190,
         }
     }
 
@@ -85,6 +96,17 @@ impl Mp3Rate {
             Self::Kbps192 => "192",
             Self::Kbps256 => "256",
             Self::Kbps320 => "320",
+            Self::V0 => "V0",
+            Self::V2 => "V2",
+        }
+    }
+
+    /// LAME's quality for a variable rate.
+    pub const fn variable_quality(self) -> Option<u8> {
+        match self {
+            Self::V0 => Some(0),
+            Self::V2 => Some(2),
+            _ => None,
         }
     }
 }

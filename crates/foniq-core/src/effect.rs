@@ -32,6 +32,12 @@ pub enum EffectType {
     Microshift,
     Duck,
     Maximizer,
+    /// A carrier played through the bands of the signal.
+    Vocoder,
+    /// A speaker cabinet and its microphone, by impulse response.
+    Cabinet,
+    /// A record's tracing, crackle, wow and age.
+    Vinyl,
     /// An analyser: measures the signal and leaves it as it is.
     Spyglass,
     /// Parallel chains of other effects: see [`crate::rack`].
@@ -67,6 +73,9 @@ impl EffectType {
             EffectType::Microshift => "Microshift",
             EffectType::Duck => "Duck",
             EffectType::Maximizer => "Maximizer",
+            EffectType::Vocoder => "Vocoder",
+            EffectType::Cabinet => "Cabinet",
+            EffectType::Vinyl => "Vinyl",
             EffectType::Spyglass => "Spyglass",
             EffectType::Rack => "Effect Rack",
         }
@@ -100,6 +109,9 @@ impl EffectType {
             EffectType::Exciter,
             EffectType::Microshift,
             EffectType::Duck,
+            EffectType::Vocoder,
+            EffectType::Cabinet,
+            EffectType::Vinyl,
             EffectType::Spyglass,
             EffectType::Rack,
         ]
@@ -219,12 +231,41 @@ pub struct EffectInfo {
 }
 
 /// A device card shown folded to a narrow strip: an effect of a channel's
-/// chain, or with no effect the channel's instrument.
+/// chain, or with no effect the channel's instrument, or its MIDI effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FoldedDevice {
     pub track_id: crate::id::TrackId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect_id: Option<crate::id::EffectId>,
+    /// The MIDI Effects card ahead of the instrument.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub midi: bool,
+}
+
+impl FoldedDevice {
+    pub fn effect(track_id: crate::id::TrackId, effect_id: crate::id::EffectId) -> Self {
+        Self {
+            track_id,
+            effect_id: Some(effect_id),
+            midi: false,
+        }
+    }
+
+    pub fn instrument(track_id: crate::id::TrackId) -> Self {
+        Self {
+            track_id,
+            effect_id: None,
+            midi: false,
+        }
+    }
+
+    pub fn midi_effects(track_id: crate::id::TrackId) -> Self {
+        Self {
+            track_id,
+            effect_id: None,
+            midi: true,
+        }
+    }
 }
 
 /// Identity and state of a third-party plugin device, as persisted in
@@ -256,7 +297,7 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 28);
+        assert_eq!(all.len(), 31);
     }
 
     #[test]

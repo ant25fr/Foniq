@@ -30,6 +30,13 @@ pub fn render_stretch(
     semitones: f32,
     mode: StretchMode,
 ) -> (DecodedAudio, bool) {
+    // Re-Pitch plays at another speed: the speed is its pitch, and its own
+    // transposition is set aside, as Live greys it out.
+    let semitones = if mode == StretchMode::RePitch {
+        0.0
+    } else {
+        semitones
+    };
     let transposed = semitones.is_finite() && semitones.abs() >= f32::EPSILON;
     if audio.num_frames() == 0 || target_frames == 0 {
         return (silence(audio, target_frames), false);

@@ -98,3 +98,12 @@ fn beats_keeps_the_first_attack() {
 
     assert_eq!(rendered.channels[0][0], source.channels[0][0]);
 }
+
+#[test]
+fn re_pitch_sets_the_clip_s_transposition_aside() {
+    let audio = tone(24_000);
+    let (plain, _) = render_stretch(&audio, 36_000, 0.0, StretchMode::RePitch);
+    let (transposed, lost) = render_stretch(&audio, 36_000, 7.0, StretchMode::RePitch);
+    assert!(!lost);
+    assert_eq!(plain.channels, transposed.channels);
+}

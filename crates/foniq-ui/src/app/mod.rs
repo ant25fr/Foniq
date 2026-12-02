@@ -46,6 +46,8 @@ struct App {
     /// Follows the pointer during another app's drag.
     pointer_poll: desktop_pointer::PointerPoll,
     edge_shortcuts: EdgeShortcutState,
+    /// Stops the project being loaded.
+    load_abort: Option<iced::task::Handle>,
     /// Effective key bindings (defaults + user overrides from ui.json).
     /// The global key handler routes through this, and Settings →
     /// Shortcuts edits it.
@@ -225,6 +227,7 @@ mod param_entry;
 mod phaser_devices;
 mod piano_roll_framing;
 mod plucked_devices;
+mod rack_presets;
 mod rename_focus;
 mod reverb_devices;
 mod sampler_devices;
@@ -311,6 +314,8 @@ mod views_shell;
 mod views_takes;
 mod views_transient_analysis;
 mod views_transport;
+mod views_welcome;
+mod welcome;
 mod window_policy;
 
 mod sample_retirement;
@@ -356,9 +361,13 @@ mod scene_tests;
 #[cfg(test)]
 mod software_canvas_tests;
 #[cfg(test)]
+mod stretch_render_tests;
+#[cfg(test)]
 mod undo_redo_view_tests;
 #[cfg(test)]
 mod view_harness;
+#[cfg(test)]
+mod visual_mix_tests;
 #[cfg(test)]
 mod wheel_zoom_view_tests;
 
@@ -427,6 +436,8 @@ impl App {
         // here rather than at the render site so a hand-edited ui.json
         // cannot open the window at an unusable size.
         let interface_scale = ui_settings.clamped_interface_scale();
+        let show_welcome_screen = ui_settings.show_welcome_screen;
+        let default_template = ui_settings.default_template.clone();
         let recent_project_paths =
             crate::ui_settings::normalize_recent_projects(ui_settings.recent_project_paths.clone());
         let shortcuts =
@@ -643,6 +654,7 @@ impl App {
         let mut app = Self {
             state,
             edge_shortcuts: EdgeShortcutState::default(),
+            load_abort: None,
             shortcuts,
             cmd_tx: crate::domains::EngineCommandQueue::new(cmd_tx, transport),
             event_rx: Some(event_rx),
@@ -719,6 +731,15 @@ impl App {
         // the first frame.
         app.ensure_master_eq();
 
+        // The samples that come with FONIQ are one more root.
+        if let Some(samples) = crate::state::bundled_samples_dir() {
+            if !app.state.browser.roots.contains(&samples) {
+                app.state.browser.roots.push(samples.clone());
+            }
+            app.state.browser.samples_root = Some(samples);
+        }
+        app.state.rack_presets =
+            crate::domains::rack_presets::list(&crate::domains::rack_presets::racks_dir());
         let roots = app.state.browser.roots.clone();
         let local_startup_task = Task::batch(roots.into_iter().map(|root| {
             let revision = app.state.browser.begin_root_scan(&root, false);
@@ -772,6 +793,16 @@ impl App {
             .filter(|p| p.is_file());
         // Perform plays Clips: the untitled project starts that way.
         app.state.perform.layout = foniq_project::PerformLayout::Clips;
+        // Nothing asked for: the welcome screen offers what to start from.
+        app.state.welcome.show_at_startup = show_welcome_screen;
+        app.state.welcome.default_template = default_template;
+        let mut default_task = Task::none();
+        if startup_project.is_none() {
+            default_task = app.start_with_default_template();
+            if show_welcome_screen {
+                app.open_welcome();
+            }
+        }
         let open_task = startup_project
             .map(|p| Task::done(Message::ProjectOpenPathSelected(Some(p))))
             .unwrap_or_else(Task::none);
@@ -796,6 +827,7 @@ impl App {
                 plugin_catalog_startup_task,
                 update_check_task,
                 open_task,
+                default_task,
                 maximize_window_task,
             ]),
         )

@@ -46,6 +46,37 @@ impl<'a> KnobRows<'a> {
             .into()
     }
 
+    /// Named groups of knobs, each row's groups side by side with a rule
+    /// between them; returns the element and its height.
+    pub fn grouped(&self, rows: &[&[(&'static str, &[usize])]]) -> (Element<'a, Message>, f32) {
+        let mut lines = column![];
+        for groups in rows {
+            let mut line = row![].spacing(14).align_y(Alignment::Center);
+            for (index, (name, indices)) in groups.iter().enumerate() {
+                if index > 0 {
+                    line = line.push(crate::widgets::device_controls::vertical_rule());
+                }
+                let mut knobs = row![].spacing(GAP).align_y(Alignment::Center);
+                for &knob in *indices {
+                    knobs = knobs.push(container(self.param(knob).column(KNOB)).width(COL_W));
+                }
+                line = line.push(
+                    column![crate::widgets::device_controls::heading(*name), knobs]
+                        .spacing(1)
+                        .align_x(Alignment::Center),
+                );
+            }
+            lines = lines.push(
+                container(line)
+                    .width(Length::Fill)
+                    .height(ROW_H + 12.0)
+                    .center_x(Length::Fill)
+                    .center_y(ROW_H + 12.0),
+            );
+        }
+        (lines.into(), rows.len() as f32 * (ROW_H + 12.0))
+    }
+
     /// Every knob on two rows; returns the element and its height.
     pub fn tall(&self) -> (Element<'a, Message>, f32) {
         let count = self.device.descriptors.len();

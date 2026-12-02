@@ -62,6 +62,7 @@ pub mod project;
 pub mod project_key;
 pub mod rack;
 pub mod rack_drop;
+pub mod rack_presets;
 pub mod reverb;
 pub mod sampler;
 pub mod saturator;
@@ -72,6 +73,7 @@ pub mod track_heights;
 pub mod transport;
 pub mod view;
 pub mod wavetable;
+pub mod welcome;
 
 use foniq_engine::commands::EngineCommand;
 use foniq_engine::transport_ring::{TransportCommand, TransportSender};

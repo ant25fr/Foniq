@@ -37,6 +37,7 @@ impl App {
                 foniq_core::effect::FoldedDevice {
                     track_id,
                     effect_id: None,
+                    midi: false,
                 },
             ))
             .preset(move |selector_w| {

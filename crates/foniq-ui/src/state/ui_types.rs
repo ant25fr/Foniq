@@ -1079,6 +1079,8 @@ pub enum Workspace {
 pub enum DetailPanelTab {
     Clip,
     Devices,
+    /// Mix's stage of every channel by pan and level.
+    VisualMix,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

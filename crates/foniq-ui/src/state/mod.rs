@@ -987,6 +987,7 @@ pub struct AppState {
     // File menu / Settings
     pub settings_open: bool,
     pub about_open: bool,
+    pub welcome: crate::domains::welcome::WelcomeState,
     pub settings_tab: SettingsTab,
     /// Application-scoped hardware state; never serialized into a Project.
     pub audio_settings: crate::domains::audio_settings::AudioSettingsState,
@@ -1034,6 +1035,10 @@ pub struct AppState {
     pub cue_marker_name: Option<String>,
     pub modulation_ui: crate::domains::modulation::ModulationState,
     pub rack_ui: crate::domains::rack::RackUiState,
+    /// The racks saved as presets, by name, as the Browser lists them.
+    pub rack_presets: Vec<(String, std::path::PathBuf)>,
+    /// The saved rack each rack was last loaded from or saved as.
+    pub rack_preset_names: std::collections::HashMap<foniq_core::id::EffectId, String>,
     /// Arrange lane heights, saved with the project but outside undo.
     pub track_heights: crate::domains::track_heights::TrackHeights,
 
@@ -1086,6 +1091,7 @@ impl Default for AppState {
             devices: crate::domains::devices::DevicesState::default(),
             settings_open: false,
             about_open: false,
+            welcome: Default::default(),
             settings_tab: SettingsTab::default(),
             audio_settings: crate::domains::audio_settings::AudioSettingsState::default(),
             audio_recording: crate::domains::audio_recording::AudioRecordingState::default(),
@@ -1115,6 +1121,8 @@ impl Default for AppState {
             cue_marker_name: None,
             modulation_ui: Default::default(),
             rack_ui: Default::default(),
+            rack_presets: Vec::new(),
+            rack_preset_names: Default::default(),
             track_heights: Default::default(),
             browser: BrowserState::default(),
             current_theme_name: "Charcoal".to_string(),

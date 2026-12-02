@@ -335,7 +335,7 @@ fn power<'a>(on: bool, toggle: Option<Message>, accent: iced::Color) -> Element<
 pub const FOLDED_W: f32 = 34.0;
 
 /// A device card folded to a strip: its power switch, if it has one, over its
-/// name written downwards. `press` is sent by a press off the switch, which
+/// name turned a quarter, read from the top down as in Live. `press` is sent by a press off the switch, which
 /// twice in a row opens the card again.
 pub fn folded_card<'a>(
     name: &str,
@@ -344,20 +344,14 @@ pub fn folded_card<'a>(
     toggle: Option<Message>,
     press: Message,
 ) -> Element<'a, Message> {
-    let letters: String = name
-        .chars()
-        .map(|letter| letter.to_string())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let name = text(letters)
-        .size(10)
-        .line_height(iced::widget::text::LineHeight::Relative(1.1))
-        .font(NAME_FONT)
-        .color(if on { th::text() } else { th::text_dim() })
-        .align_x(iced::alignment::Horizontal::Center)
-        .shaping(iced::widget::text::Shaping::Advanced);
+    let name = iced::widget::canvas(TurnedName {
+        name: name.to_owned(),
+        color: if on { th::text() } else { th::text_dim() },
+    })
+    .width(Length::Fill)
+    .height(Length::Fill);
     let strip = container(
-        column![power(on, toggle, accent), container(name).clip(true)]
+        column![power(on, toggle, accent), name]
             .spacing(6)
             .align_x(iced::Alignment::Center),
     )
@@ -377,6 +371,42 @@ pub fn folded_card<'a>(
         iced::widget::mouse_area(strip).on_press(press),
         "Double-click to unfold",
     )
+}
+
+/// A name turned a quarter clockwise, from the top of its strip down.
+struct TurnedName {
+    name: String,
+    color: iced::Color,
+}
+
+impl<Message> iced::widget::canvas::Program<Message> for TurnedName {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
+        frame.translate(iced::Vector::new(bounds.width / 2.0, 0.0));
+        frame.rotate(std::f32::consts::FRAC_PI_2);
+        // Turned, the text runs down the strip and its height lies across.
+        frame.fill_text(iced::widget::canvas::Text {
+            content: self.name.clone(),
+            position: iced::Point::ORIGIN,
+            color: self.color,
+            size: iced::Pixels(11.0),
+            font: NAME_FONT,
+            horizontal_alignment: iced::alignment::Horizontal::Left,
+            vertical_alignment: iced::alignment::Vertical::Center,
+            shaping: iced::widget::text::Shaping::Advanced,
+            ..Default::default()
+        });
+        vec![frame.into_geometry()]
+    }
 }
 
 /// A small filled icon button for a header or a preset group, lit in
@@ -554,6 +584,7 @@ pub fn plugin_instrument_card<'a>(
             foniq_core::effect::FoldedDevice {
                 track_id,
                 effect_id: None,
+                midi: false,
             },
         ))
         .action(Action::new(

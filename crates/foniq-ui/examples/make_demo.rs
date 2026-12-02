@@ -191,6 +191,7 @@ fn main() {
         },
         sections: Vec::new(),
         perform_layout: Default::default(),
+        view: None,
         launcher_clips: Vec::new(),
         launcher_tracks: Vec::new(),
         launcher_scenes: Vec::new(),

@@ -165,8 +165,18 @@ pub(in crate::app) async fn load_project_async(
     path: PathBuf,
     sample_rate: u32,
 ) -> Result<ProjectLoadResult, crate::message::ProjectLoadError> {
-    let load_path = path.clone();
-    let (project, container_path) = tokio::task::spawn_blocking(move || {
+    let (project, container_path) = read_project_async(path.clone(), sample_rate).await?;
+    Ok(hydrate_project_async(path, project, container_path, sample_rate).await)
+}
+
+/// The project written in `path`, with the container holding its media, before
+/// any audio is decoded.
+pub(in crate::app) async fn read_project_async(
+    path: PathBuf,
+    sample_rate: u32,
+) -> Result<(Project, Option<PathBuf>), crate::message::ProjectLoadError> {
+    let load_path = path;
+    let read = tokio::task::spawn_blocking(move || {
         if foniq_project::dawproject::is_dawproject(&load_path) {
             let archive = load_path.clone();
             let imported =
@@ -197,7 +207,7 @@ pub(in crate::app) async fn load_project_async(
     })
     .await
     .map_err(|err| crate::message::ProjectLoadError::other(format!("load task failed: {err}")))??;
-    Ok(hydrate_project_async(path, project, container_path, sample_rate).await)
+    Ok(read)
 }
 
 /// Converts `project` to `sample_rate` and decodes every clip and device

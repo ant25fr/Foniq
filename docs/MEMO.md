@@ -1,4 +1,88 @@
+# Mémo du 02/12/2026
+
+## Demande : version 1.0.0, images de GitHub et CI macOS
+
+- CI macOS : les tâches étaient annulées parce que GitHub ne trouvait pas de
+  machine Apple Silicon (« not acquired by Runner », capacité arm64). Les
+  tâches passent sur `macos-15-intel` ; le paquet Apple Silicon est compilé
+  pour `aarch64-apple-darwin` sur cette machine Intel. Non vérifié avant
+  l'envoi : la CI le dira.
+- Images du README refaites depuis les démos (Perform en vue Session, Arrange
+  avec Vinyl et Cabinet, Mix avec le Visual Mix). La vignette de la vidéo
+  reste celle de la v0.6.0, et les images du site ne sont pas refaites.
+- Version 1.0.0, validée, étiquetée `v1.0.0` et envoyée.
+
+## Demande : retours sur le Browser, le Cabinet, le Visual Mix et le rack
+
+- Panneau des appareils : il était redevenu redimensionnable après Visual
+  Mix, par erreur de ma part. Hauteur fixe de 320 px rétablie partout.
+- Browser : Samples aligné ; FX sans plugins ; Plugins > Instruments et Effects.
+- Cabinet : micro vu de face devant le haut-parleur.
+- Visual Mix : couleurs des pistes, mire en pointillés et valeurs (dB, L/R)
+  de la piste choisie ou déplacée.
+- Effect Rack : même barre que les autres appareils (liste des racks
+  enregistrés, flèches, dossier, disquette).
+- Compilation après nettoyage, 4190 tests réussis (4 ignorés), Clippy et
+  format passent.
+
+## Demande : cartes, rack, Samples, Visual Mix, clips d'automation, vue
+
+- Cartes dessinées : Vocoder (bancs de filtres, comme Live), Cabinet (baffle
+  d'ampli, micro selon Mic Position et Distance), Vinyl (disque qui tourne
+  avec la lecture, bras, poussières). Plucked String : manche en bois, cordes
+  et frettes, potards par groupes.
+- Carte groupe : l'Effect Rack (on y glisse déjà des appareils) s'enregistre
+  avec Save Rack dans le dossier `racks` des réglages ; Add Rack ou Browser >
+  FX l'ajoute à n'importe quelle piste.
+- Browser : Library > Samples remplace Local et All Roots, avec
+  `assets/sample`. Ces samples ne sont pas ajoutés aux paquets de version
+  (licence à vérifier).
+- Visual Mix : molette pour zoomer autour du pointeur, glisser le fond,
+  double-clic pour tout revoir.
+- Clips d'automation dans Arrange dessinés comme des clips MIDI (ils
+  existaient déjà, Maj + glisser en haut d'une voie).
+- Un projet s'ouvre dans la vue où il a été enregistré.
+- Corrigé au passage : traits droits invisibles en rendu logiciel.
+- Vérifié avec la demande suivante (voir plus haut).
+
+## Demande : bugs signalés, priorités 35 et 40, presets, limites
+
+- Curseurs figés dans Perform après un tempo changé puis remis : corrigé (avec
+  une latence sur le master, l'historique des positions gardait l'ancien
+  tempo).
+- Souffle après la lecture sous Linux : cause probable trouvée et corrigée,
+  l'Echo usé entretenait son souffle sans jamais se reposer. À confirmer à
+  l'oreille.
+- Priorité 35 : Vocoder, Cabinet, Vinyl ; Velocity et Humanize dans la carte
+  MIDI Effects. Priorité 40 : onglet « Visual Mix » sous le mixeur de Mix.
+- Molette sur le BPM (1 BPM par cran), noms tournés des cartes repliées,
+  environ 200 presets de plus, MP3 V0/V2, Re-Pitch comme Live, carte MIDI
+  Effects repliable, étirement et sauvegarde en arrière-plan sûrs.
+- Référence suivie : Vocoder, Velocity, Vinyl Distortion et Cabinet de Live ;
+  le mixeur visuel n'a pas d'équivalent dans Live ni Bitwig.
+- Compilation après nettoyage, 4179 tests réussis (4 ignorés), Clippy et
+  format passent. L'antivirus supprimait une bibliothèque compilée dans
+  `foniq-repo` : exclusion ajoutée par vous.
+- **Rien n'a été essayé à la souris ni écouté.** Non validé dans git.
+
 # Mémo du 01/12/2026
+
+## Demande : point 34 des priorités, puis ses limites
+
+- Écran d'accueil au démarrage, sauf si un projet est ouvert avec
+  l'application ; « Show at startup » le coupe, File > New Project le
+  rouvre.
+- Modèles : Empty, Beat, Drum and Bass, Recording, Live set ; File > Save as
+  Template demande un nom et garde le projet ouvert comme modèle personnel.
+  Un modèle ouvre un projet sans nom.
+- Limites levées : renommage dans l'écran, modèle par défaut au démarrage,
+  aperçu au survol, raccourcis bloqués derrière l'écran et About.
+- Référence suivie : modèles, « Save as Template » et modèle par défaut
+  d'Ableton Live et Bitwig, écran de départ à deux colonnes comme le Hub de
+  Cubase. Écart : l'aperçu au survol est un simple résumé en texte.
+- 2291 tests de l'interface et Clippy passent. Pas de compilation de fin de
+  session, à votre demande. **Rien n'a été essayé à la souris.** Non validé
+  dans git.
 
 ## Demande : une démo de plus, grosses basses et mélodie
 

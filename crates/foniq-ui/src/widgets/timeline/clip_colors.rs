@@ -5,7 +5,7 @@ use iced::Color;
 use crate::theme::{self, ClipStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct ClipColors {
+pub(crate) struct ClipColors {
     pub title: Color,
     pub body: Color,
     /// Notes and waveform.
@@ -41,7 +41,7 @@ impl ClipColors {
 }
 
 /// The colours of a clip on `track`'s lane in the active theme.
-pub(super) fn clip_colors(track: Color, selected: bool) -> ClipColors {
+pub(crate) fn clip_colors(track: Color, selected: bool) -> ClipColors {
     shade(
         track,
         selected,
