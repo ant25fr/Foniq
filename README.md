@@ -8,6 +8,10 @@ FONIQ is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
+FONIQ began as a fork of [vibez](https://github.com/alexanderwanyoike/vibez) by
+Alexander Wanyoike, who wrote most of its foundations: the engine, the
+instruments and effects, Perform, Arrange and Mix. It has grown from there
+under the same licence, and keeps his history and credit.
 
 ![Perform as a session view: a column of clips per track, scenes on the right, a mixer under each column and the selected clip in the piano roll](docs/perform-clips.png)
 
@@ -198,6 +202,11 @@ where a redundant-looking cast can be load-bearing on another target.
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+FONIQ is derived from [vibez](https://github.com/alexanderwanyoike/vibez),
+written by Alexander Wanyoike and released under GPL-3.0-or-later; its
+copyright stays with its authors, and the commit history records who wrote
+what.
 
 Windows ASIO builds link Steinberg's ASIO SDK under its GPLv3 option, which is
 compatible with FONIQ's GPL-3.0-or-later licence. The release build downloads
