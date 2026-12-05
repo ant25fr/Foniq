@@ -11,6 +11,7 @@ use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 
+use crate::domains::device_params::DeviceSlot;
 use crate::message::Message;
 use crate::theme as th;
 use crate::widgets::device_controls::LABEL_SIZE;
@@ -28,22 +29,88 @@ const STACK_LEVEL: usize = LEVELS - 2;
 const LINE_SPACING: f32 = 6.0;
 
 pub struct WavetablePlot {
+    /// The track and the Position parameter a drag of the dot sets.
+    pub edit: Option<(foniq_core::id::TrackId, DeviceSlot, usize)>,
     pub table: usize,
     pub position: f32,
     pub warp: f32,
     pub accent: Color,
 }
 
+fn table_area(size: Size) -> Rectangle {
+    let bottom = if size.height >= 80.0 { LABEL_H } else { 4.0 };
+    Rectangle::new(
+        Point::new(6.0, 6.0),
+        Size::new(
+            (size.width - 12.0).max(1.0),
+            (size.height - bottom - 10.0).max(1.0),
+        ),
+    )
+}
+
+/// The dot where Position meets the played wave moves across, as Position
+/// turns.
+impl crate::widgets::plot_points::PlotPoints for WavetablePlot {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        None
+    }
+
+    fn slot(&self) -> Option<(foniq_core::id::TrackId, DeviceSlot)> {
+        self.edit.map(|(track_id, slot, _)| (track_id, slot))
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let Some(table) = tables().get(self.table) else {
+            return Vec::new();
+        };
+        let plot = table_area(size);
+        let swing = plot.height * SWING;
+        let span = (plot.height - 2.0 * swing).max(1.0);
+        let position = self.position.clamp(0.0, 1.0);
+        let warp = Warp::new(self.warp);
+        let phase = warp.apply((position * CYCLES).fract()).min(0.9999);
+        let y = plot.y + swing + span * position - swing * table.read(position, phase, 0);
+        vec![Point::new(plot.x + plot.width * position, y)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let Some((_, _, index)) = self.edit else {
+            return Vec::new();
+        };
+        let plot = table_area(size);
+        vec![(index, crate::widgets::plot_points::fraction_x(plot, at.x))]
+    }
+}
+
 impl canvas::Program<Message> for WavetablePlot {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
@@ -138,10 +205,12 @@ impl canvas::Program<Message> for WavetablePlot {
                 .with_width(1.5),
         );
         let meeting = place(position) - swing * read(phase_at(position));
-        frame.fill(
-            &canvas::Path::circle(Point::new(across, meeting), 4.5),
-            self.accent,
-        );
+        if self.edit.is_none() {
+            frame.fill(
+                &canvas::Path::circle(Point::new(across, meeting), 4.5),
+                self.accent,
+            );
+        }
         if labels {
             let y = plot.y + plot.height + LABEL_H / 2.0 + 2.0;
             for (text, x, align) in [
@@ -160,6 +229,7 @@ impl canvas::Program<Message> for WavetablePlot {
                 });
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }

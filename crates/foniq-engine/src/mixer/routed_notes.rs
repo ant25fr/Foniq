@@ -1,6 +1,6 @@
 //! Notes a track plays from outside its own clips, admitted so each note-on gets exactly one note-off.
 
-use foniq_core::note_output::{BlockNote, NoteOutput};
+use foniq_core::note_output::{sort_by_frame, BlockNote, NoteOutput};
 use foniq_instruments::Instrument;
 
 use super::pitch_mask::pitches;
@@ -123,6 +123,11 @@ impl<S: Copy + PartialEq> RoutedNotes<S> {
         }
     }
 
+    /// The frame of the next note to play once `cursor` notes are played.
+    pub(crate) fn due_after(&self, cursor: usize) -> Option<u32> {
+        self.block.get(cursor).map(|note| note.frame)
+    }
+
     /// Plays the notes due at `frame` on an instrument rendered frame by frame;
     /// `cursor` starts at zero each block.
     pub(crate) fn play_due(&self, frame: u32, cursor: &mut usize, instrument: &mut dyn Instrument) {
@@ -133,17 +138,6 @@ impl<S: Copy + PartialEq> RoutedNotes<S> {
                 instrument.note_off(note.pitch);
             }
             *cursor += 1;
-        }
-    }
-}
-
-/// Stable, so notes at one frame keep the source's order, and allocation-free.
-fn sort_by_frame(notes: &mut [BlockNote]) {
-    for index in 1..notes.len() {
-        let mut slot = index;
-        while slot > 0 && notes[slot - 1].frame > notes[slot].frame {
-            notes.swap(slot - 1, slot);
-            slot -= 1;
         }
     }
 }

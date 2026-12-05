@@ -51,7 +51,7 @@ pub(super) struct Conv1d {
     staged_stride: usize,
     /// Whether the history lives in `staged` (the block path keeps it there between
     /// blocks, shifting each row once per block) rather than in `ring`. The per-sample
-    /// path moves it back to the ring first. (VYBE's change, `VENDORED.md`.)
+    /// path moves it back to the ring first. (Suhina's change, `VENDORED.md`.)
     staged_live: bool,
 }
 
@@ -286,7 +286,7 @@ struct Geometry<'a> {
     dilation: usize,
 }
 
-/// The block path's arithmetic (VYBE's change, `VENDORED.md`), register-blocked:
+/// The block path's arithmetic (Suhina's change, `VENDORED.md`), register-blocked:
 /// `OUTS` outputs at a time over `LANES` samples, so each staged load feeds `OUTS`
 /// products and every sum stays in registers across all (tap, in channel) terms. Each
 /// output adds its terms in the order `process_sample` does (bias, then taps, then in

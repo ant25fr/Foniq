@@ -8,6 +8,7 @@ const CTX: ArrangementCtx = ArrangementCtx {
     samples_per_beat: 100.0,
     playhead_samples: 0,
     playhead_beats: 0.0,
+    meter: foniq_core::meter::MeterMap::FOUR_FOUR,
 };
 
 const GUIDE: SnapTarget = SnapTarget {
@@ -204,4 +205,28 @@ fn a_copy_drag_leaves_one_copy_where_the_clip_was_however_many_steps() {
     let original = clips.iter().find(|c| c.id == clip).unwrap();
     let copy = clips.iter().find(|c| c.id != clip).unwrap();
     assert_eq!((original.position, copy.position), (2_000, 100));
+}
+
+#[test]
+fn a_drag_readout_counts_bars_in_the_project_signature() {
+    let mut a = arrangement_with_tracks(1);
+    let (t0, clip) = add_audio_clip(&mut a, 0, 100, 800);
+    let mut meter = foniq_core::meter::MeterMap::default();
+    meter.set_change(0, foniq_core::meter::TimeSignature::new(3, 4).unwrap());
+    let ctx = ArrangementCtx { meter, ..CTX };
+
+    a.update(
+        ArrangementMsg::DragClips {
+            step: step(UndoGestureId::new(), ClipDragKind::Move, clip, t0),
+            edit: Box::new(ArrangementMsg::MoveSelectedClips {
+                anchor: clip,
+                new_position_beats: 7.0,
+                target_track: t0,
+            }),
+        },
+        &mut RecordingEngine::default(),
+        ctx,
+    );
+
+    assert_eq!(readout(&a), "3.2.1", "beat 7 is bar 3, beat 2 in 3/4");
 }

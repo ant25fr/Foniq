@@ -213,7 +213,7 @@ fn warp_import_resolves_the_same_grid_fit_without_confirmation() {
     let source = MediaSourceRef::LocalFile {
         path: PathBuf::from("/samples/loop_128_bpm.wav"),
     };
-    let input = browser.import_input_for_source(&source);
+    let input = browser.import_input_for_source(&source, 120.0);
     assert_eq!(input.mode, crate::state::AuditionMode::Warp);
     assert_eq!(input.source_bpm, None);
     assert_eq!(
@@ -283,7 +283,10 @@ fn dragged_source_does_not_inherit_the_selected_sources_tempo() {
     browser.begin_pending_drag(vec![dragged.clone()], "dragged_170.wav".into(), 0.0, 0.0);
     assert!(browser.move_pending_drag(10.0, 0.0));
 
-    assert_eq!(browser.import_input_for_source(&dragged).source_bpm, None);
+    assert_eq!(
+        browser.import_input_for_source(&dragged, 120.0).source_bpm,
+        None
+    );
 }
 
 #[test]
@@ -313,7 +316,7 @@ fn warp_audition_plan_uses_the_cached_source_analysis() {
         )
     ));
     assert_eq!(
-        browser.audition_playback_plan(&source),
+        browser.audition_playback_plan(&source, 120.0),
         crate::state::BrowserAuditionPlan::Warp { source_bpm: 128.0 }
     );
 }
@@ -333,12 +336,12 @@ fn warp_audition_and_import_keep_one_shots_raw() {
     };
 
     assert_eq!(
-        browser.audition_playback_plan(&source),
+        browser.audition_playback_plan(&source, 120.0),
         crate::state::BrowserAuditionPlan::Raw
     );
     assert_eq!(
         browser
-            .import_input_for_source(&source)
+            .import_input_for_source(&source, 120.0)
             .resolve_for_analysis(&analysed(std::sync::Arc::new(audio), None))
             .unwrap(),
         crate::state::AuditionImportInput {
@@ -1311,4 +1314,41 @@ fn preview_playhead_shows_the_dragged_position_while_stopped() {
     assert_eq!(browser.preview_playhead_fraction(), None);
     browser.audition_position_frames = 500;
     assert_eq!(browser.preview_playhead_fraction(), Some(0.5));
+}
+
+#[test]
+fn warp_reads_an_ambiguous_loop_at_the_octave_of_the_project() {
+    use crate::warp::LoopGridFit;
+    // Two bars at 174 BPM last as long as one bar at 87: heard at half time,
+    // the loop was fitted to 87 and Warp played it twice as fast as Raw.
+    let heard_half = LoopGridFit {
+        bars: 1,
+        source_bpm: 87.0,
+    };
+    assert_eq!(
+        heard_half.nearest_reading("amen.wav", 174.0),
+        LoopGridFit {
+            bars: 2,
+            source_bpm: 174.0
+        }
+    );
+    // A hip-hop loop in a hip-hop project stays where it is.
+    assert_eq!(heard_half.nearest_reading("amen.wav", 90.0), heard_half);
+    // Read at 174 in an 87 project, it is halved back.
+    let doubled = LoopGridFit {
+        bars: 2,
+        source_bpm: 174.0,
+    };
+    assert_eq!(doubled.nearest_reading("amen.wav", 87.0), heard_half);
+    // A tempo in the name decides.
+    assert_eq!(
+        heard_half.nearest_reading("break_87bpm.wav", 174.0),
+        heard_half
+    );
+    // A 1-bar loop has no reading at half its tempo, and 240 is no tempo.
+    let one_bar = LoopGridFit {
+        bars: 1,
+        source_bpm: 120.0,
+    };
+    assert_eq!(one_bar.nearest_reading("loop.wav", 60.0), one_bar);
 }

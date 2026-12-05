@@ -341,6 +341,68 @@ impl App {
             Message::DismissUpdateNotice => {
                 self.state.update_check.dismissed = true;
             }
+            Message::InstallUpdate => {
+                let update = &mut self.state.update_check;
+                if update.installing || update.installed.is_some() {
+                    return Task::none();
+                }
+                // The Windows installer closes FONIQ as soon as it starts:
+                // unsaved changes are saved first, and the install follows.
+                if self.state.project.dirty {
+                    self.install_after_save = true;
+                    self.state.status_text =
+                        "Saving the project before installing the update...".into();
+                    return self.update(Message::SaveProject);
+                }
+                self.install_after_save = false;
+                let update = &mut self.state.update_check;
+                update.installing = true;
+                self.state.status_text = "Downloading the new version...".into();
+                return Task::perform(
+                    crate::update_install::download_and_install(),
+                    Message::UpdateInstalled,
+                );
+            }
+            Message::UpdateInstalled(result) => {
+                self.state.update_check.installing = false;
+                match result {
+                    Ok(crate::update_install::Installed::QuitForInstaller { version }) => {
+                        // The installer replaces the files once FONIQ is gone.
+                        self.state.status_text = format!("Installing FONIQ {version}...");
+                        return iced::window::get_latest().and_then(iced::window::close);
+                    }
+                    Ok(installed) => {
+                        if let crate::update_install::Installed::Restart { version, .. } =
+                            &installed
+                        {
+                            self.state.status_text =
+                                format!("FONIQ {version} is installed: restart to use it");
+                        }
+                        self.state.update_check.installed = Some(installed);
+                    }
+                    Err(error) => {
+                        self.state.status_text = format!("Update not installed: {error}");
+                    }
+                }
+            }
+            Message::RestartAfterUpdate => {
+                if self.state.project.dirty {
+                    self.state.status_text = "Save the project before restarting".into();
+                    return Task::none();
+                }
+                if let Some(crate::update_install::Installed::Restart { exe, .. }) =
+                    &self.state.update_check.installed
+                {
+                    // The new FONIQ reads the preferences this one has queued.
+                    crate::background_save::flush(std::time::Duration::from_secs(5));
+                    match crate::update_install::restart(exe) {
+                        Ok(()) => return iced::window::get_latest().and_then(iced::window::close),
+                        Err(error) => {
+                            self.state.status_text = format!("Could not restart: {error}");
+                        }
+                    }
+                }
+            }
             Message::OpenReleasesPage => {
                 // Retiring the notice once the URL has been handed off
                 // keeps a single mechanism for hiding it.
@@ -675,4 +737,56 @@ async fn open_url_async(url: &'static str) -> Result<(), String> {
     tokio::task::spawn_blocking(move || open::that(url).map_err(|error| error.to_string()))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod install_tests {
+    use crate::message::Message;
+
+    #[test]
+    fn an_unsaved_project_is_saved_before_an_update_goes_in() {
+        let mut app = super::super::test_support::app();
+        app.state.project.dirty = true;
+
+        let _ = app.update(Message::InstallUpdate);
+
+        // Nothing is downloaded while the project is unsaved.
+        assert!(!app.state.update_check.installing);
+        assert!(app.install_after_save);
+        // Backing out of Save As backs out of the install.
+        let _ = app.update(Message::ProjectSavePathSelected(None));
+        assert!(!app.install_after_save);
+        assert!(!app.state.update_check.installing);
+    }
+
+    #[tokio::test]
+    async fn the_update_goes_in_once_the_save_is_done() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut app = super::super::test_support::app();
+        app.state.project.current_path = Some(folder.path().join("song.foniq"));
+        app.mark_project_dirty();
+
+        let task = app.update(Message::InstallUpdate);
+        assert!(app.install_after_save);
+        // The save runs; its completion starts the download, which is not
+        // run here.
+        use iced_runtime::futures::futures::StreamExt;
+        let mut saved = Vec::new();
+        if let Some(mut actions) = iced_runtime::task::into_stream(task) {
+            while let Some(action) = actions.next().await {
+                if let iced_runtime::Action::Output(message) = action {
+                    saved.push(message);
+                }
+            }
+        }
+        assert!(saved
+            .iter()
+            .any(|message| matches!(message, Message::ProjectSaved(_))));
+        for message in saved {
+            let _ = app.update(message);
+        }
+        assert!(!app.state.project.dirty, "{}", app.state.status_text);
+        assert!(!app.install_after_save);
+        assert!(app.state.update_check.installing);
+    }
 }

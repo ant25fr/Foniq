@@ -228,6 +228,11 @@ pub struct EngineTrack {
     pub(crate) routed_notes: routed_notes::RoutedNotes,
     /// The Browser's MIDI audition, played here and never recorded.
     pub(crate) audition_notes: RoutedNotes<u64>,
+    /// The chain stopped on an internal error while rendering apart: it
+    /// stays silent until its instrument is replaced.
+    pub(crate) chain_failed: bool,
+    /// The interface has not been told yet.
+    pub(crate) chain_failure_unreported: bool,
 }
 
 /// The last timeline position output frame `frame` plays, in a block that
@@ -276,9 +281,13 @@ impl EngineTrack {
             channels,
             tempo_map,
             project_swing,
+            loop_pass,
         } = context;
         if self.instrument.is_none() {
             return false;
+        }
+        for clip in &self.playback_source.note_clips {
+            clip.set_loop_pass(loop_pass);
         }
 
         let buf_size = frames * channels;
@@ -441,14 +450,24 @@ impl EngineTrack {
         let mut note_off_index = 0;
         let mut routed = 0;
         let mut auditioned = 0;
+        // Between two notes the instrument renders the whole span in one
+        // call, exactly as frame by frame (`every_built_in_instrument_sounds_
+        // the_same_in_spans_as_frame_by_frame`). Note Repeat keeps the frame
+        // walk: it may trigger on any frame.
+        let repeating = !self.note_repeats.is_idle();
 
-        for frame in 0..frames {
-            let (repeat_triggers, repeat_count) = self.note_repeats.triggers_at(
-                last_position(repeat_pos, frame, positions, frames),
-                bpm,
-                sample_rate,
-                swing,
-            );
+        let mut frame = 0;
+        while frame < frames {
+            let (repeat_triggers, repeat_count) = if repeating {
+                self.note_repeats.triggers_at(
+                    last_position(repeat_pos, frame, positions, frames),
+                    bpm,
+                    sample_rate,
+                    swing,
+                )
+            } else {
+                Default::default()
+            };
 
             let instrument = self.instrument.as_mut().unwrap();
             while note_off_index < self.timed_note_offs.len()
@@ -483,9 +502,32 @@ impl EngineTrack {
             self.audition_notes
                 .play_due(frame as u32, &mut auditioned, instrument.as_mut());
 
-            let start = frame * channels;
-            let end = start + channels;
-            instrument.render(&mut self.mix_buffer[start..end], channels);
+            // Up to the next event still to play; one waiting on a frame
+            // already past is never played, as frame by frame.
+            let next = if repeating {
+                frame + 1
+            } else {
+                [
+                    self.timed_note_offs
+                        .get(note_off_index)
+                        .map(|event| event.0),
+                    self.timed_note_ons.get(note_on_index).map(|event| event.0),
+                    self.routed_notes.due_after(routed),
+                    self.audition_notes.due_after(auditioned),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|due| due as usize)
+                .filter(|&due| due > frame)
+                .min()
+                .unwrap_or(frames)
+                .min(frames)
+            };
+            instrument.render(
+                &mut self.mix_buffer[frame * channels..next * channels],
+                channels,
+            );
+            frame = next;
         }
 
         self.timed_note_ons.clear();
@@ -562,6 +604,25 @@ impl EngineTrack {
         }
     }
 
+    /// Panic: every pitch let go on the instrument, whatever played it, and
+    /// what the track remembers of held, repeated and routed notes forgotten.
+    /// A plugin left a note on by mistake hears its release too.
+    pub(crate) fn release_every_note(&mut self) {
+        self.note_repeats.stop_all();
+        self.reset_groove_latches();
+        self.pickup_launch_notes = false;
+        self.active_notes = 0;
+        self.live_held = 0;
+        self.live_owned = 0;
+        self.note_owners = [None; 128];
+        self.routed_notes.release();
+        if let Some(instrument) = self.instrument.as_mut() {
+            for pitch in 0..128u8 {
+                instrument.note_off(pitch);
+            }
+        }
+    }
+
     pub(crate) fn release_live_key(&mut self, pitch: u8) {
         if let Some(bit) = live_hold::pitch_bit(pitch) {
             self.live_held &= !bit;
@@ -595,12 +656,18 @@ impl EngineTrack {
         self.note_epoch += 1;
         self.live_held = 0;
         self.live_owned = 0;
+        self.chain_failed = false;
         self.instrument.replace(instrument)
     }
 
     pub(crate) fn take_instrument(&mut self) -> Option<Box<dyn Instrument>> {
         self.note_epoch += 1;
         self.instrument.take()
+    }
+
+    /// Whether a held pad repeats its note.
+    pub(crate) fn repeats_notes(&self) -> bool {
+        !self.note_repeats.is_idle()
     }
 
     pub(crate) fn keep_played_notes(&mut self) {
@@ -703,6 +770,8 @@ mod tests {
         let audio = make_test_audio(64, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -740,6 +809,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: audio.clone(),
@@ -787,6 +858,8 @@ mod tests {
     fn clip_not_active_before_position() {
         let audio = make_test_audio(100, 0.5);
         let clip = EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -810,6 +883,8 @@ mod tests {
     fn clip_active_when_overlapping() {
         let audio = make_test_audio(100, 0.5);
         let clip = EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -834,6 +909,8 @@ mod tests {
         let audio = make_test_audio(100, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -876,6 +953,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: audio.clone(),
@@ -926,6 +1005,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: audio.clone(),
@@ -976,6 +1057,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: Arc::clone(&audio),
@@ -1006,6 +1089,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -1032,6 +1117,8 @@ mod tests {
         let audio = make_test_audio(100, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,
@@ -1079,6 +1166,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: Arc::clone(&audio),
@@ -1139,6 +1228,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,

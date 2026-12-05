@@ -875,3 +875,20 @@ fn alt_drags_the_start_marker_off_the_grid() {
         "{start_marker_beats}"
     );
 }
+
+#[test]
+fn every_key_of_the_piano_roll_is_named() {
+    let names: Vec<(String, f32)> = (0..=127u8).map(super::draw::key_label).collect();
+    assert!(names.iter().all(|(name, _)| !name.is_empty()));
+    let distinct: std::collections::HashSet<_> = names.iter().map(|(name, _)| name).collect();
+    assert_eq!(distinct.len(), 128, "each key its own name");
+    assert_eq!(names[60].0, foniq_core::midi::pitch_name(60));
+    assert!(names[60].1 > names[61].1, "C stands out");
+    // The longest name fits the keys, right of a black key's end.
+    let longest = names
+        .iter()
+        .map(|(name, _)| name.chars().count())
+        .max()
+        .unwrap();
+    assert!(longest as f32 * 5.5 <= KEY_WIDTH - 3.0, "{longest}");
+}

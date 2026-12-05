@@ -69,6 +69,8 @@ enum NativeInstrument {
     Fm,
     Plucked,
     AnalogDrums,
+    Mallets,
+    Hybrid,
 }
 
 impl NativeInstrument {
@@ -87,6 +89,10 @@ impl NativeInstrument {
             Some(Self::Plucked)
         } else if crate::domains::analog_drums::is_native_analog_drums(track) {
             Some(Self::AnalogDrums)
+        } else if crate::domains::mallets::is_native_mallets(track) {
+            Some(Self::Mallets)
+        } else if crate::domains::hybrid::is_native_hybrid(track) {
+            Some(Self::Hybrid)
         } else {
             None
         }
@@ -102,6 +108,8 @@ impl NativeInstrument {
             Self::Wavetable | Self::Fm => instrument_bands::WIDTHS,
             Self::Plucked => plucked_device::WIDTHS,
             Self::AnalogDrums => analog_drums_device::WIDTHS,
+            Self::Mallets => mallets_device::WIDTHS,
+            Self::Hybrid => hybrid_device::WIDTHS,
         }
         .chain_width(share, available)
     }
@@ -302,6 +310,10 @@ impl App {
             track_id,
             self.automation_live_values(track_id),
         );
+        crate::widgets::device_controls::set_modulation_ranges(
+            track_id,
+            crate::widgets::device_controls::modulation_ranges_of(&track.modulators),
+        );
         struct LiveGuard;
         impl Drop for LiveGuard {
             fn drop(&mut self) {
@@ -398,6 +410,7 @@ impl App {
             track_id,
             effect_id: None,
             midi: false,
+            modulators: false,
         };
         let instrument_folded = track.has_instrument && self.is_device_folded(instrument);
         let native = NativeInstrument::of(track).filter(|_| !instrument_folded);
@@ -424,6 +437,7 @@ impl App {
                 track_id,
                 effect_id: Some(effect.id),
                 midi: false,
+                modulators: false,
             };
             if self.is_device_folded(folded) {
                 effect_cards.push((cards.len(), Some(FOLDED_W), false));
@@ -567,7 +581,8 @@ impl App {
                 super::midi_effect_devices::MIDI_CARD_W
             } + CHAIN_SPACING;
         }
-        used += self.modulator_card_width(track) + CHAIN_SPACING;
+        let modulator_width = self.modulator_card_width(track, available_width);
+        used += modulator_width + CHAIN_SPACING;
         let spacing = CHAIN_SPACING * cards.len() as f32;
         let mut chain_width = used + spacing + CHAIN_END_ROOM;
         if shares > 0 {
@@ -592,6 +607,12 @@ impl App {
                     }
                     NativeInstrument::Plucked => {
                         self.plucked_card(track_id, track, track_color, width)
+                    }
+                    NativeInstrument::Mallets => {
+                        self.mallets_card(track_id, track, track_color, width)
+                    }
+                    NativeInstrument::Hybrid => {
+                        self.hybrid_card(track_id, track, track_color, width)
                     }
                 });
             }
@@ -735,7 +756,10 @@ impl App {
         }
         let midi_card = midi_card.map(|card| chain_end(card, 0));
         // Modulators close the chain: they move it rather than pass through it.
-        let modulator_card = chain_end(self.view_modulator_card(track, track_color), effect_count);
+        let modulator_card = chain_end(
+            self.view_modulator_card(track, track_color, modulator_width),
+            effect_count,
+        );
         let devices_row = row(midi_card
             .into_iter()
             .chain(cards.into_iter().flatten())

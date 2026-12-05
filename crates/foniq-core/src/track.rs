@@ -349,6 +349,12 @@ pub enum InstrumentStateInfo {
     AnalogDrums {
         params: Vec<f32>,
     },
+    Mallets {
+        params: Vec<f32>,
+    },
+    HybridSynth {
+        params: Vec<f32>,
+    },
     Sampler {
         params: Vec<f32>,
         source: Option<MediaSourceRef>,
@@ -645,6 +651,17 @@ mod tests {
         };
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["kind"], "wavetable_synth");
+        let loaded: InstrumentStateInfo = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded, state);
+    }
+
+    #[test]
+    fn a_hybrid_synth_s_state_survives_a_save() {
+        let state = InstrumentStateInfo::HybridSynth {
+            params: vec![1.0, 0.45, 0.8, -1.0],
+        };
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["kind"], "hybrid_synth");
         let loaded: InstrumentStateInfo = serde_json::from_value(json).unwrap();
         assert_eq!(loaded, state);
     }

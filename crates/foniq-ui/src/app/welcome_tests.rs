@@ -416,3 +416,74 @@ fn the_screen_offers_templates_recent_projects_and_browsing() {
         assert!(sent.contains(&wanted), "{wanted}");
     }
 }
+
+#[test]
+fn a_rendered_preview_plays_only_if_still_asked_for_and_stops_with_the_screen() {
+    use crate::app::project_preview::PreviewAudio;
+    use crate::domains::welcome::Listening;
+    let mut app = app();
+    app.open_welcome();
+    let beat = TemplateRef::BuiltIn(ProjectTemplate::Beat);
+    let live = TemplateRef::BuiltIn(ProjectTemplate::LiveSet);
+    let heard = || PreviewAudio {
+        audio: std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.1; 64], vec![0.1; 64]],
+            sample_rate: 48_000,
+        }),
+        left_out: vec!["1 plugin silent".into()],
+    };
+
+    // A render that comes back for something no longer asked for is dropped.
+    app.state.welcome.listening = Some((live.clone(), Listening::Rendering));
+    choose(&mut app, WelcomeMsg::Listened(beat.clone(), Ok(heard())));
+    assert_eq!(
+        app.state.welcome.listening,
+        Some((live.clone(), Listening::Rendering))
+    );
+
+    choose(&mut app, WelcomeMsg::Listened(live.clone(), Ok(heard())));
+    assert_eq!(
+        app.state.welcome.listening,
+        Some((
+            live.clone(),
+            Listening::Playing(vec!["1 plugin silent".into()])
+        ))
+    );
+
+    // Closing the screen stops it.
+    choose(&mut app, WelcomeMsg::Close);
+    assert_eq!(app.state.welcome.listening, None);
+}
+
+#[test]
+fn a_default_template_renamed_outside_the_application_stays_the_default() {
+    let mut app = app();
+    std::fs::create_dir_all(welcome::templates_dir()).unwrap();
+    let before = Kept(welcome::template_file("Router outside before").unwrap());
+    let after = Kept(welcome::template_file("Router outside after").unwrap());
+    std::fs::write(
+        &before.0,
+        b"a default template renamed in the file explorer",
+    )
+    .unwrap();
+    choose(
+        &mut app,
+        WelcomeMsg::SetDefault(Some(TemplateRef::File(before.0.clone()))),
+    );
+    assert!(app.state.welcome.default_print.is_some());
+
+    std::fs::rename(&before.0, &after.0).unwrap();
+    let _ = app.start_with_default_template();
+
+    assert_eq!(
+        app.state.welcome.default_template,
+        Some(TemplateRef::File(after.0.clone()))
+    );
+    assert!(app.state.status_text.contains("Router outside after"));
+
+    // Gone for good: no longer the default.
+    std::fs::remove_file(&after.0).unwrap();
+    let _ = app.start_with_default_template();
+    assert_eq!(app.state.welcome.default_template, None);
+    assert_eq!(app.state.welcome.default_print, None);
+}

@@ -15,9 +15,6 @@ use crate::theme as th;
 const LABEL_W: f32 = 26.0;
 const LABEL_H: f32 = 14.0;
 const DISPLAY_RATE: f32 = 48_000.0;
-/// An envelope stage reaches -60 dB in its time, which the plot shows as
-/// reaching the floor.
-const DONE: f32 = 0.001;
 
 fn grid() -> Color {
     Color {
@@ -137,6 +134,88 @@ pub struct FilterPlot {
     pub cutoff: f32,
     pub resonance: f32,
     pub accent: Color,
+    /// Where a drag of the cutoff point goes; `None` draws no point.
+    pub edit: Option<CutoffEdit>,
+}
+
+/// The device parameter the cutoff point sets.
+#[derive(Debug, Clone, Copy)]
+pub struct CutoffEdit {
+    pub track_id: foniq_core::id::TrackId,
+    pub slot: crate::domains::device_params::DeviceSlot,
+    pub index: usize,
+    pub min: f32,
+    pub max: f32,
+}
+
+impl CutoffEdit {
+    pub fn of(
+        track_id: foniq_core::id::TrackId,
+        device: crate::domains::device_params::DeviceParams<'_>,
+        index: usize,
+    ) -> Option<Self> {
+        let descriptor = device.descriptors.get(index)?;
+        Some(Self {
+            track_id,
+            slot: device.slot,
+            index,
+            min: descriptor.min,
+            max: descriptor.max,
+        })
+    }
+}
+
+/// How close the pointer must come to the cutoff point to take it.
+const CUTOFF_REACH: f32 = 9.0;
+const FLOOR_DB: f32 = -48.0;
+
+/// A drag of the cutoff point: its undo step.
+#[derive(Debug, Default)]
+pub struct FilterPlotState {
+    drag: Option<crate::state::UndoGestureId>,
+}
+
+impl FilterPlot {
+    fn response(&self, hz: f32) -> f32 {
+        self.filter_type.map_or(0.0, |kind| {
+            svf_response_db(kind, self.cutoff, self.resonance, hz, DISPLAY_RATE)
+        })
+    }
+
+    /// The plot area, and the axis top of the response drawn in it.
+    fn axis(&self, size: Size) -> (Rectangle, bool, f32) {
+        let (plot, labels) = area(size, true);
+        let peak = (0..=160)
+            .map(|step| self.response(norm_to_freq(step as f32 / 160.0)))
+            .fold(f32::MIN, f32::max);
+        (plot, labels, axis_top_db(peak))
+    }
+
+    /// The cutoff point, on the curve, when it can be dragged.
+    fn cutoff_point(&self, size: Size) -> Option<Point> {
+        self.edit?;
+        self.filter_type?;
+        let (plot, _, top_db) = self.axis(size);
+        let x = plot.x + freq_to_norm(self.cutoff).clamp(0.0, 1.0) * plot.width;
+        let db = self.response(self.cutoff).clamp(FLOOR_DB, top_db);
+        let y = plot.y + plot.height * (top_db - db) / (top_db - FLOOR_DB);
+        Some(Point::new(x, y))
+    }
+
+    fn near_cutoff(&self, size: Size, at: Point) -> bool {
+        self.cutoff_point(size)
+            .is_some_and(|point| point.distance(at) <= CUTOFF_REACH)
+    }
+
+    /// The cutoff a drag to `x` gives.
+    pub fn dragged_cutoff(&self, size: Size, x: f32) -> Option<(CutoffEdit, f32)> {
+        let edit = self.edit?;
+        let (plot, _, _) = self.axis(size);
+        let position = ((x - plot.x) / plot.width.max(1.0)).clamp(0.0, 1.0);
+        let hz = norm_to_freq(position);
+        let (low, high) = (edit.min.min(edit.max), edit.max.max(edit.min));
+        hz.is_finite().then(|| (edit, hz.clamp(low, high)))
+    }
 }
 
 /// The top of a filter plot's axis: 0 dB, as in the concept, unless a
@@ -150,17 +229,75 @@ fn axis_top_db(peak_db: f32) -> f32 {
 }
 
 impl canvas::Program<Message> for FilterPlot {
-    type State = ();
+    type State = FilterPlotState;
+
+    fn update(
+        &self,
+        state: &mut FilterPlotState,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                match cursor.position_in(bounds) {
+                    Some(at) if self.near_cutoff(bounds.size(), at) => {
+                        state.drag = Some(crate::state::UndoGestureId::new());
+                        (canvas::event::Status::Captured, None)
+                    }
+                    _ => (canvas::event::Status::Ignored, None),
+                }
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (Some(gesture), Some(at)) = (state.drag, cursor.position()) else {
+                    return (canvas::event::Status::Ignored, None);
+                };
+                let Some((edit, hz)) = self.dragged_cutoff(bounds.size(), at.x - bounds.x) else {
+                    return (canvas::event::Status::Captured, None);
+                };
+                (
+                    canvas::event::Status::Captured,
+                    Some(
+                        Message::Devices(edit.slot.set_all(edit.track_id, vec![(edit.index, hz)]))
+                            .in_undo_gesture(gesture),
+                    ),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.drag.take().is_some() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
+            _ => (canvas::event::Status::Ignored, None),
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &FilterPlotState,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.drag.is_some() {
+            mouse::Interaction::Grabbing
+        } else if cursor
+            .position_in(bounds)
+            .is_some_and(|at| self.near_cutoff(bounds.size(), at))
+        {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::default()
+        }
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &FilterPlotState,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        const FLOOR_DB: f32 = -48.0;
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
         let (plot, labels) = area(bounds.size(), true);
@@ -264,75 +401,13 @@ impl canvas::Program<Message> for FilterPlot {
             },
         );
         stroke(&mut frame, points.into_iter(), self.accent);
-        vec![frame.into_geometry()]
-    }
-}
-
-/// An ADSR's shape: a straight attack, then a decay and release that fall
-/// to -60 dB in their times, with the sustain held between.
-pub struct EnvelopePlot {
-    pub attack: f32,
-    pub decay: f32,
-    pub sustain: f32,
-    pub release: f32,
-    pub accent: Color,
-}
-
-impl EnvelopePlot {
-    /// Each stage's share of the width: its time, but never too thin to see.
-    fn widths(&self) -> [f32; 4] {
-        let total = self.attack + self.decay + self.release;
-        let share = |seconds: f32| (seconds / total.max(1e-6)).max(0.06);
-        let [a, d, r] = [share(self.attack), share(self.decay), share(self.release)];
-        let hold = 0.25;
-        let sum = a + d + r + hold;
-        [a / sum, d / sum, hold / sum, r / sum]
-    }
-}
-
-impl canvas::Program<Message> for EnvelopePlot {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        panel(&mut frame, bounds.size());
-        let (plot, _) = area(bounds.size(), false);
-        let x = |position: f32| plot.x + plot.width * position;
-        let y = |level: f32| plot.y + plot.height * (1.0 - level.clamp(0.0, 1.0));
-        let [a, d, hold, r] = self.widths();
-        for position in [a, a + d, a + d + hold] {
-            frame.stroke(
-                &canvas::Path::line(
-                    Point::new(x(position), plot.y),
-                    Point::new(x(position), plot.y + plot.height),
-                ),
-                canvas::Stroke::default().with_color(grid()).with_width(1.0),
-            );
-        }
-        let sustain = self.sustain.clamp(0.0, 1.0);
-        let steps = 48;
-        let falling = |from: f32, to: f32, t: f32| to + (from - to) * DONE.powf(t);
-        let mut points = vec![Point::new(x(0.0), y(0.0)), Point::new(x(a), y(1.0))];
-        points.extend((1..=steps).map(|step| {
-            let t = step as f32 / steps as f32;
-            Point::new(x(a + d * t), y(falling(1.0, sustain, t)))
-        }));
-        points.push(Point::new(x(a + d + hold), y(sustain)));
-        points.extend((1..=steps).map(|step| {
-            let t = step as f32 / steps as f32;
-            Point::new(x(a + d + hold + r * t), y(falling(sustain, 0.0, t)))
-        }));
-        stroke(&mut frame, points.into_iter(), self.accent);
-        for (position, level) in [(a, 1.0), (a + d, sustain), (a + d + hold, sustain)] {
+        if let Some(point) = self.cutoff_point(bounds.size()) {
+            let hovered = state.drag.is_some()
+                || cursor
+                    .position_in(bounds)
+                    .is_some_and(|at| point.distance(at) <= CUTOFF_REACH);
             frame.fill(
-                &canvas::Path::circle(Point::new(x(position), y(level)), 3.5),
+                &canvas::Path::circle(point, if hovered { 6.0 } else { 5.0 }),
                 self.accent,
             );
         }
@@ -395,18 +470,48 @@ mod tests {
         assert_eq!(axis_top_db(40.0), 24.0);
     }
 
-    #[test]
-    fn every_envelope_stage_stays_visible_and_the_widths_fill_the_plot() {
-        let plot = EnvelopePlot {
-            attack: 0.001,
-            decay: 2.0,
-            sustain: 0.5,
-            release: 5.0,
+    fn filter(edit: bool) -> FilterPlot {
+        FilterPlot {
+            filter_type: Some(0),
+            cutoff: 1_000.0,
+            resonance: 0.7,
             accent: Color::WHITE,
-        };
-        let widths = plot.widths();
-        assert!((widths.iter().sum::<f32>() - 1.0).abs() < 1e-5);
-        assert!(widths.iter().all(|width| *width > 0.03), "{widths:?}");
-        assert!(widths[3] > widths[1], "the longer release is wider");
+            edit: edit.then_some(CutoffEdit {
+                track_id: foniq_core::id::TrackId::new(),
+                slot: crate::domains::device_params::DeviceSlot::DrumPad(2),
+                index: 7,
+                min: 20.0,
+                max: 20_000.0,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_cutoff_point_sits_on_the_curve_and_drags_along_the_frequency_axis() {
+        let size = Size::new(300.0, 120.0);
+        let plot = filter(true);
+        let point = plot.cutoff_point(size).expect("a point to drag");
+        assert!(plot.near_cutoff(size, point));
+        assert!(!plot.near_cutoff(size, Point::new(point.x + 40.0, point.y)));
+        let (rect, _, _) = plot.axis(size);
+        let (edit, hz) = plot.dragged_cutoff(size, point.x).unwrap();
+        assert_eq!(edit.index, 7);
+        assert!((hz / 1_000.0 - 1.0).abs() < 0.01, "{hz}");
+        // Past either end the cutoff stops at its range.
+        assert_eq!(plot.dragged_cutoff(size, rect.x - 50.0).unwrap().1, 20.0);
+        let top = plot
+            .dragged_cutoff(size, rect.x + rect.width + 50.0)
+            .unwrap()
+            .1;
+        assert!((top - 20_000.0).abs() < 1.0, "{top}");
+    }
+
+    #[test]
+    fn a_filter_that_is_off_or_read_only_has_no_point() {
+        let size = Size::new(300.0, 120.0);
+        assert!(filter(false).cutoff_point(size).is_none());
+        let mut off = filter(true);
+        off.filter_type = None;
+        assert!(off.cutoff_point(size).is_none());
     }
 }

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 The VYBE contributors
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: Apache-2.0
 
 /// An index identifies buffer memory, not a unique processing cycle.

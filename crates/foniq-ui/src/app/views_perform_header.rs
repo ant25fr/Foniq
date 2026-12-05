@@ -64,16 +64,14 @@ impl App {
     }
 
     fn view_perform_header<'a>(&'a self, record: RecordGroup<'a>) -> Element<'a, Message> {
-        let switch = segment_group::switch(PerformMode::ALL.map(|mode| segment_group::Choice {
-            label: if mode == PerformMode::Sections {
-                self.state.perform.layout.label()
-            } else {
-                mode.label()
-            },
-            shortcut: Some(mode.shortcut()),
-            selected: self.state.perform.mode == mode,
-            on_press: Message::Perform(PerformMsg::SelectMode(mode)),
-        }));
+        // Perform is the session view alone: the Track Mutes and Instrument
+        // pad pages are no longer offered.
+        let switch = segment_group::switch([segment_group::Choice {
+            label: self.state.perform.layout.label(),
+            shortcut: None,
+            selected: true,
+            on_press: Message::Perform(PerformMsg::SelectMode(PerformMode::Sections)),
+        }]);
         let status = container(record.status).clip(true);
         let record_group = Row::with_children(record.controls)
             .spacing(GROUP_SPACING)

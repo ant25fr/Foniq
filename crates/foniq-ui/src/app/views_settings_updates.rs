@@ -43,8 +43,8 @@ impl App {
                 Some(
                     hint(
                         "Asks GitHub once a day whether a newer version is out. Nothing \
-                         is downloaded; a dismissible chip in the status bar links to \
-                         the releases page. Off means no request at all.",
+                         is downloaded unless you press Install in the notice that \
+                         appears in the status bar. Off means no request at all.",
                     )
                     .into(),
                 ),

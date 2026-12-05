@@ -27,7 +27,7 @@ fn exposes_exactly_the_three_settled_v1_modes() {
 }
 
 #[test]
-fn visible_mode_switches_are_ui_only() {
+fn the_removed_pad_pages_cannot_be_selected() {
     let mut state = PerformState::default();
     let mut engine = RecordingEngine::default();
 
@@ -40,7 +40,7 @@ fn visible_mode_switches_are_ui_only() {
         },
     );
 
-    assert_eq!(state.mode, PerformMode::Instrument);
+    assert_eq!(state.mode, PerformMode::Sections);
     assert_eq!(action, PerformAction::default());
     assert!(engine.0.is_empty());
     assert!(!PerformMsg::SelectMode(PerformMode::Sections).marks_dirty());
@@ -936,19 +936,11 @@ fn each_perform_mode_remembers_its_own_navigation_state() {
     state.update(PerformMsg::NextBank, &mut engine, ctx);
     assert_eq!(state.banks.sections, 1);
 
-    state.update(
-        PerformMsg::SelectMode(PerformMode::TrackMutes),
-        &mut engine,
-        ctx,
-    );
+    state.mode = PerformMode::TrackMutes;
     state.update(PerformMsg::NextBank, &mut engine, ctx);
     assert_eq!(state.banks.track_mutes, 1);
 
-    state.update(
-        PerformMsg::SelectMode(PerformMode::Instrument),
-        &mut engine,
-        ctx,
-    );
+    state.mode = PerformMode::Instrument;
     state.update(PerformMsg::NextBank, &mut engine, ctx);
     assert_eq!(state.instrument_octave(), 1);
     assert_eq!(state.banks.instrument, 0);

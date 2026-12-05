@@ -130,3 +130,30 @@ fn the_armed_track_is_saved_with_the_project() {
 
     assert_eq!(app.project_from_state().armed_midi_track, Some(track));
 }
+
+#[test]
+fn panic_lets_go_of_the_keys_held_and_says_so() {
+    let (mut app, _) = app_with_midi_track();
+    let now = Instant::now();
+    let _ = app.update(Message::ToggleComputerKeyboard);
+    assert!(app.play_computer_keyboard(&key(Code::KeyA, true), now));
+
+    let _ = app.update(Message::Panic);
+
+    assert_eq!(app.state.status_text, "Panic: all notes off");
+    // The key was let go already: its release has nothing left to play.
+    assert!(!app.play_computer_keyboard(&key(Code::KeyA, false), now));
+}
+
+#[test]
+fn panic_has_a_shortcut_of_its_own() {
+    let shortcuts = crate::shortcuts::Shortcuts::default();
+    assert_eq!(
+        shortcuts.action_for(
+            &Key::Character("p".into()),
+            Modifiers::CTRL | Modifiers::ALT,
+            false
+        ),
+        Some(crate::shortcuts::ShortcutAction::Panic)
+    );
+}

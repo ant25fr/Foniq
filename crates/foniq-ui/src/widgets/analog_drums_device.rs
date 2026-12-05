@@ -1,5 +1,5 @@
-//! The native Analog Drums card: how long each drum rings and the pads that
-//! play them, above the knobs in two rows.
+//! The native Analog Drums card: how long each drum rings (drag a bar to
+//! change it) and the pads that play them, above the knobs in two rows.
 
 use foniq_core::id::TrackId;
 use iced::widget::{canvas, column};
@@ -15,11 +15,31 @@ use crate::widgets::device_controls::{heading, plot_band, rule};
 use crate::widgets::knob_rows::{KnobRows, PAD, ROW_H};
 
 const DECAY_H: f32 = 90.0;
+/// The knobs drum by drum, the whole kit's last.
+const ORDER: [usize; foniq_instruments::analog_drums::param::COUNT] = {
+    use foniq_instruments::analog_drums::param::*;
+    [
+        KICK_PITCH,
+        KICK_DECAY,
+        KICK_SWEEP,
+        KICK_CLICK,
+        SNARE_TONE,
+        SNARE_DECAY,
+        SNARE_SNAP,
+        HAT_TONE,
+        HAT_DECAY,
+        CYMBAL_DECAY,
+        TOM_DECAY,
+        TUNE,
+        DRIVE,
+        VOLUME_DB,
+    ]
+};
 const PADS_H: f32 = 56.0;
 
-/// Wide enough for four labelled values on a line, so a short card still
-/// shows all ten controls on three lines.
-pub const COMPACT_W: f32 = 560.0;
+/// Wide enough for five labelled values on a line, so a short card still
+/// shows all fourteen controls on three lines.
+pub const COMPACT_W: f32 = 700.0;
 pub const MAX_W: f32 = COMPACT_W + 200.0;
 
 pub const WIDTHS: CardWidths = CardWidths {
@@ -63,9 +83,9 @@ impl<'a> AnalogDrumsView<'a> {
             entry: self.entry,
         };
         let (knobs, knobs_h) = if size.height >= 2.0 * ROW_H + 1.0 + PADS_H {
-            knobs.tall()
+            knobs.tall_in(&ORDER)
         } else {
-            knobs.lines(size.width)
+            knobs.lines_in(size.width, &ORDER)
         };
         let (decay, pads) = arrange(size.height - knobs_h);
         let mut body = column![];
@@ -75,6 +95,7 @@ impl<'a> AnalogDrumsView<'a> {
                     column![
                         heading("Decay"),
                         canvas(DecayPlot {
+                            track_id: self.track_id,
                             params: self.device.params,
                             accent,
                         })
@@ -116,8 +137,22 @@ mod tests {
     #[test]
     fn a_short_card_needs_no_more_than_three_lines() {
         // The line item, gap and padding of the shared knob rows.
-        let lines = pack(&[124.0; 10], COMPACT_W - PAD * 2.0, 12.0);
+        let lines = pack(
+            &[124.0; foniq_instruments::analog_drums::param::COUNT],
+            COMPACT_W - PAD * 2.0,
+            12.0,
+        );
         assert!(lines.len() <= 3, "{lines:?}");
+    }
+
+    #[test]
+    fn the_knob_order_names_every_control_once() {
+        let mut sorted = ORDER;
+        sorted.sort_unstable();
+        assert!(sorted
+            .iter()
+            .enumerate()
+            .all(|(place, index)| place == *index));
     }
 
     #[test]

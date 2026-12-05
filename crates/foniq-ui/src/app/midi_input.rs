@@ -124,6 +124,21 @@ impl App {
 
     /// Releases every key of `port`, whose key-ups will never come: the
     /// instruments and step input alike.
+    /// The panic button, as Cubase's MIDI Reset: the keys held on every
+    /// input are let go (a key still down will not sound again on its own
+    /// release), then every instrument lets every note go, a stuck one
+    /// included.
+    pub(super) fn panic(&mut self) {
+        let now = std::time::Instant::now();
+        let ports: Vec<PortId> = self.midi_ports.open.iter().map(|port| port.id).collect();
+        for port in ports {
+            self.release_midi_port(port, now);
+        }
+        self.release_computer_keyboard();
+        self.send_command(EngineCommand::AllNotesOff);
+        self.state.status_text = "Panic: all notes off".into();
+    }
+
     pub(super) fn release_midi_port(&mut self, port: PortId, at: std::time::Instant) {
         let released = self.hardware_keys.held_pitches(port);
         self.take_played_keys(|keys, engine| keys.release_port(port, engine), at);

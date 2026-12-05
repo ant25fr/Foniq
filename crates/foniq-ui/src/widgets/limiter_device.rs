@@ -352,6 +352,12 @@ impl<'a> LimiterView<'a> {
             .align_y(Alignment::Center)
             .height(HEADING_H),
             canvas(HistoryPlot {
+                edit: Some((self.track_id, self.effect.id)),
+                ceiling_param: (
+                    param::CEILING_DB,
+                    foniq_dsp::limiter::LIMITER_PARAMS[param::CEILING_DB].min,
+                    foniq_dsp::limiter::LIMITER_PARAMS[param::CEILING_DB].max,
+                ),
                 history: &self.panel.dynamics,
                 now: self.now,
                 span: layout.tier.span(),

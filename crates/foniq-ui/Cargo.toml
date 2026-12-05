@@ -13,6 +13,8 @@ foniq-instruments = { workspace = true }
 foniq-plugin-host = { workspace = true }
 foniq-project = { workspace = true }
 open = "5"
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 iced = { workspace = true }
 rtrb = { workspace = true }
 serde = { workspace = true }

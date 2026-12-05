@@ -20,7 +20,12 @@ use std::path::PathBuf;
 /// Run the helper; returns the process exit code
 /// (0 = ok, 1 = scan failed, 2 = bad usage).
 pub fn run() -> u8 {
-    let mut args = std::env::args().skip(1);
+    run_with_args(std::env::args().skip(1))
+}
+
+/// [`run`] with the arguments after the program name (and after the flag
+/// that made the app itself scan, see `scanner::IN_APP_SCAN_FLAG`).
+pub fn run_with_args(mut args: impl Iterator<Item = String>) -> u8 {
     let (Some(format), Some(path)) = (args.next(), args.next()) else {
         eprintln!("usage: foniq-plugin-scan <clap|vst3> <path>");
         return 2;

@@ -247,7 +247,16 @@ pub fn is_midi_file_path(path: &Path) -> bool {
 
 impl MidiFile {
     pub fn read(bytes: &[u8]) -> Result<Self, MidiFileError> {
-        let smf = midly::Smf::parse(bytes)
+        // SMPTE timing is refused anyway; checking it first keeps midly from
+        // negating an `i8` of -128 (a panic in debug builds) on a corrupt
+        // header.
+        if bytes.starts_with(b"MThd") && bytes.get(12).is_some_and(|byte| byte & 0x80 != 0) {
+            return Err(MidiFileError::TimecodeTiming);
+        }
+        // A file is outside data: whatever else the parser trips on is a
+        // malformed file, never a crash.
+        let smf = std::panic::catch_unwind(|| midly::Smf::parse(bytes))
+            .map_err(|_| MidiFileError::Malformed("unreadable MIDI data".into()))?
             .map_err(|error| MidiFileError::Malformed(error.to_string()))?;
         let ticks_per_beat = match smf.header.timing {
             midly::Timing::Metrical(ticks) => f64::from(ticks.as_int().max(1)),
@@ -338,9 +347,15 @@ impl TickTrack {
             notes: Vec::new(),
             end_tick: 0,
         };
-        // Indices into `notes` still sounding, oldest first per channel and
-        // key, so overlapping notes on one key end first in, first out.
-        let mut sounding: Vec<usize> = Vec::new();
+        // Indices into `notes` still sounding, one queue per channel and key,
+        // oldest first, so overlapping notes on one key end first in, first
+        // out. A queue per key keeps a crowded file linear: a note-off never
+        // scans the notes held on other keys.
+        let mut sounding: Vec<std::collections::VecDeque<usize>> = (0..16 * 128)
+            .map(|_| std::collections::VecDeque::new())
+            .collect();
+        let key_slot =
+            |channel: u8, key: u8| usize::from(channel & 0x0f) * 128 + usize::from(key & 0x7f);
         let mut tick = 0;
         for event in events {
             tick += u64::from(event.delta.as_int());
@@ -349,7 +364,7 @@ impl TickTrack {
                     let channel = channel.as_int();
                     match message {
                         midly::MidiMessage::NoteOn { key, vel } if vel.as_int() > 0 => {
-                            sounding.push(reader.notes.len());
+                            sounding[key_slot(channel, key.as_int())].push_back(reader.notes.len());
                             reader.notes.push(TickNote {
                                 channel,
                                 pitch: key.as_int(),
@@ -360,12 +375,10 @@ impl TickTrack {
                         }
                         midly::MidiMessage::NoteOn { key, .. }
                         | midly::MidiMessage::NoteOff { key, .. } => {
-                            let notes = &mut reader.notes;
-                            if let Some(slot) = sounding.iter().position(|&index| {
-                                notes[index].channel == channel
-                                    && notes[index].pitch == key.as_int()
-                            }) {
-                                notes[sounding.remove(slot)].end = tick;
+                            if let Some(index) =
+                                sounding[key_slot(channel, key.as_int())].pop_front()
+                            {
+                                reader.notes[index].end = tick;
                             }
                         }
                         _ => {}
@@ -382,7 +395,7 @@ impl TickTrack {
             }
         }
         reader.end_tick = tick;
-        for index in sounding {
+        for index in sounding.into_iter().flatten() {
             reader.notes[index].end = tick;
         }
         reader

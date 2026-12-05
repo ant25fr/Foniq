@@ -46,6 +46,11 @@ pub struct Vst3PluginInstance {
     external_inputs: Vec<foniq_core::routing::ExternalInputDescriptor>,
     max_frames: usize,
     live_queues: Vec<LiveParamQueue>,
+    /// The parameters the plugin maps the pitch wheel, the modulation wheel
+    /// and aftertouch to (`IMidiMapping`), by `MidiExpression::slot`, and
+    /// the latest value of each not yet sent.
+    expression_params: [Option<u32>; 3],
+    pending_expressions: [Option<f64>; 3],
     processing_error: Option<&'static str>,
     processing_failed: bool,
     configuration_failed: bool,
@@ -395,7 +400,9 @@ impl Vst3PluginInstance {
             output_buses: Vec::new(),
             external_inputs: Vec::new(),
             max_frames: max_buffer_size as usize,
-            live_queues: Vec::with_capacity(2048),
+            live_queues: Vec::with_capacity(2048 + 3),
+            expression_params: [None; 3],
+            pending_expressions: [None; 3],
             processing_error: None,
             processing_failed: false,
             configuration_failed: false,
@@ -443,6 +450,9 @@ impl Vst3PluginInstance {
             .collect();
         instance.pending_params.reserve(count.saturating_sub(2048));
         instance.live_queues.reserve(count.saturating_sub(2048));
+        if !instance.controller.is_null() {
+            instance.expression_params = unsafe { midi_mapped_params(instance.controller) };
+        }
 
         let (handler, edits) = unsafe {
             super::component_handler::ComponentHandler::install(
@@ -668,6 +678,15 @@ impl PluginInstance for Vst3PluginInstance {
             frames,
         );
         self.live_queues.clear();
+        for (slot, value) in self.pending_expressions.iter_mut().enumerate() {
+            if let (Some(id), Some(value)) = (self.expression_params[slot], value.take()) {
+                self.live_queues.push(LiveParamQueue {
+                    vtbl: &LIVE_PARAM_QUEUE_VTBL,
+                    id,
+                    value,
+                });
+            }
+        }
         for (id, value) in self.pending_params.drain(..) {
             if let Some(&index) = self.param_index.get(&id) {
                 self.pending_slots[index] = NOT_PENDING;
@@ -684,11 +703,10 @@ impl PluginInstance for Vst3PluginInstance {
             queues: live_queues.as_ptr(),
             len: live_queues.len(),
         };
-        // EngineTrack submits note-offs before note-ons to keep its active-note
-        // mask correct. VST3 requires chronological input; at one offset,
-        // release before retrigger. Unstable sorting allocates no scratch buffer.
-        self.note_events
-            .sort_unstable_by_key(|event| (event.frame, event.on));
+        // VST3 requires chronological input. At one offset the queue order
+        // stands: EngineTrack queues a release before a retrigger, and a key
+        // tapped within one block is pressed before it is let go.
+        foniq_core::note_output::sort_by_frame(&mut self.note_events);
         let mut live_events = LiveEventList::new(&self.note_events);
         let mut note_output =
             super::note_output::Vst3NoteOutput::new(&mut self.note_output, frames as u32);
@@ -777,6 +795,14 @@ impl PluginInstance for Vst3PluginInstance {
 
     fn note_output(&self) -> Option<&foniq_core::note_output::NoteOutput> {
         Some(&self.note_output)
+    }
+
+    fn expression(&mut self, expression: foniq_core::midi_expression::MidiExpression) {
+        let slot = expression.slot();
+        if self.expression_params[slot].is_some() {
+            self.pending_expressions[slot] = Some(expression.normalized());
+            self.sleep.wake();
+        }
     }
 
     fn reset(&mut self) {
@@ -897,6 +923,53 @@ const NOT_PENDING: usize = usize::MAX;
 /// A level 180 dB under full scale or less is nothing.
 fn silent(samples: &[f32]) -> bool {
     samples.iter().all(|sample| sample.abs() <= 1e-9)
+}
+
+/// `IMidiMapping` controller numbers of channel aftertouch and the pitch
+/// wheel, after the 128 MIDI controllers.
+const VST3_AFTERTOUCH: i16 = 128;
+const VST3_PITCH_BEND: i16 = 129;
+
+/// The parameters the plugin's controller maps the pitch wheel, the
+/// modulation wheel and aftertouch to, on its first event bus and channel,
+/// in `MidiExpression::slot` order. VST3 has no MIDI messages for them: a
+/// plugin that reads them declares a parameter for each.
+///
+/// # Safety
+/// `controller` must be a live `IEditController`, on the main thread.
+unsafe fn midi_mapped_params(controller: *mut std::ffi::c_void) -> [Option<u32>; 3] {
+    use vst3::Steinberg::Vst::{IMidiMapping, IMidiMapping_iid};
+    type QueryInterfaceFn = unsafe extern "system" fn(
+        *mut std::ffi::c_void,
+        *const u8,
+        *mut *mut std::ffi::c_void,
+    ) -> i32;
+    let query: QueryInterfaceFn = std::mem::transmute(*vtbl(controller).add(0));
+    let mut mapping: *mut std::ffi::c_void = std::ptr::null_mut();
+    if query(
+        controller,
+        IMidiMapping_iid.as_ptr() as *const u8,
+        &mut mapping,
+    ) != 0
+        || mapping.is_null()
+    {
+        return [None; 3];
+    }
+    let interface = mapping as *mut IMidiMapping;
+    let vtable = &*(*interface).vtbl;
+    let assigned = |controller_number: i16| {
+        let mut id = 0u32;
+        let found =
+            (vtable.getMidiControllerAssignment)(interface, 0, 0, controller_number, &mut id);
+        (found == 0).then_some(id)
+    };
+    let params = [
+        assigned(VST3_PITCH_BEND),
+        assigned(i16::from(foniq_core::midi_expression::MODULATION_WHEEL_CC)),
+        assigned(VST3_AFTERTOUCH),
+    ];
+    (vtable.base.release)(interface as *mut vst3::Steinberg::FUnknown);
+    params
 }
 
 impl Vst3PluginInstance {

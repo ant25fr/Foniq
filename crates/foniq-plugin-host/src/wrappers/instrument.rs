@@ -14,6 +14,7 @@ use crate::instance::PluginInstance;
 pub struct PluginInstrumentWrapper {
     inner: Box<dyn PluginInstance>,
     processing_error: Option<&'static str>,
+    output_guard: super::OutputGuard,
     /// Leaked to satisfy the `&'static [ParamDescriptor]` requirement.
     descriptors: &'static [ParamDescriptor],
 }
@@ -26,6 +27,7 @@ impl PluginInstrumentWrapper {
             inner,
             descriptors,
             processing_error: None,
+            output_guard: super::OutputGuard::default(),
         }
     }
 
@@ -103,6 +105,10 @@ impl Instrument for PluginInstrumentWrapper {
         self.inner.note_off_at(pitch, frame_offset);
     }
 
+    fn expression(&mut self, expression: foniq_core::midi_expression::MidiExpression) {
+        self.inner.expression(expression);
+    }
+
     fn supports_batch_render(&self) -> bool {
         true
     }
@@ -116,6 +122,8 @@ impl Instrument for PluginInstrumentWrapper {
         if result.is_err() {
             buffer.fill(0.0);
             self.processing_error = Some("Plugin panicked during rendering");
+        } else {
+            self.output_guard.check(buffer, &mut self.processing_error);
         }
     }
 

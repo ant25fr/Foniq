@@ -36,20 +36,8 @@ fn project_track_deletion_list_height(location_count: usize) -> f32 {
     }
 }
 
-const CONTEXT_MENU_EDGE_INSET: f32 = 16.0;
 const CONTEXT_MENU_CARD_PADDING: f32 = 8.0;
 const CONTEXT_MENU_CLIP_WIDTH: f32 = 220.0 + CONTEXT_MENU_CARD_PADDING;
-
-/// Room the clip menu needs: its rows and colour swatches.
-const CONTEXT_MENU_CLIP_HEIGHT: f32 = 584.0;
-/// Room the scene menu needs: its rows, signatures and colour swatches.
-const CONTEXT_MENU_SCENE_HEIGHT: f32 = 500.0;
-
-/// `y`, raised as far as a menu `height` tall needs to end inside the window.
-fn context_menu_y(y: f32, height: f32, window_height: f32) -> f32 {
-    y.min(window_height - height - CONTEXT_MENU_EDGE_INSET)
-        .max(0.0)
-}
 
 fn context_menu_width(target: &ContextMenuTarget) -> f32 {
     match target {
@@ -61,7 +49,8 @@ fn context_menu_width(target: &ContextMenuTarget) -> f32 {
         }
         ContextMenuTarget::AudioClipDetail { .. }
         | ContextMenuTarget::TrackHeader { .. }
-        | ContextMenuTarget::LauncherScene { .. } => 200.0 + CONTEXT_MENU_CARD_PADDING,
+        | ContextMenuTarget::LauncherScene { .. }
+        | ContextMenuTarget::Metronome => 200.0 + CONTEXT_MENU_CARD_PADDING,
         ContextMenuTarget::BrowserEntry { .. }
         | ContextMenuTarget::BrowserTag { .. }
         | ContextMenuTarget::BrowserTagFolder { .. }
@@ -274,14 +263,14 @@ fn tag_toggle_menu_button(
     menu_raw_button(content.into(), msg)
 }
 
-/// The "Convert to MIDI" rows of an audio clip, the same in Arrange and in
-/// the clip editor.
+/// The "Convert to MIDI" and "Separate Stems" rows of an audio clip, the
+/// same in Arrange and in the clip editor.
 fn convert_to_midi_entries(
     track_id: TrackId,
     clip_id: foniq_core::id::ClipId,
-) -> [(&'static str, Message); 2] {
+) -> [(&'static str, Message); 3] {
     use foniq_core::audio_to_midi::Reading;
-    [
+    let [drums, melody] = [
         ("Convert Drums to MIDI", Reading::Drums),
         ("Convert Melody to MIDI", Reading::Melody),
     ]
@@ -292,7 +281,15 @@ fn convert_to_midi_entries(
             reading,
         };
         (label, message)
-    })
+    });
+    [
+        drums,
+        melody,
+        (
+            "Separate Stems to New Tracks",
+            Message::SeparateStems { track_id, clip_id },
+        ),
+    ]
 }
 
 fn track_header_menu(track_id: foniq_core::id::TrackId) -> [(char, &'static str, Message); 1] {
@@ -394,17 +391,6 @@ fn group_menu(
         }
     }
     entries
-}
-
-/// A menu opened in the window's lower half grows up from the pointer, since
-/// the timeline menus can be taller than the room left below it.
-fn context_menu_opens_upward(y: f32, window_height: f32) -> bool {
-    y > window_height / 2.0
-}
-
-fn context_menu_x(requested_x: f32, menu_width: f32, window_width: f32) -> f32 {
-    let maximum_x = (window_width - menu_width - CONTEXT_MENU_EDGE_INSET).max(0.0);
-    requested_x.clamp(0.0, maximum_x)
 }
 
 fn drum_rack_slice_choice(
@@ -887,8 +873,6 @@ impl App {
         const PLUGIN_GRID_COL_W: f32 = 150.0;
         let mut items_col = column![].spacing(2);
         let search_lower = menu.search.to_lowercase();
-        // Estimated visible rows, used to size and clamp the popup.
-        let mut est_rows: usize = 0;
         let mut is_grid = false;
 
         match menu.category {
@@ -917,7 +901,6 @@ impl App {
                             }
                         });
                     items_col = items_col.push(btn);
-                    est_rows += 1;
                 }
             }
             Some(DeviceMenuCategory::Plugins) => {
@@ -928,7 +911,6 @@ impl App {
                             .size(11)
                             .color(th::text_dim()),
                     );
-                    est_rows = 2;
                 } else {
                     let mut filtered: Vec<&foniq_plugin_host::PluginInfo> = self
                         .state
@@ -942,7 +924,6 @@ impl App {
                         })
                         .collect();
                     filtered.sort_by_key(|a| a.name.to_lowercase());
-                    est_rows = filtered.len().div_ceil(PLUGIN_GRID_COLS);
                     for chunk in filtered.chunks(PLUGIN_GRID_COLS) {
                         let mut grid_row = row![].spacing(2);
                         for plugin in chunk {
@@ -1015,7 +996,6 @@ impl App {
                             }
                         });
                     items_col = items_col.push(btn);
-                    est_rows += 1;
                 }
             }
         }
@@ -1026,12 +1006,11 @@ impl App {
         // plugins tab uses a 4-column grid to spend the space on
         // breadth instead of one skinny endless column.
         const MENU_LIST_MAX_H: f32 = 380.0;
-        let (menu_w, row_h) = if is_grid {
-            (PLUGIN_GRID_COL_W * PLUGIN_GRID_COLS as f32 + 30.0, 38.0)
+        let menu_w = if is_grid {
+            PLUGIN_GRID_COL_W * PLUGIN_GRID_COLS as f32 + 30.0
         } else {
-            (220.0, 29.0)
+            220.0
         };
-        let est_list_h = (est_rows.max(1) as f32 * row_h).min(MENU_LIST_MAX_H);
         let items_scroll = container(quiet_scroll::vertical(items_col).width(Length::Fill))
             .max_height(MENU_LIST_MAX_H);
 
@@ -1050,19 +1029,10 @@ impl App {
             ..Default::default()
         });
 
-        // Position the menu near where it was triggered, clamped just
-        // enough that the estimated content stays on-screen (the
+        // Below the pointer, or above it when there is no room below (the
         // devices panel lives at the bottom of the window).
-        let est_h = est_list_h + 90.0;
-        let menu_y = menu.y.min(self.state.view.window_height - est_h).max(0.0);
-        let menu_x = menu
-            .x
-            .min(self.state.view.window_width - menu_w - 16.0)
-            .max(0.0);
-        let padded = column![
-            vertical_space().height(Length::Fixed(menu_y)),
-            row![horizontal_space().width(Length::Fixed(menu_x)), menu_card,]
-        ];
+        let padded =
+            crate::widgets::anchored::anchored(menu_card, iced::Point::new(menu.x, menu.y), menu_w);
 
         mouse_area(container(padded).width(Length::Fill).height(Length::Fill))
             .on_press(Message::dismiss_device_menu())
@@ -1076,7 +1046,12 @@ impl App {
             .size(14)
             .width(Length::Fixed(250.0));
 
-        let label = text("Rename Clip").size(14).color(th::text());
+        let title = if self.state.view.editing_take_lane.is_some() {
+            "Rename Take"
+        } else {
+            "Rename Clip"
+        };
+        let label = text(title).size(14).color(th::text());
 
         let dialog = container(
             column![label, input]
@@ -1112,26 +1087,6 @@ impl App {
 
     pub(super) fn view_context_menu_overlay(&self) -> Element<'_, Message> {
         let menu = self.state.view.context_menu.as_ref().unwrap();
-        let x = context_menu_x(
-            menu.x,
-            context_menu_width(&menu.target),
-            self.state.view.window_width,
-        );
-        // The clip menu is long: it opens higher near the foot of the window.
-        let y = match menu.target {
-            ContextMenuTarget::Clip { .. } => context_menu_y(
-                menu.y,
-                CONTEXT_MENU_CLIP_HEIGHT,
-                self.state.view.window_height,
-            ),
-            ContextMenuTarget::LauncherScene { .. } => context_menu_y(
-                menu.y,
-                CONTEXT_MENU_SCENE_HEIGHT,
-                self.state.view.window_height,
-            ),
-            _ => menu.y,
-        };
-
         let menu_btn =
             |icon_char: char, label_text: String, msg: Message| -> Element<'_, Message> {
                 button(
@@ -1539,6 +1494,20 @@ impl App {
                 ));
                 col.into()
             }
+            ContextMenuTarget::Metronome => {
+                let now = self.state.record_count_in;
+                let mut col = column![].spacing(0).width(Length::Fixed(200.0));
+                for bars in crate::ui_settings::RECORD_COUNT_INS {
+                    let label = match bars {
+                        0 => "Count-In: None".to_owned(),
+                        1 => "Count-In: 1 Bar".to_owned(),
+                        bars => format!("Count-In: {bars} Bars"),
+                    };
+                    let icon = if bars == now { icons::CHECK } else { ' ' };
+                    col = col.push(menu_btn(icon, label, Message::SetRecordCountIn(bars)));
+                }
+                col.into()
+            }
             ContextMenuTarget::LauncherScene { row } => {
                 let row = *row;
                 let scene = self.state.perform.clips.scene(row);
@@ -1808,18 +1777,12 @@ impl App {
             })
             .padding(4);
 
-        // Position menu at (x, y) using spacers in a column+row layout
-        let menu_row = row![horizontal_space().width(Length::Fixed(x)), menu_container,];
-        let positioned = if context_menu_opens_upward(y, self.state.view.window_height) {
-            column![
-                vertical_space(),
-                menu_row,
-                vertical_space()
-                    .height(Length::Fixed((self.state.view.window_height - y).max(0.0))),
-            ]
-        } else {
-            column![vertical_space().height(Length::Fixed(y)), menu_row]
-        };
+        // Below the pointer, or above it when there is no room below.
+        let positioned = crate::widgets::anchored::anchored(
+            menu_container,
+            iced::Point::new(menu.x, menu.y),
+            context_menu_width(&menu.target),
+        );
 
         // Full-screen click-eating backdrop
         mouse_area(
@@ -2034,8 +1997,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::{
-        context_menu_opens_upward, context_menu_x, drum_rack_slice_can_create,
-        project_track_deletion_list_height, track_header_menu, CONTEXT_MENU_CLIP_WIDTH,
+        drum_rack_slice_can_create, project_track_deletion_list_height, track_header_menu,
     };
     use crate::domains::view::ViewMsg;
     use crate::message::{MenuOverlay, Message};
@@ -2070,34 +2032,6 @@ mod tests {
         assert_eq!(project_track_deletion_list_height(1), 28.0);
         assert_eq!(project_track_deletion_list_height(2), 60.0);
         assert_eq!(project_track_deletion_list_height(8), 120.0);
-    }
-
-    #[test]
-    fn the_clip_menu_opens_higher_near_the_foot_of_the_window() {
-        use super::{context_menu_y, CONTEXT_MENU_CLIP_HEIGHT, CONTEXT_MENU_EDGE_INSET};
-        let raised = context_menu_y(850.0, CONTEXT_MENU_CLIP_HEIGHT, 900.0);
-        assert_eq!(
-            raised + CONTEXT_MENU_CLIP_HEIGHT,
-            900.0 - CONTEXT_MENU_EDGE_INSET
-        );
-        assert_eq!(
-            context_menu_y(120.0, CONTEXT_MENU_CLIP_HEIGHT, 900.0),
-            120.0
-        );
-        assert_eq!(context_menu_y(300.0, CONTEXT_MENU_CLIP_HEIGHT, 400.0), 0.0);
-    }
-
-    #[test]
-    fn clip_context_menu_stays_full_width_at_the_right_window_edge() {
-        let x = context_menu_x(1_862.0, CONTEXT_MENU_CLIP_WIDTH, 1_920.0);
-
-        assert_eq!(x, 1_676.0);
-    }
-
-    #[test]
-    fn a_context_menu_opened_low_in_the_window_opens_upward() {
-        assert!(!context_menu_opens_upward(200.0, 720.0));
-        assert!(context_menu_opens_upward(600.0, 720.0));
     }
 
     #[test]

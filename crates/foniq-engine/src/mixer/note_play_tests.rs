@@ -73,3 +73,70 @@ fn chance_decides_each_pass_and_its_repeats_together() {
         assert_eq!(pair[1], pair[0] + 50);
     }
 }
+
+/// Which of `count` one-beat passes of a Clip with no loop of its own
+/// sound, as the Arrangement loop's pass `pass` plays them.
+fn arrange_pass(id: ClipId, pass: u32, count: u64) -> Vec<bool> {
+    let notes = (0..count)
+        .map(|beat| MidiNote {
+            pitch: 60,
+            velocity: 100,
+            start_beat: beat as f64,
+            duration_beats: 0.5,
+            play: NotePlay::new(50, 1),
+        })
+        .collect();
+    let clip = EngineNoteClip::new(
+        id,
+        0.0,
+        count as f64,
+        notes,
+        0.0,
+        false,
+        0.0,
+        count as f64,
+        GrooveGrid::Off,
+    );
+    clip.set_loop_pass(pass);
+    let clips = [clip];
+    let mut sounding = vec![false; count as usize];
+    for block in 0..count * 10 {
+        let pos = block * 10;
+        let (mut note_ons, mut note_offs) = (Vec::new(), Vec::new());
+        collect_timed_note_events(
+            &clips,
+            pos,
+            10,
+            SPB,
+            SwingAmount::default(),
+            &mut note_ons,
+            &mut note_offs,
+        );
+        for event in note_ons {
+            sounding[((pos + u64::from(event.0)) as f64 / SPB) as usize] = true;
+        }
+    }
+    sounding
+}
+
+#[test]
+fn each_pass_of_the_arrangement_loop_draws_anew_and_the_first_as_an_export() {
+    let id = ClipId::new();
+    let first = arrange_pass(id, 0, 64);
+    assert_eq!(
+        first,
+        arrange_pass(id, 0, 64),
+        "a pass draws the same each time"
+    );
+    assert_ne!(
+        first,
+        arrange_pass(id, 1, 64),
+        "the next pass draws its own"
+    );
+    assert_ne!(arrange_pass(id, 1, 64), arrange_pass(id, 2, 64));
+    // The first pass is what an export without the loop plays.
+    let exported: Vec<bool> = (0..64)
+        .map(|beat| foniq_core::note_play::sounds(id.raw(), 60, beat as f64, 0.0, 50))
+        .collect();
+    assert_eq!(first, exported);
+}

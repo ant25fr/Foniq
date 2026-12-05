@@ -1,9 +1,14 @@
 //! Tape: soft saturation, the slow wow and fast flutter of an uneven
 //! transport read from a short delay line, and the tape's high-frequency loss.
+//! The saturation runs at twice the rate, so a high Drive on a bright signal
+//! does not fold its harmonics back; the halfband's delay is taken from the
+//! read head's, so the latency stays the resting delay.
 
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::oversampled::{BETA1, K1, T1};
+use crate::oversampling::Stage;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -23,7 +28,8 @@ pub const FLUTTER_HZ: f32 = 7.3;
 pub const WOW_CENTS: f32 = 18.0;
 pub const FLUTTER_CENTS: f32 = 9.0;
 const SMOOTHING_SECONDS: f32 = 0.02;
-const CHANNELS: usize = 2;
+/// Four pairs, as the Maximizer; channels past them pass untouched.
+const CHANNELS: usize = 8;
 
 pub static TAPE_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {
@@ -85,6 +91,8 @@ pub struct TapeEffect {
     dry: [Vec<f32>; CHANNELS],
     write: usize,
     lowpass: [f32; CHANNELS],
+    /// The saturation's trip to twice the rate and back, `K1` samples long.
+    oversampling: [Stage<K1, T1>; CHANNELS / 2],
     wow_phase: f32,
     flutter_phase: f32,
     /// False until a sample has been heard: settings made before then apply
@@ -114,6 +122,7 @@ impl TapeEffect {
             dry: std::array::from_fn(|_| vec![0.0; length]),
             write: 0,
             lowpass: [0.0; CHANNELS],
+            oversampling: std::array::from_fn(|_| Stage::new(BETA1)),
             wow_phase: 0.0,
             flutter_phase: 0.0,
             started: false,
@@ -207,12 +216,17 @@ impl AudioEffect for TapeEffect {
             let swing = wow * wow_swing * self.wow_phase.sin()
                 + flutter * flutter_swing * self.flutter_phase.sin();
             let delay = (base + swing).clamp(1.0, base * 2.0);
+            // The wet line is already `K1` samples late from the halfband.
+            let wet_delay = (delay - K1 as f32).max(1.0);
             let coefficient = 1.0 - (-std::f32::consts::TAU * tone / self.sample_rate).exp();
             for (channel, sample) in frame.iter_mut().take(CHANNELS).enumerate() {
                 let input = if sample.is_finite() { *sample } else { 0.0 };
                 self.dry[channel][self.write] = input;
-                self.wet[channel][self.write] = saturate(input, drive);
-                let played = Self::read(&self.wet[channel], self.write, delay);
+                let stage = &mut self.oversampling[channel / 2];
+                let up = stage.up(channel % 2, input);
+                let saturated = stage.down(channel % 2, up.map(|sample| saturate(sample, drive)));
+                self.wet[channel][self.write] = saturated;
+                let played = Self::read(&self.wet[channel], self.write, wet_delay);
                 let state = &mut self.lowpass[channel];
                 *state += (played - *state) * coefficient;
                 if state.abs() < 1e-20 {
@@ -236,6 +250,7 @@ impl AudioEffect for TapeEffect {
         }
         self.write = 0;
         self.lowpass = [0.0; CHANNELS];
+        self.oversampling.iter_mut().for_each(Stage::reset);
         self.wow_phase = 0.0;
         self.flutter_phase = 0.0;
         self.started = false;
@@ -245,6 +260,42 @@ impl AudioEffect for TapeEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tape_exciter_and_microshift_treat_each_pair_of_channels_alike() {
+        use foniq_core::effect::EffectType;
+        for kind in [
+            EffectType::Tape,
+            EffectType::Exciter,
+            EffectType::Microshift,
+        ] {
+            let mut fx = crate::factory::create_effect(kind, 48_000.0);
+            // Six channels: the same stereo pair twice, then a mono channel.
+            let frames = 9_600;
+            let mut buffer = Vec::with_capacity(frames * 6);
+            for i in 0..frames {
+                let t = i as f32 / 48_000.0;
+                let left = (t * std::f32::consts::TAU * 440.0).sin() * 0.5;
+                let right = (t * std::f32::consts::TAU * 660.0).sin() * 0.4;
+                buffer.extend_from_slice(&[left, right, left, right, left, 0.0]);
+            }
+            let input = buffer.clone();
+            for block in buffer.chunks_mut(256 * 6) {
+                fx.process(block, 6);
+            }
+            let changed = buffer
+                .iter()
+                .zip(&input)
+                .step_by(6)
+                .any(|(out, dry)| (out - dry).abs() > 1e-3);
+            assert!(changed, "{kind:?} left the first channel as it was");
+            for frame in buffer.chunks_exact(6) {
+                assert_eq!(frame[0].to_bits(), frame[2].to_bits(), "{kind:?}");
+                assert_eq!(frame[1].to_bits(), frame[3].to_bits(), "{kind:?}");
+                assert!(frame[4].is_finite() && frame[5].is_finite(), "{kind:?}");
+            }
+        }
+    }
 
     fn sine(hz: f32, frames: usize) -> Vec<f32> {
         (0..frames)
@@ -300,6 +351,50 @@ mod tests {
         };
         assert!(spread(0.0) < 0.05, "{}", spread(0.0));
         assert!(spread(1.0) > 0.5, "{}", spread(1.0));
+    }
+
+    /// The level at `hz` of a mono signal at 48 kHz.
+    fn level(samples: &[f32], hz: f64) -> f64 {
+        let w = std::f64::consts::TAU * hz / 48_000.0;
+        let (mut re, mut im) = (0.0_f64, 0.0_f64);
+        for (i, &x) in samples.iter().enumerate() {
+            re += f64::from(x) * (w * i as f64).cos();
+            im += f64::from(x) * (w * i as f64).sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / samples.len() as f64
+    }
+
+    #[test]
+    fn a_high_drive_on_a_bright_tone_folds_little_back() {
+        // 9 kHz driven hard: its third harmonic, 27 kHz, would fold to 21 kHz
+        // at 48 kHz without the trip to twice the rate.
+        let mut fx = TapeEffect::new(48_000.0);
+        fx.set_param(param::DRIVE_DB, 24.0);
+        fx.set_param(param::WOW, 0.0);
+        fx.set_param(param::FLUTTER, 0.0);
+        fx.set_param(param::TONE, 18_000.0);
+        let mut buffer = sine(9_000.0, 48_000);
+        fx.process(&mut buffer, 2);
+        let left: Vec<f32> = buffer
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|f| f[0])
+            .skip(24_000)
+            .collect();
+        let folded = level(&left, 21_000.0);
+        // The same curve at the host rate, as the effect ran before.
+        let naive: Vec<f32> = sine(9_000.0, 48_000)
+            .iter()
+            .step_by(2)
+            .skip(24_000)
+            .map(|&sample| saturate(sample, 24.0))
+            .collect();
+        let naive = level(&naive, 21_000.0);
+        assert!(
+            folded < naive / 4.0,
+            "folded {folded} at the host rate {naive}"
+        );
     }
 
     #[test]

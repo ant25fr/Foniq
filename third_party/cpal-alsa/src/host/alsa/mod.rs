@@ -1112,7 +1112,10 @@ fn set_hw_params_from_format(
     match config.buffer_size {
         BufferSize::Fixed(v) => {
             hw_params.set_period_size_near((v / 4) as alsa::pcm::Frames, alsa::ValueOr::Nearest)?;
-            hw_params.set_buffer_size(v as alsa::pcm::Frames)?;
+            // FONIQ: nearest, not exact. A sound server whose quantum or
+            // ring sizes differ at another rate refused the exact size, and
+            // the output stayed on its previous rate or went silent.
+            hw_params.set_buffer_size_near(v as alsa::pcm::Frames)?;
         }
         BufferSize::Default => {
             // These values together represent a moderate latency and wakeup interval.
@@ -1123,6 +1126,21 @@ fn set_hw_params_from_format(
     }
 
     pcm_handle.hw_params(&hw_params)?;
+
+    // FONIQ: `set_rate` takes the nearest rate the device has. A device that
+    // only runs at 44.1 kHz would then play a 48 kHz engine at the wrong
+    // rate; refuse instead, so the caller keeps or falls back to a rate the
+    // device really runs at.
+    let current = pcm_handle.hw_params_current()?;
+    let actual_rate = current.get_rate()?;
+    if actual_rate != config.sample_rate.0 {
+        return Err(BackendSpecificError {
+            description: format!(
+                "the device runs at {actual_rate} Hz, not the {} Hz asked for",
+                config.sample_rate.0
+            ),
+        });
+    }
 
     Ok(hw_params.can_pause())
 }

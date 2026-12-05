@@ -30,6 +30,7 @@ fn ctx() -> ArrangementCtx {
         samples_per_beat: 22_050.0,
         playhead_samples: 0,
         playhead_beats: 0.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     }
 }
 

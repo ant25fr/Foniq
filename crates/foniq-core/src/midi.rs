@@ -116,6 +116,8 @@ pub enum InstrumentKind {
     FmSynth,
     PluckedString,
     AnalogDrums,
+    Mallets,
+    HybridSynth,
 }
 
 impl InstrumentKind {
@@ -128,6 +130,8 @@ impl InstrumentKind {
             InstrumentKind::FmSynth => "FM Synth",
             InstrumentKind::PluckedString => "Plucked String",
             InstrumentKind::AnalogDrums => "Analog Drums",
+            InstrumentKind::Mallets => "Mallets",
+            InstrumentKind::HybridSynth => "Hybrid Synth",
         }
     }
 
@@ -140,6 +144,8 @@ impl InstrumentKind {
             InstrumentKind::DrumRack,
             InstrumentKind::PluckedString,
             InstrumentKind::AnalogDrums,
+            InstrumentKind::Mallets,
+            InstrumentKind::HybridSynth,
         ]
     }
 }
@@ -363,7 +369,7 @@ mod tests {
     #[test]
     fn instrument_kind_all() {
         let all = InstrumentKind::all();
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 9);
         assert_eq!(all[0], InstrumentKind::SubtractiveSynth);
         assert_eq!(all[1], InstrumentKind::WavetableSynth);
         assert_eq!(all[2], InstrumentKind::FmSynth);
@@ -371,6 +377,8 @@ mod tests {
         assert_eq!(all[4], InstrumentKind::DrumRack);
         assert_eq!(all[5], InstrumentKind::PluckedString);
         assert_eq!(all[6], InstrumentKind::AnalogDrums);
+        assert_eq!(all[7], InstrumentKind::Mallets);
+        assert_eq!(all[8], InstrumentKind::HybridSynth);
     }
 }
 

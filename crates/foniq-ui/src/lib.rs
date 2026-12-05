@@ -1,5 +1,6 @@
 mod about;
 mod app;
+mod background_save;
 #[cfg(feature = "dev-gallery")]
 #[doc(hidden)]
 pub mod dev_gallery;
@@ -21,7 +22,9 @@ mod timeline_geometry;
 mod timeline_snap;
 mod typography;
 mod ui_settings;
+mod ui_stall;
 mod update_check;
+mod update_install;
 mod warp;
 pub mod widgets;
 

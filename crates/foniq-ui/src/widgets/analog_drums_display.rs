@@ -57,18 +57,110 @@ fn text(frame: &mut canvas::Frame, content: &str, at: Point, horizontal: Horizon
     });
 }
 
-/// One bar per drum: the time it takes to die away.
+/// One bar per drum: the time it takes to die away. Pressing or dragging
+/// along a drum's row moves the end of its bar, and so its decay.
 pub struct DecayPlot<'a> {
+    pub track_id: TrackId,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
+/// The parameter that sets `drum`'s decay, and how many times longer than
+/// it the drum rings.
+pub fn decay_control(drum: Drum) -> (usize, f32) {
+    match drum {
+        Drum::Kick => (param::KICK_DECAY, 1.0),
+        Drum::Snare => (param::SNARE_DECAY, 1.0),
+        Drum::Clap => (param::SNARE_DECAY, 1.4),
+        Drum::ClosedHat => (param::HAT_DECAY, 1.0),
+        Drum::OpenHat => (param::HAT_DECAY, 8.0),
+        Drum::LowTom | Drum::HighTom => (param::TOM_DECAY, 1.0),
+        Drum::Cymbal => (param::CYMBAL_DECAY, 1.0),
+    }
+}
+
+impl DecayPlot<'_> {
+    fn drum_at(y: f32, height: f32) -> Option<Drum> {
+        let line = height / Drum::ALL.len() as f32;
+        Drum::ALL.get((y / line).floor().max(0.0) as usize).copied()
+    }
+
+    /// The parameter and value a pointer at `x` gives `drum`.
+    pub fn set_at(drum: Drum, x: f32, width: f32) -> (usize, f32) {
+        let span = (width - LABEL_W - 8.0).max(1.0);
+        let place = ((x - LABEL_W) / span).clamp(0.0, 1.0);
+        let seconds = SHORTEST * (LONGEST / SHORTEST).powf(place);
+        let (index, times) = decay_control(drum);
+        let range = &ANALOG_DRUMS_PARAMS[index];
+        (index, (seconds / times).clamp(range.min, range.max))
+    }
+}
+
+#[derive(Default)]
+pub struct DecayDrag {
+    held: Option<(Drum, crate::state::UndoGestureId)>,
+}
+
 impl canvas::Program<Message> for DecayPlot<'_> {
-    type State = ();
+    type State = DecayDrag;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        let at = cursor.position_in(bounds);
+        let drum_and_gesture = match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let Some(drum) = at.and_then(|at| Self::drum_at(at.y, bounds.height)) else {
+                    return (canvas::event::Status::Ignored, None);
+                };
+                let gesture = crate::state::UndoGestureId::new();
+                state.held = Some((drum, gesture));
+                (drum, gesture)
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => match state.held {
+                Some(held) => held,
+                None => return (canvas::event::Status::Ignored, None),
+            },
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.held.take().is_some() =>
+            {
+                return (canvas::event::Status::Captured, None);
+            }
+            _ => return (canvas::event::Status::Ignored, None),
+        };
+        let (drum, gesture) = drum_and_gesture;
+        let Some(x) = cursor.position().map(|at| at.x - bounds.x) else {
+            return (canvas::event::Status::Ignored, None);
+        };
+        let (index, value) = Self::set_at(drum, x, bounds.width);
+        (
+            canvas::event::Status::Captured,
+            Some(
+                Message::set_instrument_param(self.track_id, index, value).in_undo_gesture(gesture),
+            ),
+        )
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Self::State,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.held.is_some() || cursor.is_over(bounds) {
+            mouse::Interaction::ResizingHorizontally
+        } else {
+            mouse::Interaction::default()
+        }
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &DecayDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
@@ -93,10 +185,19 @@ impl canvas::Program<Message> for DecayPlot<'_> {
             let top = index as f32 * line;
             let length = position(drum.decay_seconds(&params)) * width;
             let height = (line * 0.55).max(1.0);
+            let held = state.held.is_some_and(|(held, _)| held == drum);
             frame.fill_rectangle(
                 Point::new(LABEL_W, top + (line - height) / 2.0),
                 Size::new(length.max(1.0), height),
-                th::with_alpha(self.accent, 0.75),
+                th::with_alpha(self.accent, if held { 1.0 } else { 0.75 }),
+            );
+            // The end of the bar is the point to move.
+            frame.fill(
+                &canvas::Path::circle(
+                    Point::new(LABEL_W + length.max(1.0), top + line / 2.0),
+                    (height / 2.0 + 1.0).min(4.0),
+                ),
+                self.accent,
             );
             if labels {
                 text(

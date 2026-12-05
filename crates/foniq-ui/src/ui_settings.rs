@@ -9,6 +9,23 @@ use crate::domains::audio_settings::AudioBackendPreferences;
 pub const RECORD_COUNT_INS: [u8; 4] = [0, 1, 2, 4];
 
 /// `bars` if it is a length offered, no count-in otherwise.
+/// The level a new track starts at, in dB, within what its fader reaches.
+pub const NEW_TRACK_VOLUME_DB: std::ops::RangeInclusive<f32> = -48.0..=6.0;
+
+/// `db` within [`NEW_TRACK_VOLUME_DB`]; anything not a number is 0 dB.
+pub fn new_track_volume_db(db: f32) -> f32 {
+    if db.is_finite() {
+        db.clamp(*NEW_TRACK_VOLUME_DB.start(), *NEW_TRACK_VOLUME_DB.end())
+    } else {
+        0.0
+    }
+}
+
+/// The fader gain of a new track set to `db`.
+pub fn new_track_gain(db: f32) -> f32 {
+    10f32.powf(new_track_volume_db(db) / 20.0).clamp(0.0, 2.0)
+}
+
 pub fn record_count_in(bars: u8) -> u8 {
     if RECORD_COUNT_INS.contains(&bars) {
         bars
@@ -73,6 +90,9 @@ pub struct UiSettings {
     /// Whether Perform's launcher hides its mixer.
     #[serde(default)]
     pub session_mixer_hidden: bool,
+    /// What Arrange shows under its timeline.
+    #[serde(default)]
+    pub arrange_lower: crate::state::ArrangeLowerPane,
     /// None until that mixer's top edge is first dragged.
     #[serde(default)]
     pub session_mixer_height: Option<f32>,
@@ -82,6 +102,9 @@ pub struct UiSettings {
     /// The template the application starts with.
     #[serde(default)]
     pub default_template: Option<crate::domains::welcome::TemplateRef>,
+    /// What the default template's file holds, to follow it when renamed.
+    #[serde(default)]
+    pub default_template_print: Option<crate::domains::welcome::TemplatePrint>,
     /// None until Mix's divider is first dragged.
     #[serde(default)]
     pub mix_detail_panel_height: Option<f32>,
@@ -98,6 +121,10 @@ pub struct UiSettings {
     /// Settings → Warping.
     #[serde(default)]
     pub auto_warp_on_import: bool,
+    /// The ONNX model Separate Stems may use; none uses the built-in
+    /// separation.
+    #[serde(default)]
+    pub stem_model: Option<PathBuf>,
     /// Minimum BPM-detector confidence below which import-time auto-
     /// warp refuses to stretch. 0.0 warps everything (even bad
     /// guesses); 1.0 means only stretch when the detector is very
@@ -169,6 +196,9 @@ pub struct UiSettings {
     /// Whether playing from a stop starts the loudness measure again.
     #[serde(default = "default_loudness_restarts")]
     pub loudness_restarts: bool,
+    /// Whether independent tracks render on several cores.
+    #[serde(default = "default_multicore")]
+    pub multicore: bool,
     /// Whether recorded MIDI notes are quantized, and the grid they go to.
     #[serde(default)]
     pub record_quantize: bool,
@@ -181,6 +211,9 @@ pub struct UiSettings {
     /// Bars counted before an Arrange take starts: 0, 1, 2 or 4.
     #[serde(default)]
     pub record_count_in: u8,
+    /// The fader level of a track the user adds, in dB.
+    #[serde(default)]
+    pub new_track_volume_db: f32,
     /// How much earlier recorded keys are placed, in milliseconds: the delay
     /// of the keyboard and its driver, which nothing reports.
     #[serde(default)]
@@ -256,15 +289,18 @@ impl Default for UiSettings {
             automation_lane_heights: Vec::new(),
             shortcut_overrides: Default::default(),
             session_mixer_hidden: false,
+            arrange_lower: Default::default(),
             session_mixer_height: None,
             show_welcome_screen: true,
             default_template: None,
+            default_template_print: None,
             mix_detail_panel_height: None,
             arrange_grid: crate::state::GridConfig::default(),
             clip_grid: crate::state::GridConfig::default(),
             audition_enabled: default_audition_enabled(),
             audition_gain: default_audition_gain(),
             auto_warp_on_import: false,
+            stem_model: None,
             warp_confidence_threshold: default_warp_confidence_threshold(),
             preferred_midi_input: None,
             midi_inputs: None,
@@ -285,10 +321,12 @@ impl Default for UiSettings {
             export_mp3_rate: Default::default(),
             export_artist: String::new(),
             loudness_restarts: default_loudness_restarts(),
+            multicore: default_multicore(),
             record_quantize: false,
             record_grid: Default::default(),
             record_overdub: false,
             record_count_in: 0,
+            new_track_volume_db: 0.0,
             midi_timing_offset_ms: 0,
             export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
@@ -409,13 +447,13 @@ impl UiSettings {
         clamp_interface_scale(self.interface_scale)
     }
 
+    /// Hands ui.json to the settings writer: a sync to disk can wait
+    /// seconds behind a project save, and the interface must not (see
+    /// [`crate::background_save`]). Write errors are told later.
     pub fn save(&self) -> Result<(), std::io::Error> {
-        let path = Self::settings_path();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        foniq_core::saved_file::replace_file(&path, json.as_bytes())
+        crate::background_save::replace_file_later(Self::settings_path(), json.into_bytes());
+        Ok(())
     }
 }
 
@@ -465,6 +503,10 @@ const fn default_audio_output_periods() -> u32 {
 
 const fn default_metronome_volume() -> f32 {
     1.0
+}
+
+const fn default_multicore() -> bool {
+    true
 }
 
 const fn default_loudness_restarts() -> bool {

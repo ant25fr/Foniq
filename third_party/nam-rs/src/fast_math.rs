@@ -1,7 +1,7 @@
-// Copyright (C) 2026 The VYBE contributors
+// Copyright (C) 2026 The Suhina contributors
 // SPDX-License-Identifier: MIT
 
-//! VYBE's change to the vendored crate (`VENDORED.md`): the rational approximation that
+//! Suhina's change to the vendored crate (`VENDORED.md`): the rational approximation that
 //! NeuralAmpModelerCore uses for `tanh` when its fast mode is on (`NAM/activations.h`
 //! `fast_tanh`), for the WaveNet; and near-exact, vectorisable `exp`, `tanh` and sigmoid for
 //! the LSTM. The exact `f32::tanh` is a libm call per

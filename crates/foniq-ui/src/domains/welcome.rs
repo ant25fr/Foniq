@@ -42,6 +42,30 @@ pub enum WelcomeMsg {
     /// The pointer is on this template or project.
     Preview(TemplateRef),
     Previewed(TemplateRef, Result<ProjectSummary, String>),
+    /// Hear the start of a template's or project's Arrange.
+    Listen(TemplateRef),
+    Listened(
+        TemplateRef,
+        Result<crate::app::project_preview::PreviewAudio, String>,
+    ),
+    StopListening,
+}
+
+/// Where hearing a preview stands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Listening {
+    Rendering,
+    /// Playing, with what the preview left out.
+    Playing(Vec<String>),
+    Failed(String),
+}
+
+/// One track's row in the picture of a project: its color and where its
+/// Arrange clips lie, in beats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OverviewLane {
+    pub color_index: u8,
+    pub clips: Vec<(f64, f64)>,
 }
 
 /// A template the application brings, or a project file: one of the user's
@@ -50,6 +74,51 @@ pub enum WelcomeMsg {
 pub enum TemplateRef {
     BuiltIn(ProjectTemplate),
     File(PathBuf),
+}
+
+/// What a template file holds, enough to find it again once renamed or
+/// moved outside the application: its length and a hash of its first
+/// 64 KiB (FNV-1a, stable from one version to the next).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplatePrint {
+    pub len: u64,
+    pub head: u64,
+}
+
+impl TemplatePrint {
+    const HEAD_BYTES: u64 = 64 * 1024;
+
+    pub fn of(path: &Path) -> Option<Self> {
+        use std::io::Read;
+        let file = std::fs::File::open(path).ok()?;
+        let len = file.metadata().ok()?.len();
+        let mut head = Vec::new();
+        file.take(Self::HEAD_BYTES).read_to_end(&mut head).ok()?;
+        let hash = head.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+        Some(Self { len, head: hash })
+    }
+}
+
+/// The one template in `folders` whose file is `print`: where a default
+/// template renamed or moved outside the application went. `None` when no
+/// file, or more than one, matches.
+pub fn find_by_print(print: TemplatePrint, folders: &[&Path]) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = folders
+        .iter()
+        .flat_map(|folder| list_templates(folder))
+        .map(|template| template.path)
+        .filter(|path| std::fs::metadata(path).is_ok_and(|meta| meta.len() == print.len))
+        .filter(|path| TemplatePrint::of(path) == Some(print))
+        .collect();
+    found.sort();
+    found.dedup();
+    if found.len() == 1 {
+        found.pop()
+    } else {
+        None
+    }
 }
 
 /// A name being typed.
@@ -96,6 +165,45 @@ pub struct ProjectSummary {
     /// Clips laid out in Arrange, and in Perform's slots.
     pub arrange_clips: usize,
     pub launcher_clips: usize,
+    /// The picture: a row per track with its Arrange clips, and where the
+    /// last one ends.
+    pub lanes: Vec<OverviewLane>,
+    pub length_beats: f64,
+}
+
+/// Each track's Arrange clips, in beats, kept takes left out.
+fn overview_lanes(project: &Project) -> Vec<OverviewLane> {
+    let samples_per_beat = f64::from(project.sample_rate.max(1)) * 60.0 / project.bpm.max(1.0);
+    project
+        .tracks
+        .iter()
+        .map(|track| {
+            let audio = project
+                .arrange
+                .clips
+                .iter()
+                .filter(|clip| clip.track_id == track.id && clip.take_lane.is_none())
+                .map(|clip| {
+                    (
+                        clip.position as f64 / samples_per_beat,
+                        clip.duration as f64 / samples_per_beat,
+                    )
+                });
+            let notes = project
+                .arrange
+                .note_clips
+                .iter()
+                .filter(|clip| clip.track_id == track.id)
+                .map(|clip| (clip.position_beats, clip.duration_beats));
+            OverviewLane {
+                color_index: track.color_index,
+                clips: audio
+                    .chain(notes)
+                    .filter(|(start, length)| start.is_finite() && length.is_finite())
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 impl ProjectSummary {
@@ -121,6 +229,11 @@ impl ProjectSummary {
             sections: project.sections.len(),
             arrange_clips: project.arrange.clips.len() + project.arrange.note_clips.len(),
             launcher_clips: project.launcher_clips.len(),
+            lanes: overview_lanes(project),
+            length_beats: overview_lanes(project)
+                .iter()
+                .flat_map(|lane| lane.clips.iter().map(|(start, length)| start + length))
+                .fold(0.0, f64::max),
         }
     }
 
@@ -205,8 +318,12 @@ pub struct WelcomeState {
     pub naming: Option<Naming>,
     /// What the application starts with when no project is asked for.
     pub default_template: Option<TemplateRef>,
+    /// What the default template's file holds, to find it once renamed.
+    pub default_print: Option<TemplatePrint>,
     /// The template or project last pointed at, and what it holds once read.
     pub preview: Option<(TemplateRef, Option<Result<ProjectSummary, String>>)>,
+    /// The template or project being heard, and how far that got.
+    pub listening: Option<(TemplateRef, Listening)>,
 }
 
 impl Default for WelcomeState {
@@ -218,7 +335,9 @@ impl Default for WelcomeState {
             deleting: None,
             naming: None,
             default_template: None,
+            default_print: None,
             preview: None,
+            listening: None,
         }
     }
 }

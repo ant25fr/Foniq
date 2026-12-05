@@ -27,7 +27,7 @@ struct Section {
     hint: &'static str,
 }
 
-const SECTIONS: [Section; 9] = [
+const SECTIONS: [Section; 10] = [
     Section {
         tab: SettingsTab::Audio,
         label: "Audio",
@@ -57,6 +57,12 @@ const SECTIONS: [Section; 9] = [
         label: "Warping",
         icon: icons::AUDIO_LINES,
         hint: "How dropped samples follow the project tempo.",
+    },
+    Section {
+        tab: SettingsTab::Stems,
+        label: "Stems",
+        icon: icons::LAYERS,
+        hint: "How Separate Stems splits a clip, and the model it may use.",
     },
     Section {
         tab: SettingsTab::Perform,
@@ -175,6 +181,7 @@ impl App {
             SettingsTab::Project => self.view_settings_project_tab(),
             SettingsTab::Plugins => self.view_settings_plugins_tab(),
             SettingsTab::Warping => self.view_settings_warping_tab(),
+            SettingsTab::Stems => self.view_settings_stems_tab(),
             SettingsTab::Perform => self.view_settings_perform_tab(),
             SettingsTab::Appearance => self.view_settings_appearance_tab(),
             SettingsTab::Shortcuts => self.view_settings_shortcuts_tab(),

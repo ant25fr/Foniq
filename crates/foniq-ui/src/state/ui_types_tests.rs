@@ -131,3 +131,45 @@ fn a_clip_editor_shows_a_trimmed_note_clip_up_to_where_it_stops_playing() {
 fn a_clip_editor_shows_a_looped_note_clip_over_its_length() {
     assert_eq!(trimmed_note_clip(true).editor_beats(), 2.0);
 }
+
+#[test]
+fn bar_snaps_follow_the_time_signature_and_finer_steps_stay_on_beats() {
+    use foniq_core::meter::{MeterMap, TimeSignature};
+    let three_four = TimeSignature::new(3, 4).unwrap();
+    let mut grid = GridConfig::new(SnapGrid::BAR, true, false, 0);
+    // 4/4 for bar 0, then 3/4: bars start on beats 0, 4, 7, 10 ...
+    grid.meter = MeterMap::default();
+    grid.meter.set_change(1, three_four);
+
+    assert_eq!(grid.snap_beat(6.4, 20.0), 7.0);
+    assert_eq!(grid.snap_beat(5.4, 20.0), 4.0);
+    assert_eq!(grid.snap_beat_floor(9.9, 20.0), 7.0);
+    grid.selected = SnapGrid::TWO_BARS;
+    assert_eq!(
+        grid.snap_beat(8.0, 20.0),
+        7.0,
+        "two-bar steps start on bars 0, 2, 4"
+    );
+    assert_eq!(grid.snap_beat(10.5, 20.0), 13.0);
+    grid.selected = SnapGrid::QUARTER;
+    assert_eq!(grid.snap_beat(6.4, 20.0), 6.0);
+
+    grid.meter = MeterMap::uniform(three_four);
+    grid.selected = SnapGrid::BAR;
+    assert_eq!(grid.line_step(20.0), 3.0);
+    grid.selected = SnapGrid::FOUR_BARS;
+    assert_eq!(grid.line_step(20.0), 12.0);
+    grid.selected = SnapGrid::EIGHTH;
+    assert_eq!(grid.line_step(20.0), 0.5);
+}
+
+#[test]
+fn a_grid_is_saved_without_the_project_signatures() {
+    use foniq_core::meter::{MeterMap, TimeSignature};
+    let mut grid = GridConfig::new(SnapGrid::BAR, true, false, 0);
+    grid.meter = MeterMap::uniform(TimeSignature::new(7, 8).unwrap());
+    let json = serde_json::to_string(&grid).unwrap();
+    let loaded: GridConfig = serde_json::from_str(&json).unwrap();
+    assert!(loaded.meter.is_default());
+    assert_eq!(loaded, GridConfig::new(SnapGrid::BAR, true, false, 0));
+}

@@ -120,9 +120,9 @@ Course de 270° (de 135° à 405°). Anneau `knob_track` de 2,5 ; arc de valeur 
 | Drive | transfert avec entrée mesurée, sinus avant et après | +12 à −48 dB | — |
 | Saturator | transfert, spectre harmonique | dB | trois nœuds en mode Custom |
 | Bitcrush | oscilloscope d'un sinus au niveau d'entrée | amplitude | — |
-| Delay | répétitions à venir | 0 à −48 dB | — |
+| Delay | répétitions à venir | 0 à −48 dB | glisser le premier retour = Feedback |
 | Echo | répétitions étalées, wow et flutter | 0 à −48 dB | — |
-| Reverb | réponse impulsionnelle, ligne −60 dB | 0 à −60 dB | — |
+| Reverb | réponse impulsionnelle, ligne −60 dB | 0 à −60 dB | glisser la fin de la ligne = Size, son début = Pre-delay (ms) |
 | Phaser | réponse aux deux extrêmes, LFO | +12 à −24 dB | — |
 | Auto-Pan | gain de chaque côté sur deux cycles, position stéréo | +6 à −24 dB | — |
 | Chorus, Flanger | délais sur deux cycles, filtre en peigne | ms ; +12 à −24 dB | — |

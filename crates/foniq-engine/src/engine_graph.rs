@@ -176,10 +176,90 @@ impl AudioEngine {
             track_solo,
             bus_solo,
         );
+        // The chains that depend on no other channel render first, side by
+        // side; the walk below skips their nodes.
+        let arranging = !self.clip_performance
+            && self.active_section.is_none()
+            && self.clock_domain == ClockDomain::Arrange;
+        self.plan_chains(arranging);
+        self.open_chains(block, idle);
+        let jobs = self.routing.chain_jobs.len();
+        if jobs > 0 {
+            let prepared: *mut crate::routing::PreparedRouting = self.routing.as_mut();
+            // SAFETY: the pointers are taken before the shared borrows below,
+            // each job reaches only its own channel's nodes, edges and track
+            // (`plan_chains`), and nothing else touches the routing or the
+            // tracks until the jobs are done.
+            unsafe {
+                let nodes = (*prepared).nodes.as_mut_ptr();
+                let edge_samples = (*prepared).edge_samples.as_mut_ptr();
+                let edge_delays = (*prepared).compensation.delays_ptr();
+                let bypass_delays = (*prepared).bypass_delays.as_mut_ptr();
+                let bypass_samples = (*prepared).bypass_samples.as_mut_ptr();
+                let tracks = self.tracks.as_mut_ptr();
+                let chain_block = chains::ChainBlock {
+                    block,
+                    idle,
+                    len,
+                    positions,
+                    device_bpm,
+                    tempo_ratio,
+                    tempo: &tempo,
+                    project_swing: self.project_swing,
+                    loop_pass: self.arrange_loop_pass,
+                    continuous_sample,
+                    clip_performance: self.clip_performance,
+                    sample_rate: self.sample_rate,
+                    tempo_sliced: self.tempo_slice.is_some(),
+                    transport_bpm: self.transport.bpm(),
+                    master_automation: &self.master.playback_source.automation,
+                    effect_meter: self.effect_meter,
+                    graph: &(*prepared).graph,
+                    chain_nodes: &(*prepared).chain_nodes,
+                    channels: &(*prepared).channels,
+                    channel_clocks: &(*prepared).channel_clocks,
+                    automation_controls: &(*prepared).automation_controls,
+                    node_input_latency: &(*prepared).compensation.node_input_latency,
+                    device_latencies: &(*prepared).device_latencies,
+                    nodes,
+                    edge_samples,
+                    edge_delays,
+                    bypass_delays,
+                    bypass_samples,
+                    tracks,
+                };
+                let listed: &[usize] = &(*prepared).chain_jobs;
+                let job =
+                    |number: usize| chains::render_chain_guarded(&chain_block, listed[number]);
+                // Stopped and silent, the chains cost less than waking the
+                // pool's threads: they render here until one sounds again.
+                let pooled = self.multicore && !(idle && self.chains_quiet);
+                match self.render_pool.as_mut().filter(|_| pooled) {
+                    Some(pool) => pool.run(jobs, &job),
+                    None => (0..jobs).for_each(job),
+                }
+                // Its source and its output: a muted fader hides a sounding
+                // instrument.
+                let rendered: &crate::routing::PreparedRouting = &*prepared;
+                self.chains_quiet = listed.iter().all(|&channel| {
+                    let chain = &rendered.chain_nodes[channel];
+                    [chain.first(), chain.last()]
+                        .into_iter()
+                        .flatten()
+                        .all(|&node| {
+                            crate::effect_sleep::is_quiet(&rendered.nodes[node].samples[..len])
+                        })
+                });
+            }
+        }
+        self.close_chains(len, channels, capture.as_deref_mut(), capture_audible_only);
         for order_index in 0..self.routing.graph.order.len() {
             let index = self.routing.graph.order[order_index];
             let node = self.routing.graph.nodes[index];
             let channel_index = self.routing.nodes[index].channel;
+            if self.routing.chain_eligible[channel_index] {
+                continue;
+            }
             let binding = self.routing.channels[channel_index].binding;
             {
                 let prepared = self.routing.as_mut();
@@ -481,6 +561,7 @@ impl AudioEngine {
                                     channels,
                                     tempo_map: &tempo,
                                     project_swing: self.project_swing,
+                                    loop_pass: self.arrange_loop_pass,
                                 },
                                 &mut repeated,
                             );
@@ -723,6 +804,35 @@ impl AudioEngine {
                             );
                             continue;
                         }
+                        // A stopped effect long silent rests while nothing
+                        // reaches it, by its main input or a sidechain.
+                        let input_quiet =
+                            crate::effect_sleep::is_quiet(&destination.samples[..len])
+                                && destination.inputs.iter().all(|input| {
+                                    crate::effect_sleep::is_quiet(
+                                        &input.samples[..frames * input.descriptor.channels],
+                                    )
+                                });
+                        let rest_after = track
+                            .effects
+                            .iter()
+                            .find(|slot| slot.id == effect_id)
+                            .filter(|slot| slot.effect.may_sleep())
+                            .map(|slot| slot.effect.rest_after_seconds());
+                        if input_quiet
+                            && rest_after.is_some_and(|rest_after| {
+                                crate::effect_sleep::skips(
+                                    idle,
+                                    destination.quiet_frames,
+                                    self.sample_rate,
+                                    rest_after,
+                                    &destination.samples[..len],
+                                )
+                            })
+                        {
+                            destination.samples[..len].fill(0.0);
+                            continue;
+                        }
                         let clock = Some(&prepared.channel_clocks[channel_index]);
                         let delay = prepared.compensation.node_input_latency[index];
                         let controls = &prepared.automation_controls[destination.controls.clone()];
@@ -841,6 +951,13 @@ impl AudioEngine {
                             }
                             offset = end;
                         }
+                        crate::effect_sleep::count(
+                            idle && rest_after.is_some(),
+                            &mut destination.quiet_frames,
+                            input_quiet,
+                            &destination.samples[..len],
+                            frames,
+                        );
                         self.effect_spectrum.observe(
                             node.channel,
                             effect_id,
@@ -1063,9 +1180,9 @@ impl AudioEngine {
 
 /// The tempo slices a delayed device may meet in one block: each begins at
 /// an output frame and carries the tempo of the position its audio left at.
-const HEARD_SLICES: usize = 8;
+pub(super) const HEARD_SLICES: usize = 8;
 
-fn heard_tempi(
+pub(super) fn heard_tempi(
     clock: &crate::compensation_controls::ChannelClock,
     delay: u32,
     frames: usize,
@@ -1086,7 +1203,7 @@ fn heard_tempi(
 
 /// A timeline position as the sample a device at `bpm` would count to reach
 /// the same beat; `ratio` is the project tempo over that tempo.
-fn at_tempo(position: u64, ratio: f64) -> u64 {
+pub(super) fn at_tempo(position: u64, ratio: f64) -> u64 {
     if ratio == 1.0 {
         position
     } else {
@@ -1096,7 +1213,7 @@ fn at_tempo(position: u64, ratio: f64) -> u64 {
 
 const MAX_AUTOMATION_INTERVAL: usize = 64;
 
-fn automation_interval(sample_rate: u32) -> usize {
+pub(super) fn automation_interval(sample_rate: u32) -> usize {
     (u64::from(sample_rate) * MAX_AUTOMATION_INTERVAL as u64)
         .div_ceil(48_000)
         .clamp(1, MAX_AUTOMATION_INTERVAL as u64) as usize
@@ -1104,7 +1221,7 @@ fn automation_interval(sample_rate: u32) -> usize {
 
 /// The song position a device hears; ARCHITECTURE.md explains why clip
 /// performance uses the Perform clock.
-fn device_musical_sample(
+pub(super) fn device_musical_sample(
     clip_performance: bool,
     channel_position: u64,
     perform_position: u64,

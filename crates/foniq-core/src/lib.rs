@@ -19,6 +19,7 @@ pub mod level;
 pub mod meter;
 pub mod midi;
 pub mod midi_effects;
+pub mod midi_expression;
 pub mod midi_file;
 pub mod midi_from;
 pub mod midi_map;

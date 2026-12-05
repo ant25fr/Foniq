@@ -22,6 +22,10 @@ const MARGIN: f32 = 18.0;
 const DOT_RADIUS: f32 = 7.0;
 /// How far a dot's glow reaches at full scale.
 const GLOW: f32 = 12.0;
+/// How far a dot sharing its place with earlier ones is drawn from it, and
+/// how many fit round one ring before the next, wider ring.
+const FAN_RADIUS: f32 = 2.0 * DOT_RADIUS + 2.0;
+const FAN_STEPS: f32 = 6.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(300);
 /// The levels marked across the stage, in dB.
 const MARKS: [f32; 9] = [6.0, 3.0, 0.0, -3.0, -6.0, -10.0, -20.0, -30.0, -40.0];
@@ -45,6 +49,13 @@ pub struct Channel {
 
 pub struct VisualMixer {
     pub channels: Vec<Channel>,
+    /// The mouse buttons, with what is held, that move the view
+    /// (Settings > Shortcuts, the wheel button by default).
+    pub pan_with: Vec<crate::shortcuts::KeyCombo>,
+    pub held: iced::keyboard::Modifiers,
+    /// The view the application keeps, so a tab or a view switched away
+    /// and back shows the stage as it was left.
+    pub kept: View,
 }
 
 /// The part of the stage in view: its magnification, and the point of the
@@ -119,9 +130,11 @@ impl View {
 pub struct VisualMixerState {
     /// The channel in hand, its gesture, and the pointer's offset from it.
     drag: Option<(TrackId, UndoGestureId, iced::Vector)>,
-    /// The view in hand: where the pointer took it, and the view then.
-    panning: Option<(Point, View)>,
-    view: View,
+    /// The view in hand: where the pointer took it, the view then, and the
+    /// button that holds it.
+    panning: Option<(Point, View, mouse::Button)>,
+    /// The view since this canvas last changed it; until then, the kept one.
+    view: Option<View>,
     double_click: DoubleClick,
 }
 
@@ -152,15 +165,57 @@ pub fn read(whole: Rectangle, point: Point) -> (f32, f32) {
 }
 
 impl VisualMixer {
+    /// The view shown: this canvas's own once changed, else the kept one.
+    fn view(&self, state: &VisualMixerState) -> View {
+        state.view.unwrap_or(self.kept)
+    }
+
+    /// Takes `view` and has the application keep it.
+    fn change_view(state: &mut VisualMixerState, view: View) -> Option<Message> {
+        state.view = Some(view);
+        Some(Message::KeepVisualMixView(view))
+    }
+
+    /// Where each channel's dot is drawn. Dots at the same place fan out
+    /// round it, each later one a step further round, so every channel
+    /// stays visible and can be picked; a drag still moves the real value.
+    fn dots(&self, whole: Rectangle) -> Vec<Point> {
+        let places: Vec<Point> = self
+            .channels
+            .iter()
+            .map(|channel| place(whole, channel.gain, channel.pan))
+            .collect();
+        places
+            .iter()
+            .enumerate()
+            .map(|(index, &at)| {
+                let earlier = places[..index]
+                    .iter()
+                    .filter(|other| other.distance(at) < 1.0)
+                    .count();
+                if earlier == 0 {
+                    return at;
+                }
+                let angle = (earlier - 1) as f32 * std::f32::consts::TAU / FAN_STEPS
+                    - std::f32::consts::FRAC_PI_2;
+                let ring = FAN_RADIUS * (1.0 + ((earlier - 1) as f32 / FAN_STEPS).floor());
+                Point::new(at.x + ring * angle.cos(), at.y + ring * angle.sin())
+            })
+            .collect()
+    }
+
     /// The channel under `point`, the topmost drawn first.
     fn hit(&self, stage: Rectangle, view: View, point: Point) -> Option<&Channel> {
         if !stage.contains(point) {
             return None;
         }
-        let whole = view.whole(stage);
-        self.channels.iter().rev().find(|channel| {
-            place(whole, channel.gain, channel.pan).distance(point) <= DOT_RADIUS + 3.0
-        })
+        let dots = self.dots(view.whole(stage));
+        self.channels
+            .iter()
+            .zip(dots)
+            .rev()
+            .find(|(_, dot)| dot.distance(point) <= DOT_RADIUS + 3.0)
+            .map(|(channel, _)| channel)
     }
 }
 
@@ -177,7 +232,7 @@ impl canvas::Program<Message> for VisualMixer {
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let stage = stage(bounds.size());
-        let whole = state.view.whole(stage);
+        let whole = self.view(state).whole(stage);
         frame.fill_rectangle(stage.position(), stage.size(), theme::bg_dark());
         let label = |frame: &mut canvas::Frame, content: String, at: Point, align| {
             frame.fill_text(canvas::Text {
@@ -201,7 +256,7 @@ impl canvas::Program<Message> for VisualMixer {
             })
             .filter(|(db, y)| {
                 (stage.y..=stage.y + stage.height).contains(y)
-                    && (state.view.zoom > 1.5 || [6.0, 0.0, -10.0, -20.0, -40.0].contains(db))
+                    && (self.view(state).zoom > 1.5 || [6.0, 0.0, -10.0, -20.0, -40.0].contains(db))
             })
             .collect();
         for &(db, y) in &marks {
@@ -224,9 +279,9 @@ impl canvas::Program<Message> for VisualMixer {
                 );
             }
         }
-        if state.view.zoom > 1.01 {
+        if self.view(state).zoom > 1.01 {
             frame.fill_text(canvas::Text {
-                content: format!("{:.0} %", state.view.zoom * 100.0),
+                content: format!("{:.0} %", self.view(state).zoom * 100.0),
                 position: Point::new(stage.x + stage.width - 4.0, stage.y + 8.0),
                 color: theme::text_dim(),
                 size: iced::Pixels(9.0),
@@ -353,8 +408,7 @@ impl canvas::Program<Message> for VisualMixer {
                 }
             }
         }
-        for channel in &self.channels {
-            let dot = place(whole, channel.gain, channel.pan);
+        for (channel, dot) in self.channels.iter().zip(self.dots(whole)) {
             if !inside_x(dot.x) || !inside_y(dot.y) {
                 continue;
             }
@@ -401,7 +455,7 @@ impl canvas::Program<Message> for VisualMixer {
         }
         let over = cursor
             .position_in(bounds)
-            .and_then(|point| self.hit(stage(bounds.size()), state.view, point));
+            .and_then(|point| self.hit(stage(bounds.size()), self.view(state), point));
         if over.is_some() {
             mouse::Interaction::Grab
         } else {
@@ -417,7 +471,7 @@ impl canvas::Program<Message> for VisualMixer {
         cursor: mouse::Cursor,
     ) -> (canvas::event::Status, Option<Message>) {
         let stage = stage(bounds.size());
-        let whole = state.view.whole(stage);
+        let whole = self.view(state).whole(stage);
         match event {
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let Some(point) = cursor.position_in(bounds).filter(|p| stage.contains(*p)) else {
@@ -427,8 +481,11 @@ impl canvas::Program<Message> for VisualMixer {
                     mouse::ScrollDelta::Lines { y, .. } => y,
                     mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
                 };
-                state.view = state.view.zoomed(stage, point, notches);
-                return (canvas::event::Status::Captured, None);
+                let view = self.view(state).zoomed(stage, point, notches);
+                return (
+                    canvas::event::Status::Captured,
+                    Self::change_view(state, view),
+                );
             }
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let Some(point) = cursor.position_in(bounds) else {
@@ -437,17 +494,21 @@ impl canvas::Program<Message> for VisualMixer {
                 let twice = state
                     .double_click
                     .press(Instant::now(), point, DOUBLE_CLICK, None);
-                let Some(channel) = self.hit(stage, state.view, point) else {
+                let Some(channel) = self.hit(stage, self.view(state), point) else {
                     if !stage.contains(point) {
                         return (canvas::event::Status::Ignored, None);
                     }
                     // The empty stage: a double-click shows it all, a drag
                     // moves a closer view.
+                    let view = self.view(state);
                     if twice {
                         state.double_click.clear();
-                        state.view = View::default();
-                    } else if state.view.zoom > 1.0 {
-                        state.panning = Some((point, state.view));
+                        return (
+                            canvas::event::Status::Captured,
+                            Self::change_view(state, View::default()),
+                        );
+                    } else if view.zoom > 1.0 {
+                        state.panning = Some((point, view, mouse::Button::Left));
                     }
                     return (canvas::event::Status::Captured, None);
                 };
@@ -475,10 +536,13 @@ impl canvas::Program<Message> for VisualMixer {
                 let Some(point) = cursor.position_in(bounds) else {
                     return (canvas::event::Status::Ignored, None);
                 };
-                if let Some((from, view)) = state.panning {
+                if let Some((from, view, _)) = state.panning {
                     state.double_click.clear();
-                    state.view = view.moved(stage, point - from);
-                    return (canvas::event::Status::Captured, None);
+                    let view = view.moved(stage, point - from);
+                    return (
+                        canvas::event::Status::Captured,
+                        Self::change_view(state, view),
+                    );
                 }
                 if let Some((id, gesture, offset)) = state.drag {
                     state.double_click.clear();
@@ -495,9 +559,34 @@ impl canvas::Program<Message> for VisualMixer {
                 }
             }
             canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
-                if state.drag.is_some() || state.panning.is_some() =>
+                if state.drag.is_some()
+                    || state
+                        .panning
+                        .is_some_and(|(_, _, button)| button == mouse::Button::Left) =>
             {
                 state.drag = None;
+                state.panning = None;
+                return (canvas::event::Status::Captured, None);
+            }
+            // The pan gesture: anywhere on the stage, over a dot or not.
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(button))
+                if state.drag.is_none()
+                    && crate::shortcuts::pointer_bound(
+                        &self.pan_with,
+                        button,
+                        self.held,
+                        cfg!(target_os = "macos"),
+                    ) =>
+            {
+                let Some(point) = cursor.position_in(bounds).filter(|p| stage.contains(*p)) else {
+                    return (canvas::event::Status::Ignored, None);
+                };
+                state.panning = Some((point, self.view(state), button));
+                return (canvas::event::Status::Captured, None);
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(button))
+                if state.panning.is_some_and(|(_, _, held)| held == button) =>
+            {
                 state.panning = None;
                 return (canvas::event::Status::Captured, None);
             }
@@ -562,5 +651,139 @@ mod tests {
         assert!((pushed.whole(stage).x - stage.x).abs() < 1e-3);
         let back = closer.zoomed(stage, pointer, -40.0);
         assert_eq!(back.whole(stage), stage);
+    }
+
+    /// The view after a press of `button` with `held`, a move and a
+    /// release, on a stage zoomed in first.
+    fn panned(mixer: &VisualMixer, button: mouse::Button) -> (View, View) {
+        use canvas::Program;
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(500.0, 300.0));
+        let at = |x, y| mouse::Cursor::Available(Point::new(x, y));
+        let mut state = VisualMixerState::default();
+        let wheel = canvas::Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: 6.0 },
+        });
+        let _ = mixer.update(&mut state, wheel, bounds, at(250.0, 150.0));
+        let zoomed = mixer.view(&state);
+        let events = [
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(button)),
+            canvas::Event::Mouse(mouse::Event::CursorMoved {
+                position: Point::new(150.0, 100.0),
+            }),
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(button)),
+        ];
+        let cursors = [at(250.0, 150.0), at(150.0, 100.0), at(150.0, 100.0)];
+        for (event, cursor) in events.into_iter().zip(cursors) {
+            let _ = mixer.update(&mut state, event, bounds, cursor);
+        }
+        (zoomed, mixer.view(&state))
+    }
+
+    #[test]
+    fn the_wheel_button_moves_a_closer_view_and_another_binding_replaces_it() {
+        use crate::shortcuts::{KeyCombo, ShortcutAction, Shortcuts};
+        let mut shortcuts = Shortcuts::default();
+        let mixer = |shortcuts: &Shortcuts, held| VisualMixer {
+            channels: Vec::new(),
+            pan_with: shortcuts.combos_for(ShortcutAction::VisualMixPan),
+            held,
+            kept: View::default(),
+        };
+        let plain = iced::keyboard::Modifiers::empty();
+
+        let (zoomed, moved) = panned(&mixer(&shortcuts, plain), mouse::Button::Middle);
+        assert!(zoomed.zoom > 1.0);
+        assert!(
+            moved.centre.0 > zoomed.centre.0,
+            "dragged left, the view goes right"
+        );
+
+        let alt_left =
+            KeyCombo::pointer(mouse::Button::Left, iced::keyboard::Modifiers::ALT, false).unwrap();
+        shortcuts.set_binding(ShortcutAction::VisualMixPan, vec![alt_left]);
+        let (zoomed, unmoved) = panned(&mixer(&shortcuts, plain), mouse::Button::Middle);
+        assert_eq!(zoomed, unmoved, "the wheel button no longer pans");
+        let (zoomed, moved) = panned(
+            &mixer(&shortcuts, iced::keyboard::Modifiers::ALT),
+            mouse::Button::Left,
+        );
+        assert_ne!(zoomed, moved);
+    }
+
+    #[test]
+    fn a_zoom_is_kept_by_the_application_and_shown_by_a_new_canvas() {
+        use canvas::Program;
+        let mixer = VisualMixer {
+            channels: Vec::new(),
+            pan_with: Vec::new(),
+            held: iced::keyboard::Modifiers::empty(),
+            kept: View::default(),
+        };
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(500.0, 300.0));
+        let mut state = VisualMixerState::default();
+        let wheel = canvas::Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: 4.0 },
+        });
+        let (_, message) = mixer.update(
+            &mut state,
+            wheel,
+            bounds,
+            mouse::Cursor::Available(Point::new(250.0, 150.0)),
+        );
+        let Some(Message::KeepVisualMixView(kept)) = message else {
+            panic!("a zoom is handed to the application");
+        };
+        assert!(kept.zoom > 1.0);
+        // Another tab, then back: a new canvas state, the kept view.
+        let back = VisualMixer { kept, ..mixer };
+        assert_eq!(back.view(&VisualMixerState::default()), kept);
+    }
+
+    #[test]
+    fn the_wheel_button_alone_is_a_gesture_to_bind() {
+        use crate::shortcuts::KeyCombo;
+        let plain = iced::keyboard::Modifiers::empty();
+        let middle = KeyCombo::pointer(mouse::Button::Middle, plain, false).unwrap();
+        assert_eq!(middle.label(false), "Wheel button");
+        assert!(KeyCombo::pointer(mouse::Button::Left, plain, false).is_none());
+    }
+
+    #[test]
+    fn dots_at_one_place_fan_out_and_each_can_be_picked() {
+        let channel = |name: &str| Channel {
+            id: TrackId::new(),
+            name: name.into(),
+            color: Color::WHITE,
+            gain: 1.0,
+            pan: 0.5,
+            level: 0.0,
+            selected: false,
+        };
+        let mixer = VisualMixer {
+            channels: vec![channel("Master"), channel("Bass"), channel("Keys")],
+            pan_with: Vec::new(),
+            held: iced::keyboard::Modifiers::empty(),
+            kept: View::default(),
+        };
+        let view = View::default();
+        let dots = mixer.dots(view.whole(stage()));
+
+        assert_eq!(
+            dots[0],
+            place(view.whole(stage()), 1.0, 0.5),
+            "the first keeps its place"
+        );
+        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+            assert!(
+                dots[a].distance(dots[b]) >= 2.0 * DOT_RADIUS,
+                "{a} and {b} overlap"
+            );
+        }
+        for (index, dot) in dots.iter().enumerate() {
+            let picked = mixer
+                .hit(stage(), view, *dot)
+                .map(|channel| channel.name.as_str());
+            assert_eq!(picked, Some(mixer.channels[index].name.as_str()));
+        }
     }
 }

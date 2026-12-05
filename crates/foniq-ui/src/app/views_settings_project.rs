@@ -5,7 +5,7 @@ use iced::Element;
 
 use crate::message::Message;
 
-use super::views_settings_rows::{group, hint, setting_row, switch};
+use super::views_settings_rows::{group, hint, setting_row, slider_control, switch};
 use super::*;
 
 impl App {
@@ -21,6 +21,23 @@ impl App {
                     .into(),
                 ),
                 switch(self.state.auto_save_enabled, Message::ToggleAutoSave),
+            ),
+            setting_row(
+                "New track volume",
+                Some(
+                    hint(
+                        "The fader level of a track you add or that an import makes. \
+                         Bounces, stems and frozen tracks keep their source's level.",
+                    )
+                    .into(),
+                ),
+                slider_control(
+                    crate::ui_settings::NEW_TRACK_VOLUME_DB,
+                    self.state.new_track_volume_db,
+                    0.5,
+                    Message::SetNewTrackVolumeDb,
+                    format_track_db(self.state.new_track_volume_db),
+                ),
             ),
             setting_row(
                 "Artist",
@@ -47,5 +64,14 @@ impl App {
                 ),
             ),
         ])
+    }
+}
+
+/// `+1.5 dB`, `0.0 dB`, `-6.0 dB`.
+fn format_track_db(db: f32) -> String {
+    if db > 0.0 {
+        format!("+{db:.1} dB")
+    } else {
+        format!("{db:.1} dB")
     }
 }

@@ -49,9 +49,15 @@ impl App {
 
     /// Writes plugins.json, saying so when it cannot be.
     pub(super) fn save_plugin_settings(&mut self) {
-        let path = crate::ui_settings::plugin_settings_path();
-        if let Err(error) = self.state.plugin_settings.save_to(&path) {
-            self.state.status_text = format!("Plugin settings save error: {error}");
+        // Written by the settings writer, away from the interface thread.
+        match serde_json::to_string_pretty(&self.state.plugin_settings) {
+            Ok(json) => crate::background_save::replace_file_later(
+                crate::ui_settings::plugin_settings_path(),
+                json.into_bytes(),
+            ),
+            Err(error) => {
+                self.state.status_text = format!("Plugin settings save error: {error}");
+            }
         }
     }
 

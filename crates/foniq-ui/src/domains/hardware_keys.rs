@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use foniq_audio_io::midi_input::MidiEvent;
 use foniq_core::id::TrackId;
+use foniq_core::midi_expression::MidiExpression;
 use foniq_engine::commands::EngineCommand;
 use foniq_instruments::PITCH_BEND_RANGE_SEMITONES;
 
@@ -92,6 +93,10 @@ impl HardwareKeys {
                     track_id,
                     semitones: f32::from(value) / full * PITCH_BEND_RANGE_SEMITONES,
                 });
+                engine.send(EngineCommand::ExternalExpression {
+                    track_id,
+                    expression: MidiExpression::PitchBend(value),
+                });
                 if value == 0 {
                     self.bent.remove(&port);
                 } else {
@@ -116,11 +121,11 @@ impl HardwareKeys {
                 value,
             } => {
                 self.modulation.entry(port).or_default().0 = value;
-                self.swing(port, target, engine);
+                self.swing(port, target, MidiExpression::ModWheel(value), engine);
             }
             MidiEvent::ChannelPressure { value } => {
                 self.modulation.entry(port).or_default().1 = value;
-                self.swing(port, target, engine);
+                self.swing(port, target, MidiExpression::Pressure(value), engine);
             }
             MidiEvent::ControlChange { .. } => {
                 // Other controllers are mapped by the app (MIDI learn).
@@ -129,14 +134,25 @@ impl HardwareKeys {
     }
 
     /// Swings `target` by the larger of the port's wheel and pressure, and
-    /// stills the Track they were swinging before.
-    fn swing(&mut self, port: PortId, target: Option<TrackId>, engine: &mut impl EngineHandle) {
+    /// stills the Track they were swinging before. A plugin on `target`
+    /// takes `gesture` itself, wheel and pressure apart.
+    fn swing(
+        &mut self,
+        port: PortId,
+        target: Option<TrackId>,
+        gesture: MidiExpression,
+        engine: &mut impl EngineHandle,
+    ) {
         if self.swung.get(&port).copied() != target {
             self.still(port, engine);
         }
         let Some(track_id) = target else {
             return;
         };
+        engine.send(EngineCommand::ExternalExpression {
+            track_id,
+            expression: gesture,
+        });
         let (wheel, pressure) = self.modulation.get(&port).copied().unwrap_or_default();
         let amount = f32::from(wheel.max(pressure).min(127)) / 127.0;
         engine.send(EngineCommand::ExternalModulation { track_id, amount });
@@ -153,6 +169,12 @@ impl HardwareKeys {
                 track_id,
                 amount: 0.0,
             });
+            for expression in [MidiExpression::ModWheel(0), MidiExpression::Pressure(0)] {
+                engine.send(EngineCommand::ExternalExpression {
+                    track_id,
+                    expression,
+                });
+            }
         }
     }
 
@@ -194,6 +216,10 @@ impl HardwareKeys {
             engine.send(EngineCommand::ExternalPitchBend {
                 track_id,
                 semitones: 0.0,
+            });
+            engine.send(EngineCommand::ExternalExpression {
+                track_id,
+                expression: MidiExpression::PitchBend(0),
             });
         }
     }
@@ -449,5 +475,65 @@ mod tests {
             })
             .collect();
         assert_eq!(amounts, [1.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn plugins_get_each_gesture_as_midi_and_back_at_rest() {
+        let (a, b) = (TrackId::new(), TrackId::new());
+        let mut keys = HardwareKeys::default();
+        let mut engine = RecordingEngine::default();
+        keys.play(
+            0,
+            MidiEvent::PitchBend { value: 4096 },
+            Some(a),
+            &mut engine,
+        );
+        keys.play(
+            0,
+            MidiEvent::ControlChange {
+                cc: MODULATION_WHEEL,
+                value: 90,
+            },
+            Some(a),
+            &mut engine,
+        );
+        keys.play(
+            0,
+            MidiEvent::ChannelPressure { value: 30 },
+            Some(a),
+            &mut engine,
+        );
+        // Another track takes the keyboard: the first is left at rest.
+        keys.play(
+            0,
+            MidiEvent::ChannelPressure { value: 40 },
+            Some(b),
+            &mut engine,
+        );
+        keys.play(0, MidiEvent::PitchBend { value: 100 }, Some(b), &mut engine);
+        let gestures: Vec<_> = engine
+            .0
+            .iter()
+            .filter_map(|command| match command {
+                EngineCommand::ExternalExpression {
+                    track_id,
+                    expression,
+                } => Some((*track_id, *expression)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            gestures,
+            [
+                (a, MidiExpression::PitchBend(4096)),
+                (a, MidiExpression::ModWheel(90)),
+                (a, MidiExpression::Pressure(30)),
+                (a, MidiExpression::ModWheel(0)),
+                (a, MidiExpression::Pressure(0)),
+                (b, MidiExpression::Pressure(40)),
+                (a, MidiExpression::PitchBend(0)),
+                (b, MidiExpression::PitchBend(100)),
+            ]
+        );
     }
 }

@@ -8,6 +8,7 @@ use crate::instance::PluginInstance;
 pub struct PluginEffectWrapper {
     inner: Box<dyn PluginInstance>,
     processing_error: Option<&'static str>,
+    output_guard: super::OutputGuard,
     /// Leaked to satisfy the `&'static [ParamDescriptor]` requirement.
     descriptors: &'static [ParamDescriptor],
 }
@@ -20,6 +21,7 @@ impl PluginEffectWrapper {
             inner,
             descriptors,
             processing_error: None,
+            output_guard: super::OutputGuard::default(),
         }
     }
 
@@ -29,6 +31,10 @@ impl PluginEffectWrapper {
 }
 
 impl AudioEffect for PluginEffectWrapper {
+    fn may_sleep(&self) -> bool {
+        false
+    }
+
     fn external_inputs(&self) -> &[foniq_core::routing::ExternalInputDescriptor] {
         self.inner.external_inputs()
     }
@@ -44,6 +50,8 @@ impl AudioEffect for PluginEffectWrapper {
         if result.is_err() {
             buffer.fill(0.0);
             self.processing_error = Some("Plugin panicked during external-input processing");
+        } else {
+            self.output_guard.check(buffer, &mut self.processing_error);
         }
     }
     fn set_audio_context(&mut self, context: foniq_core::audio_context::DeviceAudioContext) {
@@ -108,6 +116,8 @@ impl AudioEffect for PluginEffectWrapper {
             // Plugin panicked — zero the buffer to avoid noise.
             buffer.fill(0.0);
             self.processing_error = Some("Plugin panicked during processing");
+        } else {
+            self.output_guard.check(buffer, &mut self.processing_error);
         }
     }
 

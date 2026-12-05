@@ -756,3 +756,92 @@ fn resizing_a_clip_to_end_before_the_playhead_releases_its_notes() {
     engine.process(&mut vec![0.0f32; 512 * 2], 2);
     assert_eq!(*events.lock().unwrap(), vec![(false, 60)]);
 }
+
+#[test]
+fn panic_lets_every_pitch_go_whatever_played_it() {
+    let (mut engine, mut cmd_tx, events, tid) = engine_with_held_note();
+    // A key from a controller, as stuck as a plugin may keep it.
+    cmd_tx
+        .push(EngineCommand::ExternalNoteOn {
+            track_id: tid,
+            pitch: 72,
+            velocity: 90,
+        })
+        .unwrap();
+    let mut buf = vec![0.0f32; 512 * 2];
+    engine.process(&mut buf, 2);
+    events.lock().unwrap().clear();
+    cmd_tx.push(EngineCommand::AllNotesOff).unwrap();
+    engine.process(&mut buf, 2);
+    let heard = events.lock().unwrap().clone();
+    for pitch in 0..128u8 {
+        assert!(heard.contains(&(false, pitch)), "{pitch} not let go");
+    }
+    assert!(
+        !heard.iter().any(|&(on, pitch)| on && pitch == 72),
+        "the controller's key does not come back"
+    );
+    assert!(engine.transport.is_playing(), "the song plays on");
+}
+
+/// Instrument that keeps its pitch bend and modulation where it can be read.
+struct WheelSpy(Arc<Mutex<(f32, f32)>>);
+
+impl foniq_instruments::Instrument for WheelSpy {
+    fn instrument_kind(&self) -> InstrumentKind {
+        InstrumentKind::SubtractiveSynth
+    }
+    fn param_descriptors(&self) -> &'static [foniq_core::effect::ParamDescriptor] {
+        &[]
+    }
+    fn set_param(&mut self, _index: usize, _value: f32) -> bool {
+        false
+    }
+    fn get_param(&self, _index: usize) -> f32 {
+        0.0
+    }
+    fn note_on(&mut self, _pitch: u8, _velocity: u8) {}
+    fn note_off(&mut self, _pitch: u8) {}
+    fn set_pitch_bend(&mut self, semitones: f32) {
+        self.0.lock().unwrap().0 = semitones;
+    }
+    fn set_modulation(&mut self, amount: f32) {
+        self.0.lock().unwrap().1 = amount;
+    }
+    fn render(&mut self, _buffer: &mut [f32], _channels: usize) {}
+    fn reset(&mut self) {}
+}
+
+#[test]
+fn panic_puts_the_wheels_back_at_rest() {
+    let tid = TrackId::new();
+    let (mut engine, mut cmd_tx, _event_rx) =
+        graph_engine(&[routing_channel(tid), routing_channel(TrackId::MASTER)]);
+    let wheels = Arc::new(Mutex::new((0.0, 0.0)));
+    cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
+    cmd_tx
+        .push(EngineCommand::SetInstrument {
+            track_id: tid,
+            instrument: Box::new(WheelSpy(Arc::clone(&wheels))),
+        })
+        .unwrap();
+    // Left bent and swung by a controller that was then unplugged.
+    cmd_tx
+        .push(EngineCommand::ExternalPitchBend {
+            track_id: tid,
+            semitones: 2.0,
+        })
+        .unwrap();
+    cmd_tx
+        .push(EngineCommand::ExternalModulation {
+            track_id: tid,
+            amount: 0.8,
+        })
+        .unwrap();
+    let mut buf = vec![0.0f32; 512 * 2];
+    engine.process(&mut buf, 2);
+    assert_eq!(*wheels.lock().unwrap(), (2.0, 0.8));
+    cmd_tx.push(EngineCommand::AllNotesOff).unwrap();
+    engine.process(&mut buf, 2);
+    assert_eq!(*wheels.lock().unwrap(), (0.0, 0.0));
+}

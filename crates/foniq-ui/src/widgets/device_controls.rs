@@ -55,6 +55,69 @@ pub fn set_automation_live(track_id: TrackId, values: HashMap<(DeviceSlot, usize
 /// Clear the values published by [`set_automation_live`].
 pub fn clear_automation_live() {
     AUTOMATION_LIVE.with(|cell| *cell.borrow_mut() = None);
+    MODULATION_RANGES.with(|cell| *cell.borrow_mut() = None);
+}
+
+type ModulationRanges = (TrackId, HashMap<(DeviceSlot, usize), (f32, f32)>);
+
+thread_local! {
+    /// How far the modulators of the track being built move each control,
+    /// below and above its value, as shares of its range. Set and cleared
+    /// with the automation values.
+    static MODULATION_RANGES: RefCell<Option<ModulationRanges>> = const { RefCell::new(None) };
+}
+
+/// Publish the modulation ranges for the device panel about to be built.
+pub fn set_modulation_ranges(track_id: TrackId, ranges: HashMap<(DeviceSlot, usize), (f32, f32)>) {
+    MODULATION_RANGES.with(|cell| *cell.borrow_mut() = Some((track_id, ranges)));
+}
+
+/// How far modulators move one control, when any does.
+pub fn modulation_range(track_id: TrackId, slot: DeviceSlot, index: usize) -> Option<(f32, f32)> {
+    MODULATION_RANGES.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|(tid, _)| *tid == track_id)
+            .and_then(|(_, map)| map.get(&(slot, index)).copied())
+    })
+}
+
+/// The reach of `modulators` on each control they move: an envelope moves
+/// one way, from zero to its amount; an LFO or a random source both ways.
+/// Disabled modulators move nothing.
+pub fn modulation_ranges_of(
+    modulators: &[foniq_core::modulation::Modulator],
+) -> HashMap<(DeviceSlot, usize), (f32, f32)> {
+    use foniq_core::automation::AutomationTarget;
+    use foniq_core::modulation::ModulatorKind;
+    let mut ranges: HashMap<(DeviceSlot, usize), (f32, f32)> = HashMap::new();
+    for modulator in modulators.iter().filter(|m| m.settings.enabled) {
+        for link in &modulator.links {
+            let key = match link.target {
+                AutomationTarget::EffectParam {
+                    effect_id,
+                    param_index,
+                } => (DeviceSlot::Effect(effect_id), param_index),
+                AutomationTarget::InstrumentParam { param_index } => {
+                    (DeviceSlot::Instrument, param_index)
+                }
+                _ => continue,
+            };
+            let amount = if link.amount.is_finite() {
+                link.amount.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            let (below, above) = match modulator.settings.kind {
+                ModulatorKind::Envelope => (amount.min(0.0), amount.max(0.0)),
+                _ => (-amount.abs(), amount.abs()),
+            };
+            let range = ranges.entry(key).or_default();
+            range.0 += below;
+            range.1 += above;
+        }
+    }
+    ranges
 }
 
 /// The normalized live value of one control at the playhead, when a lane
@@ -222,6 +285,7 @@ impl<'a> Param<'a> {
         if let Some(target) = self.target {
             knob.target = target;
         }
+        knob.modulation = modulation_range(self.track_id, self.device.slot, self.index);
         knob
     }
 
@@ -674,5 +738,47 @@ mod tests {
             automation_display_value(track, slot, 0, &descriptor, 42.0),
             42.0
         );
+    }
+
+    #[test]
+    fn modulators_set_the_reach_a_knob_shows_and_an_envelope_moves_one_way() {
+        use foniq_core::automation::AutomationTarget;
+        use foniq_core::id::EffectId;
+        use foniq_core::modulation::{ModulationLink, Modulator, ModulatorKind};
+        let effect = EffectId::new();
+        let link = |amount| ModulationLink {
+            target: AutomationTarget::EffectParam {
+                effect_id: effect,
+                param_index: 2,
+            },
+            amount,
+        };
+        let mut lfo = Modulator::default();
+        lfo.settings.kind = ModulatorKind::Lfo;
+        lfo.settings.enabled = true;
+        lfo.links.push(link(-0.25));
+        let mut envelope = Modulator::default();
+        envelope.settings.kind = ModulatorKind::Envelope;
+        envelope.settings.enabled = true;
+        envelope.links.push(link(0.5));
+        let mut off = lfo.clone();
+        off.settings.enabled = false;
+
+        let ranges = modulation_ranges_of(&[lfo, envelope, off]);
+        assert_eq!(
+            ranges.get(&(DeviceSlot::Effect(effect), 2)),
+            Some(&(-0.25, 0.75))
+        );
+
+        let track = TrackId::new();
+        set_modulation_ranges(track, ranges);
+        let mut knob = EffectKnobWidget::new(track, effect, 2, 0.5, 0.0, 1.0, 0.0, Color::WHITE);
+        assert_eq!(knob.modulation, Some((-0.25, 0.75)));
+        let (from, to) = knob.modulation_arc().expect("a ring");
+        assert!(from < to);
+        clear_automation_live();
+        assert_eq!(modulation_range(track, DeviceSlot::Effect(effect), 2), None);
+        knob.modulation = Some((f32::NAN, 0.5));
+        assert_eq!(knob.modulation_arc(), None, "not a number draws nothing");
     }
 }

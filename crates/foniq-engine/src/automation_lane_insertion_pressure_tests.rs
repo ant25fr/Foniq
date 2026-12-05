@@ -33,6 +33,8 @@ impl Fixture {
         });
         let audio_owner = Arc::downgrade(&audio);
         let clip = EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio,

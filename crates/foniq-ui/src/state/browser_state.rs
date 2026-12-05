@@ -1012,22 +1012,42 @@ impl BrowserState {
             .filter(|preview| &preview.source == source)
     }
 
-    pub fn import_input_for_source(&self, source: &MediaSourceRef) -> AuditionImportInput {
+    /// The shown sound's loop fit, read at the octave of `project_bpm`
+    /// (see [`crate::warp::LoopGridFit::nearest_reading`]).
+    pub fn loop_fit_at(&self, project_bpm: f64) -> Option<crate::warp::LoopGridFit> {
+        let fit = self.waveform_loop_fit?;
+        let name = self
+            .waveform_source
+            .as_ref()
+            .map(MediaSourceRef::display_name)
+            .unwrap_or_default();
+        Some(fit.nearest_reading(&name, project_bpm))
+    }
+
+    pub fn import_input_for_source(
+        &self,
+        source: &MediaSourceRef,
+        project_bpm: f64,
+    ) -> AuditionImportInput {
         AuditionImportInput {
             mode: self.audition_mode,
             source_bpm: if self.waveform_source.as_ref() == Some(source) {
-                self.waveform_loop_fit.map(|fit| fit.source_bpm)
+                self.loop_fit_at(project_bpm).map(|fit| fit.source_bpm)
             } else {
                 None
             },
         }
     }
 
-    pub fn audition_playback_plan(&self, source: &MediaSourceRef) -> BrowserAuditionPlan {
+    pub fn audition_playback_plan(
+        &self,
+        source: &MediaSourceRef,
+        project_bpm: f64,
+    ) -> BrowserAuditionPlan {
         match self.audition_mode {
             AuditionMode::Raw => BrowserAuditionPlan::Raw,
             AuditionMode::Warp if self.waveform_source.as_ref() == Some(source) => self
-                .waveform_loop_fit
+                .loop_fit_at(project_bpm)
                 .map(|fit| BrowserAuditionPlan::Warp {
                     source_bpm: fit.source_bpm,
                 })

@@ -179,10 +179,19 @@ impl AudioEngine {
                 let anchor = self.playing_note_repeat_anchor();
                 self.reanchor_note_repeats(anchor, loop_start);
                 position = loop_start;
+                self.arrange_loop_pass = self.arrange_loop_pass.wrapping_add(1);
                 self.split_wrap_handled = true;
             }
             if let Some((at, to)) = jump {
                 self.pending_jump = None;
+                if self.capture_needs_closure() {
+                    // As `command_seek` closes it; the reservation is an
+                    // atomic count, so nothing allocates or waits here.
+                    match self.pending_retirements.reserve(1) {
+                        Some(mut allowance) => self.stop_heard_capture(&mut allowance),
+                        None => self.close_capture_for_device_failure(),
+                    }
+                }
                 self.apply_track_mutes_due(at);
                 for track in &mut self.tracks {
                     track.flush_notes();

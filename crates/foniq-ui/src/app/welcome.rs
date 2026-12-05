@@ -37,18 +37,118 @@ impl App {
                 Task::none()
             }
             Some(TemplateRef::File(path)) if path.is_file() => {
+                if self.state.welcome.default_print.is_none() {
+                    // Chosen before prints were kept: keep one from now on.
+                    self.state.welcome.default_print = welcome::TemplatePrint::of(&path);
+                    self.persist_ui_settings();
+                }
                 self.route_project_open_path_selected(Some(path))
             }
-            Some(TemplateRef::File(_)) => {
-                self.state.status_text = "The default template is no longer there".into();
-                self.state.welcome.default_template = None;
-                self.persist_ui_settings();
-                Task::none()
+            Some(TemplateRef::File(gone)) => {
+                // Renamed or moved outside the application: found again by
+                // what it holds, in the templates folder or where it was.
+                let templates = welcome::templates_dir();
+                let mut folders = vec![templates.as_path()];
+                if let Some(parent) = gone.parent().filter(|parent| *parent != templates) {
+                    folders.push(parent);
+                }
+                let found = self
+                    .state
+                    .welcome
+                    .default_print
+                    .and_then(|print| welcome::find_by_print(print, &folders));
+                match found {
+                    Some(path) => {
+                        self.state.status_text = format!(
+                            "The default template is now {}",
+                            path.file_stem().unwrap_or_default().to_string_lossy()
+                        );
+                        self.state.welcome.default_template = Some(TemplateRef::File(path.clone()));
+                        self.persist_ui_settings();
+                        self.route_project_open_path_selected(Some(path))
+                    }
+                    None => {
+                        self.state.status_text = "The default template is no longer there".into();
+                        self.state.welcome.default_template = None;
+                        self.state.welcome.default_print = None;
+                        self.persist_ui_settings();
+                        Task::none()
+                    }
+                }
             }
         }
     }
 
     pub(super) fn route_welcome(&mut self, message: WelcomeMsg) -> Task<Message> {
+        let task = self.route_welcome_message(message);
+        self.stop_preview_unless_welcome_open();
+        task
+    }
+
+    /// A preview heard stops once the screen it was asked from is gone.
+    pub(super) fn stop_preview_unless_welcome_open(&mut self) {
+        if !self.state.welcome.open && self.state.welcome.listening.is_some() {
+            self.stop_listening();
+        }
+    }
+
+    fn stop_listening(&mut self) {
+        if matches!(
+            self.state.welcome.listening.take(),
+            Some((_, welcome::Listening::Playing(_)))
+        ) {
+            self.send_command(foniq_engine::commands::EngineCommand::StopAudition);
+        }
+    }
+
+    /// Renders the start of `of`'s Arrange in the background, then plays it.
+    fn listen(&mut self, of: TemplateRef) -> Task<Message> {
+        self.stop_listening();
+        self.stop_browser_audition();
+        self.state.welcome.listening = Some((of.clone(), welcome::Listening::Rendering));
+        let sample_rate = self.state.transport.sample_rate;
+        let built_in = match &of {
+            TemplateRef::BuiltIn(template) => Some(template.project(sample_rate)),
+            TemplateRef::File(_) => None,
+        };
+        let path = match &of {
+            TemplateRef::File(path) => Some(path.clone()),
+            TemplateRef::BuiltIn(_) => None,
+        };
+        Task::perform(
+            async move {
+                let project = match (built_in, &path) {
+                    (Some(project), _) => project,
+                    (None, Some(path)) => {
+                        if foniq_project::dawproject::is_dawproject(path) {
+                            let path = path.clone();
+                            tokio::task::spawn_blocking(move || {
+                                foniq_project::dawproject::preview(&path, sample_rate)
+                            })
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .map_err(|error| error.to_string())?
+                            .project
+                        } else {
+                            read_project_async(path.clone(), sample_rate)
+                                .await
+                                .map_err(|error| error.to_string())?
+                                .0
+                        }
+                    }
+                    (None, None) => return Err("Nothing to play".to_string()),
+                };
+                tokio::task::spawn_blocking(move || {
+                    super::project_preview::render_preview(&project, path.as_deref())
+                })
+                .await
+                .map_err(|error| error.to_string())?
+            },
+            move |heard| Message::Welcome(WelcomeMsg::Listened(of.clone(), heard)),
+        )
+    }
+
+    fn route_welcome_message(&mut self, message: WelcomeMsg) -> Task<Message> {
         match message {
             WelcomeMsg::Open => self.open_welcome(),
             WelcomeMsg::Close => self.state.welcome.close(),
@@ -86,6 +186,10 @@ impl App {
             WelcomeMsg::CommitName => return self.commit_name(),
             WelcomeMsg::CancelName => self.state.welcome.naming = None,
             WelcomeMsg::SetDefault(template) => {
+                self.state.welcome.default_print = match &template {
+                    Some(TemplateRef::File(path)) => welcome::TemplatePrint::of(path),
+                    _ => None,
+                };
                 self.state.welcome.default_template = template;
                 self.persist_ui_settings();
             }
@@ -97,6 +201,37 @@ impl App {
                         *held = Some(summary);
                     }
                 }
+            }
+            WelcomeMsg::Listen(of) => return self.listen(of),
+            WelcomeMsg::StopListening => self.stop_listening(),
+            WelcomeMsg::Listened(of, heard) => {
+                // Stopped, or another asked for, while it was rendered.
+                if !matches!(
+                    &self.state.welcome.listening,
+                    Some((asked, welcome::Listening::Rendering)) if *asked == of
+                ) || !self.state.welcome.open
+                {
+                    return Task::none();
+                }
+                let state = match heard {
+                    Ok(preview) => {
+                        self.state.browser.audition_pattern.retire();
+                        // The interface keeps a clone: the audio thread must
+                        // never free the last one.
+                        self.state
+                            .browser
+                            .audition_audio
+                            .hand(std::sync::Arc::clone(&preview.audio));
+                        self.send_command(foniq_engine::commands::EngineCommand::StartAudition {
+                            audio: preview.audio,
+                            start: foniq_engine::commands::AuditionStart::Immediate,
+                            looped: false,
+                        });
+                        welcome::Listening::Playing(preview.left_out)
+                    }
+                    Err(error) => welcome::Listening::Failed(error),
+                };
+                self.state.welcome.listening = Some((of, state));
             }
         }
         Task::none()
@@ -121,6 +256,9 @@ impl App {
     fn follow_default(&mut self, from: &std::path::Path, to: Option<PathBuf>) {
         let default = &mut self.state.welcome.default_template;
         if matches!(default, Some(TemplateRef::File(path)) if path == from) {
+            if to.is_none() {
+                self.state.welcome.default_print = None;
+            }
             *default = to.map(TemplateRef::File);
             self.persist_ui_settings();
         }
@@ -228,9 +366,15 @@ impl App {
                 self.state.welcome.preview = Some((of.clone(), None));
                 Task::perform(
                     async move {
-                        // Importing an exchange file writes its audio out.
+                        // Its structure only: importing would write its audio out.
                         if foniq_project::dawproject::is_dawproject(&path) {
-                            return Err("DAWproject files are not previewed".into());
+                            return tokio::task::spawn_blocking(move || {
+                                foniq_project::dawproject::preview(&path, sample_rate)
+                            })
+                            .await
+                            .map_err(|error| error.to_string())?
+                            .map(|imported| ProjectSummary::of(&imported.project))
+                            .map_err(|error| error.to_string());
                         }
                         read_project_async(path, sample_rate)
                             .await
@@ -277,6 +421,15 @@ impl App {
         // The screen, if open, shows it at once.
         self.state.welcome.templates = welcome::list_templates(&welcome::templates_dir());
         self.state.welcome.preview = None;
+        if let Ok(path) = &result {
+            // A template saved over the default holds something new.
+            if self.state.welcome.default_template.as_ref()
+                == Some(&TemplateRef::File(path.clone()))
+            {
+                self.state.welcome.default_print = welcome::TemplatePrint::of(path);
+                self.persist_ui_settings();
+            }
+        }
         self.state.status_text = match result {
             Ok(path) => format!(
                 "Saved the template {}",

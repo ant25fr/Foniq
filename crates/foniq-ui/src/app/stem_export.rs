@@ -88,7 +88,8 @@ pub(super) async fn stems_async(
     tokio::task::spawn_blocking(move || {
         use std::sync::atomic::Ordering;
 
-        let outcome = (|| {
+        // A panic in the render still hands the plugins back below.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let ids: Vec<TrackId> = stems.iter().map(|(id, _)| *id).collect();
             let (rendered, warnings) = foniq_engine::render::render_stems_with_plugins(
                 &request,
@@ -117,7 +118,8 @@ pub(super) async fn stems_async(
             }
             progress.store(100, Ordering::Relaxed);
             Ok(folder)
-        })();
+        }))
+        .unwrap_or_else(|_| Err("the render stopped on an internal error".into()));
         // Plugins are torn down on the main thread.
         let _ = plugin_return.send(plugins);
         outcome

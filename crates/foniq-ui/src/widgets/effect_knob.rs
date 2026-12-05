@@ -40,11 +40,20 @@ pub enum KnobTarget {
         chain: usize,
         device: usize,
     },
+    /// One end of the range a rack macro moves a device parameter through.
+    RackRange {
+        effect_id: EffectId,
+        chain: usize,
+        device: usize,
+        high: bool,
+    },
     /// A control of a modulator card.
     Modulator {
         modulator: usize,
         field: crate::domains::modulation::ModField,
     },
+    /// A Velocity or Humanize knob of the MIDI effects card.
+    MidiEffect(crate::domains::arrangement::MidiEffectField),
     /// Any device a `DeviceSlot` names.
     Device(crate::domains::device_params::DeviceSlot),
     /// Post-fader send amount into a bus.
@@ -75,6 +84,9 @@ pub struct EffectKnobWidget {
     pub bipolar: bool,
     /// Paints the body like a console knob's coloured cap.
     pub cap: Option<KnobCap>,
+    /// How far modulators move the value, below and above it, as shares
+    /// of the range (-1..1); drawn as a thin ring outside the value arc.
+    pub modulation: Option<(f32, f32)>,
 }
 
 /// A knob body's own colour and the pointer drawn on it.
@@ -108,6 +120,11 @@ impl EffectKnobWidget {
             ring_tint: None,
             bipolar: false,
             cap: None,
+            modulation: crate::widgets::device_controls::modulation_range(
+                track_id,
+                crate::domains::device_params::DeviceSlot::Effect(effect_id),
+                param_index,
+            ),
         }
     }
 
@@ -134,6 +151,7 @@ impl EffectKnobWidget {
             ring_tint: None,
             bipolar: false,
             cap: None,
+            modulation: None,
         }
     }
 
@@ -152,6 +170,7 @@ impl EffectKnobWidget {
             ring_tint: Some(arc_color),
             bipolar: false,
             cap: None,
+            modulation: None,
         }
     }
 
@@ -179,6 +198,7 @@ impl EffectKnobWidget {
             ring_tint: None,
             bipolar: false,
             cap: None,
+            modulation: None,
         }
     }
 
@@ -204,6 +224,22 @@ impl EffectKnobWidget {
                     value,
                 },
             }),
+            KnobTarget::RackRange {
+                effect_id,
+                chain,
+                device,
+                high,
+            } => Message::Rack(crate::domains::rack::RackMsg {
+                track_id: self.track_id,
+                effect_id,
+                edit: crate::domains::rack::RackEdit::SetMapRange {
+                    chain,
+                    device,
+                    param: self.param_index,
+                    high,
+                    value,
+                },
+            }),
             KnobTarget::Modulator { modulator, field } => {
                 Message::Modulation(crate::domains::modulation::ModulationMsg::SetField(
                     self.track_id,
@@ -212,6 +248,13 @@ impl EffectKnobWidget {
                     value,
                 ))
             }
+            KnobTarget::MidiEffect(field) => Message::Arrangement(
+                crate::domains::arrangement::ArrangementMsg::SetMidiEffectField(
+                    self.track_id,
+                    field,
+                    value,
+                ),
+            ),
             KnobTarget::Device(slot) => slot.set(self.track_id, self.param_index, value),
             KnobTarget::Send { bus_id } => Message::set_send(self.track_id, bus_id, value),
             KnobTarget::AudioClip { clip_id, field } => Message::Arrangement(
@@ -312,6 +355,33 @@ impl EffectKnobWidget {
         }
     }
 
+    /// Knob position of a value in the parameter's own units.
+    fn position_of(&self, value: f32) -> f32 {
+        if matches!(self.target, KnobTarget::GainDb(_)) {
+            return crate::domains::gain::knob_position(value);
+        }
+        let range = self.max - self.min;
+        if range <= 0.0 {
+            0.0
+        } else {
+            ((value - self.min) / range).clamp(0.0, 1.0)
+        }
+    }
+
+    /// The angles the modulation ring spans: where the modulators can take
+    /// the value, kept within the range as the engine keeps it.
+    pub(crate) fn modulation_arc(&self) -> Option<(f32, f32)> {
+        let (below, above) = self.modulation?;
+        let range = self.max - self.min;
+        if !(below.is_finite() && above.is_finite()) || range <= 0.0 {
+            return None;
+        }
+        let low = self.position_of((self.value + below * range).clamp(self.min, self.max));
+        let high = self.position_of((self.value + above * range).clamp(self.min, self.max));
+        let angle = |position: f32| ARC_START + position * (ARC_END - ARC_START);
+        ((high - low) > 0.002).then(|| (angle(low), angle(high)))
+    }
+
     /// Denormalize from 0.0..1.0 to actual value range.
     fn denormalize(&self, n: f32) -> f32 {
         if matches!(self.target, KnobTarget::GainDb(_)) {
@@ -404,6 +474,16 @@ impl canvas::Program<Message> for EffectKnobWidget {
         let body_radius = radius - 4.5;
         let norm = self.normalized();
         let value_angle = ARC_START + norm * (ARC_END - ARC_START);
+
+        if let Some((from, to)) = self.modulation_arc() {
+            let ring = build_arc(center, arc_radius + 2.5, from, to);
+            frame.stroke(
+                &ring,
+                canvas::Stroke::default()
+                    .with_color(theme::with_alpha(theme::text(), 0.75))
+                    .with_width(1.25),
+            );
+        }
 
         // Track arc first, then the knob body on top. Round caps keep
         // the arc ends crisp.
@@ -536,7 +616,9 @@ impl canvas::Program<Message> for EffectKnobWidget {
                         KnobTarget::Send { .. }
                         | KnobTarget::AudioClip { .. }
                         | KnobTarget::Rack { .. }
-                        | KnobTarget::Modulator { .. } => None,
+                        | KnobTarget::RackRange { .. }
+                        | KnobTarget::Modulator { .. }
+                        | KnobTarget::MidiEffect(_) => None,
                     };
                     if let Some(slot) = slot {
                         return (

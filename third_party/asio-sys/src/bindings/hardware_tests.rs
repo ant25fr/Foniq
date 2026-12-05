@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[test]
-#[ignore = "requires VYBE_ASIO_TEST_DRIVER naming an installed, connected driver"]
+#[ignore = "requires SUHINA_ASIO_TEST_DRIVER naming an installed, connected driver"]
 fn freshly_loaded_driver_exposes_output_format() {
-    let name = std::env::var("VYBE_ASIO_TEST_DRIVER").expect("test driver required");
+    let name = std::env::var("SUHINA_ASIO_TEST_DRIVER").expect("test driver required");
     let asio = super::Asio::new();
     for _ in 0..3 {
         let driver = asio.load_driver(&name).expect("load test driver");

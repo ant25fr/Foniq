@@ -612,7 +612,34 @@ impl canvas::Program<Message> for TrackClipCanvas {
                         duration_beats: dur_beats,
                     }) = self.hit_test(pos.x)
                     {
-                        state.double_click.clear();
+                        // A second press on the clip opens its editor, even
+                        // with the pane under Arrange hidden.
+                        if edge.is_none()
+                            && state.double_click.press(
+                                Instant::now(),
+                                pos,
+                                DOUBLE_CLICK_WINDOW,
+                                Some(CLICK_SLOP_PX),
+                            )
+                        {
+                            state.double_click.clear();
+                            state.drag = None;
+                            let selection = if is_note_clip {
+                                ArrangementSelection::NoteClip { track_id, clip_id }
+                            } else {
+                                ArrangementSelection::AudioClip { track_id, clip_id }
+                            };
+                            return (
+                                canvas::event::Status::Captured,
+                                Some(Message::Batch(vec![
+                                    Message::Arrangement(ArrangementMsg::SelectArrangementClip {
+                                        selection,
+                                        shift_held: false,
+                                    }),
+                                    Message::View(crate::domains::view::ViewMsg::ShowClipEditor),
+                                ])),
+                            );
+                        }
                         let in_title_bar = pos.y < CLIP_Y + CLIP_TITLE_HEIGHT;
                         let copy = self.copy_gesture(state, iced::mouse::Button::Left);
                         let grabbed = in_title_bar || edge.is_some() || copy.is_some();

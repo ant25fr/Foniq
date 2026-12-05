@@ -192,7 +192,7 @@ impl Section {
             .map(|track_id| {
                 (
                     *track_id,
-                    prepare_track_source(self.timeline.get(*track_id)),
+                    prepare_track_source(self.timeline.get(*track_id), None),
                 )
             })
             .collect();
@@ -270,13 +270,34 @@ impl SectionStore {
     }
 }
 
+/// Frames of its audio a warped Clip reads per sample at `samples_per_beat`:
+/// above or below 1 while its stretch for that tempo is still being made.
+pub(crate) fn stale_stretch_rate(clip: &crate::state::UiClip, samples_per_beat: f64) -> f64 {
+    let Some(stretched_bpm) = clip.warped_to_bpm.filter(|_| clip.warped) else {
+        return 1.0;
+    };
+    let stretched_spb = f64::from(clip.audio.sample_rate) * 60.0 / stretched_bpm;
+    let rate = stretched_spb / samples_per_beat;
+    if rate.is_finite() && rate > 0.0 && (rate - 1.0).abs() > 1e-6 {
+        rate
+    } else {
+        1.0
+    }
+}
+
+/// The engine's copy of a track's Clips. A launcher Clip passes the tempo it
+/// plays at, so a warped Clip still waiting for its new stretch plays on its
+/// beats; a Section keeps the tempo it was made at.
 pub(super) fn prepare_track_source(
     content: Option<&crate::state::TrackTimelineContent>,
+    samples_per_beat: Option<f64>,
 ) -> PreparedPlaybackSource {
     let clips = content
         .into_iter()
         .flat_map(|content| content.clips.iter())
         .map(|clip| EngineClip {
+            tempo_rate: samples_per_beat.map_or(1.0, |spb| stale_stretch_rate(clip, spb)),
+            follows_tempo: samples_per_beat.is_some() && clip.warped,
             audition: false,
             id: clip.id,
             audio: Arc::clone(&clip.audio),

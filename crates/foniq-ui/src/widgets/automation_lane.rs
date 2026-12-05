@@ -71,6 +71,8 @@ pub struct AutomationLaneWidget {
     pub pencil: bool,
     /// The lane's automation Clips.
     pub clips: Vec<AutomationClip>,
+    /// The automated parameter's name, which each Clip's bar shows.
+    pub clip_title: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -124,14 +126,28 @@ impl AutomationLaneWidget {
         }
     }
 
+    /// Room above the highest value: with Automation Clips on the lane, the
+    /// whole title bar, so a point at the top stays below it and both can
+    /// be seen and taken.
+    fn pad_top(&self) -> f32 {
+        if self.clips.is_empty() {
+            PAD_TOP
+        } else {
+            PAD_TOP.max(clips::BAR_H + 3.0)
+        }
+    }
+
+    /// The height values spread over, never zero or below.
+    fn usable_height(&self, height: f32) -> f32 {
+        (height - self.pad_top() - PAD_BOTTOM).max(1.0)
+    }
+
     fn value_to_y(&self, value: f32, height: f32) -> f32 {
-        let usable = height - PAD_TOP - PAD_BOTTOM;
-        PAD_TOP + (1.0 - value.clamp(0.0, 1.0)) * usable
+        self.pad_top() + (1.0 - value.clamp(0.0, 1.0)) * self.usable_height(height)
     }
 
     fn y_to_value(&self, y: f32, height: f32) -> f32 {
-        let usable = height - PAD_TOP - PAD_BOTTOM;
-        (1.0 - (y - PAD_TOP) / usable).clamp(0.0, 1.0)
+        (1.0 - (y - self.pad_top()) / self.usable_height(height)).clamp(0.0, 1.0)
     }
 
     fn hit_point(&self, pos: Point, height: f32) -> Option<usize> {

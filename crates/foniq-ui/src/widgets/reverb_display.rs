@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 
 use foniq_dsp::effect::AudioEffect;
-use foniq_dsp::reverb::{decay_seconds, param, ReverbEffect, REVERB_PARAMS};
+use foniq_dsp::reverb::{decay_seconds, param, room_for_decay, ReverbEffect, REVERB_PARAMS};
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
@@ -82,6 +82,82 @@ pub struct ImpulsePlot<'a> {
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: Color,
+    /// The device a drag edits; `None` draws no points.
+    pub edit: Option<(foniq_core::id::TrackId, foniq_core::id::EffectId)>,
+}
+
+/// How close the pointer must come to a point to take it.
+const REACH: f32 = 9.0;
+
+/// A point of the plot the mouse moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handle {
+    /// The start of the tail: the pre-delay, when it is set in ms.
+    PreDelay,
+    /// Where the decay line reaches -60 dB: the room size.
+    Decay,
+}
+
+fn plot_rect(size: Size) -> (Rectangle, bool) {
+    let labels = size.height >= 60.0;
+    let left = if labels { LABEL_W } else { 4.0 };
+    let bottom = if labels { LABEL_H } else { 4.0 };
+    let plot = Rectangle::new(
+        Point::new(left, 6.0),
+        Size::new(
+            (size.width - left - 8.0).max(1.0),
+            (size.height - bottom - 8.0).max(1.0),
+        ),
+    );
+    (plot, labels)
+}
+
+impl ImpulsePlot<'_> {
+    fn points(&self, size: Size, span: f32) -> Vec<(Handle, Point)> {
+        if self.edit.is_none() {
+            return Vec::new();
+        }
+        let (plot, _) = plot_rect(size);
+        let x = |seconds: f32| plot.x + plot.width * (seconds / span).clamp(0.0, 1.0);
+        let predelay = predelay_seconds(self.params, self.bpm);
+        let decay = decay_seconds(value(self.params, param::ROOM_SIZE));
+        let mut points = vec![(
+            Handle::Decay,
+            Point::new(x(predelay + decay), plot.y + plot.height),
+        )];
+        if value(self.params, param::PREDELAY_SYNC).round() as usize == 0 {
+            points.push((Handle::PreDelay, Point::new(x(predelay), plot.y)));
+        }
+        points
+    }
+
+    fn handle_at(&self, size: Size, span: f32, at: Point) -> Option<Handle> {
+        self.points(size, span)
+            .into_iter()
+            .map(|(handle, point)| (handle, point.distance(at)))
+            .filter(|(_, distance)| *distance <= REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(handle, _)| handle)
+    }
+
+    /// The value a drag of `handle` to `x` gives, on an axis `span` long.
+    pub fn dragged(&self, handle: Handle, size: Size, span: f32, x: f32) -> (usize, f32) {
+        let (plot, _) = plot_rect(size);
+        let seconds = ((x - plot.x) / plot.width).clamp(0.0, 1.0) * span;
+        match handle {
+            Handle::Decay => {
+                let tail = seconds - predelay_seconds(self.params, self.bpm);
+                (param::ROOM_SIZE, room_for_decay(tail.max(0.05)))
+            }
+            Handle::PreDelay => {
+                let range = &REVERB_PARAMS[param::PREDELAY_MS];
+                (
+                    param::PREDELAY_MS,
+                    (seconds * 1000.0).clamp(range.min, range.max),
+                )
+            }
+        }
+    }
 }
 
 /// The settings and tempo a response was worked out for, and the response.
@@ -91,6 +167,9 @@ type Response = (Vec<f32>, f64, Vec<f32>);
 #[derive(Default)]
 pub struct PlotState {
     cached: RefCell<Option<Response>>,
+    /// The point held, its undo step, and the axis span it started on: the
+    /// axis holds still while a point moves.
+    drag: Option<(Handle, crate::state::UndoGestureId, f32)>,
 }
 
 impl PlotState {
@@ -116,30 +195,89 @@ impl PlotState {
 impl canvas::Program<Message> for ImpulsePlot<'_> {
     type State = PlotState;
 
+    fn update(
+        &self,
+        state: &mut PlotState,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        let ignored = (canvas::event::Status::Ignored, None);
+        let Some((track_id, effect_id)) = self.edit else {
+            return ignored;
+        };
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let span = span_seconds(self.params, self.bpm);
+                match cursor
+                    .position_in(bounds)
+                    .and_then(|at| self.handle_at(bounds.size(), span, at))
+                {
+                    Some(handle) => {
+                        state.drag = Some((handle, crate::state::UndoGestureId::new(), span));
+                        (canvas::event::Status::Captured, None)
+                    }
+                    None => ignored,
+                }
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (Some((handle, gesture, span)), Some(at)) = (state.drag, cursor.position())
+                else {
+                    return ignored;
+                };
+                let (index, value) = self.dragged(handle, bounds.size(), span, at.x - bounds.x);
+                (
+                    canvas::event::Status::Captured,
+                    Some(
+                        Message::set_effect_params(track_id, effect_id, vec![(index, value)])
+                            .in_undo_gesture(gesture),
+                    ),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.drag.take().is_some() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
+            _ => ignored,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &PlotState,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.drag.is_some() {
+            return mouse::Interaction::Grabbing;
+        }
+        let span = span_seconds(self.params, self.bpm);
+        match cursor.position_in(bounds) {
+            Some(at) if self.handle_at(bounds.size(), span, at).is_some() => {
+                mouse::Interaction::Grab
+            }
+            _ => mouse::Interaction::default(),
+        }
+    }
+
     fn draw(
         &self,
         state: &PlotState,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
             &canvas::Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 3.0.into()),
             th::bg_dark(),
         );
-        let labels = bounds.height >= 60.0;
-        let left = if labels { LABEL_W } else { 4.0 };
-        let bottom = if labels { LABEL_H } else { 4.0 };
-        let plot = Rectangle::new(
-            Point::new(left, 6.0),
-            Size::new(
-                (bounds.width - left - 8.0).max(1.0),
-                (bounds.height - bottom - 8.0).max(1.0),
-            ),
-        );
-        let span = span_seconds(self.params, self.bpm);
+        let (plot, labels) = plot_rect(bounds.size());
+        let span = state
+            .drag
+            .map_or_else(|| span_seconds(self.params, self.bpm), |(_, _, span)| span);
         let x = |seconds: f32| plot.x + plot.width * (seconds / span).clamp(0.0, 1.0);
         let y = |db: f32| plot.y + plot.height * (db.clamp(FLOOR_DB, 0.0) / FLOOR_DB);
         let grid = Color {
@@ -276,6 +414,18 @@ impl canvas::Program<Message> for ImpulsePlot<'_> {
                 );
             }
         }
+        let held = state.drag.map(|(handle, _, _)| handle);
+        let hovered = cursor
+            .position_in(bounds)
+            .and_then(|at| self.handle_at(bounds.size(), span, at));
+        for (handle, point) in self.points(bounds.size(), span) {
+            let radius = if held.or(hovered) == Some(handle) {
+                6.0
+            } else {
+                5.0
+            };
+            frame.fill(&canvas::Path::circle(point, radius), self.accent);
+        }
         vec![frame.into_geometry()]
     }
 }
@@ -316,5 +466,59 @@ mod tests {
             span_seconds(&params(&[(param::ROOM_SIZE, 1.0)]), 120.0),
             MAX_SPAN
         );
+    }
+
+    #[test]
+    fn the_decay_point_sets_the_room_size_and_the_pre_delay_point_its_time() {
+        let params = params(&[(param::ROOM_SIZE, 0.5), (param::PREDELAY_MS, 100.0)]);
+        let plot = ImpulsePlot {
+            params: &params,
+            bpm: 120.0,
+            accent: Color::WHITE,
+            edit: Some((
+                foniq_core::id::TrackId::new(),
+                foniq_core::id::EffectId::new(),
+            )),
+        };
+        let size = Size::new(300.0, 120.0);
+        let span = span_seconds(&params, 120.0);
+        let points = plot.points(size, span);
+        let decay = points.iter().find(|(h, _)| *h == Handle::Decay).unwrap().1;
+        let pre = points
+            .iter()
+            .find(|(h, _)| *h == Handle::PreDelay)
+            .unwrap()
+            .1;
+        assert_eq!(plot.handle_at(size, span, decay), Some(Handle::Decay));
+        assert_eq!(plot.handle_at(size, span, pre), Some(Handle::PreDelay));
+        // Dropped where it is, each point gives back its own value.
+        let (index, room) = plot.dragged(Handle::Decay, size, span, decay.x);
+        assert_eq!(index, param::ROOM_SIZE);
+        assert!((room - 0.5).abs() < 0.02, "{room}");
+        let (index, ms) = plot.dragged(Handle::PreDelay, size, span, pre.x);
+        assert_eq!(index, param::PREDELAY_MS);
+        assert!((ms - 100.0).abs() < 2.0, "{ms}");
+        // Further right is a longer tail; the pre-delay stops at its range.
+        assert!(plot.dragged(Handle::Decay, size, span, decay.x + 30.0).1 > room);
+        assert_eq!(plot.dragged(Handle::PreDelay, size, span, 400.0).1, 250.0);
+    }
+
+    #[test]
+    fn a_synced_pre_delay_and_a_read_only_plot_offer_fewer_points() {
+        let synced = params(&[(param::PREDELAY_SYNC, 2.0)]);
+        let mut plot = ImpulsePlot {
+            params: &synced,
+            bpm: 120.0,
+            accent: Color::WHITE,
+            edit: Some((
+                foniq_core::id::TrackId::new(),
+                foniq_core::id::EffectId::new(),
+            )),
+        };
+        let size = Size::new(300.0, 120.0);
+        let handles: Vec<Handle> = plot.points(size, 3.0).into_iter().map(|(h, _)| h).collect();
+        assert_eq!(handles, vec![Handle::Decay]);
+        plot.edit = None;
+        assert!(plot.points(size, 3.0).is_empty());
     }
 }

@@ -66,6 +66,7 @@ impl App {
     pub(super) fn cancel_rename(&mut self) -> Task<Message> {
         if self.state.view.editing_track_name.is_none()
             && self.state.view.editing_clip_name.is_none()
+            && self.state.view.editing_take_lane.is_none()
             && self.state.view.editing_scene.is_none()
         {
             return Task::none();

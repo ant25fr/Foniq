@@ -21,12 +21,12 @@ Local changes:
   supports drivers whose channel metadata is populated by that call, including
   Universal Audio Thunderbolt after the enumeration instance has been released.
 - An opt-in hardware test repeats fresh load / immediate format query / release
-  three times. Set VYBE_ASIO_TEST_DRIVER to the connected driver's name and run
+  three times. Set SUHINA_ASIO_TEST_DRIVER to the connected driver's name and run
   `cargo test --manifest-path third_party/asio-sys/Cargo.toml --lib freshly_loaded_driver -- --ignored`.
 
 The SDK reads sysRef before it writes driver metadata. The upstream use of
 MaybeUninit passed an indeterminate window pointer and host version to drivers.
-The patch stays inside the existing foreign-function dependency; no VYBE
+The patch stays inside the existing foreign-function dependency; no Suhina
 crate gains unsafe code or a different audio backend.
 
 To update: compare a new crates.io release with these changes, run the initializer

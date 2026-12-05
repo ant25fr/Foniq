@@ -2,8 +2,12 @@
 //! above its knobs. The Vocoder shows its bands as Live's does, the Cabinet
 //! a guitar amp's speaker cabinet with its microphone, and Vinyl a record
 //! that turns while the song plays.
+//!
+//! The Vocoder's Carrier and the Cabinet's model are picked from a list, as
+//! Live's Vocoder picks its carrier, rather than turned to a notch.
 
 use foniq_core::id::TrackId;
+use iced::mouse;
 use iced::widget::{canvas, column, container, row};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Size, Vector};
 
@@ -24,6 +28,10 @@ const LINE_ITEM_W: f32 = 124.0;
 const LINE_GAP: f32 = 12.0;
 /// Room for the header: the whole name, a preset's name and every action.
 const HEADER_W: f32 = 380.0;
+/// The Vocoder's carriers, by their `carrier` value.
+const CARRIERS: [&str; 3] = ["Noise", "Saw", "Sidechain"];
+/// Columns a list takes in a row of knobs: its longest name needs two.
+const CHOICE_COLUMNS: usize = 2;
 
 /// Which device the card shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,8 +66,37 @@ impl Picture {
         }
     }
 
+    /// The names of a parameter picked from a list rather than a knob.
+    fn choices(self, index: usize) -> Option<&'static [&'static str]> {
+        match self {
+            Self::Vocoder if index == foniq_dsp::vocoder::param::CARRIER => Some(&CARRIERS),
+            Self::Cabinet if index == foniq_dsp::cabinet::param::MODEL => {
+                Some(&foniq_dsp::cabinet::MODELS)
+            }
+            _ => None,
+        }
+    }
+
+    /// Knob columns a row takes, a list counting for [`CHOICE_COLUMNS`].
+    fn columns(self, row: &[usize]) -> usize {
+        row.iter()
+            .map(|&index| {
+                if self.choices(index).is_some() {
+                    CHOICE_COLUMNS
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
     pub fn widths(self) -> CardWidths {
-        let widest = self.rows().iter().map(|row| row.len()).max().unwrap_or(1) as f32;
+        let widest = self
+            .rows()
+            .iter()
+            .map(|row| self.columns(row))
+            .max()
+            .unwrap_or(1) as f32;
         let knobs = PAD * 2.0 + widest * COL_W + (widest - 1.0) * GAP;
         CardWidths {
             compact: knobs.max(HEADER_W),
@@ -117,7 +154,11 @@ impl<'a> PictureFxView<'a> {
                     break;
                 }
                 room -= LINE_ITEM_W + LINE_GAP;
-                line = line.push(self.param(index, accent).line_item());
+                let param = self.param(index, accent);
+                line = line.push(match self.picture.choices(index) {
+                    Some(names) => container(param.choices(names, 0)).width(LINE_ITEM_W).into(),
+                    None => param.line_item(),
+                });
             }
             container(line)
                 .padding([0.0, PAD])
@@ -130,8 +171,16 @@ impl<'a> PictureFxView<'a> {
             for indices in rows {
                 let mut knobs = row![].spacing(GAP).align_y(Alignment::Center);
                 for &index in *indices {
-                    knobs =
-                        knobs.push(container(self.param(index, accent).column(KNOB)).width(COL_W));
+                    let param = self.param(index, accent);
+                    knobs = knobs.push(match self.picture.choices(index) {
+                        Some(names) => container(
+                            column![heading(param.name()), param.choices(names, 0)]
+                                .spacing(4)
+                                .align_x(Alignment::Center),
+                        )
+                        .width(COL_W * CHOICE_COLUMNS as f32 + GAP * (CHOICE_COLUMNS - 1) as f32),
+                        None => container(param.column(KNOB)).width(COL_W),
+                    });
                 }
                 lines = lines.push(
                     container(knobs)
@@ -157,6 +206,12 @@ impl<'a> PictureFxView<'a> {
                     column![
                         heading(format!("Carrier: {carrier}")),
                         canvas(VocoderBands {
+                            edit: match self.device.slot {
+                                crate::domains::device_params::DeviceSlot::Effect(effect_id) => {
+                                    Some((self.track_id, effect_id))
+                                }
+                                _ => None,
+                            },
                             bands: self.value(BANDS).round() as usize,
                             low: self.value(LOW),
                             high: self.value(HIGH),
@@ -212,6 +267,8 @@ const RPM: f64 = 33.333;
 /// The Vocoder's filter bank, as Live draws it: each band a bump on a
 /// frequency scale, the carrier's moved by Formant beside the modulator's.
 pub struct VocoderBands {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub bands: usize,
     pub low: f32,
     pub high: f32,
@@ -225,16 +282,90 @@ fn frequency_x(hz: f32, width: f32) -> f32 {
     (hz.max(1.0).ln() - low) / (high - low) * width
 }
 
+impl VocoderBands {
+    /// The bands' frequencies: lowest, highest, the step between two, and
+    /// the Formant shift, as the drawing reads them.
+    fn spread(&self) -> (f32, f32, f32, f32) {
+        let bands = self.bands.clamp(4, foniq_dsp::vocoder::MAX_BANDS);
+        let low = self.low.max(20.0);
+        let high = self.high.max(low * 2.0);
+        let ratio = (high / low).powf(1.0 / (bands - 1) as f32);
+        (low, high, ratio, 2f32.powf(self.formant / 12.0))
+    }
+
+    /// The middle band's centre before Formant moves it.
+    fn middle(&self) -> f32 {
+        let (low, high, _, _) = self.spread();
+        (low * high).sqrt()
+    }
+}
+
+/// Where `x` falls on the drawing's frequency scale; inverse of
+/// [`frequency_x`].
+fn frequency_at(x: f32, width: f32) -> f32 {
+    let (low, high) = (40f32.ln(), 18_000f32.ln());
+    (low + (x / width.max(1.0)).clamp(0.0, 1.0) * (high - low)).exp()
+}
+
+/// Low and High at the top of their lines, Formant on the middle carrier
+/// band: each moves across, as its knob turns.
+impl crate::widgets::plot_points::PlotPoints for VocoderBands {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let floor = size.height - 12.0;
+        let (low, high, _, shift) = self.spread();
+        vec![
+            Point::new(frequency_x(low, size.width), floor * 0.15),
+            Point::new(frequency_x(high, size.width), floor * 0.15),
+            Point::new(frequency_x(self.middle() * shift, size.width), floor * 0.55),
+        ]
+    }
+
+    fn dragged(&self, size: Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        use foniq_dsp::vocoder::{param, VOCODER_PARAMS};
+        let hz = frequency_at(at.x, size.width);
+        let (index, value) = match index {
+            0 => (param::LOW, hz),
+            1 => (param::HIGH, hz),
+            _ => (param::FORMANT, 12.0 * (hz / self.middle()).log2()),
+        };
+        let range = &VOCODER_PARAMS[index];
+        vec![(index, value.clamp(range.min, range.max))]
+    }
+}
+
 impl canvas::Program<Message> for VocoderBands {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &iced::Renderer,
         _theme: &iced::Theme,
         bounds: Rectangle,
-        _cursor: iced::mouse::Cursor,
+        cursor: iced::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
@@ -310,6 +441,7 @@ impl canvas::Program<Message> for VocoderBands {
                     .with_width(1.5),
             );
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -603,6 +735,28 @@ mod tests {
             indices.sort_unstable();
             assert_eq!(indices, (0..count).collect::<Vec<_>>(), "{picture:?}");
         }
+    }
+
+    #[test]
+    fn carrier_and_cabinet_model_are_picked_by_name_in_their_order() {
+        use foniq_dsp::vocoder::carrier;
+        assert_eq!(CARRIERS[carrier::NOISE], "Noise");
+        assert_eq!(CARRIERS[carrier::SAW], "Saw");
+        assert_eq!(CARRIERS[carrier::SIDECHAIN], "Sidechain");
+        let carrier_range = &foniq_dsp::vocoder::VOCODER_PARAMS[foniq_dsp::vocoder::param::CARRIER];
+        assert_eq!(carrier_range.max as usize + 1, CARRIERS.len());
+        let model_range = &foniq_dsp::cabinet::CABINET_PARAMS[foniq_dsp::cabinet::param::MODEL];
+        assert_eq!(
+            model_range.max as usize + 1,
+            foniq_dsp::cabinet::MODELS.len()
+        );
+        assert!(Picture::Vinyl
+            .rows()
+            .iter()
+            .flat_map(|row| row.iter())
+            .all(|&index| Picture::Vinyl.choices(index).is_none()));
+        // The list's two columns widen the Vocoder's first row.
+        assert_eq!(Picture::Vocoder.columns(Picture::Vocoder.rows()[0]), 6);
     }
 
     #[test]

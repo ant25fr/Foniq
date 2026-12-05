@@ -57,6 +57,51 @@ pub struct LoopGridFit {
     pub source_bpm: f64,
 }
 
+impl LoopGridFit {
+    /// The reading of the same loop at half or double the tempo (half or
+    /// twice the bars) whose tempo is nearest `project_bpm`. The length
+    /// cannot tell a 2-bar loop at 174 BPM from a 1-bar one at 87, and the
+    /// tempo heard in it is often half: read at 87, a loop played at 174
+    /// went twice as fast in Warp as in Raw. The nearest reading keeps Warp's
+    /// speed nearest Raw's, as doubling or halving the tempo in Live's clip
+    /// does. A tempo in the file name is kept as it is.
+    pub fn nearest_reading(self, source_name: &str, project_bpm: f64) -> Self {
+        if !(project_bpm.is_finite() && project_bpm > 0.0) {
+            return self;
+        }
+        let named = bpm_hint_from_name(source_name).is_some_and(|hint| {
+            (self.source_bpm / hint).ln().abs() <= FILENAME_TEMPO_TOLERANCE.ln()
+        });
+        if named {
+            return self;
+        }
+        let distance = |fit: &Self| (fit.source_bpm / project_bpm).ln().abs();
+        let halved = self.bars.is_multiple_of(2).then(|| Self {
+            bars: self.bars / 2,
+            source_bpm: self.source_bpm / 2.0,
+        });
+        let doubled = Some(Self {
+            bars: self.bars * 2,
+            source_bpm: self.source_bpm * 2.0,
+        });
+        [halved, doubled]
+            .into_iter()
+            .flatten()
+            .filter(|fit| {
+                LOOP_GRID_BARS.contains(&fit.bars)
+                    && (PLAUSIBLE_LOOP_BPM_MIN..=PLAUSIBLE_LOOP_BPM_MAX).contains(&fit.source_bpm)
+            })
+            .fold(self, |best, fit| {
+                // Only a clearly nearer reading replaces the one found.
+                if distance(&fit) + 1e-9 < distance(&best) {
+                    fit
+                } else {
+                    best
+                }
+            })
+    }
+}
+
 const LOOP_GRID_BARS: [u32; 5] = [1, 2, 4, 8, 16];
 const PLAUSIBLE_LOOP_BPM_MIN: f64 = 60.0;
 // Keep aligned with foniq_core::onset::BPM_FOLD_HI. The detector must not
@@ -238,7 +283,26 @@ fn analyse_loop_tempo_frames(
     if cheap_decision.filename_hint_decided {
         return Some(cheap_decision.fit);
     }
-    fit_loop_tempo(source_frames, sample_rate, source_name, detect())
+    // Without a tempo in its name, a sound is a loop only when its length
+    // is a whole number of bars at the tempo heard in it. Any sound of 1.2
+    // to 64 seconds fits some bar count, so a one-shot, a phrase or a pad
+    // would otherwise be stretched, and sound phasey, in the Browser.
+    let detected = detect()?;
+    let fit = fit_loop_tempo(source_frames, sample_rate, source_name, Some(detected))?;
+    tempo_agrees_with_length(fit.source_bpm, detected).then_some(fit)
+}
+
+/// How far the tempo heard may be from the one the length gives.
+const DETECTED_TEMPO_TOLERANCE: f64 = 1.05;
+
+/// `detected` is `fit_bpm`, or its half or double, within the tolerance.
+fn tempo_agrees_with_length(fit_bpm: f64, detected: f64) -> bool {
+    if !(fit_bpm > 0.0 && detected > 0.0 && fit_bpm.is_finite() && detected.is_finite()) {
+        return false;
+    }
+    let octaves = (fit_bpm / detected).log2();
+    let off = (octaves - octaves.round()).abs() * std::f64::consts::LN_2;
+    off <= DETECTED_TEMPO_TOLERANCE.ln()
 }
 
 /// Deterministic warped length for a clip: the naive proportional
@@ -444,6 +508,21 @@ mod tests {
 
         assert_eq!(fit.bars, 4);
         assert!((fit.source_bpm - 128.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_sound_whose_tempo_disagrees_with_its_length_is_not_a_loop() {
+        // 2 s fits one bar at 120 BPM, but 97 BPM is heard in it.
+        let audio = exact_loop(1.0, 120.0);
+        assert_eq!(
+            analyse_loop_tempo_with(&audio, "pad.wav", || Some(97.0)),
+            None
+        );
+        assert_eq!(analyse_loop_tempo_with(&audio, "hit.wav", || None), None);
+        // Heard at half or double the length's tempo, it is still a loop.
+        let fit = analyse_loop_tempo_with(&audio, "loop.wav", || Some(61.0)).unwrap();
+        assert!((fit.source_bpm - 120.0).abs() < 0.01);
+        assert!(analyse_loop_tempo_with(&audio, "loop.wav", || Some(118.0)).is_some());
     }
 
     #[test]

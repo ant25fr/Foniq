@@ -78,7 +78,10 @@ fn is_metered(effect: &UiEffect) -> bool {
 
 impl App {
     pub(super) fn poll_device_meters(&mut self) {
-        let wanted = (self.state.view.detail_panel_tab == DetailPanelTab::Devices)
+        // A rack hidden under Arrange shows no meter: none is asked for.
+        let rack_shown = self.state.view.detail_panel_tab == DetailPanelTab::Devices
+            && self.arrange_lower_pane() == crate::state::ArrangeLowerPane::Detail;
+        let wanted = rack_shown
             .then(|| self.state.active_timeline_editor().selected_track)
             .flatten()
             .filter(|track_id| {

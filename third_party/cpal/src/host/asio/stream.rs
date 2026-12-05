@@ -1080,7 +1080,7 @@ impl Device {
                                 None => true,
                             };
                             drop(streams);
-                            // VYBE patch: the application renders in blocks fitted to the
+                            // Suhina patch: the application renders in blocks fitted to the
                             // driver's size, so a new size (set in the driver's control panel)
                             // invalidates the stream as kAsioResetRequest does, and the
                             // application opens it again at the new size. A notice repeating

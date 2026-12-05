@@ -22,7 +22,7 @@ pub struct Device {
     channels_out: ChannelCount,
     sample_rate: SampleRate,
     /// What `ASIOGetBufferSize` answered when last asked, shared by every clone of this
-    /// descriptor so a fresh answer reaches the listing too (VYBE patch).
+    /// descriptor so a fresh answer reaches the listing too (Suhina patch).
     buffer_sizes: Arc<SharedBufferSizes>,
     input_sample_format: Option<SampleFormat>,
     output_sample_format: Option<SampleFormat>,
@@ -34,7 +34,7 @@ pub struct Device {
 /// What `ASIOGetBufferSize` answered: the smallest, largest and preferred buffer size in frames,
 /// and the granularity as the driver gave it (-1: powers of two between the smallest and the
 /// largest; 0 with the smallest equal to the largest: that one size; a positive step otherwise).
-/// VYBE patch: CPAL keeps only the smallest and largest.
+/// Suhina patch: CPAL keeps only the smallest and largest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BufferSizes {
     pub min: FrameCount,
@@ -78,7 +78,7 @@ impl SharedBufferSizes {
     }
 }
 
-/// Keeps an ASIO driver loaded while it lives (VYBE patch). [`Device::refresh_buffer_sizes`]
+/// Keeps an ASIO driver loaded while it lives (Suhina patch). [`Device::refresh_buffer_sizes`]
 /// hands one back so the stream built next uses the driver that answered, instead of the driver
 /// being exited and loaded again in between. Dropping the last handle exits the driver.
 #[must_use]

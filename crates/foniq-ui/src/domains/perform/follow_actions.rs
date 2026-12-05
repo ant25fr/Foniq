@@ -67,9 +67,11 @@ impl PerformState {
                 continue;
             };
             let clip_beats = clip.length_and_loop(samples_per_beat).0 as f64 / samples_per_beat;
-            let beats = follow.time.beats(clip_beats);
+            // Bars are those of the signature the scenes set.
+            let signature = self.clip_editor.meter.signature;
+            let beats = follow.time.beats_in(clip_beats, signature);
             let period = (beats * samples_per_beat).round().max(1.0) as u64;
-            let boundary = FollowTime::boundary(beats);
+            let boundary = FollowTime::boundary_in(beats, signature);
             let step = boundary.beats().unwrap_or(0.25);
             let lead = (step.min(beats) * samples_per_beat * 0.75) as u64;
             let elapsed = position.saturating_sub(started);

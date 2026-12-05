@@ -11,8 +11,9 @@ use crate::message::Message;
 use crate::theme as th;
 use crate::widgets::device_chrome::CardWidths;
 use crate::widgets::device_controls::{heading, plot_band, rule, vertical_rule};
+use crate::widgets::envelope_editor::{Adsr, EnvelopeEditor};
 use crate::widgets::knob_rows::{KnobRows, COL_W, GAP, PAD, ROW_H};
-use crate::widgets::plucked_display::{EnvelopePlot, LoopFilterPlot, PluckedStrings};
+use crate::widgets::plucked_display::{LoopFilterPlot, PluckedStrings};
 
 const SCOPE_H: f32 = 76.0;
 const STRINGS_H: f32 = 64.0;
@@ -24,15 +25,20 @@ const SCOPE_SHARE: f32 = 0.45;
 const GROUPS: &[&[(&str, &[usize])]] = {
     use foniq_instruments::plucked::param::*;
     &[
-        &[("Envelope", &[ATTACK, DECAY, SUSTAIN, RELEASE])],
         &[
-            ("String", &[DAMPING, STRETCH]),
+            ("Envelope", &[ATTACK, DECAY, SUSTAIN, RELEASE]),
+            ("Pick", &[POSITION, BRIGHTNESS]),
+        ],
+        &[
+            ("String", &[DAMPING, STRETCH, FINE]),
             ("Output", &[VELOCITY, VOICES, VOLUME_DB]),
         ],
     ]
 };
-/// Five knobs per row, two rows: the card's one-line width.
-pub const COMPACT_W: f32 = PAD * 2.0 + 5.0 * COL_W + 4.0 * GAP;
+/// The rule between two groups of knobs and the spacing either side of it.
+const GROUP_GAP: f32 = 14.0 * 2.0 + 1.0;
+/// Six knobs in two groups per row: the card's one-line width.
+pub const COMPACT_W: f32 = PAD * 2.0 + 6.0 * COL_W + 4.0 * GAP + GROUP_GAP;
 pub const MAX_W: f32 = COMPACT_W + 200.0;
 
 pub const WIDTHS: CardWidths = CardWidths {
@@ -89,9 +95,19 @@ impl<'a> PluckedView<'a> {
                     row![
                         column![
                             heading("Envelope"),
-                            canvas(EnvelopePlot {
+                            canvas(EnvelopeEditor {
+                                track_id: self.track_id,
+                                slot: crate::domains::device_params::DeviceSlot::Instrument,
                                 params: self.device.params,
+                                descriptors: foniq_instruments::plucked::PLUCKED_PARAMS,
+                                adsr: Adsr {
+                                    attack: foniq_instruments::plucked::param::ATTACK,
+                                    decay: foniq_instruments::plucked::param::DECAY,
+                                    sustain: foniq_instruments::plucked::param::SUSTAIN,
+                                    release: foniq_instruments::plucked::param::RELEASE,
+                                },
                                 accent,
+                                shape: Default::default(),
                             })
                             .width(Length::Fill)
                             .height(Length::Fill),
@@ -102,6 +118,7 @@ impl<'a> PluckedView<'a> {
                         column![
                             heading("Loop Filter"),
                             canvas(LoopFilterPlot {
+                                track_id: self.track_id,
                                 params: self.device.params,
                                 sample_rate: self.sample_rate as f32,
                                 accent,

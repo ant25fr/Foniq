@@ -113,6 +113,19 @@ fn sections_toggle_open_and_closed() {
 }
 
 #[test]
+fn library_plugins_folds_without_touching_the_library_section() {
+    use super::views_browser_places::PLUGINS_PLACE_SECTION;
+    let mut browser = BrowserState::default();
+    assert!(
+        browser.section_open(PLUGINS_PLACE_SECTION),
+        "open by default"
+    );
+    browser.toggle_section(PLUGINS_PLACE_SECTION);
+    assert!(!browser.section_open(PLUGINS_PLACE_SECTION));
+    assert!(browser.section_open("LIBRARY"), "Library stays open");
+}
+
+#[test]
 fn special_place_sources_list_pins_and_recent() {
     let mut browser = BrowserState::default();
     browser.toggle_pin(source("a.wav"));

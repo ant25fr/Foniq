@@ -17,12 +17,13 @@ use crate::message::Message;
 use crate::theme as th;
 use crate::widgets::device_controls::{segmented, Param, LABEL_SIZE, VALUE_SIZE};
 use crate::widgets::device_layout::KNOB_ROW_H;
+use crate::widgets::envelope_editor::EnvelopeEditor;
 use crate::widgets::fm_display::{AlgorithmPlot, ScopePlot};
 use crate::widgets::instrument_bands::{
     BandCard, Group, PlotKind, Tier, BAND_PAD, HEADER_H, STRIP_H,
 };
 pub use crate::widgets::instrument_bands::{Form, COMPACT_W, FULL_W, MAX_W, MEDIUM_W};
-use crate::widgets::synth_display::{EnvelopePlot, LfoPlot};
+use crate::widgets::synth_display::LfoPlot;
 
 /// The overview needs two rows of knobs beside the operator's envelope.
 const OVERVIEW_TOP_H: f32 = HEADER_H + 4.0 + KNOB_ROW_H * 2.0;
@@ -396,14 +397,18 @@ impl<'a> BandCard<'a> for FmView<'a> {
             .into(),
             Plot::Operators => self.operator_table(),
             Plot::Envelope(operator) => {
-                let control = |control: usize| self.value(param::of(operator, control));
-                canvas(EnvelopePlot {
-                    attack: control(op::ATTACK),
-                    decay: control(op::DECAY),
-                    sustain: control(op::SUSTAIN),
-                    release: control(op::RELEASE),
+                let control = |control: usize| param::of(operator, control);
+                canvas(EnvelopeEditor::of(
+                    self.track_id,
+                    self.device,
+                    crate::widgets::envelope_editor::Adsr {
+                        attack: control(op::ATTACK),
+                        decay: control(op::DECAY),
+                        sustain: control(op::SUSTAIN),
+                        release: control(op::RELEASE),
+                    },
                     accent,
-                })
+                ))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into()

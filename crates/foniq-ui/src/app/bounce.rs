@@ -115,7 +115,7 @@ impl App {
                 .parent()
                 .unwrap_or_else(|| std::path::Path::new("."))
                 .join("renders"),
-            None => std::env::temp_dir().join("foniq-renders"),
+            None => unsaved_renders_folder(),
         };
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -303,4 +303,17 @@ impl App {
             name,
         )
     }
+}
+
+/// Where the bounces, frozen tracks and stems of a project never saved go:
+/// a folder of the user's documents, as Live keeps recordings of an unsaved
+/// Set in its own folder, so the system's cleaning of its temporary folder
+/// never takes them. The temporary folder only when there are no documents
+/// (and in tests, which must not write there).
+pub(crate) fn unsaved_renders_folder() -> PathBuf {
+    #[cfg(not(test))]
+    if let Some(documents) = dirs::document_dir() {
+        return documents.join("FONIQ").join("Unsaved Renders");
+    }
+    std::env::temp_dir().join("foniq-renders")
 }

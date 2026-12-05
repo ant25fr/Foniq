@@ -114,7 +114,7 @@ impl PianoRollWidget {
         }
 
         // ── Vertical musical grid lines ──
-        let grid_step = self.grid.effective_grid(grid_ppb).beat_size();
+        let grid_step = self.grid.line_step(grid_ppb);
 
         for beat in geometry.grid_beats(grid_step, KEY_WIDTH, w) {
             // Snap to half-pixel for crisp 1px rendering (avoids blurry subpixel splits)
@@ -123,7 +123,7 @@ impl PianoRollWidget {
                 break;
             }
             let beat_int = (beat * 1000.0).round() as i64;
-            let is_bar = beat_int % 4000 == 0;
+            let is_bar = self.grid.meter.is_bar_line(beat);
             let is_beat = beat_int % 1000 == 0;
 
             let (line_color, line_width) = if is_bar {
@@ -707,7 +707,9 @@ impl PianoRollWidget {
             }
         }
 
-        // C note labels, drawn after the keys so the keys never cover them
+        // Every key's name, drawn after the keys so the keys never cover
+        // them, at the right end of its row where no black key reaches, as
+        // Live names its keys. C, where each octave starts, stands out.
         for i in first_visible..last_visible {
             let pitch = HIGH_NOTE - 1 - i as u8;
             let y = i as f32 * KEY_HEIGHT + RULER_HEIGHT - self.scroll_y;
@@ -715,19 +717,28 @@ impl PianoRollWidget {
             if y + KEY_HEIGHT < RULER_HEIGHT || y > h {
                 continue;
             }
-
-            if pitch.is_multiple_of(12)
-                && (self.pad_labels.is_empty() || self.pad_label(pitch).is_none())
-            {
-                let label = pitch_name(pitch);
-                frame.fill_text(canvas::Text {
-                    content: label,
-                    position: iced::Point::new(black_key_width + 3.0, y + 2.0),
-                    color: theme::piano_key_label(),
-                    size: iced::Pixels(10.0),
-                    ..Default::default()
-                });
+            if !self.pad_labels.is_empty() && self.pad_label(pitch).is_some() {
+                continue;
             }
+            let (name, size) = key_label(pitch);
+            let octave_start = pitch.is_multiple_of(12);
+            let color = if octave_start {
+                theme::piano_key_label()
+            } else {
+                Color {
+                    a: theme::piano_key_label().a * 0.7,
+                    ..theme::piano_key_label()
+                }
+            };
+            frame.fill_text(canvas::Text {
+                content: name,
+                position: iced::Point::new(KEY_WIDTH - 3.0, y + KEY_HEIGHT / 2.0),
+                color,
+                size: iced::Pixels(size),
+                horizontal_alignment: iced::alignment::Horizontal::Right,
+                vertical_alignment: iced::alignment::Vertical::Center,
+                ..Default::default()
+            });
         }
 
         // Key area separator (vertical line at right edge of piano)
@@ -758,4 +769,11 @@ impl PianoRollWidget {
                 .with_width(1.0),
         );
     }
+}
+
+/// The name a key of the piano roll shows and its text size: every key is
+/// named, C (where an octave starts) a little larger.
+pub(super) fn key_label(pitch: u8) -> (String, f32) {
+    let size = if pitch.is_multiple_of(12) { 10.0 } else { 9.0 };
+    (pitch_name(pitch), size)
 }

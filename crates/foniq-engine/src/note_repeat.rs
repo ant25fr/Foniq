@@ -50,6 +50,11 @@ pub struct TrackNoteRepeats {
 }
 
 impl TrackNoteRepeats {
+    /// No note repeats.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.voices.iter().all(Option::is_none)
+    }
+
     pub(crate) fn start(&mut self, start: NoteRepeatStart, clock: NoteRepeatClock) {
         let (next_sample, next_step) = next_repeat_from_anchor(
             clock.after_sample,
@@ -78,6 +83,11 @@ impl TrackNoteRepeats {
         } else if let Some(vacant) = self.voices.iter_mut().find(|candidate| candidate.is_none()) {
             *vacant = Some(voice);
         }
+    }
+
+    /// Stops every repeat, as a panic does.
+    pub(crate) fn stop_all(&mut self) {
+        self.voices.iter_mut().for_each(|voice| *voice = None);
     }
 
     pub fn stop(&mut self, id: u8) {

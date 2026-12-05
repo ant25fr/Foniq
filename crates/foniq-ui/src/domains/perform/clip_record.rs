@@ -32,10 +32,16 @@ impl RecordLength {
         Self::Bars(8),
         Self::Bars(16),
     ];
+    /// The length in quarter-note beats, in 4/4.
     pub fn beats(self) -> Option<f64> {
+        self.beats_in(foniq_core::meter::TimeSignature::FOUR_FOUR)
+    }
+
+    /// The length in quarter-note beats, in bars of `signature`.
+    pub fn beats_in(self, signature: foniq_core::meter::TimeSignature) -> Option<f64> {
         match self {
             Self::Free => None,
-            Self::Bars(bars) => Some(f64::from(bars) * 4.0),
+            Self::Bars(bars) => Some(f64::from(bars) * signature.bar_length()),
         }
     }
 }

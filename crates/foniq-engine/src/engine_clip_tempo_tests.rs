@@ -213,6 +213,77 @@ fn a_scene_signature_counts_bars_from_its_boundary() {
     assert_eq!(playing.engine.perform_meter, Default::default());
 }
 
+#[test]
+fn a_clip_take_starts_and_stops_on_the_bars_of_the_scene_signature() {
+    use foniq_core::meter::TimeSignature;
+    let waltz = TimeSignature::new(3, 4).unwrap();
+    let mut playing = Playing::new();
+    playing
+        .commands
+        .push(EngineCommand::QueueScene {
+            clips: vec![clip(playing.track, 2)],
+            quantization: MusicalBoundary::OneBar,
+            tempo: None,
+            signature: Some(waltz),
+        })
+        .unwrap();
+    // The waltz starts at 400; arm a take at 450.
+    for _ in 0..45 {
+        playing.block();
+    }
+    assert_eq!(playing.engine.perform_meter.anchor, 400);
+    playing
+        .commands
+        .push(EngineCommand::ArmClipRecord {
+            free_length: false,
+            prepared: clip(playing.track, 3),
+            count_in_bars: 1,
+        })
+        .unwrap();
+    playing.block();
+    let start = playing.engine.next_clip_record_boundary();
+    assert_eq!(
+        start,
+        Some(700),
+        "the next 3/4 bar, not the next 4/4 one (800)"
+    );
+    // In the bar after the start, a stop waits for that bar's end.
+    while playing.engine.performance_position < 720 {
+        playing.block();
+    }
+    assert_eq!(playing.engine.next_perform_bar(720), 1_000);
+    assert_eq!(playing.engine.perform_bar_samples(), 300);
+}
+
+#[test]
+fn a_count_in_in_seven_eight_accents_each_bar_of_seven_eighths() {
+    use foniq_core::meter::TimeSignature;
+    let (mut engine, _, _) = AudioEngine::new();
+    engine.sample_rate = 1_000;
+    engine.transport.set_bpm(60.0);
+    engine.perform_meter.signature = TimeSignature::new(7, 8).unwrap();
+    // A bar of 7/8 at 60 BPM is 3.5 quarter beats: 3,500 samples.
+    assert_eq!(engine.perform_bar_samples(), 3_500);
+    let timing = super::section_record::CountInClickTiming {
+        start: 0,
+        boundary: 7_000,
+        beat_samples: engine
+            .section_length_samples(TimeSignature::new(7, 8).unwrap().beat_length()),
+        beats_per_bar: 7,
+    };
+    assert_eq!(timing.beat_samples, 500);
+    let mut output = vec![0.0f32; 7_000];
+    engine.mix_record_count_in_click(&mut output, 7_000, 1, 0, timing);
+    let peak = |beat: usize| {
+        output[beat * 500..beat * 500 + 30]
+            .iter()
+            .fold(0.0f32, |peak, sample| peak.max(sample.abs()))
+    };
+    // Beats 0 and 7 open a bar; the others do not.
+    assert!(peak(0) > 0.3 && peak(7) > 0.3);
+    assert!((1..7).chain(8..14).all(|beat| peak(beat) < 0.25));
+}
+
 /// Notes are found from where the last block ended: a change of tempo must
 /// not leave a stretch of the Clip between the two blocks unread.
 #[test]
@@ -336,4 +407,131 @@ fn a_clip_playhead_heard_late_follows_a_tempo_and_its_return() {
             .all(|pair| (pair[1] + 100 - pair[0]) % 100 == 10),
         "{drawn:?}"
     );
+}
+
+/// An audio Clip of a ramp, one value per frame, `frames` long.
+fn ramp_clip(frames: usize, follows_tempo: bool) -> crate::playback_source::EngineClip {
+    crate::playback_source::EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo,
+        audition: false,
+        id: ClipId::new(),
+        audio: std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![(0..frames).map(|frame| frame as f32).collect()],
+            sample_rate: 100,
+        }),
+        position: 0,
+        source_offset: 0,
+        start_marker: 0,
+        duration: frames as u64,
+        loop_enabled: false,
+        loop_start: 0,
+        loop_end: frames as u64,
+        linear_gain: 1.0,
+        fades: Default::default(),
+        playback_direction: Default::default(),
+        warp_markers: Default::default(),
+    }
+}
+
+#[test]
+fn a_stretch_for_another_tempo_reads_faster_and_ends_on_its_beat() {
+    let mut clip = ramp_clip(200, false);
+    clip.tempo_rate = 2.0;
+    assert_eq!(clip.end_position(), 100);
+    let source = PreparedPlaybackSource::new(vec![clip], vec![], vec![]);
+    let mut output = vec![0.0; 120];
+    source.render_audio(&mut output, 0, 120, 1, None);
+    assert_eq!(output[..4], [0.0, 2.0, 4.0, 6.0]);
+    assert_eq!(output[99], 198.0);
+    assert!(output[100..].iter().all(|sample| *sample == 0.0));
+
+    // Slower, it reads between frames.
+    let mut clip = ramp_clip(200, false);
+    clip.tempo_rate = 0.5;
+    assert_eq!(clip.end_position(), 400);
+    let source = PreparedPlaybackSource::new(vec![clip], vec![], vec![]);
+    let mut output = vec![0.0; 4];
+    source.render_audio(&mut output, 0, 4, 1, None);
+    assert_eq!(output, [0.0, 0.5, 1.0, 1.5]);
+}
+
+#[test]
+fn a_warped_launcher_clip_reads_its_stretch_at_the_new_tempo() {
+    let mut playing = Playing::new();
+    let track = playing.track;
+    fn launcher(
+        engine: &mut AudioEngine,
+        track: TrackId,
+    ) -> &mut Vec<crate::playback_source::EngineClip> {
+        &mut engine
+            .tracks
+            .iter_mut()
+            .find(|candidate| candidate.id == track)
+            .unwrap()
+            .launcher_source
+            .clips
+    }
+    *launcher(&mut playing.engine, track) = vec![ramp_clip(100, true), ramp_clip(100, false)];
+
+    playing.commands.push(EngineCommand::SetBpm(120.0)).unwrap();
+    playing.block();
+
+    let clips = launcher(&mut playing.engine, track);
+    // A beat now lasts 50 samples: the warped one reads two frames per
+    // sample and lasts the beat; an unwarped one keeps its own time.
+    assert_eq!((clips[0].read_rate(), clips[0].end_position()), (2.0, 50));
+    assert_eq!((clips[1].read_rate(), clips[1].end_position()), (1.0, 100));
+}
+
+#[test]
+fn a_replaced_stretch_plays_at_its_own_speed_again() {
+    let (mut engine, mut commands, _events) = AudioEngine::new();
+    let track = TrackId::new();
+    commands.push(EngineCommand::add_track(track)).unwrap();
+    let mut output = [0.0; 4];
+    engine.process(&mut output, 2);
+    let clip = ramp_clip(200, false);
+    let id = clip.id;
+    engine
+        .tracks
+        .iter_mut()
+        .find(|candidate| candidate.id == track)
+        .unwrap()
+        .playback_source
+        .clips
+        .push(clip);
+    commands
+        .push(EngineCommand::SetClipTempoRate {
+            track_id: track,
+            clip_id: id,
+            tempo_rate: 2.0,
+        })
+        .unwrap();
+    engine.process(&mut output, 2);
+    let find = |engine: &AudioEngine| {
+        let track = engine.tracks.iter().find(|t| t.id == track).unwrap();
+        let clip = &track.playback_source.clips[0];
+        (clip.read_rate(), clip.end_position())
+    };
+    assert_eq!(find(&engine), (2.0, 100));
+
+    let audio = std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {
+        channels: vec![vec![0.0; 100]],
+        sample_rate: 100,
+    });
+    commands
+        .push(EngineCommand::ReplaceClipAudio {
+            track_id: track,
+            clip_id: id,
+            audio,
+            duration: 100,
+            source_offset: 0,
+            start_marker: 0,
+            loop_start: 0,
+            loop_end: 100,
+        })
+        .unwrap();
+    engine.process(&mut output, 2);
+    assert_eq!(find(&engine), (1.0, 100));
 }

@@ -2018,3 +2018,62 @@ fn an_unselected_clip_s_title_bar_keeps_its_clicks_over_the_gain_handle() {
     assert!(canvas.gain_handle_hit(on_title).is_none());
     assert!(canvas.gain_handle_hit(in_body).is_some());
 }
+
+#[test]
+fn a_double_click_on_a_clip_selects_it_and_opens_its_editor() {
+    let mut canvas = empty_track_canvas();
+    let clip_id = ClipId::new();
+    canvas.clips.push(TimelineClip {
+        stretch: Default::default(),
+        color: None,
+        clip_id,
+        position: 0,
+        duration: 44_100,
+        name: "Clip".into(),
+        peaks: Arc::new(Vec::new()),
+        peak_span_frames: None,
+        loop_enabled: false,
+        loop_start: 0,
+        loop_end: 0,
+        gain_db: 0.0,
+        fade_in_frames: 0,
+        fade_out_frames: 0,
+        fade_in_curve: Default::default(),
+        fade_out_curve: Default::default(),
+        crossfade_in_from: None,
+        crossfade_out_to: None,
+        warp_stale: false,
+    });
+    let bounds = Rectangle::new(Point::ORIGIN, Size::new(800.0, 80.0));
+    let at = mouse::Cursor::Available(Point::new(10.0, 40.0));
+    let mut state = ClipInteractionState::default();
+    let click = |state: &mut ClipInteractionState| {
+        let press = <TrackClipCanvas as canvas::Program<Message>>::update(
+            &canvas,
+            state,
+            canvas::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+            bounds,
+            at,
+        );
+        let _ = <TrackClipCanvas as canvas::Program<Message>>::update(
+            &canvas,
+            state,
+            canvas::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                iced::mouse::Button::Left,
+            )),
+            bounds,
+            at,
+        );
+        press.1
+    };
+    let first = click(&mut state);
+    assert!(!matches!(first, Some(Message::Batch(_))));
+    let second = click(&mut state);
+    let Some(Message::Batch(messages)) = second else {
+        panic!("{second:?}");
+    };
+    assert!(messages
+        .iter()
+        .any(|message| matches!(message, Message::View(ViewMsg::ShowClipEditor))));
+    assert!(state.drag.is_none());
+}

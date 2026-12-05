@@ -271,9 +271,13 @@ pub fn view_mixer_strip<'a>(
                 canvas(fader).width(Length::Fill).height(Length::Fill),
                 "Channel volume · drag, double-click for 0 dB"
             ),
-            canvas(meter)
-                .width(Length::Fixed(METER_W))
-                .height(Length::Fill),
+            crate::widgets::vu_meter::clears_witness(
+                canvas(meter)
+                    .width(Length::Fixed(METER_W))
+                    .height(Length::Fill),
+                view.clipped,
+                track.id,
+            ),
         ]
         .spacing(2)
         .height(Length::Fill),

@@ -123,6 +123,12 @@ impl App {
                     }
                     let action =
                         self.apply_clip_warp_success_at(location, track_id, clip_id, success);
+                    // A stretch made for a tempo changed since plays on the
+                    // beats of the new one until its own stretch is made.
+                    if location == foniq_project::TimelineLocation::Arrange {
+                        let spb = self.state.transport.samples_per_beat();
+                        self.send_stale_stretch_rate(track_id, clip_id, spb);
+                    }
                     return self.apply_arrangement_action_at(action, location);
                 }
                 Err(err) => {

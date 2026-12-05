@@ -201,6 +201,19 @@ impl App {
                 .first()
                 .map_or_else(|| "unbound".to_string(), |combo| combo.label(on_macos))
         };
+        let cores = foniq_engine::engine::AudioEngine::suggested_render_threads();
+        let multicore = group([setting_row(
+            "Multi-core processing",
+            Some(
+                hint(format!(
+                    "Tracks that depend on no other render side by side on {} more                      core{} beside the audio thread; groups, returns and the master                      follow. Exports always use every core.",
+                    cores,
+                    if cores == 1 { "" } else { "s" }
+                ))
+                .into(),
+            ),
+            super::views_settings_rows::switch(self.state.multicore, Message::ToggleMulticore),
+        )]);
         let loudness = group([setting_row(
             "Restart loudness on play",
             Some(
@@ -242,6 +255,7 @@ impl App {
         }
         body.push(group(hardware))
             .push(engine)
+            .push(multicore)
             .push(metronome)
             .push(loudness)
             .into()
@@ -261,4 +275,21 @@ fn choice<'a>(label: String, chosen: bool, press: Message) -> Element<'a, Messag
             ..control_style::styled(chosen.then(th::accent), status)
         })
         .into()
+}
+
+#[cfg(test)]
+mod multicore_tests {
+    use crate::message::Message;
+
+    #[test]
+    fn multi_core_processing_is_on_by_default_and_kept_when_turned_off() {
+        let mut app = super::super::test_support::app();
+        assert!(app.state.multicore);
+        let _ = app.update(Message::ToggleMulticore);
+        assert!(!app.state.multicore);
+        assert!(!app.ui_settings().multicore);
+        // An older ui.json without the field turns it on.
+        let old: crate::ui_settings::UiSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.multicore);
+    }
 }

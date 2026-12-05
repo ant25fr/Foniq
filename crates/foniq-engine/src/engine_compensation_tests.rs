@@ -844,6 +844,8 @@ fn short_one_shot_section_drains_last_content_before_its_heard_stop_notification
         ))
         .unwrap();
     let clip = EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id: ClipId::new(),
         audio: Arc::new(DecodedAudio {

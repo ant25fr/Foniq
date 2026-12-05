@@ -32,25 +32,6 @@ fn plot_rect(size: Size) -> Rectangle {
     )
 }
 
-/// Faint horizontal grid lines across the plot, like the other scopes.
-fn grid(frame: &mut canvas::Frame, plot: Rectangle, levels: &[f32]) {
-    for &level in levels {
-        let y = plot.y + level * plot.height;
-        frame.stroke(
-            &canvas::Path::line(Point::new(plot.x, y), Point::new(plot.x + plot.width, y)),
-            canvas::Stroke::default()
-                .with_color(th::with_alpha(th::border(), 0.4))
-                .with_width(1.0),
-        );
-    }
-}
-
-/// The ADSR envelope as a curve over time.
-pub struct EnvelopePlot<'a> {
-    pub params: &'a [f32],
-    pub accent: Color,
-}
-
 pub struct PlotState {
     cache: canvas::Cache,
     drawn: std::cell::RefCell<Vec<f32>>,
@@ -79,114 +60,121 @@ impl PlotState {
     }
 }
 
-impl canvas::Program<Message> for EnvelopePlot<'_> {
-    type State = PlotState;
-
-    fn draw(
-        &self,
-        state: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        if state.redraws(self.params) {
-            state.cache.clear();
-        }
-        let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
-            let size = frame.size();
-            frame.fill_rectangle(Point::ORIGIN, size, th::bg_dark());
-            let plot = plot_rect(size);
-            grid(frame, plot, &[0.25, 0.5, 0.75]);
-            let attack = value(self.params, param::ATTACK);
-            let decay = value(self.params, param::DECAY);
-            let sustain = value(self.params, param::SUSTAIN);
-            let release = value(self.params, param::RELEASE);
-            let hold = decay.max(0.2);
-            let total = (attack + decay + hold + release).max(0.05);
-            let x = |t: f32| plot.x + t / total * plot.width;
-            let y = |level: f32| plot.y + (1.0 - level.clamp(0.0, 1.0)) * plot.height;
-            // Sustain level guide.
-            frame.stroke(
-                &canvas::Path::line(
-                    Point::new(plot.x, y(sustain)),
-                    Point::new(plot.x + plot.width, y(sustain)),
-                ),
-                canvas::Stroke::default()
-                    .with_color(th::with_alpha(th::text_muted(), 0.35))
-                    .with_width(1.0),
-            );
-            let steps = 24;
-            let mut points = Vec::with_capacity(2 * steps + 4);
-            points.push(Point::new(x(0.0), y(0.0)));
-            points.push(Point::new(x(attack), y(1.0)));
-            for i in 1..=steps {
-                let t = attack + decay * i as f32 / steps as f32;
-                let level =
-                    sustain + (1.0 - sustain) * (-3.0 * (t - attack) / decay.max(1e-3)).exp();
-                points.push(Point::new(x(t), y(level)));
-            }
-            points.push(Point::new(x(attack + decay + hold), y(sustain)));
-            for i in 1..=steps {
-                let t = attack + decay + hold + release * i as f32 / steps as f32;
-                let level =
-                    sustain * (-4.0 * (t - attack - decay - hold) / release.max(1e-3)).exp();
-                points.push(Point::new(x(t), y(level)));
-            }
-            let line = |close: bool| {
-                canvas::Path::new(|builder| {
-                    builder.move_to(points[0]);
-                    for p in &points[1..] {
-                        builder.line_to(*p);
-                    }
-                    if close {
-                        let last = points[points.len() - 1];
-                        builder.line_to(Point::new(last.x, plot.y + plot.height));
-                        builder.line_to(Point::new(points[0].x, plot.y + plot.height));
-                        builder.close();
-                    }
-                })
-            };
-            frame.fill(&line(true), th::with_alpha(self.accent, 0.16));
-            frame.stroke(
-                &line(false),
-                canvas::Stroke::default()
-                    .with_color(self.accent)
-                    .with_width(2.0)
-                    .with_line_join(canvas::LineJoin::Round),
-            );
-            // Stage boundaries: peak, end of decay, start of release.
-            for (t, level) in [
-                (attack, 1.0),
-                (attack + decay, sustain),
-                (attack + decay + hold, sustain),
-            ] {
-                let p = Point::new(x(t), y(level));
-                frame.fill(&canvas::Path::circle(p, 3.0), th::bg_dark());
-                frame.stroke(
-                    &canvas::Path::circle(p, 3.0),
-                    canvas::Stroke::default()
-                        .with_color(self.accent)
-                        .with_width(1.5),
-                );
-            }
-        });
-        vec![geometry]
-    }
-}
-
 /// The loop's damping low-pass response, where Damping sets the one-pole
 /// coefficient k = 1 - 0.99*damping and so the cutoff k*sr/2pi.
 pub struct LoopFilterPlot<'a> {
+    pub track_id: TrackId,
     pub params: &'a [f32],
     pub sample_rate: f32,
     pub accent: Color,
 }
 
+#[derive(Default)]
+pub struct LoopFilterState {
+    plot: PlotState,
+    gesture: Option<crate::state::UndoGestureId>,
+}
+
+impl LoopFilterPlot<'_> {
+    fn rate(&self) -> f32 {
+        if self.sample_rate > 0.0 {
+            self.sample_rate
+        } else {
+            48_000.0
+        }
+    }
+
+    /// Where `hz` falls across the plot, from 20 Hz to Nyquist.
+    fn x_of(&self, plot: Rectangle, hz: f32) -> f32 {
+        let span = (self.rate() * 0.5).log10() - 20.0_f32.log10();
+        let norm = (hz.max(1.0).log10() - 20.0_f32.log10()) / span;
+        plot.x + norm.clamp(0.0, 1.0) * plot.width
+    }
+
+    fn hz_at(&self, plot: Rectangle, x: f32) -> f32 {
+        let norm = ((x - plot.x) / plot.width).clamp(0.0, 1.0);
+        20.0 * (self.rate() * 0.5 / 20.0).powf(norm)
+    }
+
+    /// The loop's cutoff: |H| = k/sqrt(2) near k*sr/2pi for small k.
+    fn cutoff(&self) -> f32 {
+        let k = 1.0 - 0.99 * value(self.params, param::DAMPING).clamp(0.0, 1.0);
+        (k * self.rate() / std::f32::consts::TAU).clamp(20.0, self.rate() * 0.5)
+    }
+
+    /// The Damping that puts the cutoff at `hz`.
+    pub fn damping_for(&self, hz: f32) -> f32 {
+        let k = std::f32::consts::TAU * hz / self.rate();
+        ((1.0 - k) / 0.99).clamp(0.0, 1.0)
+    }
+
+    fn near_cutoff(&self, bounds: Rectangle, cursor: mouse::Cursor) -> bool {
+        let plot = plot_rect(bounds.size());
+        cursor
+            .position_in(bounds)
+            .is_some_and(|at| (at.x - self.x_of(plot, self.cutoff())).abs() <= 8.0)
+    }
+}
+
 const FLOOR_DB: f32 = -60.0;
 
 impl canvas::Program<Message> for LoopFilterPlot<'_> {
-    type State = PlotState;
+    type State = LoopFilterState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if self.near_cutoff(bounds, cursor) =>
+            {
+                state.gesture = Some(crate::state::UndoGestureId::new());
+                (canvas::event::Status::Captured, None)
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (Some(gesture), Some(at)) = (state.gesture, cursor.position()) else {
+                    return (canvas::event::Status::Ignored, None);
+                };
+                let hz = self.hz_at(plot_rect(bounds.size()), at.x - bounds.x);
+                (
+                    canvas::event::Status::Captured,
+                    Some(
+                        Message::set_instrument_param(
+                            self.track_id,
+                            param::DAMPING,
+                            self.damping_for(hz),
+                        )
+                        .in_undo_gesture(gesture),
+                    ),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.gesture.take().is_some() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
+            _ => (canvas::event::Status::Ignored, None),
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Self::State,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.gesture.is_some() {
+            mouse::Interaction::Grabbing
+        } else if self.near_cutoff(bounds, cursor) {
+            mouse::Interaction::ResizingHorizontally
+        } else {
+            mouse::Interaction::default()
+        }
+    }
 
     fn draw(
         &self,
@@ -196,10 +184,10 @@ impl canvas::Program<Message> for LoopFilterPlot<'_> {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        if state.redraws(self.params) {
-            state.cache.clear();
+        if state.plot.redraws(self.params) {
+            state.plot.cache.clear();
         }
-        let geometry = state.cache.draw(renderer, bounds.size(), |frame| {
+        let geometry = state.plot.cache.draw(renderer, bounds.size(), |frame| {
             let size = frame.size();
             frame.fill_rectangle(Point::ORIGIN, size, th::bg_dark());
             let plot = plot_rect(size);

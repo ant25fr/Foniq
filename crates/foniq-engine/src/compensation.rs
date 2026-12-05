@@ -75,6 +75,11 @@ impl CompensationPlan {
             .allocate(storage_budget)
     }
 
+    /// The edges' delay lines, for chains that each reach only their own.
+    pub(crate) fn delays_ptr(&mut self) -> *mut foniq_dsp::compensation_delay::CompensationDelay {
+        self.delays.as_mut_ptr()
+    }
+
     pub fn delay_edge(&mut self, edge: usize, samples: &mut [f32], channels: usize) {
         self.delays[edge].process_layout(samples, channels);
     }

@@ -700,6 +700,40 @@ fn value_of(node: Option<&XmlNode>, default: f64) -> f64 {
 pub fn import(
     path: &Path,
     sample_rate: u32,
+    stage: impl FnMut(&str, &[u8]) -> Option<MediaSourceRef>,
+) -> Result<Imported, DawProjectError> {
+    import_with(path, sample_rate, true, stage)
+}
+
+/// Reads a `.dawproject`'s structure only, to show what it holds: its audio
+/// is neither read nor written anywhere, and each audio clip points at its
+/// path inside the archive.
+pub fn preview(path: &Path, sample_rate: u32) -> Result<Imported, DawProjectError> {
+    import_with(path, sample_rate, false, |file, _| {
+        Some(MediaSourceRef::LocalFile {
+            path: PathBuf::from(file),
+        })
+    })
+}
+
+/// The bytes of the file `name` inside the `.dawproject` at `path`, as
+/// [`preview`] points audio clips at it; `None` when it is not there.
+pub fn read_entry(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let mut bytes = Vec::new();
+    archive
+        .by_name(name)
+        .ok()?
+        .take(2 * 1024 * 1024 * 1024)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
+}
+
+fn import_with(
+    path: &Path,
+    sample_rate: u32,
+    read_audio: bool,
     mut stage: impl FnMut(&str, &[u8]) -> Option<MediaSourceRef>,
 ) -> Result<Imported, DawProjectError> {
     let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?)?;
@@ -958,6 +992,9 @@ pub fn import(
                 .entry(file.to_string())
                 .or_insert_with(|| {
                     let mut bytes = Vec::new();
+                    if !read_audio {
+                        return stage(file, &bytes);
+                    }
                     archive
                         .by_name(file)
                         .ok()?
@@ -1148,6 +1185,54 @@ mod tests {
         // The position and length survive the trip through beats.
         assert_eq!(back.arrange.clips[0].position, 96_000);
         assert_eq!(back.arrange.clips[0].duration, 48_000);
+    }
+
+    #[test]
+    fn a_preview_reads_the_structure_and_writes_no_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        let sample = dir.path().join("kick.wav");
+        std::fs::write(&sample, wav(48_000)).unwrap();
+        let mut project = Project {
+            bpm: 100.0,
+            sample_rate: 48_000,
+            ..Project::default()
+        };
+        let audio = TrackInfo::new("Drums");
+        let clip = serde_json::from_value::<ClipInfo>(serde_json::json!({
+            "id": ClipId::new(),
+            "track_id": audio.id,
+            "name": "Kick",
+            "position": 96_000,
+            "source_offset": 0,
+            "duration": 48_000,
+            "source": MediaSourceRef::LocalFile { path: sample.clone() },
+        }))
+        .unwrap();
+        project.arrange.clips.push(clip);
+        project.tracks = vec![audio];
+        let out = dir.path().join("song.dawproject");
+        export(&project, None, &out).unwrap();
+        let before: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+
+        let back = preview(&out, 48_000).unwrap().project;
+        assert_eq!(back.tracks.len(), 1);
+        assert_eq!(back.arrange.clips.len(), 1);
+        assert_eq!(back.arrange.clips[0].position, 96_000);
+        // The clip points into the archive; nothing was written beside it.
+        assert!(matches!(
+            &back.arrange.clips[0].source,
+            Some(MediaSourceRef::LocalFile { path }) if path.starts_with("audio")
+        ));
+        let after: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(before, after);
     }
 
     #[test]

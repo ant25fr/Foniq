@@ -20,7 +20,8 @@ use crate::widgets::device_controls::{
     heading, plot_band, rule, segmented, tabs, vertical_rule, Param,
 };
 use crate::widgets::device_layout::{KNOB_ROW_H, LINE_H};
-use crate::widgets::synth_display::{EnvelopePlot, FilterPlot, LfoPlot, WavePlot};
+use crate::widgets::envelope_editor::EnvelopeEditor;
+use crate::widgets::synth_display::{CutoffEdit, FilterPlot, LfoPlot, WavePlot};
 
 const PAD: f32 = 10.0;
 const TABS_H: f32 = 24.0;
@@ -336,6 +337,7 @@ impl<'a> SynthView<'a> {
             cutoff: self.device.value(param::CUTOFF),
             resonance: self.device.value(param::RESONANCE),
             accent: self.accent,
+            edit: CutoffEdit::of(self.track_id, self.device, param::CUTOFF),
         })
         .width(Length::Fill)
         .height(Length::Fill);
@@ -385,14 +387,17 @@ impl<'a> SynthView<'a> {
             })
             .into()
         };
-        let value = |index: usize| self.device.value(index);
-        let plot = iced::widget::canvas(EnvelopePlot {
-            attack: value(indices[0]),
-            decay: value(indices[1]),
-            sustain: value(indices[2]),
-            release: value(indices[3]),
-            accent: self.accent,
-        })
+        let plot = iced::widget::canvas(EnvelopeEditor::of(
+            self.track_id,
+            self.device,
+            crate::widgets::envelope_editor::Adsr {
+                attack: indices[0],
+                decay: indices[1],
+                sustain: indices[2],
+                release: indices[3],
+            },
+            self.accent,
+        ))
         .width(Length::Fill)
         .height(Length::Fill);
         self.section(layout, header, Some(plot.into()), &indices)

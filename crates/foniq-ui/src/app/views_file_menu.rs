@@ -252,6 +252,14 @@ impl App {
         });
 
         let about_btn = make_menu_btn("About FONIQ", icons::CIRCLE_DOT, Message::OpenAbout);
+        // Only while a project has files it could not find.
+        let missing_btn = (!self.state.missing_files.entries.is_empty()).then(|| {
+            make_menu_btn(
+                "Missing Files...",
+                icons::FOLDER_OPEN,
+                Message::MissingFiles(crate::domains::missing_files::MissingFilesMsg::Open),
+            )
+        });
 
         let menu_content = column![new_btn]
             .spacing(FILE_MENU_ITEM_SPACING)
@@ -272,6 +280,7 @@ impl App {
             .push(export_midi_btn)
             .push(export_daw_btn)
             .push(settings_btn)
+            .push_maybe(missing_btn)
             .push(about_btn)
             .padding(FILE_MENU_CONTENT_PADDING)
             .width(Length::Fixed(220.0));

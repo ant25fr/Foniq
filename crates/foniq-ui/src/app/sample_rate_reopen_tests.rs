@@ -102,8 +102,47 @@ async fn switching_the_device_rate_keeps_the_open_project_on_its_bars_with_its_u
     assert!(app.state.project.dirty);
 }
 
+/// The engine silences a device activated at another rate: a project of
+/// instruments and effects, without any audio, is made again at the new
+/// rate (04/12/2026: on Linux, leaving 44.1 kHz left such a project silent).
+#[tokio::test]
+async fn switching_the_device_rate_remakes_a_project_of_instruments_without_audio() {
+    let mut app = super::test_support::app();
+    let synth = TrackInfo {
+        instrument: Some(foniq_core::midi::InstrumentKind::SubtractiveSynth),
+        ..TrackInfo::new("Bass")
+    };
+    let synth_id = synth.id;
+    app.state.transport.sample_rate = SAVED_RATE;
+    let at_saved_rate = Project {
+        sample_rate: SAVED_RATE,
+        tracks: vec![synth],
+        ..Project::default()
+    };
+    assert!(!at_saved_rate.holds_audio());
+
+    app.state.transport.sample_rate = DEVICE_RATE;
+    let conversion = app
+        .sample_rate_conversion(at_saved_rate)
+        .expect("the instrument must be made again at the device rate");
+    let converted = convert_project_sample_rate_async(conversion).await;
+    app.finish_sample_rate_conversion(converted);
+
+    assert_eq!(
+        app.state.status_text,
+        format!("Converted project to {DEVICE_RATE} Hz")
+    );
+    assert!(app
+        .state
+        .project_tracks
+        .tracks
+        .iter()
+        .any(|track| track.id == synth_id));
+}
+
+/// Nothing is made for a rate in an empty project: nothing to reload.
 #[test]
-fn switching_the_device_rate_of_a_project_without_audio_converts_nothing() {
+fn switching_the_device_rate_of_a_project_without_audio_or_devices_converts_nothing() {
     let mut app = super::test_support::app();
     let at_saved_rate = app.project_for_save();
 

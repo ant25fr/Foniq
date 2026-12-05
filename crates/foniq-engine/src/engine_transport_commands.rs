@@ -100,11 +100,12 @@ impl AudioEngine {
         to: u64,
         allowance: &mut RetirementAllowance,
     ) {
+        // During a Capture too: the jump waits for its bar, then closes the
+        // Capture there, as an immediate jump closes it.
         let arrange = self.transport.is_playing()
             && self.clock_domain == ClockDomain::Arrange
             && !self.clip_performance
-            && self.active_section.is_none()
-            && !self.capture_needs_closure();
+            && self.active_section.is_none();
         // A loop that wraps first would keep the playhead from ever reaching
         // `at`: its end is a boundary too.
         let position = self.transport.position();

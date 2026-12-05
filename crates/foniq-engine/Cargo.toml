@@ -12,3 +12,4 @@ foniq-core = { workspace = true }
 foniq-dsp = { workspace = true }
 foniq-instruments = { workspace = true }
 rtrb = { workspace = true }
+audio_thread_priority = { workspace = true }

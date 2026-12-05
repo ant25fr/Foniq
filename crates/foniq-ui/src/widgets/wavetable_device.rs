@@ -18,11 +18,12 @@ use crate::domains::wavetable::{
 use crate::message::Message;
 use crate::widgets::device_controls::{segmented, Param};
 use crate::widgets::device_layout::KNOB_ROW_H;
+use crate::widgets::envelope_editor::EnvelopeEditor;
 use crate::widgets::instrument_bands::{
     BandCard, Group, PlotKind, Tier, BAND_PAD, HEADER_H, STRIP_H,
 };
 pub use crate::widgets::instrument_bands::{Form, COMPACT_W, FULL_W, MAX_W, MEDIUM_W};
-use crate::widgets::synth_display::{EnvelopePlot, FilterPlot, LfoPlot};
+use crate::widgets::synth_display::{CutoffEdit, FilterPlot, LfoPlot};
 use crate::widgets::wavetable_display::WavetablePlot;
 
 /// The overview needs two rows of knobs beside each oscillator's plot.
@@ -314,6 +315,11 @@ impl<'a> BandCard<'a> for WavetableView<'a> {
         let accent = self.accent;
         let program: Element<'a, Message> = match plot {
             Plot::Table(osc) => canvas(WavetablePlot {
+                edit: Some((
+                    self.track_id,
+                    self.device.slot,
+                    param::of(osc, osc::POSITION),
+                )),
                 table: self.whole(param::of(osc, osc::TABLE)),
                 position: self.value(param::of(osc, osc::POSITION)),
                 warp: self.value(param::of(osc, osc::WARP)),
@@ -327,17 +333,17 @@ impl<'a> BandCard<'a> for WavetableView<'a> {
                 cutoff: self.value(param::CUTOFF),
                 resonance: resonance_q(self.value(param::RESONANCE)),
                 accent,
+                edit: CutoffEdit::of(self.track_id, self.device, param::CUTOFF),
             })
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),
-            Plot::Envelope(first) => canvas(EnvelopePlot {
-                attack: self.value(first),
-                decay: self.value(first + 1),
-                sustain: self.value(first + 2),
-                release: self.value(first + 3),
+            Plot::Envelope(first) => canvas(EnvelopeEditor::from_first(
+                self.track_id,
+                self.device,
+                first,
                 accent,
-            })
+            ))
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),

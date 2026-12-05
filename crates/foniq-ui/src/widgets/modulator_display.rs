@@ -1,5 +1,12 @@
 //! The plots of a modulator card: an LFO's cycle with a dot where it is now,
 //! and an envelope whose points can be dragged.
+//!
+//! The dot is drawn once per interface frame. An LFO that runs more than a
+//! few cycles a second would jump between frames, and past half a cycle per
+//! frame it would seem to stand still or run backwards. The way the dot came
+//! since the last frame is drawn behind it as a fading trail; past
+//! [`BLUR_TRAVEL`] of a cycle per frame, the whole cycle is lit, as a fast
+//! moving thing blurs, and the dot is left out.
 
 use foniq_core::id::TrackId;
 use foniq_core::modulation::ModulatorSettings;
@@ -17,11 +24,17 @@ const INSET: f32 = 5.0;
 const DOT_RADIUS: f32 = 4.0;
 /// Below this height there is no room for a readable curve.
 const MIN_HEIGHT: f32 = 16.0;
+/// Share of a cycle per frame past which the dot can no longer be followed.
+const BLUR_TRAVEL: f64 = 0.45;
+/// Share of a cycle per frame under which no trail is needed.
+const TRAIL_TRAVEL: f64 = 0.02;
 
 pub struct LfoPlot {
     pub settings: ModulatorSettings,
     /// Cycles elapsed, without the start phase.
     pub cycles: f64,
+    /// Cycles run between two frames of the interface.
+    pub travel: f64,
     pub accent: Color,
 }
 
@@ -40,6 +53,35 @@ impl LfoPlot {
 
     fn dot(&self, width: f32, height: f32) -> Point {
         self.point(self.cycles.rem_euclid(1.0), width, height)
+    }
+
+    /// Too fast for a dot drawn once a frame to be followed.
+    fn blurred(&self) -> bool {
+        self.travel >= BLUR_TRAVEL
+    }
+
+    /// The way the dot came since the last frame, newest last, in pieces
+    /// that never cross the cycle's end (the curve starts over there).
+    fn trail(&self, width: f32, height: f32) -> Vec<Vec<Point>> {
+        if !(self.travel >= TRAIL_TRAVEL) || self.blurred() {
+            return Vec::new();
+        }
+        let steps = ((width * self.travel as f32).ceil() as usize).clamp(2, 256);
+        let mut pieces = vec![Vec::new()];
+        let mut last_across = None;
+        for step in 0..=steps {
+            let cycles = self.cycles - self.travel * (1.0 - step as f64 / steps as f64);
+            let across = cycles.rem_euclid(1.0);
+            if last_across.is_some_and(|last| across < last) {
+                pieces.push(Vec::new());
+            }
+            last_across = Some(across);
+            if let Some(piece) = pieces.last_mut() {
+                piece.push(self.point(across, width, height));
+            }
+        }
+        pieces.retain(|piece| piece.len() > 1);
+        pieces
     }
 }
 
@@ -86,14 +128,35 @@ impl canvas::Program<Message> for LfoPlot {
                 path.line_to(self.point(across.min(1.0 - 1e-9), width, height));
             }
         });
+        let blurred = self.settings.enabled && self.blurred();
         frame.stroke(
             &curve,
             canvas::Stroke::default()
                 .with_color(accent)
-                .with_width(1.5)
+                .with_width(if blurred { 3.0 } else { 1.5 })
                 .with_line_join(canvas::LineJoin::Round),
         );
-        if self.settings.enabled {
+        if !self.settings.enabled || blurred {
+            return vec![frame.into_geometry()];
+        }
+        let pieces = self.trail(width, height);
+        let points: usize = pieces.iter().map(Vec::len).sum();
+        let mut drawn = 0;
+        for piece in &pieces {
+            for pair in piece.windows(2) {
+                drawn += 1;
+                // Fades in towards the dot.
+                let alpha = 0.15 + 0.6 * drawn as f32 / points.max(1) as f32;
+                frame.stroke(
+                    &canvas::Path::line(pair[0], pair[1]),
+                    canvas::Stroke::default()
+                        .with_color(th::with_alpha(accent, alpha))
+                        .with_width(DOT_RADIUS * 1.5)
+                        .with_line_cap(canvas::LineCap::Round),
+                );
+            }
+        }
+        {
             let dot = canvas::Path::circle(self.dot(width, height), DOT_RADIUS);
             frame.fill(&dot, accent);
             frame.stroke(
@@ -454,8 +517,32 @@ mod tests {
                 ..Default::default()
             },
             cycles,
+            travel: 0.0,
             accent: Color::WHITE,
         }
+    }
+
+    #[test]
+    fn a_fast_lfo_leaves_a_trail_and_past_half_a_cycle_a_frame_blurs() {
+        let (width, height) = (110.0, 50.0);
+        let mut slow = plot(ModShape::SawUp, 0.0, 3.5);
+        assert!(slow.trail(width, height).is_empty());
+        // A quarter cycle a frame: one piece, from a quarter back to the dot.
+        slow.travel = 0.25;
+        let trail = slow.trail(width, height);
+        assert_eq!(trail.len(), 1);
+        assert_eq!(*trail[0].last().unwrap(), slow.dot(width, height));
+        assert!((trail[0][0].x - slow.point(0.25, width, height).x).abs() < 1e-3);
+        // Across the cycle's end the trail starts over at its beginning.
+        let mut wrapping = plot(ModShape::SawUp, 0.0, 2.1);
+        wrapping.travel = 0.3;
+        assert_eq!(wrapping.trail(width, height).len(), 2);
+        // Half a cycle a frame and more cannot be followed.
+        wrapping.travel = 0.5;
+        assert!(wrapping.blurred());
+        assert!(wrapping.trail(width, height).is_empty());
+        wrapping.travel = f64::NAN;
+        assert!(wrapping.trail(width, height).is_empty());
     }
 
     #[test]

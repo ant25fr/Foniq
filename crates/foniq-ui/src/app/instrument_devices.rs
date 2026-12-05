@@ -38,6 +38,7 @@ impl App {
                     track_id,
                     effect_id: None,
                     midi: false,
+                    modulators: false,
                 },
             ))
             .preset(move |selector_w| {

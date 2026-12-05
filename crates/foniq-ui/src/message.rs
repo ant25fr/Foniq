@@ -86,6 +86,8 @@ pub enum MenuOverlay {
     About,
     /// The welcome screen, closed the same ways.
     Welcome,
+    /// The Missing files dialog.
+    MissingFiles,
     /// The dialog asking for a template's name.
     TemplateName,
 }
@@ -126,6 +128,8 @@ pub enum Message {
     /// Explicit dismissal from an overlay backdrop or another first-class
     /// lifecycle input such as Escape.
     DismissMenu(MenuOverlay),
+    /// Several messages from one input, handled in order.
+    Batch(Vec<Message>),
     /// One incremental update within a continuous pointer edit. Messages from
     /// the same gesture share one pre-edit undo snapshot.
     UndoGesture {
@@ -159,6 +163,8 @@ pub enum Message {
         effect_id: foniq_core::id::EffectId,
         path: std::path::PathBuf,
     },
+    MissingFiles(crate::domains::missing_files::MissingFilesMsg),
+    StemModel(crate::domains::stem_model::StemModelMsg),
     PlaceChannel {
         track_id: foniq_core::id::TrackId,
         gain: f32,
@@ -265,7 +271,12 @@ pub enum Message {
     },
     /// Starts the master's loudness measure again.
     ResetLoudness,
+    /// The Visual Mix's view after a zoom or a move, to show again later.
+    KeepVisualMixView(crate::widgets::visual_mixer::View),
+    /// Puts out a channel's clip witness, which stays lit until clicked.
+    ClearClipWitness(foniq_core::id::TrackId),
     ToggleLoudnessRestarts,
+    ToggleMulticore,
     EngineMetering {
         peak_l: f32,
         peak_r: f32,
@@ -287,10 +298,14 @@ pub enum Message {
     ToggleRecordOverdub,
     /// How many bars are counted before an Arrange take starts.
     SetRecordCountIn(u8),
+    /// Settings > Project: the level of a track the user adds, in dB.
+    SetNewTrackVolumeDb(f32),
     /// Moves recorded keys earlier or later by some milliseconds.
     NudgeMidiTimingOffset(i32),
     /// Plays instrument tracks from the computer keyboard, or stops.
     ToggleComputerKeyboard,
+    /// Every note still sounding let go: the panic button.
+    Panic,
     /// The pointer entered a control, which says what it is, or left it.
     ShowHelp(String),
     HideHelp(String),
@@ -381,6 +396,21 @@ pub enum Message {
         source: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
         notes: Result<Vec<foniq_core::audio_to_midi::HeardNote>, String>,
     },
+    /// Separate an Arrange Audio Clip into drums, bass, vocals and other,
+    /// each on a new audio track.
+    SeparateStems {
+        track_id: TrackId,
+        clip_id: ClipId,
+    },
+    /// Stops the stem separation in flight.
+    CancelStems,
+    /// The stems of the Clip that played `source`, written to disk.
+    StemsSeparated {
+        track_id: TrackId,
+        clip_id: ClipId,
+        source: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
+        stems: Result<crate::app::Separated, String>,
+    },
     ImportLauncherClip {
         track_id: TrackId,
         row: u32,
@@ -436,6 +466,11 @@ pub enum Message {
     /// upstream tag; `None` means the request failed and is reported
     /// only by advancing the throttle.
     UpdateCheckCompleted(Option<String>),
+    /// Download the newer release and put it in place of this one.
+    InstallUpdate,
+    UpdateInstalled(Result<crate::update_install::Installed, String>),
+    /// Start the installed version and quit this one.
+    RestartAfterUpdate,
     /// Hide the update notice for the rest of this session.
     DismissUpdateNotice,
     /// Open the releases page in the system browser.

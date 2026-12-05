@@ -71,10 +71,17 @@ impl App {
         bank_bar + DESK_PADDING + strip_height(buses)
     }
 
-    /// Every strip's height on the desk, stretched to fill a Mix card
-    /// taller than the desk.
+    /// Every strip's height on the desk, stretched to fill the card it is
+    /// in when that card is taller than the desk: the Mix card, or the pane
+    /// under Arrange. Stretched to the Mix card under Arrange, the strips
+    /// outgrew the pane on a tall window (full screen) and the desk scrolled.
     pub(super) fn mix_strip_height(&self) -> f32 {
-        let spare = self.mix_workspace_height() - self.mix_desk_height();
+        let card = if self.state.view.workspace == crate::state::Workspace::Arrange {
+            self.arrange_mixer_height()
+        } else {
+            self.mix_workspace_height()
+        };
+        let spare = card - self.mix_desk_height();
         strip_height(self.return_count()) + spare.max(0.0)
     }
 
@@ -420,7 +427,7 @@ mod desk_fit_tests {
     #[test]
     fn the_mix_workspace_is_as_tall_as_its_desk_until_the_detail_panel_needs_the_room() {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1730.0;
+        app.state.view.window_width = 1776.0;
         app.state.view.window_height = 900.0;
         assert_eq!(app.mix_workspace_height(), app.mix_desk_height());
 
@@ -455,12 +462,12 @@ mod divider_tests {
     use crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT;
     use crate::state::Workspace;
 
-    /// Mix in a 1730 x 900 window, with the divider held: its work column
+    /// Mix in a 1776 x 900 window, with the divider held: its work column
     /// runs 814 px from the 52 px chrome row down to the gap above the
     /// status bar.
     fn dragging_in_mix() -> super::App {
         let mut app = super::super::test_support::app();
-        app.state.view.window_width = 1730.0;
+        app.state.view.window_width = 1776.0;
         app.state.view.window_height = 900.0;
         app.state.view.workspace = Workspace::Mix;
         let _ = app.update(Message::View(ViewMsg::BeginDetailPanelResize));
@@ -529,6 +536,34 @@ mod divider_tests {
             app.mix_strip_height(),
             natural,
             "a shorter card scrolls the desk instead"
+        );
+    }
+
+    #[test]
+    fn under_arrange_the_strips_fit_the_pane_on_a_full_screen_window() {
+        let mut app = super::super::test_support::app();
+        app.state.view.workspace = Workspace::Arrange;
+        app.state.view.arrange_lower = crate::state::ArrangeLowerPane::Mixer;
+        // A track's devices shown: the Mix card then leaves the device
+        // panel its fixed height and is far taller than the desk.
+        app.state.view.detail_panel_tab = crate::state::DetailPanelTab::VisualMix;
+        let natural = crate::widgets::mixer_strip::strip_height(app.return_count());
+        for (width, height) in [(1400.0, 900.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+            app.state.view.window_width = width;
+            app.state.view.window_height = height;
+            let pane = app.arrange_mixer_height();
+            let laid_out = app.mix_desk_height() - natural + app.mix_strip_height();
+            assert!(
+                laid_out <= pane + 0.01,
+                "{width}x{height}: the desk ({laid_out}) outgrows its pane ({pane})"
+            );
+            assert!(app.mix_strip_height() >= natural);
+        }
+        // The Mix workspace still stretches its strips to its own card.
+        app.state.view.workspace = Workspace::Mix;
+        assert_eq!(
+            app.mix_strip_height(),
+            natural + (app.mix_workspace_height() - app.mix_desk_height()).max(0.0)
         );
     }
 }

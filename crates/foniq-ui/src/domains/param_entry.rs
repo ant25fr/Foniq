@@ -287,6 +287,57 @@ pub fn param_format(
                 _ => ParamFormat::for_descriptor(descriptor),
             }
         }
+        (DevicePresetKind::Instrument(InstrumentKind::Mallets), index) => {
+            use foniq_instruments::mallets::{param, BODY_NAMES};
+            match index {
+                param::TYPE => ParamFormat::Names(&BODY_NAMES),
+                param::TUNE => ParamFormat::Number {
+                    decimals: 1,
+                    unit: "st",
+                },
+                param::VOICES => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "",
+                },
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
+        (DevicePresetKind::Instrument(InstrumentKind::HybridSynth), index) => {
+            use foniq_instruments::hybrid::{envelope_mode, filter, oscillator, param, voice_mode};
+            match index {
+                param::OSCILLATOR => ParamFormat::Names(&oscillator::NAMES),
+                param::FILTER => ParamFormat::Names(&filter::NAMES),
+                param::ENV_MODE => ParamFormat::Names(&envelope_mode::NAMES),
+                param::VOICE_MODE => ParamFormat::Names(&voice_mode::NAMES),
+                param::TUNE => ParamFormat::Number {
+                    decimals: 1,
+                    unit: "st",
+                },
+                param::OCTAVE | param::VOICES => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "",
+                },
+                param::FILTER_ENV => ParamFormat::Number {
+                    decimals: 1,
+                    unit: "oct",
+                },
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
+        (DevicePresetKind::Instrument(InstrumentKind::PluckedString), index) => {
+            use foniq_instruments::plucked::param;
+            match index {
+                param::VOICES => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "",
+                },
+                param::FINE => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "ct",
+                },
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
         (DevicePresetKind::Effect(foniq_core::effect::EffectType::Spyglass), index)
             if index == foniq_dsp::spyglass::param::VIEW =>
         {

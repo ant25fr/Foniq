@@ -111,6 +111,7 @@ impl App {
             samples_per_beat,
             playhead_samples: self.state.transport.position_samples,
             playhead_beats: self.state.transport.position_beats(),
+            meter: self.state.transport.meter,
         };
         let mut engine = DiscardingEngine;
         let msg = msg.clone();

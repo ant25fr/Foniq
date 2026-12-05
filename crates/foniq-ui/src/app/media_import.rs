@@ -137,7 +137,10 @@ impl App {
                 return self.dispatch_midi_file_drop(path.clone(), target);
             }
         }
-        let treatment = self.state.browser.import_input_for_source(&source);
+        let treatment = self
+            .state
+            .browser
+            .import_input_for_source(&source, self.state.transport.bpm);
         match source {
             MediaSourceRef::LocalFile { path } => {
                 let name = path
@@ -375,6 +378,17 @@ impl App {
                 new_position,
             });
         }
+        // Until its new stretch is made, each warped Clip reads its old one
+        // faster or slower, from its new place, on its beats.
+        let spb = f64::from(self.state.transport.sample_rate.max(1)) * 60.0 / new_bpm.max(1.0);
+        let arrange: Vec<(TrackId, ClipId)> = warped
+            .iter()
+            .filter(|(location, ..)| *location == foniq_project::TimelineLocation::Arrange)
+            .map(|(_, track_id, clip_id)| (*track_id, *clip_id))
+            .collect();
+        for (track_id, clip_id) in arrange {
+            self.send_stale_stretch_rate(track_id, clip_id, spb);
+        }
 
         let selected_section = self.state.perform.selected_section;
         if let Some(section_id) = selected_section {
@@ -463,6 +477,35 @@ impl App {
             })
             .collect();
         Task::batch(tasks)
+    }
+
+    /// Tells the engine how fast an Arrange Clip reads a stretch made for
+    /// another tempo than the one at `samples_per_beat`.
+    pub(super) fn send_stale_stretch_rate(
+        &mut self,
+        track_id: TrackId,
+        clip_id: ClipId,
+        samples_per_beat: f64,
+    ) {
+        let Some(clip) = self
+            .state
+            .arrangement
+            .timeline
+            .get(track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
+        else {
+            return;
+        };
+        let tempo_rate = crate::domains::perform::stale_stretch_rate(clip, samples_per_beat);
+        // `ReplaceClipAudio` already plays a stretch that fits at 1.
+        if tempo_rate == 1.0 && !clip.warped {
+            return;
+        }
+        self.send_command(EngineCommand::SetClipTempoRate {
+            track_id,
+            clip_id,
+            tempo_rate,
+        });
     }
 
     pub(super) fn dispatch_warp_clip_to_project(

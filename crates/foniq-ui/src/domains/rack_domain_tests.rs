@@ -157,6 +157,90 @@ fn mapping_a_parameter_keeps_its_value_and_hands_it_to_the_macro() {
 }
 
 #[test]
+fn a_macro_s_range_is_set_without_rebuilding_and_saved_with_the_rack() {
+    let (mut tracks, track_id, effect_id) = project();
+    let mut state = RackUiState::default();
+    let mut engine = RecordingEngine::default();
+    for edit in [
+        RackEdit::AddDevice {
+            chain: 0,
+            effect_type: EffectType::Filter,
+        },
+        RackEdit::Map {
+            chain: 0,
+            device: 0,
+            param: 0,
+            macro_index: Some(0),
+        },
+    ] {
+        apply(
+            &mut state,
+            &mut engine,
+            &mut tracks,
+            track_id,
+            effect_id,
+            edit,
+        );
+    }
+    engine.0.clear();
+    let descriptor = &descriptors(EffectType::Filter)[0];
+    let narrow = RackEdit::SetMapRange {
+        chain: 0,
+        device: 0,
+        param: 0,
+        high: true,
+        value: 2_000.0,
+    };
+    assert!(!apply(
+        &mut state,
+        &mut engine,
+        &mut tracks,
+        track_id,
+        effect_id,
+        narrow
+    ));
+    assert!(matches!(
+        engine.0.as_slice(),
+        [EngineCommand::SetEffectParam { param_index, value, .. }]
+            if *param_index == foniq_core::rack::range_param(0, 0, 0, true)
+                && *value == 2_000.0
+    ));
+    let mapping = rack(&tracks, track_id).0.mapping_of(0, 0, 0).unwrap();
+    assert_eq!((mapping.min, mapping.max), (descriptor.min, 2_000.0));
+    // Out of the parameter's bounds, the end stops at them.
+    let wide = RackEdit::SetMapRange {
+        chain: 0,
+        device: 0,
+        param: 0,
+        high: false,
+        value: -1.0e9,
+    };
+    apply(
+        &mut state,
+        &mut engine,
+        &mut tracks,
+        track_id,
+        effect_id,
+        wide,
+    );
+    let mapping = rack(&tracks, track_id).0.mapping_of(0, 0, 0).unwrap();
+    assert_eq!(mapping.min, descriptor.min);
+    // An unmapped parameter has no range.
+    let unmapped = RackMsg {
+        track_id,
+        effect_id,
+        edit: RackEdit::SetMapRange {
+            chain: 0,
+            device: 0,
+            param: 1,
+            high: true,
+            value: 1.0,
+        },
+    };
+    assert!(unmapped.edited(&tracks).is_none());
+}
+
+#[test]
 fn the_last_chain_stays_and_removed_chains_shift_their_volumes() {
     let (mut tracks, track_id, effect_id) = project();
     let mut state = RackUiState::default();

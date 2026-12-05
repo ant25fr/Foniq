@@ -165,6 +165,10 @@ fn apply_clip_resync(
         .perform
         .clip_editor
         .resync_track(snapshot, &state.perform.clips);
+    state
+        .perform
+        .capture
+        .signature_changed(snapshot.meter.signature, snapshot.meter.anchor);
 
     if state.perform.clip_editor.next_request <= snapshot.through_request {
         state.transport.follow_engine(snapshot.transport_playing);
@@ -186,8 +190,6 @@ fn apply_clip_resync(
 /// How fast a level meter falls once its signal drops.
 const METER_FALL_DB_PER_SECOND: f32 = 24.0;
 
-use crate::widgets::level_meter::CLIP_HOLD as METER_CLIP_HOLD;
-
 impl App {
     pub(super) fn observe_track_meter(
         &mut self,
@@ -204,15 +206,15 @@ impl App {
         }
     }
 
-    /// Whether the channel's meter shows its clip witness at `now`.
+    /// Whether the channel's meter shows its clip witness. As in Live, it
+    /// stays lit until clicked ([`Message::ClearClipWitness`]), however long
+    /// ago the channel clipped.
     pub(super) fn track_clipped(
         &self,
         track_id: foniq_core::id::TrackId,
-        now: std::time::Instant,
+        _now: std::time::Instant,
     ) -> bool {
-        self.track_clip_at
-            .get(&track_id)
-            .is_some_and(|at| now.duration_since(*at) < METER_CLIP_HOLD)
+        self.track_clip_at.contains_key(&track_id)
     }
 
     /// Lets every meter fall by the time gone since it last did. The rate
@@ -358,12 +360,15 @@ impl App {
                     | EngineEvent::ClipRecordStopped { .. }) => self.clip_record_event(event),
                     EngineEvent::DeviceProcessingFailed {
                         track_id,
-                        effect_id,
+                        effect_id: _,
                         reason,
                     } => {
-                        self.state.status_text = format!(
-                            "Device processing failed on {track_id:?} ({effect_id:?}): {reason}"
-                        );
+                        let track = self
+                            .state
+                            .find_track(track_id)
+                            .map_or("a track", |track| track.name.as_str());
+                        self.state.status_text =
+                            format!("Device processing failed on '{track}': {reason}");
                     }
                     EngineEvent::DisposeEffect(cell) => {
                         // Plugin teardown remains on the UI thread.
@@ -710,6 +715,11 @@ impl App {
                             .perform
                             .capture
                             .start(effective_at_samples, active);
+                        let signature = self.state.perform.clip_editor.meter.signature;
+                        self.state
+                            .perform
+                            .capture
+                            .signature_changed(signature, effective_at_samples);
                         self.state.status_text = "Capture recording into Arrange".into();
                     }
                     EngineEvent::PerformanceCaptureStopped {
@@ -838,6 +848,8 @@ mod tests {
                 track_id,
                 PreparedPlaybackSource::new(
                     vec![EngineClip {
+                        tempo_rate: 1.0,
+                        follows_tempo: false,
                         audition: false,
                         id: foniq_core::id::ClipId::new(),
                         audio,

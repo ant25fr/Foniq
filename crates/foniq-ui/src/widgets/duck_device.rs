@@ -140,6 +140,7 @@ impl<'a> DuckView<'a> {
                     column![
                         heading(title),
                         iced::widget::canvas(DuckPlot {
+                            edit: Some((self.track_id, self.effect.id)),
                             params: &self.effect.params,
                             bpm: self.bpm,
                             accent: self.accent(),

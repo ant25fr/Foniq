@@ -675,10 +675,11 @@ impl App {
         color: iced::Color,
     ) -> Element<'_, Message> {
         let (peak_l, peak_r) = self.track_meter_peaks.get(&id).copied().unwrap_or_default();
+        let clipped = self.track_clipped(id, std::time::Instant::now());
         let meter = console::LedMeter {
             peak_l,
             peak_r,
-            clipped: self.track_clipped(id, std::time::Instant::now()),
+            clipped,
         };
         row![
             help(
@@ -687,7 +688,11 @@ impl App {
                     .height(Length::Fill),
                 "Channel volume · drag, double-click for 0 dB"
             ),
-            canvas(meter).width(METER_WIDTH).height(Length::Fill),
+            crate::widgets::vu_meter::clears_witness(
+                canvas(meter).width(METER_WIDTH).height(Length::Fill),
+                clipped,
+                id,
+            ),
         ]
         .spacing(3)
         .height(Length::Fill)

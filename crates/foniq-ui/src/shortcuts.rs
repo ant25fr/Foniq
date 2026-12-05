@@ -40,13 +40,30 @@ pub const WHEEL_DOWN: &str = "WheelDown";
 /// matched by [`CopyGestures::matching`].
 pub const MOUSE_LEFT: &str = "MouseLeft";
 pub const MOUSE_RIGHT: &str = "MouseRight";
+/// The wheel pressed as a button.
+pub const MOUSE_MIDDLE: &str = "MouseMiddle";
 
 fn mouse_key(button: mouse::Button) -> Option<&'static str> {
     match button {
         mouse::Button::Left => Some(MOUSE_LEFT),
         mouse::Button::Right => Some(MOUSE_RIGHT),
+        mouse::Button::Middle => Some(MOUSE_MIDDLE),
         _ => None,
     }
+}
+
+/// Whether a press of `button` with `modifiers` held is one of `combos`.
+pub fn pointer_bound(
+    combos: &[KeyCombo],
+    button: mouse::Button,
+    modifiers: Modifiers,
+    on_macos: bool,
+) -> bool {
+    mouse_key(button).is_some_and(|key| {
+        combos
+            .iter()
+            .any(|combo| combo.matches_mouse(key, modifiers, on_macos))
+    })
 }
 
 /// One key plus modifiers. `key` is a lowercase character or the `Debug`
@@ -103,8 +120,9 @@ impl KeyCombo {
         }
     }
 
-    /// A press of the left or right button with the modifiers then held, or
-    /// `None` for another button. A plain click is no gesture: it selects.
+    /// A press of a button with the modifiers then held, or `None` for
+    /// another button. A plain left or right click is no gesture: it
+    /// selects; the wheel pressed alone is one.
     pub fn pointer(button: mouse::Button, modifiers: Modifiers, on_macos: bool) -> Option<Self> {
         let combo = KeyCombo {
             key: mouse_key(button)?.to_string(),
@@ -112,7 +130,7 @@ impl KeyCombo {
             shift: modifiers.shift(),
             alt: modifiers.alt(),
         };
-        (combo.ctrl || combo.alt).then_some(combo)
+        (combo.ctrl || combo.alt || combo.key == MOUSE_MIDDLE).then_some(combo)
     }
 
     /// Whether this combo is exactly what the wheel turn carries, with the
@@ -209,6 +227,7 @@ fn pretty_key(key: &str) -> String {
         WHEEL_DOWN => "Wheel ↓".to_string(),
         MOUSE_LEFT => "Left button".to_string(),
         MOUSE_RIGHT => "Right button".to_string(),
+        MOUSE_MIDDLE => "Wheel button".to_string(),
         other => other.to_string(),
     }
 }
@@ -251,6 +270,7 @@ pub enum ShortcutAction {
     MetronomeQuieter,
     MidiLearn,
     ComputerKeyboard,
+    Panic,
     GroupTracks,
     UngroupTracks,
     FreezeTrack,
@@ -264,6 +284,9 @@ pub enum ShortcutAction {
     ToggleCueMarker,
     PreviousCueMarker,
     NextCueMarker,
+    ToggleFullscreen,
+    /// Drag the Visual Mix's view with a mouse button held.
+    VisualMixPan,
 }
 
 impl ShortcutAction {
@@ -301,6 +324,7 @@ impl ShortcutAction {
         ShortcutAction::MetronomeQuieter,
         ShortcutAction::MidiLearn,
         ShortcutAction::ComputerKeyboard,
+        ShortcutAction::Panic,
         ShortcutAction::GroupTracks,
         ShortcutAction::UngroupTracks,
         ShortcutAction::FreezeTrack,
@@ -314,6 +338,8 @@ impl ShortcutAction {
         ShortcutAction::ToggleCueMarker,
         ShortcutAction::PreviousCueMarker,
         ShortcutAction::NextCueMarker,
+        ShortcutAction::ToggleFullscreen,
+        ShortcutAction::VisualMixPan,
     ];
 
     pub fn id(&self) -> &'static str {
@@ -351,6 +377,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeQuieter => "metronome-quieter",
             ShortcutAction::MidiLearn => "midi-learn",
             ShortcutAction::ComputerKeyboard => "computer-keyboard",
+            ShortcutAction::Panic => "panic",
             ShortcutAction::GroupTracks => "group-tracks",
             ShortcutAction::UngroupTracks => "ungroup-tracks",
             ShortcutAction::FreezeTrack => "freeze-track",
@@ -364,6 +391,8 @@ impl ShortcutAction {
             ShortcutAction::ToggleCueMarker => "toggle-cue-marker",
             ShortcutAction::PreviousCueMarker => "previous-cue-marker",
             ShortcutAction::NextCueMarker => "next-cue-marker",
+            ShortcutAction::ToggleFullscreen => "toggle-fullscreen",
+            ShortcutAction::VisualMixPan => "visual-mix-pan",
         }
     }
 
@@ -402,6 +431,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeQuieter => "Metronome quieter",
             ShortcutAction::MidiLearn => "MIDI learn",
             ShortcutAction::ComputerKeyboard => "Computer MIDI keyboard on / off",
+            ShortcutAction::Panic => "Panic: all notes off",
             ShortcutAction::GroupTracks => "Group selected tracks",
             ShortcutAction::UngroupTracks => "Ungroup",
             ShortcutAction::FreezeTrack => "Freeze / unfreeze track",
@@ -415,6 +445,8 @@ impl ShortcutAction {
             ShortcutAction::ToggleCueMarker => "Set or delete a cue marker at the playhead",
             ShortcutAction::PreviousCueMarker => "Previous cue marker",
             ShortcutAction::NextCueMarker => "Next cue marker",
+            ShortcutAction::ToggleFullscreen => "Enter or leave full screen",
+            ShortcutAction::VisualMixPan => "Move the Visual Mix view (mouse)",
         }
     }
 
@@ -446,12 +478,16 @@ impl ShortcutAction {
             | ShortcutAction::TogglePlayback
             | ShortcutAction::QuickAdd
             | ShortcutAction::OverviewZoomIn
-            | ShortcutAction::OverviewZoomOut => "View and transport",
+            | ShortcutAction::OverviewZoomOut
+            | ShortcutAction::ToggleFullscreen
+            | ShortcutAction::VisualMixPan => "View and transport",
             ShortcutAction::TogglePianoRollEditMode => "Piano roll",
             ShortcutAction::ToggleMetronome
             | ShortcutAction::MetronomeLouder
             | ShortcutAction::MetronomeQuieter => "Metronome",
-            ShortcutAction::MidiLearn | ShortcutAction::ComputerKeyboard => "MIDI",
+            ShortcutAction::MidiLearn
+            | ShortcutAction::ComputerKeyboard
+            | ShortcutAction::Panic => "MIDI",
             ShortcutAction::GroupTracks
             | ShortcutAction::UngroupTracks
             | ShortcutAction::AddToGroup
@@ -480,7 +516,9 @@ impl ShortcutAction {
     pub fn is_pointer(&self) -> bool {
         matches!(
             self,
-            ShortcutAction::CopyClipDrag | ShortcutAction::CopyClipDuplicate
+            ShortcutAction::CopyClipDrag
+                | ShortcutAction::CopyClipDuplicate
+                | ShortcutAction::VisualMixPan
         )
     }
 
@@ -514,6 +552,7 @@ impl ShortcutAction {
             ShortcutAction::CreateClipFromSelection => vec![c("m")],
             ShortcutAction::CopyClipDrag => vec![c(MOUSE_LEFT)],
             ShortcutAction::CopyClipDuplicate => vec![c(MOUSE_RIGHT)],
+            ShortcutAction::VisualMixPan => vec![KeyCombo::new(MOUSE_MIDDLE, false, false, false)],
             ShortcutAction::ZoomToFit => vec![c("0")],
             ShortcutAction::ZoomToSelection => vec![KeyCombo::new("z", false, false, false)],
             ShortcutAction::ZoomBack => vec![KeyCombo::new("x", false, false, false)],
@@ -529,6 +568,7 @@ impl ShortcutAction {
             ShortcutAction::MetronomeQuieter => vec![cs("ArrowDown")],
             ShortcutAction::MidiLearn => vec![cs("k")],
             ShortcutAction::ComputerKeyboard => vec![KeyCombo::new("k", true, false, true)],
+            ShortcutAction::Panic => vec![KeyCombo::new("p", true, false, true)],
             ShortcutAction::GroupTracks => vec![c("g")],
             ShortcutAction::UngroupTracks => vec![cs("g")],
             ShortcutAction::FreezeTrack => vec![cs("f")],
@@ -547,6 +587,8 @@ impl ShortcutAction {
                 vec![KeyCombo::new("ArrowLeft", false, true, true)]
             }
             ShortcutAction::NextCueMarker => vec![KeyCombo::new("ArrowRight", false, true, true)],
+            // F11, as Bitwig and Live on Windows.
+            ShortcutAction::ToggleFullscreen => vec![KeyCombo::new("F11", false, false, false)],
         }
     }
 
@@ -586,6 +628,8 @@ impl ShortcutAction {
             ShortcutAction::CopyClipDrag | ShortcutAction::CopyClipDuplicate => {
                 Message::DuplicatePressed
             }
+            // Matched by the Visual Mix from its own events; nothing to send.
+            ShortcutAction::VisualMixPan => Message::Tick,
             ShortcutAction::ZoomToFit => Message::View(ViewMsg::ZoomToFit),
             ShortcutAction::ZoomToSelection => Message::View(ViewMsg::ZoomToSelection),
             ShortcutAction::ZoomBack => Message::View(ViewMsg::ZoomBack),
@@ -617,6 +661,7 @@ impl ShortcutAction {
             ShortcutAction::ToggleCueMarker => Message::CueMarker(CueMarkerMsg::Toggle),
             ShortcutAction::PreviousCueMarker => Message::CueMarker(CueMarkerMsg::Previous),
             ShortcutAction::NextCueMarker => Message::CueMarker(CueMarkerMsg::Next),
+            ShortcutAction::ToggleFullscreen => Message::View(ViewMsg::ToggleFullscreen),
             ShortcutAction::FreezeTrack => Message::ToggleSelectedTrackFreeze,
             ShortcutAction::BounceInPlace => Message::BounceSelectedTrackInPlace,
             ShortcutAction::RenameTrack => Message::RenameSelectedTrack,
@@ -628,6 +673,7 @@ impl ShortcutAction {
                 Message::Arrangement(ArrangementMsg::CycleTake { forward: false })
             }
             ShortcutAction::ComputerKeyboard => Message::ToggleComputerKeyboard,
+            ShortcutAction::Panic => Message::Panic,
             ShortcutAction::MidiLearn => {
                 Message::MidiMap(crate::app::midi_mapping::MidiMapMsg::ToggleLearn)
             }

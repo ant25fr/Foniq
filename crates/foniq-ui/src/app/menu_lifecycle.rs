@@ -13,6 +13,7 @@ pub(super) fn dismiss(state: &mut AppState, overlay: MenuOverlay) -> bool {
         MenuOverlay::Edit => state.view.edit_menu_open,
         MenuOverlay::About => state.about_open,
         MenuOverlay::Welcome => state.welcome.open,
+        MenuOverlay::MissingFiles => state.missing_files.open,
         MenuOverlay::TemplateName => state.welcome.naming.is_some(),
     };
 
@@ -25,6 +26,7 @@ pub(super) fn dismiss(state: &mut AppState, overlay: MenuOverlay) -> bool {
         MenuOverlay::Edit => state.view.edit_menu_open = false,
         MenuOverlay::About => state.about_open = false,
         MenuOverlay::Welcome => state.welcome.close(),
+        MenuOverlay::MissingFiles => state.missing_files.open = false,
         MenuOverlay::TemplateName => state.welcome.naming = None,
     }
 
@@ -37,6 +39,8 @@ pub(super) fn visible(state: &AppState) -> Option<MenuOverlay> {
         Some(MenuOverlay::About)
     } else if state.welcome.naming.is_some() {
         Some(MenuOverlay::TemplateName)
+    } else if state.missing_files.open {
+        Some(MenuOverlay::MissingFiles)
     } else if state.welcome.open {
         Some(MenuOverlay::Welcome)
     } else if state.project.file_menu_open {

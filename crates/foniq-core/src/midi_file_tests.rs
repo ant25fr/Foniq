@@ -357,3 +357,53 @@ fn a_type_2_file_of_sequential_patterns_is_refused() {
         Err(MidiFileError::SequentialPatterns)
     );
 }
+
+#[test]
+fn unmatched_note_offs_on_a_crowded_file_read_in_linear_time() {
+    // A hostile or broken file: many notes held, then many note-offs for a
+    // key that never sounded. Pairing each off by a scan of every held note
+    // took seconds per file; the reader must stay quick.
+    let held = 60_000;
+    let mut events: Vec<Event> = (0..held).map(|_| on(0, 0, 60, 100)).collect();
+    events.extend((0..held).map(|_| off(0, 1, 61)));
+    events.push(end(1));
+    let file = smf(0, 96, &[events]);
+    let started = std::time::Instant::now();
+    let read = MidiFile::read(&file).unwrap();
+    assert_eq!(read.tracks[0].notes.len(), held);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "reading took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn random_bytes_never_panic_the_reader() {
+    // A small xorshift keeps the test deterministic without a dependency.
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let valid = smf(1, 96, &[vec![on(0, 0, 60, 100), off(96, 0, 60), end(0)]]);
+    for _ in 0..20_000 {
+        let mut bytes = valid.clone();
+        let flips = 1 + (next() % 6) as usize;
+        for _ in 0..flips {
+            let at = (next() as usize) % bytes.len();
+            bytes[at] = next() as u8;
+        }
+        if next() % 4 == 0 {
+            let cut = (next() as usize) % bytes.len();
+            bytes.truncate(cut);
+        }
+        let _ = MidiFile::read(&bytes);
+    }
+    for len in 0..64 {
+        let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+        let _ = MidiFile::read(&bytes);
+    }
+}

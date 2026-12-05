@@ -41,6 +41,8 @@ struct App {
     /// When each channel last clipped at digital full scale, for the meters'
     /// clip witness.
     track_clip_at: std::collections::HashMap<foniq_core::id::TrackId, std::time::Instant>,
+    /// The Visual Mix's zoom and centre, kept while its tab is away.
+    visual_mix_view: crate::widgets::visual_mixer::View,
     /// When the meters last fell.
     meters_fell_at: Option<std::time::Instant>,
     /// Follows the pointer during another app's drag.
@@ -101,6 +103,11 @@ struct App {
     /// Plugin preflight and render progress for the one active project export.
     export_job: Option<project_export::ExportJob>,
     export_render_progress: Option<Arc<std::sync::atomic::AtomicU8>>,
+    /// The stem separation in flight, which the status bar shows and stops.
+    stem_job: Option<Arc<stems::StemJob>>,
+    /// Install was pressed with unsaved changes: the update goes in once
+    /// the save it started is done.
+    install_after_save: bool,
     export_plugin_return_rx:
         Option<std::sync::mpsc::Receiver<foniq_engine::render::OfflinePlugins>>,
 
@@ -155,7 +162,8 @@ pub fn run() -> iced::Result {
     crate::typography::load_bundled_fonts();
     #[cfg(not(any(target_os = "macos", windows)))]
     crate::plugin_window::outlive_editor_errors();
-    iced::application(App::title, App::update_and_refresh_clips, App::view)
+    crate::ui_stall::start(crate::ui_settings::settings_folder().join("ui-stalls.log"));
+    let result = iced::application(App::title, App::update_watched, App::view_watched)
         .theme(App::theme)
         .scale_factor(App::scale_factor)
         .antialiasing(true)
@@ -180,7 +188,10 @@ pub fn run() -> iced::Result {
             settings
         })
         .window_size((1400.0, 900.0))
-        .run_with(App::new)
+        .run_with(App::new);
+    // Whatever way the window went, the preferences land before the process.
+    crate::background_save::flush(std::time::Duration::from_secs(5));
+    result
 }
 
 mod actions;
@@ -223,6 +234,10 @@ mod menu_lifecycle;
 mod midi_from;
 #[cfg(test)]
 mod midi_from_tests;
+mod missing_files;
+mod stem_model;
+mod stems;
+pub(crate) use stems::Separated;
 mod param_entry;
 mod phaser_devices;
 mod piano_roll_framing;
@@ -246,6 +261,7 @@ mod media_import;
 mod plugins;
 mod project_export;
 mod project_io;
+pub(crate) mod project_preview;
 #[cfg(test)]
 mod project_replacement_tests;
 mod project_replay;
@@ -340,6 +356,8 @@ mod arrange_fixes_tests;
 #[cfg(test)]
 mod demo_project_tests;
 #[cfg(test)]
+mod demo_stop_load_tests;
+#[cfg(test)]
 mod desktop_pointer_tests;
 #[cfg(test)]
 mod interface_fixes_tests;
@@ -353,13 +371,21 @@ mod drag_ghost_tests;
 mod new_track_drop_tests;
 
 #[cfg(test)]
+mod arrange_panes_tests;
+#[cfg(test)]
 mod clip_color_menu_tests;
 #[cfg(test)]
 mod empty_space_drop_tests;
 #[cfg(test)]
+mod fullscreen_tests;
+#[cfg(test)]
+mod new_track_volume_tests;
+#[cfg(test)]
 mod scene_tests;
 #[cfg(test)]
 mod software_canvas_tests;
+#[cfg(test)]
+mod stale_stretch_tests;
 #[cfg(test)]
 mod stretch_render_tests;
 #[cfg(test)]
@@ -396,6 +422,8 @@ mod instrument_media_shutdown_tests;
 mod instrument_media_ui_flow_tests;
 
 #[cfg(test)]
+mod hostile_project_tests;
+#[cfg(test)]
 mod instrument_placement_tests;
 #[cfg(test)]
 mod loop_region_persistence_tests;
@@ -425,6 +453,9 @@ impl Drop for App {
 impl App {
     fn new() -> (Self, Task<Message>) {
         let (mut engine, cmd_tx, event_rx) = AudioEngine::new();
+        // Threads that render independent tracks beside the audio thread,
+        // started here before the engine leaves for it.
+        engine.use_render_threads(AudioEngine::suggested_render_threads());
         let transport = engine
             .take_transport_sender()
             .expect("a new engine still holds its transport sender");
@@ -438,6 +469,7 @@ impl App {
         let interface_scale = ui_settings.clamped_interface_scale();
         let show_welcome_screen = ui_settings.show_welcome_screen;
         let default_template = ui_settings.default_template.clone();
+        let default_print = ui_settings.default_template_print;
         let recent_project_paths =
             crate::ui_settings::normalize_recent_projects(ui_settings.recent_project_paths.clone());
         let shortcuts =
@@ -519,6 +551,10 @@ impl App {
                 catalog_error,
             },
             auto_warp_on_import: ui_settings.auto_warp_on_import,
+            stem_model: crate::domains::stem_model::StemModelState {
+                path: ui_settings.stem_model.clone(),
+                ..Default::default()
+            },
             warp_confidence_threshold: ui_settings.warp_confidence_threshold,
             confirm_project_track_deletion: ui_settings.confirm_project_track_deletion,
             marker_jump: ui_settings.marker_jump,
@@ -529,10 +565,14 @@ impl App {
             export_mp3_rate: ui_settings.export_mp3_rate,
             export_artist: ui_settings.export_artist.clone(),
             loudness_restarts: ui_settings.loudness_restarts,
+            multicore: ui_settings.multicore,
             record_quantize: ui_settings.record_quantize,
             record_grid: ui_settings.record_grid,
             record_overdub: ui_settings.record_overdub,
             record_count_in: crate::ui_settings::record_count_in(ui_settings.record_count_in),
+            new_track_volume_db: crate::ui_settings::new_track_volume_db(
+                ui_settings.new_track_volume_db,
+            ),
             midi_timing_offset_ms: ui_settings
                 .midi_timing_offset_ms
                 .clamp(-MIDI_OFFSET_LIMIT_MS, MIDI_OFFSET_LIMIT_MS),
@@ -550,6 +590,7 @@ impl App {
                 detail_panel_height: ui_settings.detail_panel_height,
                 mix_detail_panel_height: ui_settings.mix_detail_panel_height,
                 session_mixer_hidden: ui_settings.session_mixer_hidden,
+                arrange_lower: ui_settings.arrange_lower,
                 session_mixer_height: ui_settings.session_mixer_height,
                 arrange_grid: ui_settings.arrange_grid,
                 clip_grid: ui_settings.clip_grid,
@@ -687,6 +728,7 @@ impl App {
             sidechain_sync_inputs: None,
             track_meter_peaks: Default::default(),
             track_clip_at: Default::default(),
+            visual_mix_view: Default::default(),
             meters_fell_at: None,
             pointer_poll: Default::default(),
             plugin_instrument_rx,
@@ -699,6 +741,8 @@ impl App {
             late_plugins_said_at: None,
             export_job: None,
             export_render_progress: None,
+            stem_job: None,
+            install_after_save: false,
             export_plugin_return_rx: None,
             browser_import_request: Default::default(),
             section_residency_request: Default::default(),
@@ -720,6 +764,7 @@ impl App {
         app.send_command(EngineCommand::SetLoudnessRestarts(
             app.state.loudness_restarts,
         ));
+        app.send_command(EngineCommand::SetMulticore(app.state.multicore));
         app.send_command(EngineCommand::SetMetronomeVolume(
             app.state.transport.metronome_volume,
         ));
@@ -740,6 +785,10 @@ impl App {
         }
         app.state.rack_presets =
             crate::domains::rack_presets::list(&crate::domains::rack_presets::racks_dir());
+        // What the last update put aside goes once nothing runs from it.
+        if let Ok(exe) = std::env::current_exe() {
+            std::thread::spawn(move || crate::update_install::remove_leftovers(&exe));
+        }
         let roots = app.state.browser.roots.clone();
         let local_startup_task = Task::batch(roots.into_iter().map(|root| {
             let revision = app.state.browser.begin_root_scan(&root, false);
@@ -787,6 +836,9 @@ impl App {
             Task::none()
         };
 
+        // The stem separation model, read in the background.
+        let stem_model_task = app.read_stem_model();
+
         let startup_project = std::env::args()
             .nth(1)
             .map(std::path::PathBuf::from)
@@ -796,6 +848,7 @@ impl App {
         // Nothing asked for: the welcome screen offers what to start from.
         app.state.welcome.show_at_startup = show_welcome_screen;
         app.state.welcome.default_template = default_template;
+        app.state.welcome.default_print = default_print;
         let mut default_task = Task::none();
         if startup_project.is_none() {
             default_task = app.start_with_default_template();
@@ -826,6 +879,7 @@ impl App {
                 local_startup_task,
                 plugin_catalog_startup_task,
                 update_check_task,
+                stem_model_task,
                 open_task,
                 default_task,
                 maximize_window_task,
@@ -962,8 +1016,9 @@ impl App {
     ///
     /// - [`UI_TICK_MS`] (60 fps) while interacting: an edit drag, a
     ///   recording, an export, an open plugin GUI window, or an open
-    ///   hardware MIDI input (key latency must stay sub-frame-ish), so
-    ///   edge auto-scroll, plugin timers and MIDI stay smooth;
+    ///   hardware MIDI input (key latency must stay sub-frame-ish), or a
+    ///   moving LFO plot, so edge auto-scroll, plugin timers, MIDI and the
+    ///   LFO's dot stay smooth;
     /// - 33 ms (30 fps) while the transport plays: the playhead and
     ///   meters still move smoothly, at half the redraw cost;
     /// - 100 ms (10 fps) when idle: only time-based housekeeping runs
@@ -991,10 +1046,12 @@ impl App {
                 .plugin_window_manager
                 .as_ref()
                 .is_some_and(|manager| manager.any_open())
-            || !self.midi_ports.open.is_empty();
+            || !self.midi_ports.open.is_empty()
+            // A moving LFO dot jumps less, and its trail is shorter.
+            || self.lfo_plot_shown();
         let ms = if hot {
             UI_TICK_MS
-        } else if playing || self.lfo_plot_shown() {
+        } else if playing {
             PLAY_TICK_MS
         } else {
             IDLE_TICK_MS
@@ -1049,7 +1106,9 @@ impl App {
                     Some(Message::GlobalWheelScrolled(delta))
                 }
                 iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
-                    button @ (iced::mouse::Button::Left | iced::mouse::Button::Right),
+                    button @ (iced::mouse::Button::Left
+                    | iced::mouse::Button::Right
+                    | iced::mouse::Button::Middle),
                 )) => Some(Message::GlobalPointerPressed(button)),
                 iced::Event::Window(iced::window::Event::Resized(size)) => Some(Message::View(
                     ViewMsg::WindowResized(size.width, size.height),

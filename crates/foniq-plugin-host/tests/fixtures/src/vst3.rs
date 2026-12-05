@@ -97,6 +97,45 @@ pub extern "C" fn fixture_editor_preset(value: f64) -> i32 {
 
 static PROCESS_CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The parameters the instrument maps the pitch wheel, the modulation wheel
+/// and aftertouch to, as `IMidiMapping` reports them.
+const EXPRESSION_PARAM_IDS: [u32; 3] = [1001, 1002, 1003];
+/// What the instrument's processor last received on each, or -1.
+static EXPRESSION_VALUES: [std::sync::atomic::AtomicU64; 3] = [
+    std::sync::atomic::AtomicU64::new(0xBFF0_0000_0000_0000),
+    std::sync::atomic::AtomicU64::new(0xBFF0_0000_0000_0000),
+    std::sync::atomic::AtomicU64::new(0xBFF0_0000_0000_0000),
+];
+
+/// The value the instrument last received for gesture `slot` (pitch wheel,
+/// modulation wheel, aftertouch), or -1 if none came.
+#[no_mangle]
+pub extern "C" fn fixture_expression_value(slot: u32) -> f64 {
+    EXPRESSION_VALUES.get(slot as usize).map_or(-1.0, load)
+}
+
+impl IMidiMappingTrait for Probe {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus_index: i32,
+        channel: i16,
+        controller: CtrlNumber,
+        id: *mut ParamID,
+    ) -> tresult {
+        if !self.instrument || bus_index != 0 || channel != 0 {
+            return kResultFalse;
+        }
+        let slot = match controller {
+            129 => 0,
+            1 => 1,
+            128 => 2,
+            _ => return kResultFalse,
+        };
+        *id = EXPRESSION_PARAM_IDS[slot];
+        kResultOk
+    }
+}
+
 /// How many blocks the VST3 processors have been handed.
 #[no_mangle]
 pub extern "C" fn fixture_vst3_process_calls() -> u32 {
@@ -109,7 +148,7 @@ pub extern "C" fn fixture_processor_value() -> f64 {
     load(&PROCESSOR_VALUE)
 }
 impl Class for Probe {
-    type Interfaces = (IComponent, IAudioProcessor, IEditController);
+    type Interfaces = (IComponent, IAudioProcessor, IEditController, IMidiMapping);
 }
 impl IPluginBaseTrait for Probe {
     unsafe fn initialize(&self, _context: *mut FUnknown) -> tresult {
@@ -387,6 +426,28 @@ impl IAudioProcessorTrait for Probe {
                         && queue.getPoint(points - 1, &mut offset, &mut value) == kResultOk
                     {
                         store(&PROCESSOR_VALUE, value);
+                    }
+                }
+            }
+        }
+        if self.instrument {
+            if let Some(changes) = ComRef::<IParameterChanges>::from_raw(data.inputParameterChanges)
+            {
+                for index in 0..changes.getParameterCount() {
+                    let Some(queue) = ComRef::from_raw(changes.getParameterData(index)) else {
+                        continue;
+                    };
+                    let points = queue.getPointCount();
+                    let (mut offset, mut value) = (0, 0.0);
+                    if let Some(slot) = EXPRESSION_PARAM_IDS
+                        .iter()
+                        .position(|&id| id == queue.getParameterId())
+                    {
+                        if points > 0
+                            && queue.getPoint(points - 1, &mut offset, &mut value) == kResultOk
+                        {
+                            store(&EXPRESSION_VALUES[slot], value);
+                        }
                     }
                 }
             }

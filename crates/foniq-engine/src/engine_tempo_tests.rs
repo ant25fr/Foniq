@@ -51,6 +51,8 @@ fn engine_playing_ramp_audio() -> AudioEngine {
     });
     let mut track = EngineTrack::new(TrackId::new());
     track.playback_source.clips.push(EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id: ClipId::new(),
         audio,
@@ -451,4 +453,39 @@ fn a_jump_asked_for_while_stopped_or_too_late_is_immediate_and_stop_drops_one() 
     assert!(engine.pending_jump.is_some());
     send(&mut engine, EngineCommand::Stop);
     assert!(engine.pending_jump.is_none());
+}
+
+#[test]
+fn a_jump_queued_during_a_capture_waits_for_its_bar_then_closes_the_capture() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    engine.sample_rate = 48_000;
+    commands.push(EngineCommand::Play).ok().unwrap();
+    commands
+        .push(EngineCommand::StartPerformanceCapture)
+        .ok()
+        .unwrap();
+    render_callbacks(&mut engine, 1, 512);
+    assert!(engine.capture_needs_closure());
+    while events.pop().is_ok() {}
+    commands
+        .push(EngineCommand::QueueJump {
+            at: 1_000,
+            to: 24_000,
+        })
+        .ok()
+        .unwrap();
+    render_callbacks(&mut engine, 1, 256);
+    // Not yet at its bar: still playing on, still capturing.
+    assert_eq!(engine.transport().position(), 768);
+    assert!(engine.pending_jump.is_some());
+    assert!(engine.capture_lifecycle.is_active());
+    // The block holding the boundary jumps on its own sample and the
+    // capture ends with it.
+    render_callbacks(&mut engine, 1, 512);
+    assert_eq!(engine.transport().position(), 24_280);
+    assert!(!engine.capture_lifecycle.is_active());
+    render_callbacks(&mut engine, 1, 512);
+    let stopped = std::iter::from_fn(|| events.pop().ok())
+        .any(|event| matches!(event, EngineEvent::PerformanceCaptureStopped { .. }));
+    assert!(stopped, "the capture's end is reported");
 }

@@ -31,7 +31,7 @@ fn click_messages(app: &App, x: f32, y: f32) -> Vec<Message> {
 /// top bar(s) left to right.
 fn find_x(app: &App, pred: impl Fn(&Message) -> bool) -> Option<f32> {
     let mut x = 0.0;
-    while x < 1730.0 {
+    while x < 1776.0 {
         if click_messages(app, x, 20.0).iter().any(&pred) {
             return Some(x);
         }
@@ -44,7 +44,7 @@ fn find_x(app: &App, pred: impl Fn(&Message) -> bool) -> Option<f32> {
 /// both control-bar buttons are enabled.
 fn app_with_edit() -> App {
     let mut app = app();
-    app.state.view.window_width = 1730.0;
+    app.state.view.window_width = 1776.0;
     app.state.view.window_height = 800.0;
     app.state.view.workspace = Workspace::Arrange;
     let _ = app.update(Message::Arrangement(ArrangementMsg::AddTrack));
@@ -94,7 +94,7 @@ fn the_q_sign_leaves_the_click_to_its_button() {
 #[test]
 fn undo_button_is_disabled_without_history() {
     let mut app = app();
-    app.state.view.window_width = 1730.0;
+    app.state.view.window_width = 1776.0;
     app.state.view.window_height = 800.0;
     app.state.view.workspace = Workspace::Arrange;
     assert!(!app.state.project.history.can_undo());

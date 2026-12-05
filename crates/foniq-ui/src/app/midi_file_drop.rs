@@ -205,6 +205,8 @@ impl App {
             .find_mut(track_id)
             .expect("new Project Track");
         track.name = name;
+        // Sent to the engine with the rest of the track when it is replayed.
+        track.gain = crate::ui_settings::new_track_gain(self.state.new_track_volume_db);
         track.has_instrument = drum_rack;
         track.instrument_kind = drum_rack.then_some(InstrumentKind::DrumRack);
         self.state.arrange_content_mut(track_id);

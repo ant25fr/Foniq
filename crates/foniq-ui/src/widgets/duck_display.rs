@@ -14,6 +14,8 @@ use crate::theme as th;
 use crate::widgets::phaser_display::{area, grid, label, panel, time_label, LABEL_H, LABEL_W};
 
 pub struct DuckPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: iced::Color,
@@ -76,16 +78,75 @@ fn waveform(params: &[f32], bpm: f64, scope: &ScopeMeter) -> [(f32, Option<f32>)
     })
 }
 
+/// The bottom of the dip sets Amount (up and down); synced, the end of the
+/// recovery sets Length (across), as their knobs do.
+impl crate::widgets::plot_points::PlotPoints for DuckPlot<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: iced::Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let y = |gain: f32| plot.y + plot.height * (1.0 - gain.clamp(0.0, 1.0));
+        let (position, gain) = (0..=200)
+            .map(|step| {
+                let position = step as f32 / 200.0;
+                (position, gain_at(self.params, self.bpm, position))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or((0.0, 1.0));
+        let mut points = vec![Point::new(plot.x + plot.width * position, y(gain))];
+        if value(self.params, param::TRIGGER).round() as usize == trigger::SYNC {
+            let length = value(self.params, param::LENGTH).clamp(0.0, 1.0);
+            points.push(Point::new(plot.x + plot.width * length, plot.y));
+        }
+        points
+    }
+
+    fn dragged(&self, size: iced::Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        use crate::widgets::plot_points::{fraction_x, fraction_y};
+        let (plot, _) = area(size);
+        if index == 0 {
+            vec![(param::AMOUNT, fraction_y(plot, at.y))]
+        } else {
+            let range = &DUCK_PARAMS[param::LENGTH];
+            vec![(
+                param::LENGTH,
+                fraction_x(plot, at.x).clamp(range.min, range.max),
+            )]
+        }
+    }
+}
+
 impl canvas::Program<Message> for DuckPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -182,6 +243,7 @@ impl canvas::Program<Message> for DuckPlot<'_> {
                 .with_color(self.accent)
                 .with_width(2.0),
         );
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }

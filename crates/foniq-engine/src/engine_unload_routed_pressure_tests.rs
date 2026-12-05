@@ -64,6 +64,8 @@ fn unique_clip_request(
         start_position: 0,
         source: Box::new(PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: clip_id,
                 audio: sample,
@@ -111,6 +113,8 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
     let resident = stereo_ramp(512, 0.5, -0.25, 8);
     let resident_owner = Arc::downgrade(&resident);
     let resident_clip = EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id: arrange_id,
         audio: resident,
@@ -572,6 +576,8 @@ fn routed_unload_needs_two_free_credits_without_retiring_the_arrange_buffer() {
         let original = make_audio();
         let mut owners = vec![Arc::downgrade(&original)];
         let clip = EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: clip_id,
             audio: original,
@@ -730,6 +736,8 @@ fn routed_audio_retired_resident_and_unconsumed_owners_teardown_in_either_order(
             Arc::downgrade(&queued),
         ];
         let clip = EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: clip_id,
             audio: retired,

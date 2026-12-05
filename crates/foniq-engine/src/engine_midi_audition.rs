@@ -187,6 +187,11 @@ impl MidiAudition {
         track.audition_notes.admit(key, notes, frames);
     }
 
+    /// Panic: the preview instrument lets every note go.
+    pub(crate) fn release_preview_voice(&mut self) {
+        self.preview_voice.release_every_note();
+    }
+
     /// Mixes the preview voice into `output`, after the project's master.
     pub(crate) fn render_preview_voice(
         &mut self,

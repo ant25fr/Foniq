@@ -585,6 +585,7 @@ pub fn plugin_instrument_card<'a>(
                 track_id,
                 effect_id: None,
                 midi: false,
+                modulators: false,
             },
         ))
         .action(Action::new(

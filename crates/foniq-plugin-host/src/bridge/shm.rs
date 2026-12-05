@@ -38,9 +38,23 @@ const EVENT_RESERVE: usize = 256;
 /// Something the plugin must hear, in the order it happened.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
-    NoteOn { pitch: u8, velocity: u8, frame: u32 },
-    NoteOff { pitch: u8, frame: u32 },
-    Param { index: u32, value: f32 },
+    NoteOn {
+        pitch: u8,
+        velocity: u8,
+        frame: u32,
+    },
+    NoteOff {
+        pitch: u8,
+        frame: u32,
+    },
+    Param {
+        index: u32,
+        value: f32,
+    },
+    /// A pitch wheel, modulation wheel or aftertouch message, as its bytes.
+    Expression {
+        bytes: [u8; 3],
+    },
     Reset,
     StopProcessing,
 }
@@ -73,6 +87,12 @@ impl From<Event> for RawEvent {
             } => (1, u32::from(pitch) | u32::from(velocity) << 8, frame, 0.0),
             Event::NoteOff { pitch, frame } => (2, u32::from(pitch), frame, 0.0),
             Event::Param { index, value } => (3, index, 0, value),
+            Event::Expression { bytes } => (
+                6,
+                u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]),
+                0,
+                0.0,
+            ),
             Event::Reset => (4, 0, 0, 0.0),
             Event::StopProcessing => (5, 0, 0, 0.0),
         };
@@ -98,6 +118,12 @@ impl RawEvent {
             },
             4 => Event::Reset,
             5 => Event::StopProcessing,
+            6 => {
+                let [status, first, second, _] = self.a.to_le_bytes();
+                Event::Expression {
+                    bytes: [status, first, second],
+                }
+            }
             _ => return None,
         })
     }

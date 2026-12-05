@@ -22,6 +22,8 @@ pub const RACK_CARD_W: f32 = 560.0;
 const MACRO_KNOB: f32 = 34.0;
 const PARAM_KNOB: f32 = 30.0;
 const PARAM_COL_W: f32 = 76.0;
+/// The Min and Max knobs under a mapped parameter.
+const RANGE_KNOB: f32 = 20.0;
 const PARAMS_PER_ROW: usize = 7;
 
 /// A menu entry giving a parameter to a macro, or to none.
@@ -307,6 +309,38 @@ pub fn body<'a>(
                 let choices: Vec<MacroChoice> = std::iter::once(MacroChoice(None))
                     .chain((0..MACROS).map(|index| MacroChoice(Some(index))))
                     .collect();
+                // A mapped parameter shows the range its macro moves it
+                // through, as Live's Min and Max in Map mode.
+                let range = rack.mapping_of(chain, device, index).map(|mapping| {
+                    let end = |high: bool, value: f32| {
+                        let mut knob = EffectKnobWidget::for_instrument(
+                            track_id,
+                            index,
+                            value,
+                            descriptor.min,
+                            descriptor.max,
+                            if high { descriptor.max } else { descriptor.min },
+                            accent,
+                        );
+                        knob.target = KnobTarget::RackRange {
+                            effect_id,
+                            chain,
+                            device,
+                            high,
+                        };
+                        hint::with_hint(
+                            canvas(knob)
+                                .width(Length::Fixed(RANGE_KNOB))
+                                .height(Length::Fixed(RANGE_KNOB)),
+                            if high {
+                                "Highest value the macro gives"
+                            } else {
+                                "Lowest value the macro gives"
+                            },
+                        )
+                    };
+                    row![end(false, mapping.min), end(true, mapping.max)].spacing(6)
+                });
                 cells = cells.push(
                     column![
                         text(typography::fit(
@@ -337,6 +371,7 @@ pub fn body<'a>(
                         .padding([1, 3])
                         .style(control_style::list(accent)),
                     ]
+                    .push_maybe(range)
                     .width(Length::Fixed(PARAM_COL_W))
                     .align_x(Alignment::Center),
                 );

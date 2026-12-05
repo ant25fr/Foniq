@@ -89,20 +89,41 @@ pub(crate) fn area(size: Size) -> (Rectangle, bool) {
 /// Gain against frequency with the LFO at the bottom of its sweep, and in
 /// grey at the top.
 pub struct ResponsePlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for ResponsePlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -180,7 +201,59 @@ impl canvas::Program<Message> for ResponsePlot<'_> {
                 .with_color(self.accent)
                 .with_width(2.0),
         );
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+/// Centre and Feedback on one point (across, up), Depth on the point at the
+/// top of the sweep, the way the knobs set them.
+impl crate::widgets::plot_points::PlotPoints for ResponsePlot<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let feedback = crate::widgets::plot_points::fraction_of(
+            &PHASER_PARAMS[param::FEEDBACK],
+            value(self.params, param::FEEDBACK),
+            false,
+        );
+        let y = plot.y + plot.height * (1.0 - feedback);
+        [0.0, 1.0]
+            .into_iter()
+            .map(|lfo| {
+                let x = plot.x
+                    + plot.width * freq_to_norm(foniq_dsp::phaser::break_hz(self.params, lfo));
+                Point::new(x, y)
+            })
+            .collect()
+    }
+
+    fn dragged(&self, size: Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        use crate::widgets::plot_points::{fraction_x, fraction_y, value_at};
+        let (plot, _) = area(size);
+        let frequency = norm_to_freq(fraction_x(plot, at.x));
+        if index == 0 {
+            let centre = &PHASER_PARAMS[param::CENTRE];
+            vec![
+                (param::CENTRE, frequency.clamp(centre.min, centre.max)),
+                (
+                    param::FEEDBACK,
+                    value_at(
+                        &PHASER_PARAMS[param::FEEDBACK],
+                        1.0 - fraction_y(plot, at.y),
+                        false,
+                    ),
+                ),
+            ]
+        } else {
+            // The top of the sweep is the centre raised by Depth.
+            let centre = value(self.params, param::CENTRE).max(1.0);
+            let depth = (frequency / centre).max(1.0).ln() / 8.0_f32.ln();
+            vec![(param::DEPTH, depth.clamp(0.0, 1.0))]
+        }
     }
 }
 

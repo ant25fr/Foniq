@@ -94,6 +94,9 @@ pub struct AudioEngine {
     /// Channels whose post-fader signal an offline stem render collects,
     /// interleaved stereo. Always empty on the audio thread.
     offline_stems: Vec<(TrackId, Vec<f32>)>,
+    /// Tests: every channel renders in the walk, as before the chains.
+    #[cfg(test)]
+    walk_only: bool,
     metronome_volume: f32,
     /// Measures the master's loudness, before the audition bus and the click.
     loudness: foniq_dsp::loudness::LoudnessMeter,
@@ -109,6 +112,14 @@ pub struct AudioEngine {
     tempo_carry: f64,
     /// Whether later slices will publish this callback's track meters.
     hold_meters: bool,
+    /// Threads that render independent track chains beside this one.
+    render_pool: Option<crate::render_pool::RenderPool>,
+    /// Whether the chains go to the pool when there is one.
+    multicore: bool,
+    /// Whether every chain ended the last block in silence: stopped, the
+    /// next block then renders them here rather than waking the pool's
+    /// threads for nothing (`docs/BUGS.md`, stopped load).
+    chains_quiet: bool,
     /// The mono sum of the same output, selected with the side tap.
     mid_spectrum: crate::effect_spectrum::EffectSpectrumTap,
     mid_spectrum_rx: Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>>,
@@ -135,6 +146,10 @@ pub struct AudioEngine {
     /// loop boundary; suppresses the post-advance discontinuity flush
     /// for that block (segment-2 notes are legitimately sounding).
     split_wrap_handled: bool,
+    /// How many times the Arrangement loop has wrapped since playback
+    /// started, so each pass draws its notes' chances anew. The first pass
+    /// draws as an export does.
+    arrange_loop_pass: u32,
     /// A quantized jump waiting: where it leaves from and where it goes.
     pending_jump: Option<(u64, u64)>,
     /// The bars still being counted ahead of an Arrange take.
@@ -338,6 +353,8 @@ impl AudioEngine {
             side_spectrum_rx: Some(side_spectrum_rx),
             metronome: false,
             offline_stems: Vec::new(),
+            #[cfg(test)]
+            walk_only: false,
             metronome_volume: 1.0,
             loudness: foniq_dsp::loudness::LoudnessMeter::new(DEFAULT_SAMPLE_RATE),
             loudness_restarts: true,
@@ -346,6 +363,9 @@ impl AudioEngine {
             tempo_advance: None,
             tempo_carry: 0.0,
             hold_meters: false,
+            render_pool: None,
+            multicore: true,
+            chains_quiet: false,
             mid_spectrum,
             mid_spectrum_rx: Some(mid_spectrum_rx),
             effect_meter: effect_meters::EffectMeterTarget::default(),
@@ -363,6 +383,7 @@ impl AudioEngine {
             clip_resync_track: None,
             clip_through_request: 0,
             split_wrap_handled: false,
+            arrange_loop_pass: 0,
             pending_jump: None,
             count_in: None,
             count_in_ended_at: None,
@@ -445,6 +466,35 @@ impl AudioEngine {
         self.process_block(AudioProcessBlock::new(output, channels));
     }
 
+    /// The render threads worth giving an engine on this machine: one per
+    /// core beside the audio thread, at most 15.
+    pub fn suggested_render_threads() -> usize {
+        std::thread::available_parallelism()
+            .map_or(1, |cores| cores.get())
+            .saturating_sub(1)
+            .min(15)
+    }
+
+    /// Gives the engine `workers` threads to render independent track
+    /// chains beside the audio thread. Call it before the engine moves to
+    /// the audio thread: it starts threads. 0 renders on the audio thread
+    /// alone.
+    pub fn use_render_threads(&mut self, workers: usize) {
+        self.render_pool = (workers > 0)
+            .then(|| crate::render_pool::RenderPool::new(workers, self.sample_rate))
+            .flatten();
+    }
+
+    /// The render threads beside the audio thread, if any.
+    pub fn render_threads(&self) -> usize {
+        self.render_pool.as_ref().map_or(0, |pool| pool.workers())
+    }
+
+    /// Whether the chains go to the render threads (on by default).
+    pub fn set_multicore(&mut self, on: bool) {
+        self.multicore = on;
+    }
+
     /// Output frames advance even while stopped, so count-in audio can be trimmed exactly.
     pub fn output_position_samples(&self) -> u64 {
         self.output_position
@@ -478,6 +528,9 @@ impl AudioEngine {
 
         // ---- 1. Drain commands ------------------------------------------
         self.drain_commands();
+        if !self.transport.is_playing() {
+            self.arrange_loop_pass = 0;
+        }
         self.release_routed_notes_after_stop();
         self.rendered_callback_frames = 0;
         self.begin_device_reconfiguration();
@@ -1045,6 +1098,21 @@ mod processing;
 
 #[path = "engine_graph.rs"]
 mod graph_render;
+
+#[path = "engine_chains.rs"]
+mod chains;
+
+#[cfg(test)]
+#[path = "engine_stop_load_tests.rs"]
+mod stop_load_tests;
+
+#[cfg(test)]
+#[path = "engine_chains_tests.rs"]
+mod chains_tests;
+
+#[cfg(test)]
+#[path = "engine_effect_sleep_tests.rs"]
+mod effect_sleep_tests;
 
 #[path = "engine_live_note_clock.rs"]
 mod live_note_clock;

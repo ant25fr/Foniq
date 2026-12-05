@@ -117,6 +117,29 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudio, FileIoError> {
     decode_media_source(mss, extension_hint(path))
 }
 
+/// How long the audio file at `path` lasts, in seconds, from its header
+/// alone; `None` when it cannot be read or does not say.
+pub fn probe_seconds(path: &Path) -> Option<f64> {
+    let file = File::open(path).ok()?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let probed = symphonia::default::get_probe()
+        .format(
+            &extension_hint(path),
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?;
+    let track = probed
+        .format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)?;
+    let frames = track.codec_params.n_frames?;
+    let rate = track.codec_params.sample_rate.filter(|rate| *rate > 0)?;
+    Some(frames as f64 / f64::from(rate))
+}
+
 /// Decode from an in-memory cursor (useful for testing).
 pub fn decode_audio_cursor(
     data: std::io::Cursor<Vec<u8>>,

@@ -121,3 +121,50 @@ impl AudioEngine {
         )
     }
 }
+
+impl AudioEngine {
+    /// Stops at `position` as `command_stop` does (notes released, transport
+    /// idle), then renders `frames` stopped in blocks of 512. Returns the time
+    /// the blocks took, and the part of it the last quarter took: the load of
+    /// a stopped project (`render::measure_stop_load`).
+    pub(crate) fn render_offline_stopped(
+        &mut self,
+        position: u64,
+        frames: usize,
+    ) -> (std::time::Duration, std::time::Duration) {
+        for track in &mut self.tracks {
+            track.flush_notes();
+            track.routed_notes.release();
+        }
+        let mut output = vec![0.0f32; 512 * 2];
+        let mut spent = std::time::Duration::ZERO;
+        let mut last = std::time::Duration::ZERO;
+        let mut left = frames;
+        while left > 0 {
+            let block = left.min(512);
+            let started = std::time::Instant::now();
+            self.render_routing_graph(
+                &mut output[..block * 2],
+                render_paths::MultitrackRenderBlock {
+                    pos: position,
+                    repeat_pos: position,
+                    frames: block,
+                    channels: 2,
+                    loop_region: None,
+                    live_input: None,
+                },
+                None,
+                true,
+                false,
+            );
+            let took = started.elapsed();
+            spent += took;
+            if left <= frames / 4 {
+                last += took;
+            }
+            self.output_position = self.output_position.saturating_add(block as u64);
+            left -= block;
+        }
+        (spent, last)
+    }
+}

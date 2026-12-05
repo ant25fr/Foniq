@@ -19,7 +19,9 @@ const REST_SECONDS: f32 = 0.5;
 const WINDOW_SECONDS: f32 = 0.04;
 const MAX_DELAY_MS: f32 = 30.0;
 const SMOOTHING_SECONDS: f32 = 0.05;
-const VOICES: usize = 2;
+/// One voice for each channel of four pairs, as the Maximizer; channels past
+/// them pass untouched.
+const VOICES: usize = 8;
 
 pub static MICROSHIFT_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {
@@ -176,7 +178,8 @@ impl AudioEffect for MicroshiftEffect {
             // The heads go on across their window.
             let frames = buffer.len() / channels;
             let window = WINDOW_SECONDS * self.sample_rate;
-            for (voice, ratio) in self.voices.iter_mut().zip([up, down]) {
+            for (index, voice) in self.voices.iter_mut().enumerate() {
+                let ratio = if index % 2 == 0 { up } else { down };
                 let moved = f64::from((1.0 - ratio) / window) * frames as f64;
                 voice.position = (voice.position + moved).rem_euclid(1.0);
                 voice.line.fill(0.0);
@@ -185,17 +188,28 @@ impl AudioEffect for MicroshiftEffect {
             self.delay_ms = delay_target;
             return;
         }
+        // Each pair of channels has its two voices; a channel alone, as a
+        // mono track, hears both.
+        let pairs = channels.min(VOICES).div_ceil(2);
         for frame in buffer.chunks_exact_mut(channels) {
             self.delay_ms += (delay_target - self.delay_ms) * smoothing;
-            let left = finite(frame[0]);
-            let right = if channels > 1 { finite(frame[1]) } else { left };
-            let high = self.shifted(0, left, up);
-            let low = self.shifted(1, right, down);
-            if channels > 1 {
-                frame[0] = left + (high - left) * mix;
-                frame[1] = right + (low - right) * mix;
-            } else {
-                frame[0] = left + (0.5 * (high + low) - left) * mix;
+            for pair in 0..pairs {
+                let first = 2 * pair;
+                let left = finite(frame[first]);
+                let stereo = first + 1 < channels;
+                let right = if stereo {
+                    finite(frame[first + 1])
+                } else {
+                    left
+                };
+                let high = self.shifted(first, left, up);
+                let low = self.shifted(first + 1, right, down);
+                if stereo {
+                    frame[first] = left + (high - left) * mix;
+                    frame[first + 1] = right + (low - right) * mix;
+                } else {
+                    frame[first] = left + (0.5 * (high + low) - left) * mix;
+                }
             }
             self.write = (self.write + 1) % length;
         }
@@ -206,8 +220,8 @@ impl AudioEffect for MicroshiftEffect {
         self.quiet.wake();
         for (index, voice) in self.voices.iter_mut().enumerate() {
             voice.line.fill(0.0);
-            // The two voices wrap at different moments.
-            voice.position = 0.25 * index as f64;
+            // The two voices of a pair wrap at different moments.
+            voice.position = 0.25 * (index % 2) as f64;
         }
         self.write = 0;
         self.started = false;

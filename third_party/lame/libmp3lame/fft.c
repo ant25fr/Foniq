@@ -29,7 +29,7 @@
  *      No scaling is applied and no sizes other than BLKSIZE and BLKSIZE_s
  *      are supported; both are fixed by encoder.h.
  *
- *      Copyright (C) 2026 The VYBE contributors
+ *      Copyright (C) 2026 The Suhina contributors
  *      SPDX-License-Identifier: LGPL-2.1-or-later
  */
 

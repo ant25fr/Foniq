@@ -24,7 +24,55 @@ const DIALOG_WIDTH: f32 = 760.0;
 /// The tallest each column grows before it scrolls.
 const COLUMN_HEIGHT: f32 = 360.0;
 /// The room the preview keeps, so pointing at a row moves nothing.
-const PREVIEW_HEIGHT: f32 = 62.0;
+const PREVIEW_HEIGHT: f32 = 112.0;
+/// The picture of the project's Arrange.
+const OVERVIEW_HEIGHT: f32 = 44.0;
+
+/// A project's Arrange in small: a row per track, its clips in the track's
+/// color, over the length of the longest.
+struct Overview<'a> {
+    lanes: &'a [crate::domains::welcome::OverviewLane],
+    length_beats: f64,
+}
+
+impl iced::widget::canvas::Program<Message> for Overview<'_> {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        use iced::{Point, Size};
+        let mut frame = Frame::new(renderer, bounds.size());
+        frame.fill(
+            &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 3.0.into()),
+            th::bg_dark(),
+        );
+        let lanes = self.lanes.len().max(1) as f32;
+        let row = ((bounds.height - 4.0) / lanes).max(1.0);
+        let length = self.length_beats.max(1.0);
+        let width = bounds.width - 4.0;
+        for (index, lane) in self.lanes.iter().enumerate() {
+            let y = 2.0 + index as f32 * row;
+            let color = th::track_color(lane.color_index);
+            for &(start, beats) in &lane.clips {
+                let x = 2.0 + (start / length).clamp(0.0, 1.0) as f32 * width;
+                let w = ((beats / length).clamp(0.0, 1.0) as f32 * width).max(1.0);
+                frame.fill_rectangle(
+                    Point::new(x, y),
+                    Size::new(w.min(bounds.width - 2.0 - x), (row - 1.0).max(1.0)),
+                    color,
+                );
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
 
 fn problem<'a>(reason: &str) -> Element<'a, Message> {
     text(reason.to_string()).size(10).color(th::danger()).into()
@@ -315,7 +363,7 @@ impl App {
                         .wrapping(text::Wrapping::None),
                 );
             }
-            Some((_, Some(Ok(summary)))) => {
+            Some((of, Some(Ok(summary)))) => {
                 for line in summary.lines() {
                     lines = lines.push(
                         text(line)
@@ -325,6 +373,21 @@ impl App {
                             .wrapping(text::Wrapping::None),
                     );
                 }
+                if summary.length_beats > 0.0 {
+                    lines = lines.push(
+                        row![
+                            iced::widget::canvas(Overview {
+                                lanes: &summary.lanes,
+                                length_beats: summary.length_beats,
+                            })
+                            .width(Length::Fill)
+                            .height(OVERVIEW_HEIGHT),
+                            self.view_listen(of),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center),
+                    );
+                }
             }
         }
         container(lines)
@@ -332,6 +395,51 @@ impl App {
             .height(PREVIEW_HEIGHT)
             .clip(true)
             .into()
+    }
+
+    /// Listen to the start of the Arrange pointed at, or stop it.
+    fn view_listen(&self, of: &TemplateRef) -> Element<'_, Message> {
+        use crate::domains::welcome::Listening;
+        let state = self
+            .state
+            .welcome
+            .listening
+            .as_ref()
+            .filter(|(heard, _)| heard == of)
+            .map(|(_, state)| state);
+        let (label, message, note) = match state {
+            Some(Listening::Rendering) => ("Rendering...", WelcomeMsg::StopListening, None),
+            Some(Listening::Playing(left_out)) => (
+                "Stop",
+                WelcomeMsg::StopListening,
+                (!left_out.is_empty()).then(|| left_out.join(" · ")),
+            ),
+            Some(Listening::Failed(error)) => (
+                "Listen",
+                WelcomeMsg::Listen(of.clone()),
+                Some(error.clone()),
+            ),
+            None => ("Listen", WelcomeMsg::Listen(of.clone()), None),
+        };
+        let lit = matches!(state, Some(Listening::Playing(_) | Listening::Rendering));
+        let mut column = Column::new()
+            .spacing(2)
+            .align_x(iced::Alignment::End)
+            .push(tool(
+                text(label).size(11),
+                lit,
+                message,
+                "Hear the first seconds of its Arrange",
+            ));
+        if let Some(note) = note {
+            column = column.push(
+                text(note)
+                    .size(9)
+                    .color(th::text_muted())
+                    .wrapping(text::Wrapping::None),
+            );
+        }
+        container(column).width(150).into()
     }
 
     fn view_template_name_field<'a>(&self, typed: &str) -> Element<'a, Message> {
@@ -383,7 +491,7 @@ impl App {
 }
 
 /// The surface of a dialog.
-fn card(_: &Theme) -> container::Style {
+pub(super) fn card(_: &Theme) -> container::Style {
     container::Style {
         background: Some(th::bg_surface().into()),
         border: iced::Border {
@@ -396,7 +504,7 @@ fn card(_: &Theme) -> container::Style {
 }
 
 /// `dialog` over the dimmed project; a press beside it dismisses `overlay`.
-fn shaded<'a>(
+pub(super) fn shaded<'a>(
     dialog: impl Into<Element<'a, Message>>,
     overlay: MenuOverlay,
 ) -> Element<'a, Message> {

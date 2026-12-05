@@ -80,6 +80,8 @@ fn clip(
         start_position: 0,
         source: Box::new(PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id,
                 audio: Arc::new(DecodedAudio {

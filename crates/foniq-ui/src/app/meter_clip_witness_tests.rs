@@ -1,10 +1,11 @@
-//! The meters' clip witness: digital full scale lights it, time and a new
-//! project let it go.
+//! The meters' clip witness: digital full scale lights it; as in Live it
+//! stays lit until clicked, and a new project lets it go. (It used to go
+//! out after three seconds; BUGS.md listed that as a gap with Live.)
 
 use foniq_core::id::TrackId;
 
 #[test]
-fn a_clip_at_full_scale_lights_the_meter_witness_until_it_expires() {
+fn a_clip_at_full_scale_lights_the_meter_witness_until_it_is_clicked() {
     let mut app = super::super::test_support::app();
     let track = TrackId::new();
     let now = std::time::Instant::now();
@@ -13,13 +14,17 @@ fn a_clip_at_full_scale_lights_the_meter_witness_until_it_expires() {
     app.observe_track_meter(track, 0.9, 0.0);
     assert!(!app.track_clipped(track, now));
 
-    // Full scale lights the witness, and it holds a moment.
+    // Full scale lights the witness, and it holds however long it waits.
     app.observe_track_meter(track, 0.0, 1.0);
     assert!(app.track_clipped(track, now));
-    assert!(app.track_clipped(track, now + std::time::Duration::from_secs(2)));
+    assert!(app.track_clipped(track, now + std::time::Duration::from_secs(60)));
 
-    // Past its hold the witness is gone.
-    assert!(!app.track_clipped(track, now + std::time::Duration::from_secs(4)));
+    // A click on it puts it out, and only its own.
+    let other = TrackId::new();
+    app.observe_track_meter(other, 1.0, 1.0);
+    let _ = app.update(crate::message::Message::ClearClipWitness(track));
+    assert!(!app.track_clipped(track, now));
+    assert!(app.track_clipped(other, now));
 }
 
 #[test]

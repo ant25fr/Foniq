@@ -141,6 +141,7 @@ impl App {
         self.state.project.unresolved_clips.clear();
         self.state.view.editing_track_name = None;
         self.state.view.editing_clip_name = None;
+        self.state.view.editing_take_lane = None;
         self.state.view.editing_scene = None;
         self.send_command(EngineCommand::ResetPerformMeter);
         self.state.view.edit_name_text.clear();
@@ -378,14 +379,17 @@ impl App {
             shortcut_overrides: self.shortcuts.overrides().clone(),
             show_welcome_screen: self.state.welcome.show_at_startup,
             default_template: self.state.welcome.default_template.clone(),
+            default_template_print: self.state.welcome.default_print,
             mix_detail_panel_height: self.state.view.mix_detail_panel_height,
             session_mixer_hidden: self.state.view.session_mixer_hidden,
+            arrange_lower: self.state.view.arrange_lower,
             session_mixer_height: self.state.view.session_mixer_height,
             arrange_grid: self.state.view.arrange_grid,
             clip_grid: self.state.view.clip_grid,
             audition_enabled: self.state.browser.audition_enabled,
             audition_gain: self.state.browser.audition_gain,
             auto_warp_on_import: self.state.auto_warp_on_import,
+            stem_model: self.state.stem_model.path.clone(),
             warp_confidence_threshold: self.state.warp_confidence_threshold,
             preferred_midi_input: None,
             midi_inputs: Some(self.midi_ports.wanted.clone()),
@@ -409,10 +413,12 @@ impl App {
             export_mp3_rate: self.state.export_mp3_rate,
             export_artist: self.state.export_artist.clone(),
             loudness_restarts: self.state.loudness_restarts,
+            multicore: self.state.multicore,
             record_quantize: self.state.record_quantize,
             record_grid: self.state.record_grid,
             record_overdub: self.state.record_overdub,
             record_count_in: self.state.record_count_in,
+            new_track_volume_db: self.state.new_track_volume_db,
             midi_timing_offset_ms: self.state.midi_timing_offset_ms,
             interface_scale: self.interface_scale,
             colour_strength: crate::theme::colour_strength(),
@@ -719,7 +725,9 @@ impl App {
                     | InstrumentStateInfo::WavetableSynth { params }
                     | InstrumentStateInfo::FmSynth { params }
                     | InstrumentStateInfo::PluckedString { params }
-                    | InstrumentStateInfo::AnalogDrums { params } => {
+                    | InstrumentStateInfo::AnalogDrums { params }
+                    | InstrumentStateInfo::Mallets { params }
+                    | InstrumentStateInfo::HybridSynth { params } => {
                         track.instrument_params = params.clone();
                         for (idx, value) in params.iter().copied().enumerate() {
                             self.send_command(EngineCommand::SetInstrumentParam {

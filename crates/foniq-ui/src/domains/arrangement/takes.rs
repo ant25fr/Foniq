@@ -309,6 +309,32 @@ impl TimelineEditorState {
         }
     }
 
+    pub(super) fn op_rename_take_lane(
+        &mut self,
+        track_id: TrackId,
+        lane: u32,
+        name: &str,
+    ) -> ArrangementAction {
+        let name = name.trim();
+        let current = self
+            .take_lanes(track_id)
+            .iter()
+            .find(|l| l.id == lane)
+            .map(|l| l.name.as_str());
+        if name.is_empty() || current.is_none_or(|current| current == name) {
+            return ArrangementAction::default();
+        }
+        if let Some(content) = Arc::make_mut(&mut self.timeline).get_mut(track_id) {
+            if let Some(take) = content.take_lanes.iter_mut().find(|l| l.id == lane) {
+                take.name = name.to_owned();
+            }
+        }
+        ArrangementAction {
+            mark_dirty: true,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn op_delete_take_lane(
         &mut self,
         engine: &mut impl EngineHandle,

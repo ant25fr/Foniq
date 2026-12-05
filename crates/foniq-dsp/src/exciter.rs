@@ -1,9 +1,13 @@
 //! Exciter: saturates only the top of the spectrum and adds the harmonics
-//! that makes back onto the untouched signal.
+//! that makes back onto the untouched signal. The curve runs at twice the
+//! rate, so its harmonics do not fold back below the band; the dry signal
+//! waits for the halfband's `K1` samples, which the effect reports.
 
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::oversampled::{BETA1, K1, T1};
+use crate::oversampling::Stage;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -13,7 +17,8 @@ pub mod param {
     pub const COUNT: usize = 3;
 }
 
-const CHANNELS: usize = 2;
+/// Four pairs, as the Maximizer; channels past them pass untouched.
+const CHANNELS: usize = 8;
 /// Leans the curve so that even harmonics appear beside the odd ones.
 const BIAS: f32 = 0.35;
 
@@ -75,6 +80,11 @@ pub struct ExciterEffect {
     /// Two stages that pick the band, one that clears what the curve adds
     /// below it.
     filters: [[HighPass; 3]; CHANNELS],
+    /// One halfband stage for each pair of channels.
+    oversampling: [Stage<K1, T1>; CHANNELS / 2],
+    /// The dry signal, held as long as the curve's trip takes.
+    dry: [[f32; K1]; CHANNELS],
+    dry_position: usize,
     sample_rate: f32,
     quiet: Quiet,
 }
@@ -90,6 +100,9 @@ impl ExciterEffect {
             quiet: Quiet::default(),
             params: std::array::from_fn(|index| EXCITER_PARAMS[index].default),
             filters: Default::default(),
+            oversampling: std::array::from_fn(|_| Stage::new(BETA1)),
+            dry: [[0.0; K1]; CHANNELS],
+            dry_position: 0,
             sample_rate,
         }
     }
@@ -106,6 +119,10 @@ impl AudioEffect for ExciterEffect {
 
     fn effect_type(&self) -> EffectType {
         EffectType::Exciter
+    }
+
+    fn latency_samples(&self) -> u32 {
+        K1 as u32
     }
 
     fn param_descriptors(&self) -> &'static [ParamDescriptor] {
@@ -145,12 +162,19 @@ impl AudioEffect for ExciterEffect {
         let coefficient = highpass_coefficient(frequency, self.sample_rate);
         for frame in buffer.chunks_exact_mut(channels) {
             for (channel, sample) in frame.iter_mut().take(CHANNELS).enumerate() {
-                let dry = if sample.is_finite() { *sample } else { 0.0 };
+                let input = if sample.is_finite() { *sample } else { 0.0 };
                 let [first, second, cleanup] = &mut self.filters[channel];
-                let band = second.next(first.next(dry, coefficient), coefficient);
-                let added = cleanup.next(shape(band, drive), coefficient);
+                let band = second.next(first.next(input, coefficient), coefficient);
+                let stage = &mut self.oversampling[channel / 2];
+                let up = stage.up(channel % 2, band);
+                let shaped = stage.down(channel % 2, up.map(|sample| shape(sample, drive)));
+                let added = cleanup.next(shaped, coefficient);
+                let held = &mut self.dry[channel][self.dry_position];
+                let dry = std::mem::replace(held, input);
                 *sample = dry + added * amount;
             }
+            // Every channel waits as long, so the frame stays whole.
+            self.dry_position = (self.dry_position + 1) % K1;
         }
         self.quiet.note(heard_nothing, buffer, channels);
     }
@@ -158,6 +182,9 @@ impl AudioEffect for ExciterEffect {
     fn reset(&mut self) {
         self.quiet.wake();
         self.filters = Default::default();
+        self.oversampling.iter_mut().for_each(Stage::reset);
+        self.dry = [[0.0; K1]; CHANNELS];
+        self.dry_position = 0;
     }
 }
 
@@ -192,6 +219,45 @@ mod tests {
         let output = run(5_000.0, 0.0);
         assert!((level(&output, 5_000.0) - 0.5).abs() < 1e-4);
         assert!(level(&output, 10_000.0) < 1e-5);
+    }
+
+    #[test]
+    fn a_bright_tone_driven_hard_folds_little_back() {
+        // 7 kHz: its harmonics at 28 and 35 kHz would fold to 20 and 13 kHz.
+        let output = run(7_000.0, 1.0);
+        let folded = level(&output, 20_000.0).max(level(&output, 13_000.0));
+        // The same chain with the curve at the host rate, as before.
+        let mut filters: [HighPass; 3] = Default::default();
+        let coefficient = highpass_coefficient(2_000.0, 48_000.0);
+        let naive: Vec<f32> = (0..48_000)
+            .map(|i| {
+                let dry = (i as f32 * std::f32::consts::TAU * 7_000.0 / 48_000.0).sin() * 0.5;
+                let [first, second, cleanup] = &mut filters;
+                let band = second.next(first.next(dry, coefficient), coefficient);
+                dry + cleanup.next(shape(band, 24.0), coefficient)
+            })
+            .skip(24_000)
+            .collect();
+        let naive = level(&naive, 20_000.0).max(level(&naive, 13_000.0));
+        assert!(
+            folded < naive / 4.0,
+            "folded {folded} at the host rate {naive}"
+        );
+    }
+
+    #[test]
+    fn the_dry_signal_waits_for_the_reported_latency() {
+        let mut fx = ExciterEffect::new(48_000.0);
+        fx.set_param(param::AMOUNT, 0.0);
+        let mut buffer = vec![0.0; 64];
+        buffer[0] = 1.0;
+        fx.process(&mut buffer, 1);
+        let latency = fx.latency_samples() as usize;
+        assert_eq!(buffer[latency], 1.0);
+        assert!(buffer
+            .iter()
+            .enumerate()
+            .all(|(i, s)| i == latency || *s == 0.0));
     }
 
     #[test]

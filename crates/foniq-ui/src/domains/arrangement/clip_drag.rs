@@ -37,7 +37,7 @@ impl TimelineEditorState {
             begins && step.kind == ClipDragKind::Copy && self.leave_copies(engine, step.anchor);
         let mut action = self.update(project_tracks, edit, engine, ctx);
         action.mark_dirty |= copied;
-        let readout = self.drag_readout(&step, project_tracks, ctx.samples_per_beat);
+        let readout = self.drag_readout(&step, project_tracks, ctx);
         self.clip_drag = Some(ClipDrag {
             preview: ClipDragPreview { step, readout },
             selection_before,
@@ -59,15 +59,16 @@ impl TimelineEditorState {
         &self,
         step: &ClipDragStep,
         project_tracks: &ProjectTracksState,
-        samples_per_beat: f64,
+        ctx: ArrangementCtx,
     ) -> String {
+        let samples_per_beat = ctx.samples_per_beat;
         let Some((anchor, span)) = self.locate_clip(step.anchor).and_then(|anchor| {
             self.clip_span(anchor, samples_per_beat)
                 .map(|span| (anchor, span))
         }) else {
             return String::new();
         };
-        let start = MusicalTime(span.start_beats).bar_beat_sixteenth();
+        let start = ctx.meter.position_label(span.start_beats);
         match step.kind {
             ClipDragKind::Move | ClipDragKind::Copy if anchor.track_id() == step.origin_track => {
                 start
@@ -83,7 +84,8 @@ impl TimelineEditorState {
             ClipDragKind::Resize(ClipEdge::Start) => format!("Start {start}"),
             ClipDragKind::Resize(ClipEdge::End) => format!(
                 "Length {}",
-                MusicalTime(span.length_beats).bars_beats_sixteenths()
+                MusicalTime(span.length_beats)
+                    .bars_beats_sixteenths_in(ctx.meter.position_at(span.start_beats).signature)
             ),
         }
     }

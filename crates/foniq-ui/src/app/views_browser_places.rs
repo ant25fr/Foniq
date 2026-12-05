@@ -23,6 +23,8 @@ const PLACE_LABEL_SIZE: f32 = 11.5;
 const PLACE_LABEL_H: f32 = 16.0;
 /// A disclosure chevron's width, kept by leaves too so icons line up.
 const TOGGLE_W: f32 = 14.0;
+/// Open state of Library > Plugins, kept with the places sections.
+pub(crate) const PLUGINS_PLACE_SECTION: &str = "LIBRARY/PLUGINS";
 
 fn tree_toggle(expanded: bool, message: Message) -> Element<'static, Message> {
     button(
@@ -279,10 +281,20 @@ impl App {
                     && self.state.browser.special_place.is_none()
                     && self.state.browser.current_folder.as_ref() == Some(&samples);
                 // In line with the categories under it; a press opens or
-                // closes its folders.
+                // closes its folders. Its chevron, in the slot every row
+                // keeps, heads its folders' chevrons as in Folders.
+                let has_folders = self.state.browser.folders.iter().any(|folder| {
+                    folder.root_path == samples && folder.path.parent() == Some(&samples)
+                });
                 places = places.push(
                     PlaceRow {
                         indent: BROWSER_TREE_INDENT_STEP,
+                        toggle: has_folders.then(|| {
+                            tree_toggle(
+                                expanded,
+                                Message::Browser(BrowserMsg::ToggleLocalFolder(samples.clone())),
+                            )
+                        }),
                         lit: selected,
                         selected,
                         ..PlaceRow::new(
@@ -301,6 +313,9 @@ impl App {
                     }
                 }
             }
+            // Plugins folds its two kinds away, as a folder does; its
+            // chevron toggles, its label still opens the category.
+            let plugins_open = self.state.browser.section_open(PLUGINS_PLACE_SECTION);
             for (category, depth) in [
                 (BrowserCategory::Instruments, 1.0),
                 (BrowserCategory::Fx, 1.0),
@@ -308,10 +323,21 @@ impl App {
                 (BrowserCategory::PluginInstruments, 2.0),
                 (BrowserCategory::PluginEffects, 2.0),
             ] {
+                if depth > 1.0 && !plugins_open {
+                    continue;
+                }
                 let active = self.state.browser.category == Some(category);
                 places = places.push(
                     PlaceRow {
                         indent: BROWSER_TREE_INDENT_STEP * depth,
+                        toggle: (category == BrowserCategory::Plugins).then(|| {
+                            tree_toggle(
+                                plugins_open,
+                                Message::Browser(BrowserMsg::TogglePlacesSection(
+                                    PLUGINS_PLACE_SECTION,
+                                )),
+                            )
+                        }),
                         lit: active,
                         selected: active,
                         ..PlaceRow::new(

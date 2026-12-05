@@ -48,10 +48,11 @@ impl AudioEngine {
         }
         self.begin_clip_performance(allowance);
         let now = self.performance_position;
+        // Bars are those of the signature Clips play in.
         let start = if running {
-            self.next_grid_boundary(now, 4.0)
+            self.next_perform_bar(now)
         } else {
-            now.saturating_add(self.section_length_samples(4.0) * u64::from(count_in_bars))
+            now.saturating_add(self.perform_bar_samples() * u64::from(count_in_bars))
         };
         let clip_id = prepared.clip_id.expect("record target");
         let track_id = prepared.track_id;
@@ -87,7 +88,9 @@ impl AudioEngine {
             .map(|record| super::section_record::CountInClickTiming {
                 start: record.count_in_start,
                 boundary: record.start,
-                beat_samples: self.section_length_samples(1.0),
+                beat_samples: self
+                    .section_length_samples(self.perform_meter.signature.beat_length()),
+                beats_per_bar: u64::from(self.perform_meter.signature.numerator()),
             })
     }
 
@@ -110,7 +113,7 @@ impl AudioEngine {
         let stop = if immediate {
             now
         } else {
-            self.next_grid_boundary(now, 4.0)
+            self.next_perform_bar(now)
         };
         let Some(record) = self.clip_record.as_mut() else {
             return;

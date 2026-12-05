@@ -1,0 +1,21 @@
+[package]
+name = "foniq-stem-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Runs a stem separation model (ONNX) for FONIQ, in a process of its own."
+
+# ONNX Runtime stays out of FONIQ itself: a model that runs out of memory or
+# crashes takes this process down, not the DAW.
+[[bin]]
+name = "foniq-stem-worker"
+path = "src/main.rs"
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-dsp = { workspace = true }
+foniq-audio-io = { workspace = true }
+ort = "=2.0.0-rc.15"
+
+[dev-dependencies]
+tempfile = "3"

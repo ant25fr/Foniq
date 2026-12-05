@@ -485,10 +485,11 @@ pub fn view_track_header<'a>(
         track_color
     };
     let meter = HorizontalVuMeterWidget::new(meter_l, meter_r, meter_color).clipped(clipped);
-    let meter_canvas: Element<'_, Message> = canvas(meter)
-        .width(Length::Fill)
-        .height(Length::Fixed(6.0))
-        .into();
+    let meter_canvas: Element<'_, Message> = crate::widgets::vu_meter::clears_witness(
+        canvas(meter).width(Length::Fill).height(Length::Fixed(6.0)),
+        clipped,
+        track.id,
+    );
 
     let track_controls = container(track_controls)
         .height(Length::Fixed(CONTROLS_ROW_HEIGHT))
@@ -629,9 +630,13 @@ pub fn view_group_header<'a>(
     ))
     .width(Length::Fill)
     .height(Length::Fixed(FADER_HEIGHT));
-    let meter = canvas(HorizontalVuMeterWidget::new(peaks.0, peaks.1, color).clipped(clipped))
-        .width(Length::Fill)
-        .height(Length::Fixed(6.0));
+    let meter = crate::widgets::vu_meter::clears_witness(
+        canvas(HorizontalVuMeterWidget::new(peaks.0, peaks.1, color).clipped(clipped))
+            .width(Length::Fill)
+            .height(Length::Fixed(6.0)),
+        clipped,
+        group_id,
+    );
 
     // The group's own band is where its tracks' bands continue below.
     let body = column![name_row, controls, fader, meter]

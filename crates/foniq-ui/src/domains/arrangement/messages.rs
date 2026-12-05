@@ -105,6 +105,8 @@ pub enum ArrangementMsg {
     ToggleGroupFold(TrackId),
     /// The MIDI effects ahead of a track's instrument.
     SetMidiEffects(TrackId, foniq_core::midi_effects::MidiEffects),
+    /// One knob of the Velocity or Humanize effect, from its knob.
+    SetMidiEffectField(TrackId, MidiEffectField, f32),
     /// Dissolve the selected group, or the selected track's group.
     UngroupSelected,
     /// Remove a bus and every send pointing at it.
@@ -254,6 +256,8 @@ pub enum ArrangementMsg {
         forward: bool,
     },
     DeleteTakeLane(TrackId, u32),
+    /// Name a take lane; an empty or unchanged name keeps the old one.
+    RenameTakeLane(TrackId, u32, String),
     /// Listen to one take in place of its track, or stop listening.
     AuditionTake(TrackId, u32),
     /// Keep a track's selected Clips as a new take.
@@ -471,6 +475,7 @@ impl ArrangementMsg {
                 | Self::CompFromTake { .. }
                 | Self::CycleTake { .. }
                 | Self::DeleteTakeLane(..)
+                | Self::RenameTakeLane(..)
                 | Self::AuditionTake(..)
                 | Self::SelectionToTakeLane(_)
                 | Self::CopySelectedClips
@@ -554,6 +559,7 @@ impl ArrangementMsg {
             || matches!(
                 self,
                 Self::DuplicateSelectedClip
+                    | Self::RenameTakeLane(..)
                     | Self::CompFromTake { .. }
                     | Self::CycleTake { .. }
                     | Self::DeleteTakeLane(..)
@@ -596,6 +602,8 @@ pub struct ArrangementAction {
     /// Seed one newly-created Project Track and its Arrange content through
     /// the canonical replay path after all project stores have been updated.
     pub replay_project_track: Option<TrackId>,
+    /// A track the user added, which takes the level set in Settings.
+    pub added_track: Option<TrackId>,
     /// Status bar text.
     pub status: Option<String>,
     /// Selecting a clip focuses the detail panel's Clip tab.
@@ -626,4 +634,85 @@ pub struct ArrangementCtx {
     pub playhead_samples: u64,
     /// Playhead position in beats.
     pub playhead_beats: f64,
+    /// The project's signatures, for bar readouts.
+    pub meter: foniq_core::meter::MeterMap,
+}
+
+/// A knob of the MIDI effects card's Velocity and Humanize sections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MidiEffectField {
+    Drive,
+    Low,
+    High,
+    Random,
+    Timing,
+    Spread,
+}
+
+impl MidiEffectField {
+    /// Least, most and default value, as the effect's own ranges.
+    pub fn range(self) -> (f32, f32, f32) {
+        match self {
+            Self::Drive => (-100.0, 100.0, 0.0),
+            Self::Low => (1.0, 127.0, 1.0),
+            Self::High => (1.0, 127.0, 127.0),
+            Self::Random => (0.0, 64.0, 0.0),
+            Self::Timing => (0.0, 60.0, 0.0),
+            Self::Spread => (0.0, 40.0, 0.0),
+        }
+    }
+
+    pub fn value(self, effects: &foniq_core::midi_effects::MidiEffects) -> f32 {
+        match self {
+            Self::Drive => f32::from(effects.velocity.drive),
+            Self::Low => f32::from(effects.velocity.low),
+            Self::High => f32::from(effects.velocity.high),
+            Self::Random => f32::from(effects.velocity.random),
+            Self::Timing => f32::from(effects.humanize.timing_ms),
+            Self::Spread => f32::from(effects.humanize.velocity),
+        }
+    }
+
+    /// `effects` with this field at `value`, rounded and kept in range. A
+    /// value that is not a number changes nothing.
+    pub fn set(
+        self,
+        mut effects: foniq_core::midi_effects::MidiEffects,
+        value: f32,
+    ) -> foniq_core::midi_effects::MidiEffects {
+        if !value.is_finite() {
+            return effects;
+        }
+        let (min, max, _) = self.range();
+        let value = value.round().clamp(min, max);
+        match self {
+            Self::Drive => effects.velocity.drive = value as i8,
+            Self::Low => effects.velocity.low = value as u8,
+            Self::High => effects.velocity.high = value as u8,
+            Self::Random => effects.velocity.random = value as u8,
+            Self::Timing => effects.humanize.timing_ms = value as u8,
+            Self::Spread => effects.humanize.velocity = value as u8,
+        }
+        effects
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Drive => "Curve",
+            Self::Low => "Low",
+            Self::High => "High",
+            Self::Random => "Random",
+            Self::Timing => "Timing",
+            Self::Spread => "Force",
+        }
+    }
+
+    /// The value as the card prints it under the knob.
+    pub fn value_text(self, value: f32) -> String {
+        match self {
+            Self::Timing => format!("{value:.0} ms"),
+            Self::Drive if value > 0.0 => format!("+{value:.0}"),
+            _ => format!("{value:.0}"),
+        }
+    }
 }

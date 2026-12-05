@@ -1,5 +1,6 @@
-//! The control bar across the top of the window, in one row when the window
-//! is wide enough and two when it is not.
+//! The control bar across the top of the window: in one row when the window
+//! is wide enough, one row with a compact transport a little narrower (as
+//! Live's bar leaves out what it can when it shrinks), and two below that.
 
 use iced::widget::{button, column, container, horizontal_space, row, text};
 use iced::{Alignment, Element, Length, Size};
@@ -20,7 +21,11 @@ use super::*;
 
 /// The narrowest window, in interface pixels, that holds the whole bar in
 /// one row without its groups touching.
-const ONE_ROW_MIN_WIDTH: f32 = 1730.0;
+const ONE_ROW_MIN_WIDTH: f32 = 1776.0;
+/// The narrowest window that holds the bar in one row with the compact
+/// transport: the elapsed time left out (the position stays), the Click and
+/// Map buttons and the record grid narrower, the groups closer.
+const COMPACT_ROW_MIN_WIDTH: f32 = 1640.0;
 const BAR_PADDING: f32 = 10.0;
 
 /// Where the File and Edit menus open, under their buttons.
@@ -35,11 +40,16 @@ pub(super) enum ControlBarRows {
 }
 
 pub(super) fn control_bar_rows(window_width: f32) -> ControlBarRows {
-    if window_width >= ONE_ROW_MIN_WIDTH {
+    if window_width >= COMPACT_ROW_MIN_WIDTH {
         ControlBarRows::One
     } else {
         ControlBarRows::Two
     }
+}
+
+/// Whether the bar's one row shows the compact transport.
+pub(super) fn compact_transport(window_width: f32) -> bool {
+    (COMPACT_ROW_MIN_WIDTH..ONE_ROW_MIN_WIDTH).contains(&window_width)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,8 +72,8 @@ pub(super) fn workspace_segments(current: Workspace) -> [WorkspaceSegment; 3] {
     })
 }
 
-fn bar_row<'a>(content: iced::widget::Row<'a, Message>) -> Element<'a, Message> {
-    container(content.spacing(10).align_y(Alignment::Center))
+fn bar_row<'a>(content: iced::widget::Row<'a, Message>, spacing: f32) -> Element<'a, Message> {
+    container(content.spacing(spacing).align_y(Alignment::Center))
         .padding([0.0, BAR_PADDING])
         .center_y(Length::Fixed(style::BAR_HEIGHT))
         .into()
@@ -71,29 +81,61 @@ fn bar_row<'a>(content: iced::widget::Row<'a, Message>) -> Element<'a, Message> 
 
 impl App {
     pub(super) fn view_control_bar(&self) -> Element<'_, Message> {
-        let rows: Element<'_, Message> = match control_bar_rows(self.state.view.window_width) {
-            ControlBarRows::One => bar_row(row![
-                self.view_control_bar_menus(),
-                horizontal_space(),
-                self.view_transport(),
-                horizontal_space(),
-                self.view_control_status(),
-            ]),
-            ControlBarRows::Two => column![
-                bar_row(row![
+        let width = self.state.view.window_width;
+        let compact = compact_transport(width);
+        let rows: Element<'_, Message> = match control_bar_rows(width) {
+            ControlBarRows::One => bar_row(
+                row![
                     self.view_control_bar_menus(),
                     horizontal_space(),
-                    self.view_control_status(),
-                ]),
-                bar_row(row![
+                    self.view_transport(compact),
                     horizontal_space(),
-                    self.view_transport(),
-                    horizontal_space()
-                ]),
+                    self.view_control_status(),
+                    self.view_fullscreen_button(),
+                ],
+                if compact { 6.0 } else { 10.0 },
+            ),
+            ControlBarRows::Two => column![
+                bar_row(
+                    row![
+                        self.view_control_bar_menus(),
+                        horizontal_space(),
+                        self.view_control_status(),
+                        self.view_fullscreen_button(),
+                    ],
+                    10.0,
+                ),
+                bar_row(
+                    row![
+                        horizontal_space(),
+                        self.view_transport(false),
+                        horizontal_space()
+                    ],
+                    10.0,
+                ),
             ]
             .into(),
         };
         container(rows).width(Length::Fill).style(style::bar).into()
+    }
+
+    /// The bar's last control, at the top right: full screen, lit while on.
+    fn view_fullscreen_button(&self) -> Element<'_, Message> {
+        let on = self.state.view.fullscreen;
+        let button = container(style::segment_button(
+            icons::icon(if on { icons::MINIMIZE } else { icons::MAXIMIZE }).size(14),
+            Size::new(28.0, 24.0),
+            on.then(th::accent),
+            Message::View(ViewMsg::ToggleFullscreen),
+        ))
+        .padding(style::GROUP_INSET)
+        .style(style::group);
+        let says = if on {
+            "Leave full screen (F11)"
+        } else {
+            "Full screen (F11)"
+        };
+        crate::widgets::help::help(button, says)
     }
 
     fn view_control_bar_menus(&self) -> Element<'_, Message> {
@@ -196,7 +238,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{control_bar_rows, workspace_segments, ControlBarRows};
+    use super::{compact_transport, control_bar_rows, workspace_segments, ControlBarRows};
     use crate::state::Workspace;
 
     #[test]
@@ -217,8 +259,14 @@ mod tests {
 
     #[test]
     fn the_control_bar_is_one_row_when_it_fits_and_two_when_it_does_not() {
-        assert_eq!(control_bar_rows(1730.0), ControlBarRows::One);
-        assert_eq!(control_bar_rows(1729.0), ControlBarRows::Two);
+        assert_eq!(control_bar_rows(1776.0), ControlBarRows::One);
+        assert!(!compact_transport(1776.0));
+        // A little narrower, still one row, with the compact transport.
+        assert_eq!(control_bar_rows(1775.0), ControlBarRows::One);
+        assert!(compact_transport(1700.0));
+        assert_eq!(control_bar_rows(1640.0), ControlBarRows::One);
+        assert_eq!(control_bar_rows(1639.0), ControlBarRows::Two);
+        assert!(!compact_transport(1639.0), "two rows have room for it all");
         assert_eq!(control_bar_rows(960.0), ControlBarRows::Two);
     }
 }

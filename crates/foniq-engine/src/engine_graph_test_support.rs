@@ -40,6 +40,8 @@ pub(super) fn routing_effect(id: EffectId) -> RoutingEffect {
 
 pub(super) fn constant_clip(frames: usize, value: f32) -> EngineClip {
     EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id: ClipId::new(),
         audio: Arc::new(foniq_core::audio_buffer::DecodedAudio {

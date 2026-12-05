@@ -526,7 +526,7 @@ mod tests {
             super::BlockNote::off(91, 64),
             super::BlockNote::on(17, 64, 96),
         ];
-        events.sort_unstable_by_key(|event| (event.frame, event.on));
+        foniq_core::note_output::sort_by_frame(&mut events);
         let mut list = super::LiveEventList::new(&events);
 
         assert_eq!(list.event_count(), 2);

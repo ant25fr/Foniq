@@ -28,6 +28,7 @@ pub use clip_launcher::{
     ClipEditor, ClipLaunchRequest, ClipMsg, ClipStore, LauncherClip, LAUNCHER_SLOT_GONE,
     MENU_SIGNATURES,
 };
+pub(crate) use sections::stale_stretch_rate;
 mod track_mutes;
 pub use capture::{
     CaptureAction, CaptureMsg, CapturePhase, CaptureState, CapturedTimelineSource,
@@ -457,9 +458,11 @@ impl PerformState {
                     foniq_project::PerformLayout::Clips => self.toggle_clip_record(),
                 };
             }
-            PerformMsg::SelectMode(mode) => {
+            PerformMsg::SelectMode(_) => {
+                // Only Sections is offered: the Track Mutes and Instrument
+                // pad pages were removed from Perform.
                 if ctx.workspace_visible {
-                    self.mode = mode;
+                    self.mode = PerformMode::Sections;
                 }
             }
             PerformMsg::FocusEditor(focus) => {

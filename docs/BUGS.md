@@ -13,6 +13,15 @@ code ; sinon « Probable ».
 
 ## 1. À corriger
 
+### Audio
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Plus de son lorsque le projet est réglé sur une autre fréquence que 44,1 kHz sous Linux | Cause trouvée et corrigée le 04/12/2026 (chapitre 5) : au changement à chaud, les appareils d'un projet sans audio restaient à l'ancienne fréquence et le moteur les taisait | Corrigé, à vérifier dans l'application (chapitre 2) |
+| Le test `silent_stopped_chains_stay_on_the_audio_thread_until_one_sounds` a échoué une fois pendant `cargo test -p foniq-engine --lib` (04/12/2026, assertion « the pool takes the chains again »), puis passé trois fois seul : il suppose qu'un thread du pool prenne une chaîne en 30 blocs, ce qui n'est pas garanti sous charge | `engine_stop_load_tests.rs:181` | Test instable |
+| Le test `same_pitch_release_precedes_retrigger_in_mixed_timestamp_plugin_events` (`foniq-plugin-host/tests/routing.rs`) échoue en CLAP (trame 5 muette) : il met la reprise avant le relâchement au même instant et attend le relâchement d'abord, alors que `sort_by_frame` (non commité, session précédente) garde désormais l'ordre de la file, en comptant sur le moteur pour mettre le relâchement en premier. Indépendant des changements du 05/12/2026 | Décider : réordonner la file du test (relâchement puis reprise), ou trier les relâchements d'abord à trame égale sauf pour une touche tapée dans le bloc | Confirmé (test qui échoue) |
+| Il y a des problème de pré-écoute entre Raw et Warp. Quand je suis en Raw et que je passe en Warp, le tempo double et ce n'est pas normal.
+
 ### Intégration continue
 
 | Effet | Piste | Statut |
@@ -24,33 +33,67 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
-| La version 0.9.0 n'a que six paquets sur sept : l'image macOS arm64 manque. La publication du site la réclame et échoue : le site en ligne garde le titre « vibez » (vérifié le 30/11/2026, et à l'adresse `/Foniq/` le 01/12/2026 ; l'ancienne `/Vybe/` répond 404) | [run 46414708279](https://github.com/ant25fr/Foniq/actions/runs/46414708279), « Re-run failed jobs » avec un compte du dépôt ; la publication du site suit | Confirmé |
+| 
 | La vidéo du site et du README montre la v0.6.0, sous l'ancien nom ; le site le dit désormais | Tourner une vidéo avec la version actuelle | À refaire |
 
 ## 2. À vérifier dans l'application
 
 | À vérifier | Piste |
 |---|---|
+| Clavier MIDI sur un plugin d'instrument (Surge XT en CLAP puis en VST3, Odin2) : la molette de pitch plie la note et revient au centre, la molette de modulation et l'aftertouch font ce que le preset leur donne ; Panic remet tout au repos ; passer à une autre piste laisse la première au repos | `domains/hardware_keys.rs`, `clap_host/instance.rs`, `vst3_host/instance.rs` |
+| Lancer FONIQ par `cargo run --release` (sans `foniq-plugin-bridge` à côté) et charger Surge XT : `ps` montre un processus `foniq --plugin-bridge` ; le tuer laisse FONIQ ouvert, la piste se tait et le dit | `bridge/child.rs`, `src/main.rs` |
+| Réglages > Audio sous Linux, projet de synthés et de plugins sans audio : passer de 44,1 à 48 puis 96 kHz, relancer la lecture, le son revient à chaque fréquence ; idem avec le mixeur ouvert sous Arrange en plein écran, toutes les tranches visibles sans défilement | `app/project_sample_rate.rs`, `app/views_mixer.rs` |
+| Lecture de longue durée d'un gros projet (D&B.foniq, 327 Mo, Surge XT) en réglant le mixeur, les Réglages et le Browser pendant les auto-sauvegardes : l'interface ne se fige plus ; `ui-stalls.log` (dossier des préférences) reste vide ou dit où le thread de l'interface a attendu | `background_save.rs`, `ui_stall.rs` |
+| Hybrid Synth en AD puis AR : l'éditeur d'enveloppe dessine la chute vers le silence (deux points) puis le palier plein (deux points), sans saut | `widgets/envelope_editor.rs` |
+| LFO de modulateur à 2, 10 puis 30 Hz : traînée derrière le point, puis cycle entier éclairé sans point qui recule | `widgets/modulator_display.rs` |
+| Vocoder et Cabinet : listes Carrier et Cabinet à la place des potards à crans, en carte large et en carte compacte (une ligne) | `widgets/picture_fx_device.rs` |
+| Points à la souris ajoutés le 03/12/2026 (dans la vraie fenêtre) : Phaser (Centre, Feedback, Depth), Echo (Feedback), Auto-Pan (creux : Depth et Offset), Drive (coude et Output), Limiter (Ceiling), Duck (Amount, Length), Bitcrush (SR Reduce et Bits), Chorus et Flanger (Delay, Depth), Pitch Shifter, Ring Modulator, Frequency Shifter, Tape, Exciter, Microshift, Vocoder (Low, High, Formant), Position de Wavetable ; une étape d'annulation par geste, curseur main | `widgets/plot_points.rs`, `widgets/*_display.rs` |
+| Barre de contrôle compacte entre 1640 et 1776 px de large (pas de temps écoulé, boutons Click et Map plus étroits) : rien ne se touche ni ne déborde, police du système comprise | `app/views_control_bar.rs`, `app/views_transport.rs` |
+| Piano roll : le nom de chaque touche, lisible sur les touches noires, à plusieurs zooms et échelles d'interface | `widgets/piano_roll/draw.rs` |
+| Aperçu d'accueil d'un projet avec clips warpés ou transposés, Sampler, Drum Rack et d'un fichier DAWproject : on les entend | `app/project_preview.rs` |
+| Modèle par défaut renommé dans l'explorateur, puis redémarrage : il reste le modèle par défaut | `app/welcome.rs` |
+| Saut calé sur la mesure (marqueur) pendant une Capture (F5) : il attend la mesure puis ferme la Capture | `engine_tempo.rs` |
+| Double-clic sur un clip d'Arrange avec le panneau du bas masqué : son éditeur revient | `widgets/timeline/clips.rs` |
+| Barre du bas : les deux boutons à droite de l'aide (éditeur et rack, console) dans la vraie fenêtre, à plusieurs tailles ; console sous l'Arrange avec beaucoup de pistes ; choix gardé au redémarrage | `app/views_shell.rs` |
+| Pré-écoute Warp d'une boucle Drum and Bass (174) et d'une boucle hip-hop (87), dans un projet à 174 puis à 90 : passer de Raw à Warp ne double ni ne divise plus la vitesse | `warp.rs` (`nearest_reading`), `state/browser_state.rs` |
+| Transport arrêté : charge CPU affichée avec un gros projet de reverbs et d'amplis, au repos après 4 s ; reprise de la lecture sans trou ni clic ; queue d'un delay lent qui continue après l'arrêt | `effect_sleep.rs`, `engine_graph.rs`, `engine_chains.rs` |
+| Écran d'accueil : bouton Listen d'un modèle et d'un projet récent (gros projet compris), arrêt en quittant l'écran ou en ouvrant autre chose, dessin des clips par piste, aperçu d'un fichier DAWproject | `app/welcome.rs`, `app/project_preview.rs`, `app/views_welcome.rs` |
+| Tempo changé pendant la lecture (Arrange et vue Clips) avec des clips audio warpés : ils restent sur les temps jusqu'à leur nouvel étirement, sans saut à son arrivée | `playback_source.rs`, `engine_clip_tempo.rs`, `app/media_import.rs` |
+| Scène en 7/8 ou 3/4 : décompte accentué à chaque mesure, prise de clip calée sur ses mesures, longueurs d'enregistrement en mesures, follow actions, piano roll ; capture (F5) vers l'Arrange qui écrit la signature puis rend la précédente | `engine_clip_record.rs`, `follow_action.rs`, `app/capture.rs` |
+| Perform : l'en-tête n'a plus que la vue Clips/Sections (les pages Track Mutes et Instrument à 16 pads sont retirées, F1 à F3 compris) | `app/views_perform_header.rs`, `app/keyboard.rs` |
+| Stems : barre « Stems » et bouton Cancel dans la barre du bas pendant une séparation (intégrée et modèle ONNX), annulation en cours de modèle, aucun fichier laissé ; clip à 4 ou 6 canaux | `app/stems.rs`, `app/views_shell.rs` |
+| Fichiers manquants : recherche d'un gros disque (compteur de fichiers, bouton Stop), choix entre deux fichiers du même nom | `app/missing_files.rs`, `domains/missing_files.rs` |
+| Mise à jour avec des modifications : « Save and install » enregistre (Save As pour un projet sans nom) puis installe ; annuler le Save As annule l'installation | `app/update_services.rs`, `app/update_project.rs` |
+| Mallets : réglage Pedal (groupe « Pedal and motor », carte plus large d'un potard) à l'oreille avec Vibes, et mappé sur la pédale d'un clavier | `mallets.rs`, `widgets/mallets_device.rs` |
+| Bounce, gel ou stems d'un projet jamais enregistré : fichiers dans Documents/FONIQ/Unsaved Renders | `app/bounce.rs` |
+| Plein écran : bouton en haut à droite et F11 sous Windows, macOS (espace plein écran) et Linux ; l'icône suit une sortie par le système (Échap ou bouton vert sous macOS) au prochain clic | `app/views_control_bar.rs`, `app/actions.rs` |
+| Démo « Amber Meridian » (`demo-meridian.foniq`) : à écouter ; équilibre lead, cloches et basses, niveau du master | `examples/make_meridian_demo.rs` |
+| Multi-core processing en vrai : charge affichée et absence de craquements avec un gros projet, petits tampons (64, 128), plugins chargés hors pont (repli) et dans le pont ; réglage coupé puis remis pendant la lecture | `engine_chains.rs`, `render_pool.rs` |
+| Clic droit dans Arrange dans la vraie fenêtre, avec plusieurs échelles d'interface (placement vérifié sur images, voir plus bas) | `widgets/anchored.rs` |
+| Mallets : chaque corps et les presets à l'oreille ; points des graphes Modes et Decay à la souris ; presser et glisser sur Strike | `mallets.rs`, `widgets/mallets_display.rs` |
+| Hybrid Synth (nouveau, 04/12/2026) : chaque oscillateur et chaque filtre à l'oreille, les 14 presets, Mono et Legato avec Glide au clavier, glisser sur les affichages Oscillator et Filter et sur les deux enveloppes ; carte refaite façon Polymer (modules côte à côte, onglets en largeur moyenne et compacte) vue dans la vraie fenêtre le 04/12/2026 (carte large, glisser sur Oscillator) ; reste à écouter et à voir aux largeurs moyenne et compacte dans l'application | `hybrid.rs`, `hybrid_voice.rs`, `widgets/hybrid_device.rs`, `widgets/hybrid_display.rs` |
+| Points à la souris : enveloppe et coupure du Plucked String, barres Decay d'Analog Drums ; une étape d'annulation par geste | `widgets/envelope_editor.rs`, `widgets/plucked_display.rs`, `widgets/analog_drums_display.rs` |
+| Points à la souris ajoutés le 03/12/2026 : enveloppes de Subtractive, Wavetable, FM et Sampler (aussi dans un pad de Drum Rack), coupure de leurs filtres, Size et Pre-delay de la Reverb, Feedback du Delay ; une étape d'annulation par geste, curseur main | `widgets/envelope_editor.rs`, `widgets/synth_display.rs`, `widgets/reverb_display.rs`, `widgets/delay_display.rs` |
+| Panique d'un appareil pendant la lecture : la piste se tait (si elle est calculée à part) ou la sortie se tait avec un message, sans fermer FONIQ | `engine_chains.rs`, `audio_stream/callback.rs` |
+| Nouveaux réglages à l'oreille : Position, Brightness et Fine du Plucked String ; Kick Pitch, Kick Click, Snare Tone et Hat Tone d'Analog Drums | `plucked.rs`, `analog_drums.rs` |
+| Fenêtre Missing Files : projet dont un fichier a été déplacé, recherche automatique, « Search a folder... », « Locate... », « Apply » puis Annuler et Enregistrer | `app/missing_files.rs` |
+| Mise à jour depuis l'application : bouton « Install » de l'avis, avec l'installateur Windows, la version portable, l'AppImage, l'archive Linux et l'image macOS ; « Restart now » ; fichiers `.old` effacés au démarrage suivant. Demande une version publiée avec `SHA256SUMS.txt` | `update_install.rs` |
+| Réglages > Stems avec le vrai export HT-Demucs (lien dans `SEPARATEUR_STEMS.md`) : « Choose… », puis Separate Stems sur un vrai morceau : qualité à l'oreille, durée, mémoire ; paquets publiés avec `foniq-stem-worker` sous Windows, Linux et macOS | `app/stem_model.rs`, `foniq-stem-worker` |
+| Separate Stems to New Tracks (clic droit sur un clip audio) : à l'oreille sur de vrais morceaux (durée mesurée, voir plus bas) | `foniq-dsp/src/stems.rs`, `app/stems.rs` |
 | Cartes Vocoder, Cabinet et Vinyl : dessins à la souris et au rendu GPU (le disque tourne pendant la lecture), carte Plucked String | `widgets/picture_fx_device.rs`, `widgets/plucked_device.rs` |
-| Effect Rack : liste des racks, flèches, dossier et disquette ; le rack dans Browser > FX sur une autre piste ; Annuler | `app/rack_presets.rs` |
-| Browser : Library > Samples aligné, FX sans plugins, Plugins > Instruments et Effects | `app/views_browser_places.rs` |
 | Visual Mix au rendu GPU : couleurs des pastilles, mire de la piste choisie | `widgets/visual_mixer.rs` |
-| Browser > Library > Samples : dossiers, écoute et glisser vers une piste | `app/views_browser_places.rs` | OK mais pas aligné verticalement au reste
 | Visual Mix : molette pour zoomer, glisser le fond pour se déplacer, double-clic pour tout revoir | `widgets/visual_mixer.rs` |
 | Clips d'automation dans Arrange : Maj + glisser en haut d'une voie, déplacer, répéter, supprimer | `widgets/automation_lane_clips.rs` |
-| Projet enregistré en Arrange, Mix ou Perform : rouvert dans sa vue | `app/project_io.rs` |
 | Souffle sous Linux après la lecture : disparu avec un Echo usé (Wear) ? Sinon, noter les appareils du projet | `echo.rs` |
 | Perform avec un limiteur ou un plugin à latence sur le master : tempo baissé puis remis pendant la lecture, curseurs des clips et du panneau du bas | `engine_clip_tempo.rs` |
 | Vocoder (voix + scie, bruit, sidechain), Cabinet (cinq baffles, micro, distance), Vinyl (craquements à l'arrêt et en lecture) : à l'oreille | `vocoder.rs`, `cabinet.rs`, `vinyl.rs` |
 | Velocity et Humanize dans la carte MIDI Effects : jouer au clavier, enregistrer, arpège | `midi_effects.rs`, `app/midi_effect_devices.rs` |
 | Mix > Visual Mix : glisser les pastilles, double-clic, Échap, Annuler ; fenêtre étroite | `widgets/visual_mixer.rs` |
 | Molette sur le BPM (souris et pavé tactile), noms tournés des cartes repliées, carte MIDI Effects repliée | `app/views_transport.rs`, `widgets/device_chrome.rs` |
-| Presets ajoutés (environ 200) : à écouter appareil par appareil | `domains/device_presets_extra.rs` |
 | Export MP3 V0 et V2 : lecture dans d'autres lecteurs, durée affichée | `export_encode.rs` |
 | Écran d'accueil : affichage au démarrage, à l'ouverture d'un fichier par l'explorateur et par File > New Project, chaque modèle (son des retours compris), projets récents, « Open a project... », « Show at startup », Échap | `app/welcome.rs`, `app/views_welcome.rs` |
 | Modèles personnels : « Save as Template » (nom, « Replace »), renommage dans l'écran (Entrée, Échap), suppression, « Set default » puis redémarrage | `app/welcome.rs`, `domains/welcome.rs` |
 | Aperçu au survol d'un modèle ou d'un projet récent, dont un gros projet ; flèches et Espace sans effet derrière l'écran, le piano roll compris | `app/welcome.rs`, `app/keyboard.rs` |
-| Démo « Northern Signal » (`demo-anthem.foniq`) : à écouter ; niveaux, équilibre grave et aigu, tonalité et absence de clips superposés vérifiés | `examples/make_anthem_demo.rs` | OK
 | Tempo changé pendant la lecture de clips (scène, saisie, Tap) : à l'oreille, avec MIDI, audio warpé, métronome, follow actions et plugins synchronisés | `engine_clip_tempo.rs` |
 | Signature de scène (7/8, 3/4) : accents du métronome, départ à la mesure, compteur | `engine_clip_tempo.rs`, `engine_metronome.rs` |
 | Scènes à la souris : glisser un nom pour déplacer, insérer, dupliquer, supprimer pendant la lecture, puis annuler | `app/views_session.rs`, `domains/perform/scenes.rs` |
@@ -60,9 +103,8 @@ code ; sinon « Probable ».
 | Mini-mixeur de Perform : fader, panoramique et sends à la souris, activateur, Solo, armement d'une piste audio et MIDI, pendant la lecture ; bouton « Mixer », réglage de la hauteur par le bord haut, hauteur retrouvée au redémarrage, petite fenêtre | `app/views_session.rs` |
 | Pistes de retour dans Perform : « + Return », sends A à F, renommage et « Delete Return » au clic droit (aussi dans Mix) | `app/views_session.rs`, `app/views_overlays.rs` |
 | Scènes : double-clic pour renommer, clic droit (couleur, tempo), tempo pris au lancement à l'arrêt, enregistrement et réouverture | `domains/perform/scenes.rs` |
-| Démos sombres « Black Furnace » (`demo-jumpup.foniq`, `demo-perform.foniq`) : à écouter et à jouer ; seuls les niveaux ont été mesurés | `examples/make_jump_up_demo.rs` | OK
 | Affichage logiciel dans une vraie fenêtre, après la correction de la découpe (vérifié sur des images) | `third_party/iced_tiny_skia` |
-| Vue Clips avec beaucoup de pistes (flèches), en modes Track Mutes et Instrument, et lisibilité dans les autres thèmes (Charcoal et Porcelain vus sur images) | `app/views_clip_launcher.rs` |
+| Vue Clips avec beaucoup de pistes (flèches), et lisibilité dans les autres thèmes (Charcoal et Porcelain vus sur images) | `app/views_clip_launcher.rs` |
 | « Convert Drums / Melody to MIDI » depuis le menu d'un clip audio d'Arrange | `app/views_overlays.rs` |
 | Hauteur d'une voie d'automation à la souris dans l'éditeur de clip (Arrange vérifié) | `app/views_automation.rs` |
 | Annuler un déplacement ou un groupement de pistes avec des plugins chargés, pendant la lecture | `state/same_channels.rs`, `app/project_replay.rs` |
@@ -70,7 +112,6 @@ code ; sinon « Probable ».
 | Pièce jointe `windows-crash-dumps` : jamais produite, les tests Windows n'ayant pas replanté | `.github/workflows/ci.yml` |
 | Boîte « Save / Discard / Cancel » à la souris, avec la fenêtre de choix du fichier (la suite après Save est couverte par un test) | `app/update_project.rs`, `app/views_close_confirm.rs` |
 | `.foniq` : enregistrer, rouvrir et rouvrir un ancien `.fon` par les boîtes de fichiers (couvert par des tests) | `foniq-project/src/extension.rs` |
-| Export WAV avec titre et artiste, relu par un lecteur du commerce | `export_tags.rs` | OK
 | Glisser un en-tête : plusieurs pistes sélectionnées, voies d'automation ou de prises ouvertes, groupe replié, pendant la lecture avec des plugins | `app/header_drag.rs` |
 | Glisser un effet dans Mix, avec un plugin, vers la fin de la chaîne ou devant l'instrument, et pendant la lecture | `app/device_drag.rs` |
 | Clic droit « Add Audio/MIDI Track » sur une voie de prises et dans l'éditeur de Section | `views_overlays.rs`, `view_add_track_menu` |
@@ -123,6 +164,32 @@ code ; sinon « Probable ».
 | Coupures audio avec ton propre projet : aucune sur le projet d'essai | `stream_config.rs` |
 | Paquets à la prochaine publication : `cargo deb`, AppImage, installateur et image macOS | `Cargo.toml`, `release.yml`, `foniq.iss` |
 | Messages d'erreur du pont sous Windows ; compilation de LAME, isolation et rappels de descripteurs CLAP sous macOS | `Cargo.toml`, `bridge/`, `clap_host/host_impl.rs` |
+
+### Vérifié par vous le 02/12/2026
+
+| Vérification | Résultat |
+|---|---|
+| Visual Mix : déplacement à l'appui de la molette, raccourci modifiable | OK |
+| Effect Rack : racks enregistrés, Browser > FX, Annuler | OK |
+| Browser > Library > Samples : dossiers, écoute, glisser | OK, mais pas aligné : corrigé le 02/12/2026 (voir l'historique) |
+| Démos « Northern Signal » et « Black Furnace » | OK |
+| Export WAV avec titre et artiste | OK |
+
+### Vérifié le 02/12/2026
+
+Sans l'application ouverte : images rendues hors écran, tests qui pilotent
+l'application par ses messages, mesures. Rien n'a été écouté.
+
+| Vérification | Résultat |
+|---|---|
+| Menu du clic droit en bas à droite, au milieu et au bord droit, avec une taille de fenêtre gardée fausse (3000 × 2000) | Sous le pointeur, au-dessus en bas de fenêtre, toujours dans la fenêtre, à 4 px du bord |
+| Browser, Library : Samples, Instruments, FX, Plugins et ses deux sous-catégories, dossiers de Samples ouverts (rendu à 200 %) | Alignés ; Samples a désormais sa flèche comme les dossiers |
+| Projet enregistré en Arrange, Mix ou Perform puis rouvert | Rouvert dans sa vue (test de bout en bout) |
+| Missing Files : Apply, puis Annuler, Enregistrer et rouvrir | Les clips restent reliés ; le projet rouvert n'a plus de fichier manquant (test) |
+| Tous les presets d'usine des instruments (trois notes, 2 s tenues, 2 s de fin) et des effets (son et bruit à -12 dBFS) | Aucun muet, aucune crête au-delà de +12 dBFS, aucune valeur non numérique (test) |
+| Séparation en stems : trois minutes de stéréo | 8,1 s en version optimisée, hors du fil de l'interface |
+| Séparation en stems : chanson aux stems connus | Rapport signal sur distorsion moyen de 1,6 dB à 2,6 dB, chaque stem amélioré (test) |
+| Cartes Mallets, Plucked String et Analog Drums (rendu à 2400 × 1000) | Conformes à la charte : graphes, points, groupes de potards, rien ne déborde |
 
 ### Vérifié par vous le 01/12/2026
 
@@ -198,27 +265,49 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 ## 3. Limites connues
 
+### Fichiers manquants, mises à jour et stems
+
+| Effet | Piste | Statut |
+|---|---|---|
+| La séparation donne à la basse les trois premiers harmoniques de la note la plus forte sous 190 Hz : une grosse caisse tenue y passe en partie, et une note de basse aiguë dans la voix | `foniq-dsp/src/stems.rs` | Limite connue |
+| Filtre de Wiener : l'image stéréo de chaque stem est apprise par tranches de 8 s ; un instrument qui change de place plus vite (panoramique automatisé rapide) est encore suivi en moyenne sur la tranche. Trois minutes de stéréo se séparent en 15,8 s environ (8 s sans filtre ni hauteur) | `foniq-dsp/src/stems.rs` | Limite connue |
+| Modèle ONNX : le clip entier (ou la paire de canaux) est tenu en mémoire par le worker ; seuls les modèles « forme d'onde » de type Demucs (4 ou 6 stems) sont pris | `foniq-stem-worker` | Limite connue |
+| Multi-core : seules les pistes indépendantes vont sur les autres cœurs ; une piste avec sidechain, MIDI From, Note Repeat ou gelée reste sur le thread audio, comme les groupes, retours et master (une piste observée par un analyseur d'effet dont un effet reçoit plusieurs entrées aussi). Le thread audio attend les autres en tournant : la charge affichée compte cette attente | `engine_chains.rs` | Limite connue |
+| Multi-core : un plugin chargé sans le pont (repli) peut être appelé depuis un autre thread que le thread audio ; les hôtes courants le font aussi, mais un plugin qui le supporte mal se reconnaît en coupant le réglage | `engine_chains.rs` | À surveiller |
+| Hauteur de la voix : une seule voix suivie ; chœurs, harmonies, voix sous 100 Hz ou cris non tonals retombent sur la règle du centre. La basse perd 0,1 dB | `foniq-dsp/src/stems.rs` | Limite connue |
+| L'attaque d'une note qui commence avec un coup de batterie (piano, guitare au même instant) peut partir en partie dans Drums ; Vocals perd 0,1 dB sur la chanson d'essai | `foniq-dsp/src/stems.rs` | Choix |
+| La séparation en stems n'utilise pas de modèle appris : elle range le son par sa forme (attaques pour la batterie, grave pour la basse, centre de l'image pour la voix). Une voix décentrée ou un instrument au centre se trompent de stem ; aucun modèle compatible avec la GPL n'est livré (voir `SEPARATEUR_STEMS.md`) | `foniq-dsp/src/stems.rs` | Choix |
+| La piste du clip séparé est mise en sourdine ; le clip lui-même reste | `app/stems.rs` | Choix |
+| Une installation système Linux (`/usr`) ou une application macOS lancée hors d'un `.app` renvoie à la page des versions | `update_install.rs` | Choix |
+| Les paquets ne sont pas signés : la somme SHA-256 de `SHA256SUMS.txt` (exigée pour toute version après 1.0.0) protège d'un fichier abîmé, pas d'une version publiée par un autre ; signer demande un certificat (Windows, macOS) ou une clé gardée dans les secrets de la CI | `update_install.rs`, `release.yml` | Limite connue |
+
 ### Écran d'accueil et modèles
 
 | Effet | Piste | Statut |
 |---|---|---|
-| L'aperçu est un texte (tempo, pistes, retours, scènes, clips), sans image ni écoute ; les fichiers DAWproject n'en ont pas | `app/welcome.rs` | Limite connue |
+| Pré-écoute Warp : quand la longueur d'une boucle hésite entre deux tempos (87 ou 174), la lecture la plus proche du tempo du projet est prise, donc l'import peut changer avec le tempo du projet ; un tempo écrit dans le nom du fichier l'emporte | `warp.rs` | Choix |
+| Transport arrêté : les effets natifs se mettent au repos, sidechain compris, chacun après le silence que demande sa queue (4 s par défaut, 20 s pour le Delay, 10 s pour l'Echo). Les instruments et les plugins restent calculés, pour que chaque note jouée sonne ; un instrument intégré silencieux ne coûte plus qu'un appel par bloc | `effect_sleep.rs`, `mixer/note_repeat.rs` | Choix |
+| Transport arrêté et projet silencieux : il reste un coût fixe par bloc (sommes, faders, compteurs, lignes de compensation), environ 5 % d'un cœur pour Northern Signal ; dans l'application, environ 20 % d'un cœur pour tout le processus, interface comprise, contre 62 % avant le 04/12/2026 | `engine_graph.rs`, `render::measure_stop_load` | Limite connue |
+| Changer la fréquence de la carte son recharge le projet (pour refaire ses appareils à la nouvelle fréquence) : la lecture s'arrête et l'historique d'annulation est vidé, comme pour un projet audio auparavant | `app/project_sample_rate.rs` | Limite connue |
+| Avec Note Repeat actif, un instrument intégré est encore calculé trame par trame (une répétition peut tomber sur n'importe quelle trame) | `mixer.rs`, `mixer/note_repeat.rs` | Choix |
+| La charge CPU affichée dans la barre de contrôle est le temps du callback audio rapporté à la durée du tampon : elle ignore les threads de rendu, l'interface et le reste du processus, et compte l'attente des autres cœurs. Elle peut donc différer du gestionnaire des tâches (qui divise en plus par le nombre de cœurs) | `audio_stream/callback.rs`, `state/cpu_load.rs` | Limite connue |
+| L'aperçu (20 premières secondes de l'Arrange) laisse muets les plugins (il faudrait les charger) ; un projet sans clip dans l'Arrange n'a rien à écouter. La note sous le bouton le dit | `app/project_preview.rs` | Limite connue |
+| Un modèle par défaut retrouvé par son contenu (renommé ou déplacé hors de l'application) ne l'est que dans le dossier des modèles ou son ancien dossier, et si un seul fichier a ce contenu | `app/welcome.rs` | Choix |
 | Un modèle par défaut qui contient du son se charge après l'apparition de l'écran ; choisir autre chose entre-temps annule ce chargement | `app/welcome.rs` | Choix |
-| Un modèle renommé ou déplacé hors de l'application n'est plus le modèle par défaut au démarrage suivant | `app/welcome.rs` | Choix |
 
 ### Perform, clips d'automation et conversion en MIDI
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Changement de tempo pendant la lecture : un clip audio warpé joue sa version à l'ancien tempo, depuis la position recalculée, jusqu'à la fin de son nouvel étirement | `engine_clip_tempo.rs`, `app/media_import.rs` | Limite connue |
+| Entre un changement de tempo et l'arrivée de son nouvel étirement, un clip audio warpé reste sur ses temps en lisant l'ancien plus vite ou plus lentement : sa hauteur change quelques instants (comme Re-Pitch). Dans l'Arrange, sa longueur affichée reste l'ancienne jusque-là ; une Section garde le tempo où elle a été lancée | `playback_source.rs` (`tempo_rate`), `app/media_import.rs` | Choix (Live étire en direct) |
 | Le tempo d'une scène est appliqué au début du bloc audio qui contient sa limite : la fin de la scène précédente, moins d'un bloc, est jouée au nouveau tempo. Une scène avec tempo ou signature lance toutes ses pistes sur la quantification la plus longue | `engine_clip_tempo.rs`, `app/clip_launcher.rs` | Choix |
 | Le tempo reste fixe pendant une Section, une prise de clip ou une capture (F5) | `engine_clip_tempo.rs` | Choix |
-| La signature d'une scène règle le métronome, la quantification en mesures et le compteur « Bar Beat » ; décomptes, longueurs d'enregistrement, follow actions et piano roll comptent encore en 4/4, et la capture vers Arrange ne la reporte pas | `engine_clip_tempo.rs` | Limite connue |
+| La grille du piano roll suit la signature de la scène du clip choisi dans la vue Clips ; ailleurs (Sections, Arrange) elle suit celle de la mesure 1 de l'Arrange. Les Sections comptent leurs décomptes en 4/4 | `state/mod.rs`, `engine_section_record.rs` | Limite connue |
 | « Performance Time » est recalculé à chaque changement de tempo : il suit la position musicale, pas le temps écoulé | `app/views_transport.rs` | Limite connue |
 | Les scènes ne sont pas exportées en DAWproject ni en MIDI | `domains/perform/scenes.rs` | Limite connue |
 | Les pistes de retour qui ne tiennent pas à côté de deux colonnes sont masquées ; au-delà de six retours, les sends défilent dans le mixeur | `app/views_session.rs` | Limite connue |
 | Sur une petite fenêtre le mixeur passe en forme compacte (volume, activateur, Solo, armement) pour garder six rangées ; tirer son bord haut rend le mixeur entier avec trois rangées au moins. La place est estimée | `app/views_session.rs`, `mixer_height` | Choix |
-| Les actions d'une case (enregistrer, boucle, supprimer) ne se montrent qu'au survol, sans bulle propre | `widgets/clip_slot.rs` | Choix, comme une vue Session |
+| Les actions d'une case (enregistrer, boucle, supprimer) ne se montrent qu'au survol ; l'aide en bas à gauche dit ce que fait chacune | `widgets/clip_slot.rs` | Choix, comme une vue Session |
 | La grille montre au plus 128 rangées à partir de la première choisie ; les flèches atteignent les suivantes | `app/views_clip_launcher.rs` | Choix |
 | Le code des Sections reste dans l'application, sans accès depuis l'interface ; les Sections d'un projet converti sont gardées dans le fichier | `domains/perform` | Choix, pour ne rien perdre |
 | Conversion d'une Section : une piste n'y garde qu'un clip audio, le premier, ramené au début ; les notes sont réunies en un clip | `app/perform_clips_adoption.rs` | Limite connue |
@@ -262,15 +351,18 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Les dessins du Vocoder, du Cabinet et de Vinyl suivent les réglages, pas le son : ni niveaux par bande, ni vu-mètre ; Carrier et Cabinet se choisissent par un potard à crans | `widgets/picture_fx_device.rs` | Limite connue |
+| Les dessins du Vocoder, du Cabinet et de Vinyl suivent les réglages, pas le son : ni niveaux par bande, ni vu-mètre | `widgets/picture_fx_device.rs` | Limite connue |
 | Les samples fournis (Clark Audio) apparaissent dans Library > Samples depuis le dossier source ou à côté du programme, mais ne sont pas ajoutés aux paquets de version : leur licence de diffusion n'est pas connue | `state/browser_state.rs` | À décider |
-| Le zoom du Visual Mix n'est pas gardé quand on change d'onglet ou de vue | `widgets/visual_mixer.rs` | Limite connue |
-| Un clip d'automation porte le titre « Automation », pas le nom du paramètre ; un point en haut de la voie passe sur sa barre de titre | `widgets/automation_lane_clips.rs` | Limite connue |
 | Cabinet : cinq réponses intégrées, calculées ; pas de chargement d'un fichier de réponse impulsionnelle | `cabinet.rs` | Limite connue |
 | Vocoder : porteuse bruit, scie ou sidechain (entrée « Carrier »), sans suivi de hauteur du modulateur ni porteuse stéréo | `vocoder.rs` | Limite connue |
-| Humanize ne fait qu'avancer le retard : une note n'arrive jamais en avance ; au-delà de 64 notes retenues à la fois, les suivantes ne sont pas décalées | `midi_effects.rs` | Choix |
-| Velocity et Humanize se règlent par menus à pas fixes, pas par potards | `app/midi_effect_devices.rs` | Limite connue |
-| Visual Mix montre les pistes et les retours, pas le master ni les groupes ; deux pastilles au même endroit se recouvrent | `widgets/visual_mixer.rs` | Limite connue |
+| Humanize ne fait qu'avancer le retard : une note n'arrive jamais en avance. Au-delà de 256 événements retenus à la fois (un note on et un note off par touche), celui qui est dû le plus tôt part en avance pour faire place | `midi_effects.rs` | Choix |
+
+### Points des courbes à la souris
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Points à la souris sans geste sur l'axe du temps : le temps de l'Echo et du Delay, la durée du Duck en sidechain et les cycles des LFO (leur axe suit ces réglages) ; le Maximizer, dont le plafond est réglé dans sa propre unité ; Wow et Flutter du Tape ; Cabinet et Vinyl | `widgets/*_display.rs` | Choix |
+| Une piste devenue muette après une panique le reste jusqu'au remplacement de son instrument (ou au rechargement du projet) | `engine_chains.rs` | Choix : son état interne n'est plus sûr |
 
 ### Repos des appareils
 
@@ -278,12 +370,12 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Un VST3 placé en effet qui jouerait seul sans se déclarer « Generator » resterait muet après 10 s de silence, jusqu'au prochain son, réglage ou départ de lecture, éditeur fermé | `vst3_host/sleep.rs` | Choix de conception, comme la suspension de Cubase |
 | À l'arrêt, l'Echo ne pose plus de souffle sur sa bande : ses répétitions s'éteignent puis il se repose. Le dithering de Bitcrush se coupe après 10 s de silence | `echo.rs`, `bitcrush.rs` | Choix de conception |
-| Plugins d'instrument : ni pitch bend, ni molette de modulation, ni aftertouch ne leur parviennent (aucune voie de contrôleurs MIDI vers CLAP, VST3 et le pont) | `foniq-plugin-host` | Limite connue |
 
 ### Pont des plugins
 
 | Effet | Piste | Statut |
 |---|---|---|
+| Pitch bend, molette et aftertouch vers les plugins : un VST3 ne les reçoit que s'il les déclare par `IMidiMapping` (la norme n'a pas d'autre voie) ; un CLAP les reçoit en MIDI sur son premier port de notes. Seuls ces trois gestes passent, depuis le clavier joué en direct (pas depuis un clip, qui n'en contient pas) | `vst3_host/instance.rs`, `clap_host/instance.rs` | Limite connue |
 | Sans l'option « One extra buffer », le thread audio attend le calcul du plugin au plus ce qu'il reste du bloc | `remote_instance.rs` | Réglage |
 | L'option ajoute un tampon de délai (celui réglé au chargement), vaut pour les plugins chargés ensuite et jusqu'à 32 canaux | `bridge/pipeline.rs` | Limite connue |
 
@@ -292,12 +384,11 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Effet | Piste | Statut |
 |---|---|---|
 | Seules les notes sont enregistrées : ni molette de pitch, ni contrôleurs ; la pédale allonge les notes. Enregistrer les contrôleurs demande qu'un clip les contienne, les rejoue et les montre | `domains/midi_recording.rs`, `NoteClipInfo` | Limite connue |
-| La molette de modulation et l'aftertouch de canal donnent un vibrato fixe (5,5 Hz, un demi-ton au plus) aux instruments intégrés qui ont une hauteur ; les plugins ne les reçoivent pas, l'aftertouch par touche et les changements de programme sont ignorés | `pitch_bend.rs`, `midi_input.rs` | Limite connue |
-| Le décompte ne vaut que pour les prises d'Arrange lancées à l'arrêt ; il se règle dans Settings > MIDI et non sur le métronome comme dans Live ; ses clics ne sont pas retardés de la compensation de latence | `engine_count_in.rs` | Limite connue |
-| La carte Modulators ne se replie pas ; replier ne s'annule pas, comme dans Live | `app/views_devices.rs`, `app/device_drag.rs` | Limite connue |
+| La molette de modulation et l'aftertouch de canal donnent un vibrato fixe (5,5 Hz, un demi-ton au plus) aux instruments intégrés qui ont une hauteur ; les plugins les reçoivent tels quels (voir chapitre 5, 05/12/2026). L'aftertouch par touche, les changements de programme et les autres contrôleurs ne sont transmis à aucun instrument | `pitch_bend.rs`, `midi_input.rs` | Limite connue |
+| Le décompte ne vaut que pour les prises d'Arrange lancées à l'arrêt ; il se règle aussi par un clic droit sur le métronome (Settings > MIDI le garde) ; ses clics ne sont pas retardés de la compensation de latence | `engine_count_in.rs` | Limite connue |
+| Replier une carte ne s'annule pas, comme dans Live | `app/device_drag.rs` | Choix, comme Live |
 | En overdub, les clips repris sont réunis en un seul, leurs boucles écrites passage par passage | `domains/midi_recording.rs`, `Landing::take_in` | Choix |
 | La quantization s'applique à l'arrêt de la prise, avec le réglage du moment ; elle déplace le début des notes, pas leur fin, sur une grille comptée depuis le début du morceau | `domains/midi_recording.rs`, `quantize` | Comme Live |
-| La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px depuis l'ajout du bouton Q (1600 auparavant) | `app/views_control_bar.rs` | Choix |
 | La prise se dessine pendant l'enregistrement, mais en boucle les passages ne sont pas rejoués avant la fin | `app/midi_recording.rs` | Limite connue |
 | Une seule piste armée | `domains/midi_recording.rs` | Limite connue |
 | Le délai propre au clavier et au pilote n'est pas mesuré : il se règle à la main (Settings > MIDI) | `app/midi_recording.rs`, `lead` | Limite connue |
@@ -314,21 +405,28 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | En mode Beat, la source de sidechain reste proposée mais ne sert pas ; à l'arrêt, le signal passe sans atténuation | `duck.rs`, `widgets/effect_slot.rs` | Choix de conception |
 | Dans un rack, le mode Sidechain ne reçoit que le signal du rack | `rack.rs` | Limite connue |
 
+### Hybrid Synth
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Un seul oscillateur et un seul filtre par instrument, sans modulateurs propres (Polymer en a un de chaque, plus des modulateurs à brancher) : les modulateurs de piste de FONIQ font cet office | `hybrid.rs` | Choix de conception |
+| Hauteur et coefficients du filtre recalculés toutes les 8 trames : un Cutoff automatisé très vite avance par marches de 0,17 ms | `hybrid_voice.rs` | Choix de conception |
+| Ladder, Comb et Vowel filtrent la somme des deux côtés ; seul le SVF garde la largeur de Swarm entière (Ladder et Comb la laissent passer à côté, Vowel la retire) | `hybrid_voice.rs` | Choix de conception |
+| Le Comb ne descend pas sous 15 Hz | `hybrid_voice.rs` | Limite connue |
+
 ### Tape, Exciter, Microshift et Analog Drums
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Tape et Exciter ne suréchantillonnent pas : un Drive élevé sur un signal aigu replie des harmoniques | `tape.rs`, `exciter.rs` | Choix de conception |
-| Les trois effets ne traitent que deux canaux | `foniq-dsp` | Choix de conception |
-| Analog Drums : une voix par élément, pas de volume ni de panoramique par élément, pas de pitch bend | `analog_drums.rs` | Choix de conception |
+| Tape et Exciter suréchantillonnent par 2 seulement : les harmoniques au-delà de 48 kHz (à 48 kHz) replient encore un peu. Exciter a 15 échantillons de latence, compensés | `tape.rs`, `exciter.rs` | Choix de conception |
+| Les trois effets traitent quatre paires de canaux au plus, comme le Maximizer ; au-delà de huit canaux le signal passe sans être traité | `foniq-dsp` | Choix de conception |
+| Analog Drums : une voix par élément, pas de volume ni de panoramique par élément ; la molette de pitch et le vibrato accordent tout le kit | `analog_drums.rs` | Choix de conception |
 
 ### Navigation, repères et piano roll
 
 | Effet | Piste | Statut |
 |---|---|---|
-| La barre de contrôle ne tient sur une rangée qu'à partir de 1700 px : la resserrer demande une seconde présentation du transport | `app/views_control_bar.rs` | Choix assumé, non levé le 29/11 |
-| Les tirages de probabilité sont les mêmes à chaque tour de la boucle d'Arrange (ils changent d'un passage de boucle de clip à l'autre) | `foniq-core/src/note_play.rs`, `sounds` | Limite connue, venue de l'export identique à l'écoute |
-| Un saut calé sur la mesure demandé pendant une Capture est immédiat | `engine_transport_commands.rs`, `command_queue_jump` | Limite connue |
+| Sous 1640 px, la barre de contrôle passe sur deux rangées ; entre 1640 et 1776 px, le transport compact laisse de côté le temps écoulé (la position reste) | `app/views_control_bar.rs` | Choix |
 
 ### Exports
 
@@ -342,40 +440,36 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Sous automation du tempo, l'audio suit en changeant de hauteur (comme Re-Pitch) : pas d'étirement en direct, et les clips non warpés suivent aussi | `mixer/channel_strip.rs`, `render_repitched` | Limite connue (écart avec Live) |
 | L'automation du tempo interdit l'enregistrement audio, le freeze et le bounce d'une piste | `app/audio_recording.rs`, `app/track_freeze.rs` | Limite connue |
-| L'aimantation « Bar » et les barres du piano roll restent tous les quatre temps | `state/ui_types.rs`, `widgets/piano_roll/draw.rs` | Limite connue |
-| Les libellés de longueur et l'inspecteur de clips comptent en 4/4 | `foniq-core/src/time.rs` | Limite connue |
+| Le piano roll et la longueur affichée d'un clip comptent dans la signature du début du projet, pas dans celle de l'endroit où le clip est posé ; les pas plus fins qu'une mesure restent comptés en noires | `state/mod.rs`, `sync_grid_meter` | Limite connue |
 | Perform, le lanceur de clips et le décompte comptent en 4/4 au tempo du projet | `engine_metronome.rs` | Limite connue |
-| Les potards d'un paramètre modulé montrent sa valeur centrale, sans animation | `widgets/device_controls.rs` | Limite connue |
+| Les potards d'un paramètre modulé montrent sa valeur de base et la portée des modulateurs (anneau), pas la valeur du moment | `widgets/effect_knob.rs`, `widgets/device_controls.rs` | Limite connue |
 | Dans Perform, la modulation est mise à jour une fois par bloc audio | `engine_section_queue.rs`, `engine_clip_launcher.rs` | Limite connue |
 | Les plugins, sends, mute et swing ne sont pas modulables ; 4 modulateurs et 8 cibles par canal | `foniq-core/src/modulation.rs` | Limite connue |
-| La carte Modulators a une largeur fixe, sans les quatre largeurs de la charte | `app/modulator_devices.rs` | Écart à la charte |
 | La courbe du LFO suit la lecture d'Arrange ; à l'arrêt ou dans Perform, sa phase peut différer de celle du moteur (la vitesse est la même) | `app/modulator_devices.rs` | Limite connue |
-| La courbe du LFO se rafraîchit à 30 images par seconde et ne montre pas fidèlement les fréquences au-delà d'environ 10 Hz | `app/mod.rs` | Limite connue |
 
 ### Racks et follow actions
 
 | Effet | Piste | Statut |
 |---|---|---|
 | Un rack ne contient que des effets intégrés : ni plugins, ni instruments, ni racks imbriqués | `foniq-core/src/rack.rs` | Limite connue |
-| Un rack d'une voie de plus de deux canaux laisse passer le signal non traité | `foniq-dsp/src/rack.rs`, `process` | Limite connue |
+| Sur une voie de plus de deux canaux, le rack ne travaille que la première paire ; les canaux 3 à 8 passent tels quels, retardés de sa latence, et ceux au-delà de huit passent sans retard | `foniq-dsp/src/rack.rs`, `process` | Limite connue |
 | Ajouter, retirer, déplacer ou contourner un effet du rack, ou changer un mapping, reconstruit le rack : les queues de delay et de reverb sont coupées | `domains/rack.rs` | Limite connue (écart avec Live) |
 | Seuls les macros et les volumes de chaîne sont automatisables, pas les paramètres internes | `domains/rack.rs` | Limite connue |
-| Une macro couvre toute la plage du paramètre : pas de réglage de plage | `domains/rack.rs`, `Map` | Limite connue |
 | Pas de sidechain ni d'indicateurs de réduction de gain pour les effets d'un rack | `app/views_devices.rs` | Limite connue |
 | Depuis le Browser, un rack enregistré s'ajoute en fin de chaîne ; depuis la barre d'un rack, il remplace son contenu. Ses étiquettes du Browser sont celles de l'Effect Rack | `app/rack_presets.rs` | Choix |
-| Les follow actions sont déclenchées par le rafraîchissement de l'interface : une interface bloquée peut les retarder d'un pas | `domains/perform/follow_actions.rs` | Limite connue |
+| Les follow actions sont déclenchées par le rafraîchissement de l'interface : une interface bloquée peut les retarder d'un pas (les gels dus aux écritures de réglages sont corrigés le 04/12/2026 ; `ui-stalls.log` note les autres) | `domains/perform/follow_actions.rs` | Limite connue |
 
 ### Prises, groupes, gel et MIDI
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Pas de renommage, déplacement ou rognage dans une voie de prise | `widgets/timeline/take_lane.rs` | Limite connue (écart avec Live) |
+| Pas de déplacement ni de rognage dans une voie de prise | `widgets/timeline/take_lane.rs` | Limite connue (écart avec Live) |
 | La voie d'un groupe ne montre ni les prises en cours d'enregistrement ni la sélection de temps, et n'accepte pas de dépôt d'échantillon | `widgets/group_lane.rs` | Limite connue |
 | Pas de prises MIDI : Arrange n'enregistre que l'audio | `app/audio_recording.rs` | Limite connue |
 | Les parties montées se raccordent par deux fondus de 4 ms, pas par un fondu enchaîné | `domains/arrangement/takes.rs` | Limite connue |
 | Une version antérieure à la gestion des prises ouvrant le projet jouerait les prises par-dessus le montage | champ `take_lane` du fichier de projet | Limite connue |
 | Une piste gelée ne joue pas ses clips figés dans Perform : elle rejoue ses instruments | `engine_graph.rs` | Limite connue (Live fige aussi la vue Session) |
-| La molette de pitch et le vibrato n'agissent pas sur les plugins ni sur Analog Drums | `foniq-plugin-host`, `analog_drums.rs` | Limite connue |
+| Panic envoie un relâchement sur les 128 touches de chaque instrument, comme le Reset MIDI de Cubase ; il remet aussi pitch bend et modulation au repos, mais ne coupe pas les queues (réverbe, delay) | `engine_drain_commands.rs`, `app/midi_input.rs` | Choix |
 
 ### Spyglass et témoins d'écrêtage
 
@@ -390,9 +484,9 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 - Dans un rack, la carte de Spyglass ne reçoit aucune mesure.
 - La mesure intégrée court depuis le dernier Reset, pas depuis le début de la
   lecture ; Reset compte comme une modification du projet.
-- Le témoin s'éteint après trois secondes, sans maintien jusqu'au clic comme
-  dans Live. Celui d'un appareil n'existe que tant que sa carte est affichée, et
-  peut rester ces trois secondes quand une autre piste prend sa place.
+- Le témoin d'une piste, d'un groupe, d'un retour et du master reste allumé
+  jusqu'au clic, comme dans Live. Celui d'un appareil s'éteint après trois
+  secondes et n'existe que tant que sa carte est affichée.
 
 ### Petits écrans et grandes échelles
 
@@ -419,6 +513,74 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 | Le glisser n'existe que dans Arrange, pas dans l'éditeur de Section ni dans Mix | `app/header_drag.rs` | Choix |
 
 ## 4. Zones relues
+
+Le 05/12/2026, essais de plantage par entrées hostiles (tests ajoutés, voir
+chapitre 5) : les 31 effets intégrés (fréquences de 8 à 384 kHz, 1 à 16
+canaux, blocs de 0 à 2048 trames, tampon de longueur non multiple des canaux,
+réglages hors bornes, NaN, infinis, échantillons empoisonnés, sidechain de
+toute forme) et les 9 instruments (les 256 valeurs de hauteur et de vélocité,
+décalages hors du bloc, pitch bend et modulation non finis, échantillons
+vides, d'une trame, de 12 canaux, à 0 Hz) n'ont montré aucun panic ni sortie
+non finie. Lecteur de fichiers MIDI (20 000 fichiers abîmés) et analyse des
+messages MIDI en direct (toutes les suites de trois octets), rendu hors ligne
+de clips hostiles (hauteurs > 127, temps non finis, boucles inversées, tempos
+de 1 et 999 BPM, 4000 notes sur un temps) et ouverture d'un projet endommagé
+de bout en bout (chargement, vue, rendu, sauvegarde) : trois défauts trouvés
+et corrigés. Non couvert : le dessin des canevas (piano roll) avec ces
+valeurs, qui demande une fenêtre ; il ne fait que des calculs en flottants.
+
+Le 04/12/2026, travail du thread de l'interface pendant la lecture (`handle_tick`,
+auto-sauvegarde, écritures de fichiers, pointeurs d'état des plugins) : les
+écritures synchronisées de `ui.json` et `plugins.json` sont corrigées (chapitre
+5) ; thèmes, presets et kits s'écrivent sur clic ou hors du thread. Probable,
+non confirmé dans l'application : `capture_device_state` lit un plugin chargé
+sans le pont par un pointeur brut ; il n'est sûr que tant que le moteur garde
+l'instance (vrai dans l'application, faux dans un test sans moteur, où la
+capture plante). Un plugin isolé (pont) peut faire attendre la sauvegarde
+jusqu'à 10 s sur le thread de l'interface : `ui-stalls.log` le dirait.
+
+Le 04/12/2026, Hybrid Synth (`hybrid.rs`, `hybrid_voice.rs`, sa carte) :
+temps réel (aucune allocation au rendu, tables d'ondes construites à la
+création), NaN et dénormaux, voix mono et legato, glide lent (bloquait sur
+l'arrondi, corrigé avant livraison), enveloppe AD avec un palier à zéro (ne
+finissait pas, corrigé avant livraison).
+
+Le 04/12/2026, charge du moteur à l'arrêt (`engine_graph.rs`, `engine_chains.rs`,
+`render_pool.rs`, `effect_sleep.rs`, rendu des instruments à l'arrêt) : défauts
+corrigés ci-dessus, coût fixe restant noté au chapitre 3.
+
+Le 03/12/2026, entrée MIDI matérielle de bout en bout (ports, analyse des
+messages, touches tenues et pédale, commandes du moteur, files de notes des
+hôtes CLAP, VST3 et du pont) : défaut corrigé ci-dessous.
+
+Le 03/12/2026, lecture des clips audio par le moteur (`playback_source.rs`,
+`render_audio_of`), suivi du tempo des clips warpés (`app/media_import.rs`,
+`engine_clip_tempo.rs`), décomptes et bornes des prises de clip, aperçu de
+l'écran d'accueil. Reste noté : un export lancé avant l'arrivée d'un nouvel
+étirement rend l'ancien à l'ancien tempo.
+
+Le 03/12/2026, sûreté du calcul multi-cœur et du callback audio
+(`render_pool.rs`, `engine_chains.rs`, `audio_stream/callback.rs`, rôle audio
+CLAP sur les fils) et valeurs non finies dans la chaîne : voir l'historique.
+Revue de conception des graphes d'instruments et d'effets contre la charte
+(`docs/charte-graphique`) : écarts listés au chapitre 3.
+
+Le 03/12/2026, changement de fréquence de la sortie (`app/audio_settings.rs`,
+`audio_stream.rs`, `stream_config.rs`) et paramètres matériels du CPAL ALSA
+embarqué : la fréquence demandée était prise « au plus proche » sans contrôle
+(corrigé), la conversion du projet ne se fait que s'il contient du son
+(voulu) ; une sortie reconfigurée hors ASIO n'a pas de repli (refusée, elle
+garde l'ancienne).
+
+Le 02/12/2026, pré-écoute du navigateur (`engine_audition.rs`, préparation
+WARP) : une boucle en WARP a un fondu de 5 ms à chaque tour (voulu, pour ne pas
+dériver du projet) ; rien d'autre relevé.
+
+Le 02/12/2026 : Mallets, Plucked String et Analog Drums (réglages, points à la
+souris), presets d'usine mesurés, placement des menus contextuels, fenêtre Missing Files
+(recherche, relien, annulation, nouveau projet),
+installation des mises à jour (remplacement et retour en arrière, fichiers
+laissés), séparation en stems (somme, silence, clip changé entre-temps).
 
 Export DAWproject, effets intégrés, entrée MIDI, sends, groupes, freeze, démarrage,
 transport du moteur, rendu hors ligne, métronome, autosauvegarde, navigateur
@@ -476,6 +638,370 @@ sélection, glisser des en-têtes, menus contextuels, annulation).
 
 Du plus récent au plus ancien. Dernier lancement complet des tests : 4179 réussis,
 4 ignorés, aucun échec (02/12/2026, workspace complet).
+
+### 05/12/2026 : version 1.1.0 et site remis à jour
+
+| Changement | Où |
+|---|---|
+| Version 1.1.0 (espace de travail, README) | `Cargo.toml`, `README.md` |
+| Site : Perform décrit en vue Session (scènes, mixeur par colonne, retours, groupes), F1 à F3 et les pages à pads retirés des raccourcis, neuf instruments (Hybrid Synth et Mallets ajoutés avec leurs cartes), 31 effets (Vinyl, Cabinet, Vocoder) ; visite à seize touches refaite | `site/index.html` |
+| Captures refaites avec la 1.1.0 sous Linux (fenêtre 1600 × 1000) : Perform et clip sur `demo-perform.foniq`, Arrange et Mix sur Northern Signal (`demo-anthem.foniq`) ; `og.png` et les captures du README aussi ; neuf images de l'ancienne grille à pads supprimées | `site/images/`, `docs/*.png` |
+| README : plugins recevant molettes et aftertouch, instruments et effets à jour | `README.md` |
+
+Les gros plans « automation » et « warping » restent ceux de la 0.8.1.
+
+### 05/12/2026 : essais de plantage, plugins toujours isolés, gestes MIDI vers les plugins
+
+| Correction | Fichiers |
+|---|---|
+| Une note de hauteur supérieure à 127 dans un clip (projet abîmé, ou clavier défectueux enregistré) faisait paniquer le thread audio : décalage d'un masque de 128 bits et index hors du tableau des 128 touches (`mixer.rs:486`), en release aussi. La piste se taisait pour de bon, et en rendu hors ligne l'export échouait. Ces notes ne sont plus planifiées. Tests `hostile_note_clips_render_without_panicking` et `a_damaged_project_opens_shows_and_plays_without_a_panic` (échouaient) | `mixer/groove.rs`, `render_hostile_tests.rs`, `app/hostile_project_tests.rs` |
+| Après un panic rattrapé dans la chaîne d'une piste, le tampon du nœud restait à la piste (entre ses deux échanges) : le test de silence des chaînes le découpait vide et paniquait hors de la garde, sur le thread audio. Le tampon est rendu au nœud. Prouvé en retirant le filtre ci-dessus : avec ce seul correctif, la piste se tait proprement et le rendu dit pourquoi, au lieu d'un second panic (`engine_graph.rs:250`) | `engine_chains.rs` |
+| Analyse des messages MIDI en direct : un octet de données à 0x80 ou plus (message tronqué, contrôleur défectueux) donnait une hauteur ou un contrôleur au-delà de 127. Ces messages sont ignorés. Tests `refuses_data_bytes_with_the_top_bit_set`, `every_byte_sequence_parses_into_midi_range_values` | `foniq-audio-io/src/midi_input.rs` |
+| Import d'un fichier MIDI : un fichier avec beaucoup de notes tenues et des relâchements orphelins figeait l'import (appariement quadratique : 3,8 s en release pour 60 000 notes, des minutes au-delà). Une file par canal et par touche le rend linéaire (0,02 s). Un en-tête SMPTE à -128 faisait paniquer `midly` en debug ; refusé avant, et l'analyse est gardée contre tout panic. Tests `unmatched_note_offs_on_a_crowded_file_read_in_linear_time` (échouait), `random_bytes_never_panic_the_reader` (échouait) | `foniq-core/src/midi_file.rs` |
+| Sans `foniq-plugin-bridge` à côté de l'application (lancée par `cargo run`, qui ne construit que `foniq`), les plugins étaient chargés dans le processus de FONIQ, sans le dire : un plugin qui plante fermait FONIQ. C'était le cas de l'instance de l'utilisateur (MÉMO du 04/12/2026). FONIQ sert désormais lui-même de pont (`foniq --plugin-bridge`) et de scanner (`foniq --plugin-scan`) quand les assistants manquent : les plugins restent toujours hors du processus. Vérifié : scan de Synth MultiBand par `foniq --plugin-scan`, démarrage et arrêt du pont intégré | `src/main.rs`, `bridge/child.rs`, `scanner.rs`, `scan_helper.rs` |
+| Trois limites levées (chapitre 3) : les plugins d'instrument reçoivent le pitch bend, la molette de modulation et l'aftertouch de canal joués au clavier, remis au repos par Panic et au changement de piste. CLAP : messages MIDI sur le premier port de notes ; VST3 : paramètres déclarés par `IMidiMapping` ; plugins isolés : nouvel événement du pont. Aucune allocation au rendu. Tests `a_clap_instrument_hears_the_wheels_and_aftertouch_as_midi`, `a_vst3_instrument_hears_the_wheels_and_aftertouch_on_its_mapped_parameters`, `the_wheels_and_aftertouch_reach_a_plugin_in_its_bridge`, `plugins_get_each_gesture_as_midi_and_back_at_rest`, tests de `midi_expression.rs` | `foniq-core/src/midi_expression.rs`, `clap_host/instance.rs`, `vst3_host/instance.rs`, `bridge/*`, `engine_drain_commands.rs`, `domains/hardware_keys.rs` |
+| Nouveaux tests d'entrées hostiles, qui passaient déjà : effets intégrés (`hostile_input_tests.rs` de `foniq-dsp`), instruments (`hostile_input_tests.rs` de `foniq-instruments`) | `foniq-dsp`, `foniq-instruments` |
+
+### 04/12/2026 : plus de son hors 44,1 kHz, mixeur tronqué en plein écran
+
+Reproduit dans la vraie application (Linux, sortie `pipewire`, démo D&B,
+changement de fréquence déclenché pendant la lecture, son relevé par
+`pw-record`) : après le passage à 48 kHz, la barre d'état disait « Kick &
+Snare: Device was activated at a different sample rate » et la sortie restait
+muette ; revenir à 44,1 kHz rendait le son. Le flux audio lui-même (cpal,
+ALSA, PipeWire) fonctionne à toutes les fréquences, à l'ouverture comme à
+chaud.
+
+| Correction | Fichiers |
+|---|---|
+| Au changement de fréquence, le moteur adoptait la nouvelle fréquence mais le projet n'était rechargé que s'il contenait de l'audio : les instruments et effets (plugins, Delay, Exciter…) restaient activés à l'ancienne fréquence, et le moteur les mettait en silence. Un projet qui contient des appareils est désormais rechargé lui aussi. Vérifié dans l'application : son à 48 et 96 kHz après le changement (crêtes 0,55 et 0,51 contre 0 avant). Test `switching_the_device_rate_remakes_a_project_of_instruments_without_audio` ; le test `…_without_audio_converts_nothing` devient `…_without_audio_or_devices_converts_nothing` : un projet sans audio mais avec des appareils doit maintenant être rechargé | `app/project_sample_rate.rs`, `app/sample_rate_reopen_tests.rs` |
+| Sous Arrange, les tranches du mixeur étaient étirées à la hauteur de la carte du Mix (toute la colonne moins le panneau des appareils) et non à celle du panneau : en plein écran 1920x1080, un pupitre de 546 px dans un panneau de 371 px, donc un défilement. Elles s'étirent désormais au panneau où elles sont. Test `under_arrange_the_strips_fit_the_pane_on_a_full_screen_window` (échoue sans le correctif) ; vérifié par capture en plein écran | `app/views_mixer.rs`, `app/views_shell.rs` |
+| Journal des gels : plus d'alerte de silence avant le premier message de l'interface (la fenêtre s'ouvre, ce n'est pas un gel) | `ui_stall.rs` |
+
+### 04/12/2026 : l'interface se figeait par moments pendant la lecture
+
+Constaté sur l'instance ouverte (D&B.foniq, 327 Mo, Surge XT chargé sans le
+pont) : le thread de l'interface relevé toutes les 5 ms via `/proc` restait
+garé dans `jbd2_log_wait_commit` (attente du journal ext4), juste après des
+écritures de `ui.json` et `plugins.json`. Le rendu d'une image de lecture,
+mesuré à part sur ce projet, ne coûte que 2 ms en moyenne (vue, mise en page et
+dessin), et la préparation d'une sauvegarde moins de 0,2 ms : ils ne sont pas en
+cause.
+
+| Correction | Fichiers |
+|---|---|
+| `ui.json` (58 appels : mixeur, Réglages, Browser, projets récents…) et `plugins.json` (à chaque fermeture des Réglages) étaient écrits avec un `fsync` sur le thread de l'interface. Un `fsync` attend le journal du disque, donc toute écriture en cours (auto-sauvegarde d'un gros projet, bounce) : plusieurs secondes de gel. Ils sont confiés à un thread d'écriture qui ne garde que le dernier contenu de chaque fichier ; les erreurs s'affichent dans la barre d'état ; tout est sur disque avant la fermeture (5 s au plus) et avant un redémarrage de mise à jour. Tests `the_writer_thread_keeps_only_the_newest_contents_and_lands_them`, `a_file_that_cannot_be_written_is_named_in_the_error` | `background_save.rs`, `ui_settings.rs`, `app/plugins.rs`, `app/update_project.rs`, `app/mod.rs` |
+| Journal des gels : un chien de garde note dans `ui-stalls.log` (dossier des préférences, 512 Ko au plus) tout message ou toute vue de plus de 250 ms, et tout silence de plus d'une seconde hors du code de FONIQ (dessin, système de fenêtres, fenêtre d'un plugin), avec ce que faisait l'interface. Le thread de l'interface ne fait que noter deux nombres et un libellé borné à 96 octets. Tests `a_label_keeps_its_start_and_stops_formatting_a_long_message`, `a_label_never_cuts_a_character_in_half` | `ui_stall.rs`, `app/update.rs` |
+
+### 04/12/2026 : trois limites levées (enveloppe AD/AR, LFO rapide, listes Carrier et Cabinet)
+
+| Correction | Fichiers |
+|---|---|
+| L'éditeur d'enveloppe d'amplitude du Hybrid Synth dessinait un ADSR en mode AD et AR. AD tombe au silence (points Attack et Decay, qui ne règle que le temps), AR tient le niveau plein puis relâche (points Attack et Release). Tests `an_ad_envelope_falls_to_silence_and_its_fall_only_times_the_decay`, `an_ar_envelope_holds_full_level_then_releases`, `the_hybrid_modes_pick_their_shape` | `widgets/envelope_editor.rs`, `widgets/hybrid_device.rs` |
+| La courbe d'un LFO se rafraîchissait à 30 images par seconde et un LFO rapide semblait figé ou à rebours. Elle passe à 60 images par seconde ; le chemin du point depuis l'image précédente est dessiné en traînée, et au-delà de 0,45 cycle par image le cycle entier s'éclaire sans point. Test `a_fast_lfo_leaves_a_trail_and_past_half_a_cycle_a_frame_blurs` | `widgets/modulator_display.rs`, `app/modulator_devices.rs`, `app/mod.rs` |
+| Carrier du Vocoder et modèle du Cabinet se choisissaient par un potard à crans : ce sont des listes, comme le Carrier du Vocoder de Live. Test `carrier_and_cabinet_model_are_picked_by_name_in_their_order` | `widgets/picture_fx_device.rs` |
+
+### 04/12/2026 : nouvel instrument Hybrid Synth
+
+Synthé modulaire à la manière de Polymer de Bitwig : un oscillateur au choix
+(Classic, Swarm, Pulsar, Sines, Wavetable) avec Shape et Timbre, sub et bruit ;
+un filtre au choix (Ladder, SVF, Comb, Vowel, aucun) avec Character, suivi de
+clavier et enveloppe propre ; enveloppe d'amplitude ADSR, AD ou AR ; Poly, Mono,
+Legato et Glide. Carte à la manière de Polymer et du Subtractive Synth :
+modules côte à côte (onglets quand la carte est étroite), affichages Oscillator
+et Filter à la souris, deux éditeurs d'enveloppe, 14 presets. Enregistré dans le projet (`hybrid_synth`), automatisable.
+
+| Vérification | Fichiers |
+|---|---|
+| Chaque oscillateur dans chaque filtre, réglages extrêmes, cinq notes de 24 à 127 : son fini, borné, et voix éteintes après le relâchement. Test `every_oscillator_through_every_filter_sounds_bounded_and_ends` | `hybrid_tests.rs` |
+| Même son au bit près quel que soit le découpage des blocs (trame par trame, 37 trames, bloc entier), pour les 25 paires de modules ; et dans le moteur avec les huit autres instruments. Tests `rendering_in_any_cut_sounds_the_same`, `every_built_in_instrument_sounds_the_same_in_spans_as_frame_by_frame` | `hybrid_tests.rs`, `engine_stop_load_tests.rs` |
+| Aucune allocation pendant le rendu (test commun à tous les instruments) | `tests/realtime_allocations.rs` |
+| Sauvegarde et rechargement, réglages appliqués dans l'ordre ; 14 presets sans silence, saturation ni NaN. Tests `a_hybrid_synth_s_state_survives_a_save`, `saved_values_applied_in_order_read_back_and_sound_as_before`, `every_factory_preset_sounds_without_silence_overload_or_nan` | `track.rs`, `hybrid_tests.rs`, `device_presets.rs` |
+
+### 04/12/2026 : la charge CPU ne redescendait pas à l'arrêt
+
+Mesuré dans l'application release sous Windows (Northern Signal, 16 cœurs, CPU du
+processus relevé par thread) : 62 % d'un cœur à l'arrêt avant, 20 % après ; en
+lecture, 76 à 82 % dans les deux cas. Chiffre affiché par FONIQ : 24 % → 17 % à
+l'arrêt. Moteur seul (`stop_load_of_the_demos`, ignoré) : 8,1 % → 5,1 % une fois
+les queues éteintes.
+
+| Correction | Fichiers |
+|---|---|
+| À l'arrêt, les 15 threads de rendu étaient réveillés à chaque bloc pour des chaînes muettes (environ 30 % d'un cœur au total, invisibles dans le chiffre affiché). Tant que chaque chaîne a fini le bloc précédent en silence (source et sortie), elles sont rendues sur le thread audio ; la première qui sonne rend la main au pool. Test `silent_stopped_chains_stay_on_the_audio_thread_until_one_sounds` | `engine_graph.rs`, `engine.rs` |
+| Un instrument intégré était appelé une fois par trame même silencieux (aucun ne rend par bloc), à l'arrêt comme en lecture. À l'arrêt et sans Note Repeat, il est rendu par segments d'une note à la suivante, chaque note sur sa trame. Tests `a_stopped_instrument_renders_whole_spans_and_keeps_each_note_on_its_frame`, `a_built_in_synth_sounds_the_same_rendered_in_spans_as_frame_by_frame` | `mixer/note_repeat.rs`, `mixer/routed_notes.rs` |
+| En lecture aussi, un instrument intégré est rendu d'une note à la suivante plutôt qu'une trame à la fois, sauf pendant un Note Repeat. Le son est identique au bit près pour les huit instruments, avec et sans arpégiateur. La lecture gagne peu (Northern Signal 25,2 → 24,5 % d'un cœur, moteur seul) : le coût est le calcul des voix. Les exports en profitent de même. Tests `every_built_in_instrument_sounds_the_same_in_spans_as_frame_by_frame`, `a_playing_clip_renders_its_instrument_in_spans_with_each_note_on_its_frame` | `mixer.rs` |
+| Un effet à sidechain (6 Duck et 2 Compressor dans la démo) ne se reposait jamais. Il se repose quand son entrée et ses sidechains se taisent, et le premier son du sidechain le réveille. Test `an_effect_with_a_silent_sidechain_rests_and_wakes_when_the_key_sounds` | `engine_graph.rs` |
+
+### 04/12/2026 : trois limites levées (Humanize, rack multicanal, Panic)
+
+| Correction | Fichiers |
+|---|---|
+| Humanize : quand 64 notes attendaient déjà, un note off partait aussitôt alors que son note on attendait encore : la note restait bloquée (test qui échouait). La file tient 256 événements ; pleine, elle libère d'abord celui qui est dû le plus tôt, et un note on ne passe jamais devant un note off qu'il suit sur la même touche (une touche rejouée vite sonnait On, On, Off, Off). Tests `every_key_at_once_is_humanized_past_the_old_64_notes`, `a_crowd_past_the_queue_never_leaves_a_note_on_behind_its_note_off` | `foniq-core/src/midi_effects.rs` |
+| Un rack sur une voie de plus de deux canaux laissait tout passer sans traitement. Il travaille la première paire et retarde les canaux 3 à 8 de sa latence, sans allocation sur le thread audio. Tests `a_rack_on_more_than_two_channels_works_the_first_pair_and_keeps_the_rest_in_time`, `a_rack_on_many_channels_never_crashes_and_leaves_those_past_eight` | `foniq-dsp/src/rack.rs` |
+| Panic laissait un instrument désaccordé ou en vibrato quand la molette qui l'avait réglé n'était plus suivie (contrôleur débranché, autre piste visée). Panic remet pitch bend et modulation au repos sur chaque instrument, comme un MIDI Reset. Test `panic_puts_the_wheels_back_at_rest` | `engine_drain_commands.rs`, `views_control_status.rs` |
+
+### 04/12/2026 : le modèle HT-Demucs refusé dans Réglages > Stems
+
+| Correction | Fichiers |
+|---|---|
+| Le vrai export HT-Demucs (`htdemucs_fp16weights.onnx`) était refusé : « does not fix the number of stems », car sa sortie `stems` ne nomme que des dimensions symboliques (`Addstems_dim_0…3`). Un modèle qui laisse ce nombre ouvert est accepté ; le worker le lit dans la première réponse du modèle (2 à 8 stems stéréo, sinon erreur). Vérifié avec le vrai modèle : un kick 808 séparé va à 99,9 % dans Drums (−18 dBFS, les autres sous −65). Tests `a_model_that_names_every_output_dimension_is_taken`, `a_model_that_leaves_its_stems_open_gives_them_with_its_first_answer`, `an_empty_clip_gives_no_stems_rather_than_a_crash` | `foniq-dsp/src/onnx_model.rs`, `foniq-stem-worker/src/lib.rs`, `domains/stem_model.rs` |
+
+### 03/12/2026 : écran d'accueil, points des courbes, navigation et piano roll
+
+| Effet corrigé | Où |
+|---|---|
+| Le piano roll ne nommait que les do. Chaque touche porte son nom, comme dans Live ; le do de chaque octave reste plus grand. Test `every_key_of_the_piano_roll_is_named` | `widgets/piano_roll/draw.rs` |
+| L'aperçu de l'écran d'accueil laissait muets les clips warpés, étirés ou transposés, les samples du Sampler et des pads de Drum Rack, et l'audio d'un fichier DAWproject. Les clips sont étirés comme à l'ouverture du projet, les samples lus, l'audio DAWproject lu dans l'archive ; les clips au-delà des 20 s écoutées ne sont plus lus. Tests `a_transposed_clip_is_heard_transposed_not_silent`, `a_dawproject_s_audio_is_read_from_inside_its_archive` | `app/project_preview.rs`, `foniq-project/src/dawproject.rs` |
+| Un modèle par défaut renommé ou déplacé hors de l'application cessait de l'être. Son empreinte (taille et début du fichier) est gardée dans les réglages ; au démarrage, il est retrouvé dans le dossier des modèles ou son ancien dossier. Test `a_default_template_renamed_outside_the_application_stays_the_default` | `app/welcome.rs`, `domains/welcome.rs`, `ui_settings.rs` |
+| Un clic ou un double-clic sur un clip ne rouvrait pas le panneau masqué sous l'Arrange. Un double-clic sur un clip le sélectionne et montre son éditeur, comme dans Live. Tests `a_double_click_on_a_clip_brings_back_its_editor`, `a_double_click_on_a_clip_selects_it_and_opens_its_editor` | `widgets/timeline/clips.rs`, `domains/view.rs` |
+| À l'arrêt, un delay aux échos espacés de plus de 4 s perdait ceux qui restaient. Chaque effet dit combien de silence sa queue demande avant le repos (Delay 20 s, Echo 10 s). Test `a_slow_delay_rests_only_after_the_silence_it_asks_for` | `effect_sleep.rs`, `foniq-dsp/src/effect.rs` |
+| Les courbes de quinze appareils ne se réglaient qu'aux potards. Un module commun (`plot_points.rs`) donne des points à la souris, une étape d'annulation par geste et le curseur main : Phaser, Echo, Auto-Pan, Drive, Limiter, Duck, Bitcrush, Chorus, Flanger, Pitch Shifter, Ring Modulator, Frequency Shifter, Tape, Exciter, Microshift, Vocoder et Position de Wavetable. Tests `plot_points_tests.rs` | `widgets/plot_points.rs`, `widgets/*_display.rs` |
+| Un saut calé sur la mesure demandé pendant une Capture était immédiat. Il attend sa mesure comme hors Capture, puis ferme la Capture au saut (la réservation de retrait est un compteur atomique : rien n'alloue sur le thread audio). Test `a_jump_queued_during_a_capture_waits_for_its_bar_then_closes_the_capture` | `engine_transport_commands.rs`, `engine_tempo.rs` |
+| La barre de contrôle passait sur deux rangées sous 1776 px. Entre 1640 et 1776 px, elle reste sur une rangée avec un transport compact (sans le temps écoulé ; Click, Map et la grille plus étroits), vérifié par le banc de mise en page avec la police normale et une police très large. Test `the_control_bar_is_one_row_when_it_fits_and_two_when_it_does_not` | `app/views_control_bar.rs`, `app/views_transport.rs` |
+
+### 03/12/2026 : fichiers manquants, mises à jour et stems
+
+| Effet corrigé | Où |
+|---|---|
+| Mallets n'avait pas de pédale propre. Nouveau réglage Pedal (automatisable, mappable) : à partir de la moitié, les étouffoirs sont levés et une touche relâchée sonne jusqu'à ce que la pédale remonte, comme sur un vibraphone. Ajouté à la fin des réglages : un ancien projet s'ouvre pédale relâchée. Test `the_pedal_lets_a_bar_ring_after_its_key_until_it_comes_up` | `mallets.rs`, `widgets/mallets_device.rs` |
+| Séparation en stems : l'image stéréo de chaque stem était apprise sur tout le clip. Elle l'est maintenant par tranches de 8 s, avec l'image du clip entier comme a priori léger, et passe d'une tranche à l'autre en fondu. Sur une guitare qui passe de gauche à droite : Other 8,0 dB au lieu de 7,3. Le chant d'essai garde ses 4,4 dB (une tranche). Test `an_instrument_that_moves_is_followed_stretch_by_stretch` | `foniq-dsp/src/stems.rs` |
+| Au-delà de deux canaux, les canaux suivants reprenaient le second. Chaque paire (et un dernier canal seul) est séparée à part, par la séparation intégrée comme par le modèle. Tests `each_pair_of_channels_is_separated_on_its_own`, `a_model_hears_each_pair_of_channels_and_every_stem_keeps_them_all` | `foniq-dsp/src/stems.rs`, `app/stems.rs` |
+| La séparation n'avait ni progression ni annulation. La barre du bas montre « Stems », sa progression et Cancel ; le worker ONNX est suivi par ses lignes `progress` et arrêté au besoin ; rien n'est gardé d'une séparation annulée. Une seconde demande attend la première. Tests `a_cancelled_separation_changes_nothing_and_frees_the_next`, `the_built_in_separation_stops_and_reports_its_progress`, `a_separation_stops_when_asked` | `app/stems.rs`, `app/views_shell.rs`, `foniq-dsp/src/stems.rs` |
+| Les bounces, pistes gelées et stems d'un projet jamais enregistré allaient dans le dossier temporaire, que le système peut vider. Ils vont dans Documents/FONIQ/Unsaved Renders (comme Live garde les enregistrements d'un Set non enregistré) | `app/bounce.rs` |
+| La recherche des fichiers manquants s'arrêtait après 400 000 fichiers et prenait le premier fichier du nom. Plus de plafond : le dialogue compte les fichiers vus et a un bouton Stop. Parmi les fichiers du même nom, elle écarte ceux trop courts pour leurs clips (durée lue dans l'en-tête) et préfère celui dont les dossiers finissent comme ceux de l'original. Tests `of_two_files_of_the_name_the_one_long_enough_in_the_same_folders_wins`, `a_stopped_search_ends_and_counts_what_it_looked_at`, `a_clip_says_how_long_its_file_must_be_unless_warped` | `domains/missing_files.rs`, `app/missing_files.rs`, `foniq-audio-io/src/file_io.rs` |
+| Une mise à jour refusait de s'installer avec des modifications non enregistrées. Le bouton devient « Save and install » : il enregistre, puis installe une fois l'enregistrement fini ; un Save As abandonné ou un échec annule l'installation. Tests `an_unsaved_project_is_saved_before_an_update_goes_in`, `the_update_goes_in_once_the_save_is_done` | `app/update_services.rs`, `app/update_project.rs`, `app/views_shell.rs` |
+| Une version publiée sans `SHA256SUMS.txt` s'installait sans vérification. Toute version après 1.0.0 doit avoir ses sommes, sinon rien n'est installé. Test `a_sum_is_read_from_a_sums_file_and_checked` | `update_install.rs` |
+
+### 03/12/2026 : plein écran
+
+| Effet corrigé | Où |
+|---|---|
+| Aucun moyen de passer la fenêtre en plein écran. Bouton en haut à droite de la barre (dernier élément, en une ou deux lignes) et raccourci F11 réglable, comme Bitwig et Live sous Windows. L'application lit le mode réel de la fenêtre avant de le changer : une sortie par le système ne demande pas deux clics. La barre tient sur une ligne à partir de 1776 px au lieu de 1730. Tests `fullscreen_tests.rs` | `app/views_control_bar.rs`, `app/actions.rs`, `domains/view.rs`, `shortcuts.rs` |
+
+### 03/12/2026 : boutons sous l'Arrange, pré-écoute Warp, CPU à l'arrêt
+
+| Effet corrigé | Où |
+|---|---|
+| Rien ne permettait de masquer l'éditeur et le rack sous l'Arrange ni d'y voir la console. Deux boutons à droite de l'aide, dans la barre du bas, montrent l'un ou l'autre, ou rien pour n'avoir que le séquenceur (comme les boutons de panneau du pied de fenêtre de Bitwig). Le choix est gardé. Tests `arrange_panes_tests.rs` | `app/views_shell.rs`, `domains/view.rs`, `ui_settings.rs` |
+| Pré-écoute : passer de Raw à Warp doublait le tempo d'une boucle dont le tempo entendu est à moitié (Drum and Bass lu à 87). Sa longueur valait alors 1 mesure à 87 au lieu de 2 à 174. Warp prend désormais la lecture la plus proche du tempo du projet. Test `warp_reads_an_ambiguous_loop_at_the_octave_of_the_project` | `warp.rs`, `state/browser_state.rs`, `app/media.rs`, `app/media_import.rs` |
+| À l'arrêt, chaque effet de chaque piste restait calculé. Un effet natif silencieux depuis 4 s n'est plus appelé tant que rien ne l'atteint ; une commande, un son ou la lecture le réveillent dès leur bloc. Tests `effect_sleep_tests.rs` | `effect_sleep.rs`, `engine_graph.rs`, `engine_chains.rs`, `engine_drain_commands.rs` |
+
+### 03/12/2026 : aperçu à écouter, clips warpés au tempo, signature des scènes, Perform
+
+| Effet corrigé | Où |
+|---|---|
+| L'aperçu d'un modèle ou d'un projet n'était qu'un texte, et un fichier DAWproject n'en avait pas. Il dessine désormais les clips de chaque piste et fait écouter les 20 premières secondes de l'Arrange, rendues en arrière-plan sur le bus d'écoute du Browser ; un DAWproject a son aperçu, lu sans son audio. Tests `project_preview_tests.rs`, `a_rendered_preview_plays_only_if_still_asked_for_and_stops_with_the_screen`, `a_preview_reads_the_structure_and_writes_no_audio` | `app/project_preview.rs`, `app/welcome.rs`, `app/views_welcome.rs`, `foniq-project/src/dawproject.rs` |
+| Après un changement de tempo pendant la lecture, un clip audio warpé jouait son étirement à l'ancien tempo depuis sa nouvelle place, puis débordait. Le moteur le lit désormais plus vite ou plus lentement (`tempo_rate`) jusqu'au nouvel étirement : il reste sur ses temps et finit sur sa mesure. Dans la vue Clips, le moteur règle lui-même les clips warpés en cours. Tests `a_stretch_for_another_tempo_reads_faster_and_ends_on_its_beat`, `a_warped_launcher_clip_reads_its_stretch_at_the_new_tempo`, `a_replaced_stretch_plays_at_its_own_speed_again`, `a_warped_arrange_clip_keeps_its_beats_while_its_new_stretch_is_made` | `playback_source.rs`, `engine_clip_tempo.rs`, `engine_drain_commands.rs`, `app/media_import.rs`, `domains/perform/sections.rs` |
+| Un étirement arrivé après un second changement de tempo rejouait à vitesse normale au mauvais tempo : il garde maintenant la vitesse qui le cale sur le tempo actuel | `app/update_audio_edits.rs` |
+| La signature d'une scène ne valait que pour le métronome, la quantification et le compteur. Décomptes (accent à chaque mesure de la signature), début et fin des prises de clip, longueurs d'enregistrement, follow actions et grille du piano roll la suivent ; la capture vers l'Arrange écrit chaque signature à la mesure où elle a été jouée et rend la précédente après. Tests `a_clip_take_starts_and_stops_on_the_bars_of_the_scene_signature`, `a_count_in_in_seven_eight_accents_each_bar_of_seven_eighths`, `follow_times_count_bars_and_beats_of_the_signature`, `the_signatures_perform_played_in_reach_arrange_at_their_positions` | `engine_clip_record.rs`, `engine_section_record.rs`, `follow_action.rs`, `app/capture.rs`, `domains/perform/capture.rs` |
+| Perform : les pages Track Mutes et Instrument (16 pads) sont retirées de l'en-tête et de F1 à F3, à la demande | `app/views_perform_header.rs`, `app/keyboard.rs`, `domains/perform.rs` |
+
+### 03/12/2026 : moteur en multi-thread, valeurs non finies, points des courbes
+
+| Effet corrigé | Où |
+|---|---|
+| Un plugin du pont calculé sur un fil de calcul attendait sans échéance : les fils n'avaient pas celle du bloc. Test `workers_render_against_the_caller_s_deadline` | `render_pool.rs` |
+| Une panique pendant le calcul d'une piste à part laissait un demi-bloc dans ses tampons (avec fils) ou arrêtait tout le moteur (sans fils). La piste se tait désormais dans les deux cas et l'interface est prévenue. Test `a_chain_that_panics_goes_silent_the_same_way_with_or_without_threads` | `engine_chains.rs`, `mixer.rs`, `engine_processing.rs` |
+| Une panique du moteur sortait du callback audio, ce qui arrêtait le flux. Elle est rattrapée : silence et message. Tests dans `audio_stream/callback_tests.rs` | `audio_stream/callback.rs` |
+| Un NaN ou un infini sortant d'un plugin restait pour toujours dans les reverbs et delays placés après lui, et pouvait atteindre la carte son. Il est mis à zéro, avec une alerte par instance (test `invalid_samples_are_silenced_and_reported_once`). La sortie vers la carte est nettoyée elle aussi | `foniq-plugin-host/src/wrappers`, `audio_stream/callback.rs` |
+| Un export qui paniquait détruisait ses plugins hors du thread principal | `tasks/render.rs`, `stem_export.rs` |
+| Le message d'échec d'un appareil montrait des identifiants au lieu du nom de la piste | `engine_events.rs` |
+| L'éditeur d'enveloppe partagé envoyait toujours à l'instrument de la piste. Il suit maintenant l'appareil (pad de Drum Rack compris). Test `a_drum_pad_envelope_edits_that_pad_and_not_the_track_instrument` | `widgets/envelope_editor.rs` |
+| Charte : enveloppes, coupures, Reverb et Delay sans point à la souris (voir le chapitre 2) | `synth_display.rs`, `reverb_display.rs`, `delay_display.rs` |
+
+### 03/12/2026 : démo « Amber Meridian »
+
+Ajout sans bug corrigé. `assets/demo-meridian.foniq`, écrite par
+`examples/make_meridian_demo.rs`, rejoint les démos testées
+(`demo_project_tests.rs`). Revue du fichier : toutes les notes mélodiques sont
+dans do mineur, aucun clip ne se chevauche sur une piste, aucune note ne dépasse
+son clip (une l'était dans le premier jet : le dernier pluck de chaque mesure,
+raccourci). **À écouter** : équilibre du lead, des cloches et des basses, niveau
+du master.
+
+### 03/12/2026 : limites levées (chapitre 3) et sortie ALSA
+
+| Effet corrigé | Où |
+|---|---|
+| Calcul sur plusieurs cœurs : un fil de calcul encore dans le bloc précédent pouvait voir le nombre de tâches du suivant et prendre une tâche de trop. Elle était alors calculée deux fois, et le bloc pouvait se terminer avant elle (course de données sur le thread audio). Repéré par un échec intermittent de `every_job_runs_exactly_once_run_after_run`. Le bloc précédent est fermé avant que tâche et compteurs changent ; le nouveau test `a_late_worker_never_takes_a_job_of_the_next_run` échouait 5 fois sur 8 avant la correction | `foniq-engine/src/render_pool.rs` |
+| Sous Linux, une fréquence que le périphérique n'a pas prise (ALSA choisit « la plus proche » sans le dire) faisait tourner le moteur à une autre fréquence que la carte ; une taille de tampon exacte refusée à certaines fréquences. Garde-fous posés, bug d'origine non reproduit (voir chapitre 1) | `third_party/cpal-alsa/src/host/alsa/mod.rs` |
+
+Limites levées :
+
+- Results nomme « Samples » la racine des samples fournis, comme Library.
+- Un clip d'automation porte le nom du paramètre automatisé.
+- Le témoin d'écrêtage d'une piste, d'un groupe, d'un retour et du master
+  reste allumé jusqu'au clic sur le vu-mètre, comme dans Live (Message
+  `ClearClipWitness`).
+- Le zoom et le cadrage du Visual Mix sont gardés quand on change d'onglet ou
+  de vue ; le Visual Mix montre aussi le master (dessous) et les groupes.
+- La carte Modulators se replie par un double-clic sur son titre ; le repli
+  est enregistré avec le projet (champ `modulators` de `FoldedDevice`, absent
+  des anciens fichiers).
+- Chaque tour de la boucle d'Arrange tire à nouveau la probabilité des notes ;
+  le premier tire comme l'export (`arrange_loop_pass` du moteur).
+- Tape et Exciter saturent à deux fois la fréquence : repliement au moins
+  4 fois plus faible (mesuré à 9 et 7 kHz). Tape garde sa latence, Exciter
+  déclare 15 échantillons.
+- Mallets : Tremolo et Rate (moteur des Vibes, un balancement pour toutes les
+  notes) et Width (notes graves à gauche, aiguës à droite) ; à 0, le son est
+  celui d'avant.
+- Macros d'un Effect Rack : chaque paramètre mappé a ses potards Min et Max,
+  comme la plage d'un mapping de Live ; le réglage passe au moteur sans
+  reconstruire le rack (pas de queue coupée) et s'enregistre avec le rack
+  (indices `range_param` à partir de 10 000).
+- L'aimantation « 1 Bar » à « 8 Bars » d'Arrange tombe sur les vraies barres
+  de mesure, changements de signature compris ; le piano roll trace ses
+  barres et aimante selon la signature du projet (`GridConfig::meter`, non
+  enregistré dans les réglages, recopié après chaque message).
+- La longueur d'un clip (inspecteur) et l'affichage pendant un glisser de clip
+  comptent dans la signature (`length_label_in`,
+  `bars_beats_sixteenths_in`, `MeterMap::position_label`).
+- Velocity (Curve, Low, High, Random) et Humanize (Timing, Force) se règlent
+  par potards sur toute leur plage, un glisser faisant une seule annulation.
+- Visual Mix : des pastilles au même endroit s'écartent en couronne autour de
+  lui ; chacune se voit et se saisit, et le glisser déplace la vraie valeur.
+
+- Une voie d'automation qui porte des clips garde sa valeur la plus haute sous
+  la barre de titre : point et barre se voient et se saisissent chacun.
+- La carte Modulators prend trois largeurs (460, 540, 620 px) selon la place
+  de la section d'appareils ; la colonne des réglages se resserre et laisse au
+  moins 200 px aux cibles.
+- Une voie de prise se renomme d'un clic sur son nom (fenêtre « Rename
+  Take ») ; le nom est enregistré et s'annule. Un nom vide ou inchangé ne
+  laisse pas d'étape d'annulation.
+
+- Un potard modulé montre par un anneau fin jusqu'où ses modulateurs le
+  mènent, comme Bitwig : une enveloppe d'un côté, un LFO ou l'aléatoire des
+  deux (`modulation_ranges_of`).
+- Le décompte se choisit par un clic droit sur le bouton Click
+  (« Count-In: None / 1 Bar / 2 Bars / 4 Bars »), comme le menu du métronome
+  de Live.
+- La recherche des fichiers manquants suit les liens ; chaque dossier n'est
+  parcouru qu'une fois par son chemin réel, une boucle de liens s'arrête.
+
+Zone relue : la grille d'aimantation (`state/ui_types.rs`, `timeline_snap.rs`)
+et ses appelants, puis le renommage (`domains/view.rs`, `RenameRequest`). Pas
+de défaut trouvé hors des limites levées. Non levée : l'automation des
+paramètres internes d'un rack, qui demande au moteur l'échelle de ces
+paramètres et une renumérotation quand un appareil bouge.
+
+### 03/12/2026 : notes bloquées dans les plugins
+
+| Effet corrigé | Où |
+|---|---|
+| Une note jouée sur un clavier MIDI pouvait rester tenue sans fin dans un plugin (constaté : un do 4 dans Surge XT avec un Arturia MicroLab, rien n'arrivant plus du clavier). Les notes en attente d'un plugin étaient triées par (position, appui) : à la même position, le relâchement passait avant l'appui. Une touche du clavier arrive au début du bloc ; frappée brièvement (appui et relâchement dans le même bloc, ou la même image de l'interface), elle était relâchée avant d'être enfoncée. Le tri garde maintenant l'ordre d'arrivée à une même position, sans allouer | `foniq-core/src/note_output.rs` (`sort_by_frame`), hôtes CLAP et VST3 (le pont passe par eux) |
+| Au-delà de deux canaux, Tape et Exciter laissaient les canaux suivants sans leur latence : ils sortaient en avance sur les deux premiers | `tape.rs`, `exciter.rs` |
+
+Ajout demandé : bouton Panic dans la barre de contrôle (avant le vumètre de
+sortie), raccourci Ctrl+Alt+P réglable, comme le Reset MIDI de Cubase :
+chaque instrument relâche ses 128 touches (plugins compris, la note bloquée
+aussi), les répétitions de notes s'arrêtent, les touches tenues des claviers
+sont oubliées ; la lecture continue.
+
+Limites levées : Analog Drums suit la molette de pitch et le vibrato ; Tape,
+Exciter et Microshift traitent quatre paires de canaux ; les actions d'une
+case de clip disent ce qu'elles font dans l'aide au survol.
+
+### 02/12/2026 : navigateur, volume des nouvelles pistes, multi-core
+
+| Effet corrigé | Où |
+|---|---|
+| Pré-écoute « phasée » : en WARP (mode par défaut), tout son de 1,2 à 64 s passait pour une boucle (une longueur colle toujours à 1 à 16 mesures) et était étiré par le vocodeur de phase, one-shots, phrases et nappes compris. Sans tempo dans le nom, un son n'est une boucle que si le tempo détecté (ou sa moitié, son double) colle à sa longueur à 5 % près ; sinon il est joué brut, en pré-écoute comme à l'import | `warp.rs` (`analyse_loop_tempo_frames`) |
+
+Ajouts demandés : Library > Plugins se replie par son chevron (son libellé
+ouvre toujours la catégorie) ; Réglages > Project > New track volume (−48 à
++6 dB) règle le fader d'une piste ajoutée ou créée par un import, pas des
+bounces, stems ni conversions ; une piste observée (spectre, analyseur d'effet,
+capture, stem hors ligne) est calculée avec les autres sur plusieurs cœurs, ses
+lectures refaites après coup sur le thread audio. Un test compare, échantillon
+par échantillon, ce que lisent spectre, analyseurs, stem et sortie avec et sans
+ce calcul à part.
+
+### 02/12/2026 : calcul des pistes sur plusieurs cœurs
+
+Ajout demandé : les pistes qui ne dépendent d'aucune autre (clips ou
+instrument, effets, fader) sont calculées en même temps sur plusieurs cœurs ;
+groupes, retours et master suivent. Réglages > Audio > Multi-core processing
+(activé par défaut) ; les exports utilisent toujours tous les cœurs. Mesuré
+sur 16 pistes avec synthé et trois effets : 3,1 s de calcul pour 10 s
+d'audio sur un cœur, 1,6 s avec 3 threads de plus, 0,82 s avec 15 (×3,8).
+Un test compare un projet rendu avec et sans threads, échantillon par
+échantillon (identique sur 50 passages).
+
+### 02/12/2026 : modèle ONNX exécuté par foniq-stem-worker
+
+Ajout demandé : `foniq-stem-worker`, exécutable à part livré dans tous les
+paquets, exécute le modèle choisi dans Réglages > Stems (ONNX Runtime) ;
+Separate Stems l'utilise et revient à la séparation intégrée si le worker
+manque ou échoue, en le disant. Détail dans `SEPARATEUR_STEMS.md`.
+
+### 02/12/2026 : préparation d'un modèle ONNX pour les stems
+
+| Effet corrigé | Où |
+|---|---|
+| Réglages > Updates disait que rien n'est téléchargé, ce qui n'est plus vrai depuis « Install » | `app/views_settings_updates.rs` |
+
+Ajout demandé : Réglages > Stems pour choisir un modèle ONNX, lu et vérifié
+sans être exécuté ; la séparation intégrée reste utilisée. Essais REPET-SIM
+et filtre de Kalman écartés après mesure (`SEPARATEUR_STEMS.md`).
+
+### 02/12/2026 : hauteur de la voix pour les stems
+
+| Effet corrigé | Où |
+|---|---|
+| Banc d'essai des stems : la voix de la chanson d'essai n'en était pas une (vibrato sans phase intégrée) ; les chiffres de Vocals donnés avant étaient faussés. Corrigée, et un clavier au centre ajouté ; tout remesuré | `foniq-dsp/src/stems.rs` (tests) |
+| Les harmoniques de la basse prenaient le fondamental de la voix : un harmonique chanté leur échappe désormais | `foniq-dsp/src/stems.rs` |
+| Un test fixait +1 dB sur Other pour le filtre de Wiener : avec la chanson corrigée le gain se partage entre Other (+0,65) et Vocals (+0,86) ; le test demande maintenant une moyenne +0,3 dB, aucun stem moins bon et Other +0,4 | `foniq-dsp/src/stems.rs` |
+
+Ajout demandé : suivi de hauteur de la voix. Moyenne de 3,53 à 4,37 dB,
+Vocals de 4,2 à 7,6 dB, Bass -0,1 dB. Détail dans `SEPARATEUR_STEMS.md`.
+
+### 02/12/2026 : filtre de Wiener multicanal pour les stems
+
+Ajout demandé : les masques d'un clip stéréo sont affinés par un filtre de
+Wiener multicanal (images stéréo apprises sur tout le clip). Moyenne de
+2,84 à 3,44 dB, aucun stem moins bon, Other +2,1 dB. Détail dans
+`SEPARATEUR_STEMS.md`.
+
+### 02/12/2026 : attaques des stems
+
+| Effet corrigé | Où |
+|---|---|
+| Séparation en stems : les attaques de batterie manquaient dans Drums (3,4 dB trop bas sur les 10 ms qui suivent un coup, jusqu'à 9 dB), parties dans les stems tonals. Dans les trames d'un coup, l'excès sur l'estimation tonale revient à Drums | `foniq-dsp/src/stems.rs` |
+
+Mesures et essais écartés dans `SEPARATEUR_STEMS.md`, « Transients ».
+
+### 02/12/2026 : Mallets, réglages des instruments, stems, vérifications
+
+| Effet corrigé | Où |
+|---|---|
+| Browser > Library : les dossiers de Samples montraient leur flèche à gauche de l'icône de Samples, qui n'en avait pas ; l'arbre paraissait décalé. Samples a sa flèche dans la place que chaque rangée garde | `app/views_browser_places.rs` |
+| Le menu du clic droit pouvait toucher le bord de la fenêtre : il en garde 4 px | `widgets/anchored.rs` |
+| « Voices » du Plucked String s'affichait `8.00` (écart 8 de la charte) | `domains/param_entry.rs` |
+
+Ajouts demandés : instrument **Mallets** (synthèse modale, sept corps, douze
+presets) ; Plucked String : Position, Brightness, Fine ; Analog Drums : Kick
+Pitch, Kick Click, Snare Tone, Hat Tone, potards rangés par élément ; points à
+la souris sur les courbes des trois cartes ; séparation en stems améliorée
+(masque doux, médianes sur 0,4 s, harmoniques de la note de basse).
+Supprimés : trois tests des anciennes fonctions de placement des menus
+(`context_menu_x`, `context_menu_y`, ouverture vers le haut), remplacées par
+`widgets/anchored.rs` dont les tests couvrent les mêmes cas.
+
+### 02/12/2026 : fichiers manquants, mises à jour, stems, déplacement du Visual Mix
+
+| Effet corrigé | Où |
+|---|---|
+| Installer une mise à jour avec l'installateur Windows fermait FONIQ sans demander d'enregistrer : l'installation attend un projet enregistré | `app/update_services.rs` |
+| Clic droit dans Arrange (ajout de piste) : le menu s'ouvrait loin du pointeur. Sa place venait d'une taille de fenêtre gardée dans l'état, que rien ne remet à jour quand l'échelle de l'interface change, et la moitié basse de la fenêtre ouvrait toujours vers le haut. Les menus contextuels et celui des appareils se placent désormais d'après leur vraie taille : sous le pointeur, au-dessus s'il manque la place, dans la fenêtre sinon. Cause probable, non reproduite à l'écran | `widgets/anchored.rs`, `app/views_overlays.rs` |
+| Après File > New Project, la liste Missing Files du projet précédent restait dans le menu File et la fenêtre | `app/update_project.rs` |
+
+Ajouts demandés : fenêtre Missing Files ; installation des mises à jour depuis
+l'avis ; séparation d'un clip audio en Drums, Bass, Vocals et Other ;
+déplacement du Visual Mix à l'appui de la molette, raccourci « Move the Visual
+Mix view (mouse) » modifiable.
 
 ### 02/12/2026 : retours sur le Browser, le Cabinet, le Visual Mix et le rack
 

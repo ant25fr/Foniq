@@ -737,6 +737,8 @@ fn clip_mute_points_follow_nonzero_clip_position_inside_a_render_block() {
     });
     let source = PreparedPlaybackSource::new(
         vec![EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: clip_id,
             audio: Arc::new(DecodedAudio {

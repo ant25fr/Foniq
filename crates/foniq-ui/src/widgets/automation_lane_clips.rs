@@ -215,7 +215,7 @@ impl AutomationLaneWidget {
                 frame,
                 body,
                 &colors,
-                "Automation",
+                &self.clip_title,
                 repeats.then_some(crate::icons::REPEAT),
                 size.width,
             );

@@ -22,6 +22,9 @@ pub(super) struct CountInClickTiming {
     pub(super) start: u64,
     pub(super) beat_samples: u64,
     pub(super) boundary: u64,
+    /// Beats in a bar: the first beat of each bar before the boundary is
+    /// accented.
+    pub(super) beats_per_bar: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -260,6 +263,7 @@ impl AudioEngine {
                 start: pending.count_in_start_samples,
                 beat_samples: pending.count_in_beat_samples,
                 boundary: pending.effective_at_samples,
+                beats_per_bar: 4,
             })
         }) else {
             return false;
@@ -338,8 +342,12 @@ impl AudioEngine {
             if click_position >= click_samples {
                 continue;
             }
+            // Bars are counted back from the boundary, which is a bar line.
             let beat = elapsed / timing.beat_samples;
-            let accent = beat.is_multiple_of(4);
+            let beats = (timing.boundary - timing.start).div_ceil(timing.beat_samples);
+            let accent = beats
+                .saturating_sub(beat)
+                .is_multiple_of(timing.beats_per_bar.max(1));
             let frequency = if accent { 1_760.0 } else { 1_320.0 };
             let amplitude = if accent { 0.32 } else { 0.22 };
             let time = click_position as f32 / self.sample_rate as f32;

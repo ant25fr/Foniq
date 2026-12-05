@@ -100,11 +100,7 @@ fn window_moves_beyond_four_tracks_and_survives_mode_changes() {
         &mut engine,
         ctx,
     );
-    state.update(
-        PerformMsg::SelectMode(PerformMode::Instrument),
-        &mut engine,
-        ctx,
-    );
+    state.mode = PerformMode::Instrument;
     state.update(
         PerformMsg::SelectMode(PerformMode::Sections),
         &mut engine,

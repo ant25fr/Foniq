@@ -366,14 +366,24 @@ impl App {
         )
     }
 
-    /// Every channel on the visual mixer's stage: the tracks, then the
-    /// returns.
+    /// Every channel on the visual mixer's stage: the master, drawn first so
+    /// under the others where they meet, then the tracks, the groups and
+    /// the returns.
     fn view_visual_mix(&self) -> Element<'_, Message> {
         let project = &self.state.project_tracks;
-        let channels = project
-            .tracks
-            .iter()
-            .filter(|track| !project.is_folded_away(track.id))
+        let channels = std::iter::once(&project.master)
+            .chain(
+                project
+                    .tracks
+                    .iter()
+                    .filter(|track| !project.is_folded_away(track.id)),
+            )
+            .chain(
+                project
+                    .buses
+                    .iter()
+                    .filter(|bus| bus.is_group && !project.is_folded_away(bus.id)),
+            )
             .chain(crate::widgets::mixer_strip::returns(&project.buses))
             .map(|track| {
                 let (left, right) = self
@@ -392,9 +402,16 @@ impl App {
                 }
             })
             .collect();
-        let stage = iced::widget::canvas(crate::widgets::visual_mixer::VisualMixer { channels })
-            .width(Length::Fill)
-            .height(Length::Fill);
+        let stage = iced::widget::canvas(crate::widgets::visual_mixer::VisualMixer {
+            channels,
+            pan_with: self
+                .shortcuts
+                .combos_for(crate::shortcuts::ShortcutAction::VisualMixPan),
+            held: self.state.view.held_modifiers,
+            kept: self.visual_mix_view,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
         column![self.detail_tabs(), stage]
             .spacing(DETAIL_CARD_PADDING)
             .height(Length::Fill)
@@ -736,9 +753,12 @@ impl App {
             let pos_label = text(format!("Pos: {:.1}", clip.position_beats))
                 .size(10)
                 .color(th::text_dim());
-            let dur_label = text(foniq_core::time::MusicalTime(clip.duration_beats).length_label())
-                .size(10)
-                .color(th::text_dim());
+            let dur_label = text(
+                foniq_core::time::MusicalTime(clip.duration_beats)
+                    .length_label_in(self.state.view.clip_grid.meter.signature_at_bar(0)),
+            )
+            .size(10)
+            .color(th::text_dim());
 
             let swing_relationship = self.view_clip_swing_relationship(
                 track_id,
@@ -1513,7 +1533,7 @@ mod control_bar_rows_tests {
         app.state.view.workspace = Workspace::Arrange;
         app.state.view.window_height = 800.0;
         app.state.view.detail_panel_height = Some(800.0);
-        app.state.view.window_width = 1730.0;
+        app.state.view.window_width = 1776.0;
         let one_row = app.effective_detail_height();
         app.state.view.window_width = 1280.0;
         assert_eq!(

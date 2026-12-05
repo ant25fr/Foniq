@@ -11,7 +11,7 @@ pub(crate) struct LstmCell {
     hidden_size: usize,
     input_size: usize,
     /// The exported `(4H) × (input_size + H)` row-major matrix, transposed, `(input_size + H) × (4H)`: one column per input, so the gate sums
-    /// run vectorised over the gates (VYBE's change, `VENDORED.md`).
+    /// run vectorised over the gates (Suhina's change, `VENDORED.md`).
     wt: Vec<f32>,
     /// 4H.
     b: Vec<f32>,

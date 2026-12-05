@@ -465,7 +465,7 @@ const DUCK_KEYS: [(usize, &str, bool); 11] = {
     ]
 };
 
-const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 10] = {
+const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 14] = {
     use foniq_instruments::analog_drums::param::*;
     [
         (TUNE, "tune", false),
@@ -477,6 +477,61 @@ const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 10] = {
         (TOM_DECAY, "tom_decay", false),
         (CYMBAL_DECAY, "cymbal_decay", false),
         (DRIVE, "drive", false),
+        (VOLUME_DB, "volume", false),
+        (KICK_PITCH, "kick_pitch", false),
+        (KICK_CLICK, "kick_click", false),
+        (SNARE_TONE, "snare_tone", false),
+        (HAT_TONE, "hat_tone", false),
+    ]
+};
+
+const MALLETS_KEYS: [(usize, &str, bool); 12] = {
+    use foniq_instruments::mallets::param::*;
+    [
+        (TYPE, "type", true),
+        (HARDNESS, "hardness", false),
+        (NOISE, "noise", false),
+        (POSITION, "position", false),
+        (DECAY, "decay", false),
+        (MATERIAL, "material", false),
+        (INHARMONIC, "inharmonic", false),
+        (RELEASE, "release", false),
+        (TUNE, "tune", false),
+        (VELOCITY, "velocity", false),
+        (VOICES, "voices", true),
+        (VOLUME_DB, "volume", false),
+    ]
+};
+
+const HYBRID_KEYS: [(usize, &str, bool); 27] = {
+    use foniq_instruments::hybrid::param::*;
+    [
+        (OSCILLATOR, "oscillator", true),
+        (SHAPE, "shape", false),
+        (TIMBRE, "timbre", false),
+        (OCTAVE, "octave", true),
+        (TUNE, "tune", false),
+        (SUB, "sub", false),
+        (NOISE, "noise", false),
+        (FILTER, "filter", true),
+        (CUTOFF, "cutoff", false),
+        (RESONANCE, "resonance", false),
+        (CHARACTER, "character", false),
+        (KEY_TRACK, "key_track", false),
+        (FILTER_ENV, "filter_env", false),
+        (F_ATTACK, "filter_attack", false),
+        (F_DECAY, "filter_decay", false),
+        (F_SUSTAIN, "filter_sustain", false),
+        (F_RELEASE, "filter_release", false),
+        (ENV_MODE, "env_mode", true),
+        (ATTACK, "attack", false),
+        (DECAY, "decay", false),
+        (SUSTAIN, "sustain", false),
+        (RELEASE, "release", false),
+        (GLIDE, "glide", false),
+        (VOICES, "voices", true),
+        (VOICE_MODE, "voice_mode", true),
+        (VELOCITY, "velocity", false),
         (VOLUME_DB, "volume", false),
     ]
 };
@@ -746,6 +801,12 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         DevicePresetKind::Instrument(InstrumentKind::AnalogDrums) => {
             return Ok(ANALOG_DRUMS_KEYS.to_vec());
         }
+        DevicePresetKind::Instrument(InstrumentKind::Mallets) => {
+            return Ok(MALLETS_KEYS.to_vec());
+        }
+        DevicePresetKind::Instrument(InstrumentKind::HybridSynth) => {
+            return Ok(HYBRID_KEYS.to_vec());
+        }
         DevicePresetKind::Instrument(_) => {
             return Err("Presets are not yet supported by this built-in device".into());
         }
@@ -871,6 +932,8 @@ pub fn presets_for(kind: DevicePresetKind) -> Vec<DevicePreset> {
                 InstrumentKind::FmSynth => fm_factory_presets(),
                 InstrumentKind::PluckedString => plucked_factory_presets(),
                 InstrumentKind::AnalogDrums => analog_drums_factory_presets(),
+                InstrumentKind::Mallets => mallets_factory_presets(),
+                InstrumentKind::HybridSynth => hybrid_factory_presets(),
                 _ => return Vec::new(),
             },
         ),
@@ -1284,8 +1347,355 @@ fn plucked_keys() -> Vec<PresetParam> {
         (param::VELOCITY, "velocity", false),
         (param::VOICES, "voices", true),
         (param::VOLUME_DB, "volume", false),
+        (param::POSITION, "position", false),
+        (param::BRIGHTNESS, "brightness", false),
+        (param::FINE, "fine", false),
     ]
     .to_vec()
+}
+
+/// Mallets' factory presets: each body and what it is known for.
+fn mallets_factory_presets() -> Vec<DevicePreset> {
+    // Types: 0 Marimba, 1 Vibes, 2 Glock, 3 Bell, 4 Tine, 5 Plate, 6 Membrane.
+    let presets: [(&str, &[(&str, f32)]); 12] = [
+        ("Init", &[]),
+        (
+            "Wooden Marimba",
+            &[
+                ("type", 0.0),
+                ("hardness", 0.35),
+                ("material", 0.7),
+                ("decay", 1.0),
+            ],
+        ),
+        (
+            "Soft Marimba",
+            &[
+                ("type", 0.0),
+                ("hardness", 0.1),
+                ("noise", 0.0),
+                ("material", 0.8),
+            ],
+        ),
+        (
+            "Vibraphone",
+            &[
+                ("type", 1.0),
+                ("hardness", 0.4),
+                ("material", 0.2),
+                ("decay", 1.6),
+                ("release", 0.8),
+            ],
+        ),
+        (
+            "Glockenspiel",
+            &[
+                ("type", 2.0),
+                ("hardness", 0.9),
+                ("material", 0.15),
+                ("decay", 1.4),
+                ("position", 0.3),
+            ],
+        ),
+        (
+            "Church Bell",
+            &[
+                ("type", 3.0),
+                ("hardness", 0.8),
+                ("material", 0.1),
+                ("decay", 3.0),
+                ("release", 3.0),
+                ("tune", -12.0),
+            ],
+        ),
+        (
+            "Kalimba",
+            &[
+                ("type", 4.0),
+                ("hardness", 0.55),
+                ("material", 0.45),
+                ("decay", 0.8),
+                ("noise", 0.05),
+            ],
+        ),
+        (
+            "Steel Drum",
+            &[
+                ("type", 6.0),
+                ("hardness", 0.6),
+                ("material", 0.25),
+                ("decay", 2.5),
+                ("inharmonic", 0.3),
+                ("position", 0.15),
+            ],
+        ),
+        (
+            "Gong Plate",
+            &[
+                ("type", 5.0),
+                ("hardness", 0.3),
+                ("material", 0.05),
+                ("decay", 6.0),
+                ("release", 4.0),
+                ("inharmonic", 0.4),
+            ],
+        ),
+        (
+            "Tabla Hit",
+            &[
+                ("type", 6.0),
+                ("hardness", 0.75),
+                ("material", 0.9),
+                ("decay", 0.6),
+                ("noise", 0.25),
+                ("position", 0.12),
+            ],
+        ),
+        (
+            "Music Box",
+            &[
+                ("type", 4.0),
+                ("hardness", 1.0),
+                ("material", 0.3),
+                ("decay", 1.5),
+                ("tune", 12.0),
+                ("noise", 0.0),
+            ],
+        ),
+        (
+            "Glass Harmonics",
+            &[
+                ("type", 2.0),
+                ("hardness", 0.2),
+                ("material", 0.0),
+                ("decay", 4.0),
+                ("inharmonic", -0.3),
+                ("release", 2.0),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Instrument(InstrumentKind::Mallets),
+        &MALLETS_KEYS,
+        foniq_instruments::mallets::MALLETS_PARAMS,
+        &presets,
+    )
+}
+
+/// The Hybrid Synth's factory presets: a sound for each pairing of
+/// oscillator and filter module it is built for.
+fn hybrid_factory_presets() -> Vec<DevicePreset> {
+    // Oscillators: 0 Classic, 1 Swarm, 2 Pulsar, 3 Sines, 4 Wavetable.
+    // Filters: 0 Ladder, 1 SVF, 2 Comb, 3 Vowel, 4 Off.
+    // Envelope modes: 0 ADSR, 1 AD, 2 AR. Voice modes: 0 Poly, 1 Mono,
+    // 2 Legato.
+    let presets: [(&str, &[(&str, f32)]); 14] = [
+        ("Init", &[]),
+        (
+            "Warm Pad",
+            &[
+                ("oscillator", 1.0),
+                ("shape", 0.45),
+                ("timbre", 0.8),
+                ("cutoff", 1_400.0),
+                ("resonance", 0.15),
+                ("filter_env", 0.6),
+                ("filter_attack", 1.2),
+                ("filter_decay", 2.0),
+                ("attack", 0.8),
+                ("decay", 1.5),
+                ("sustain", 0.85),
+                ("release", 1.8),
+                ("volume", -12.0),
+            ],
+        ),
+        (
+            "Acid Line",
+            &[
+                ("shape", 0.67),
+                ("cutoff", 380.0),
+                ("resonance", 0.85),
+                ("character", 0.5),
+                ("filter_env", 3.2),
+                ("filter_decay", 0.18),
+                ("filter_sustain", 0.0),
+                ("decay", 0.4),
+                ("sustain", 0.6),
+                ("release", 0.06),
+                ("glide", 0.06),
+                ("voice_mode", 2.0),
+                ("octave", -1.0),
+            ],
+        ),
+        (
+            "Mono Bass",
+            &[
+                ("shape", 1.0),
+                ("timbre", 0.3),
+                ("sub", 0.6),
+                ("cutoff", 600.0),
+                ("resonance", 0.25),
+                ("filter_env", 1.8),
+                ("filter_decay", 0.25),
+                ("filter_sustain", 0.1),
+                ("voice_mode", 1.0),
+                ("octave", -2.0),
+                ("release", 0.08),
+            ],
+        ),
+        (
+            "Pulsar Bell",
+            &[
+                ("oscillator", 2.0),
+                ("shape", 0.55),
+                ("timbre", 0.6),
+                ("filter", 1.0),
+                ("cutoff", 5_000.0),
+                ("character", 0.0),
+                ("env_mode", 1.0),
+                ("decay", 1.8),
+                ("filter_env", 0.0),
+            ],
+        ),
+        (
+            "Glass Keys",
+            &[
+                ("oscillator", 3.0),
+                ("shape", 0.4),
+                ("timbre", 0.7),
+                ("filter", 4.0),
+                ("attack", 0.002),
+                ("decay", 1.2),
+                ("sustain", 0.3),
+                ("release", 0.6),
+            ],
+        ),
+        (
+            "Talking Lead",
+            &[
+                ("shape", 0.67),
+                ("filter", 3.0),
+                ("cutoff", 1_200.0),
+                ("resonance", 0.5),
+                ("character", 0.2),
+                ("filter_env", 1.5),
+                ("filter_attack", 0.3),
+                ("filter_decay", 0.8),
+                ("voice_mode", 2.0),
+                ("glide", 0.08),
+            ],
+        ),
+        (
+            "Comb Pluck",
+            &[
+                ("shape", 0.0),
+                ("noise", 0.6),
+                ("filter", 2.0),
+                ("resonance", 0.9),
+                ("character", 0.3),
+                ("key_track", 1.0),
+                ("cutoff", 261.6),
+                ("filter_env", 0.0),
+                ("env_mode", 1.0),
+                ("decay", 1.2),
+            ],
+        ),
+        (
+            "Supersaw Stab",
+            &[
+                ("oscillator", 1.0),
+                ("shape", 0.8),
+                ("timbre", 1.0),
+                ("filter", 1.0),
+                ("cutoff", 2_500.0),
+                ("filter_env", 1.0),
+                ("filter_decay", 0.3),
+                ("filter_sustain", 0.2),
+                ("decay", 0.35),
+                ("sustain", 0.0),
+                ("release", 0.2),
+                ("volume", -12.0),
+            ],
+        ),
+        (
+            "Table Sweep",
+            &[
+                ("oscillator", 4.0),
+                ("shape", 0.3),
+                ("timbre", 0.5),
+                ("filter", 1.0),
+                ("cutoff", 3_000.0),
+                ("character", 0.5),
+                ("resonance", 0.4),
+                ("attack", 0.4),
+                ("release", 1.2),
+            ],
+        ),
+        (
+            "Square Lead",
+            &[
+                ("shape", 1.0),
+                ("timbre", 0.25),
+                ("cutoff", 3_200.0),
+                ("resonance", 0.3),
+                ("filter_env", 0.8),
+                ("voice_mode", 1.0),
+                ("glide", 0.04),
+                ("env_mode", 2.0),
+                ("release", 0.15),
+            ],
+        ),
+        (
+            "Noise Sweep",
+            &[
+                ("shape", 0.0),
+                ("noise", 1.0),
+                ("filter", 1.0),
+                ("character", 0.5),
+                ("resonance", 0.7),
+                ("cutoff", 300.0),
+                ("filter_env", 4.0),
+                ("filter_attack", 3.0),
+                ("filter_decay", 3.0),
+                ("attack", 1.5),
+                ("release", 2.0),
+                ("volume", -14.0),
+            ],
+        ),
+        (
+            "Organ Drawbars",
+            &[
+                ("oscillator", 3.0),
+                ("shape", 0.0),
+                ("timbre", 0.85),
+                ("filter", 4.0),
+                ("env_mode", 2.0),
+                ("attack", 0.004),
+                ("release", 0.05),
+                ("velocity", 0.0),
+            ],
+        ),
+        (
+            "Sub Drop",
+            &[
+                ("shape", 0.0),
+                ("sub", 1.0),
+                ("octave", -2.0),
+                ("filter", 0.0),
+                ("cutoff", 900.0),
+                ("glide", 0.4),
+                ("voice_mode", 1.0),
+                ("env_mode", 1.0),
+                ("decay", 1.5),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Instrument(InstrumentKind::HybridSynth),
+        &HYBRID_KEYS,
+        foniq_instruments::hybrid::HYBRID_PARAMS,
+        &presets,
+    )
 }
 
 fn plucked_factory_presets() -> Vec<DevicePreset> {
@@ -3965,6 +4375,8 @@ mod presentation_tests {
             InstrumentKind::FmSynth,
             InstrumentKind::PluckedString,
             InstrumentKind::AnalogDrums,
+            InstrumentKind::Mallets,
+            InstrumentKind::HybridSynth,
         ] {
             let kind = DevicePresetKind::Instrument(instrument);
             let descriptors = foniq_instruments::descriptors_for(instrument);
@@ -4005,6 +4417,111 @@ mod presentation_tests {
                 );
             }
         }
+    }
+
+    /// What a listen through the presets would catch first, measured: a
+    /// preset that is silent, overloads, or puts out something not a number.
+    #[test]
+    fn every_factory_preset_sounds_without_silence_overload_or_nan() {
+        use crate::domains::device_params::DeviceSlot;
+        const RATE: f32 = 48_000.0;
+        let mut faults = Vec::new();
+        let peak = |samples: &[f32]| samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        for instrument in [
+            InstrumentKind::SubtractiveSynth,
+            InstrumentKind::WavetableSynth,
+            InstrumentKind::FmSynth,
+            InstrumentKind::PluckedString,
+            InstrumentKind::AnalogDrums,
+            InstrumentKind::Mallets,
+            InstrumentKind::HybridSynth,
+        ] {
+            let kind = DevicePresetKind::Instrument(instrument);
+            let descriptors = foniq_instruments::descriptors_for(instrument);
+            let defaults: Vec<f32> = descriptors.iter().map(|d| d.default).collect();
+            for preset in presets_for(kind) {
+                let device = DeviceParams {
+                    slot: DeviceSlot::Instrument,
+                    kind,
+                    params: &defaults,
+                    descriptors,
+                    bypass: false,
+                    plugin: false,
+                };
+                let mut values = defaults.clone();
+                for (index, value) in prepare_updates(device, &preset).unwrap() {
+                    values[index] = value;
+                }
+                let mut synth = foniq_instruments::create_instrument(instrument, RATE);
+                for (index, value) in values.iter().enumerate() {
+                    synth.set_param(index, *value);
+                }
+                let notes: &[u8] = if instrument == InstrumentKind::AnalogDrums {
+                    &[36, 38, 42]
+                } else {
+                    &[48, 60, 64]
+                };
+                for &note in notes {
+                    synth.note_on(note, 100);
+                }
+                let mut held = vec![0.0f32; RATE as usize * 2];
+                synth.render(&mut held, 2);
+                for &note in notes {
+                    synth.note_off(note);
+                }
+                let mut tail = vec![0.0f32; RATE as usize * 2];
+                synth.render(&mut tail, 2);
+                let top = peak(&held).max(peak(&tail));
+                if !held.iter().chain(&tail).all(|s| s.is_finite()) {
+                    faults.push(format!("{instrument:?} {}: not a number", preset.name()));
+                } else if top < 1e-3 {
+                    faults.push(format!("{instrument:?} {}: silent ({top})", preset.name()));
+                } else if top > 4.0 {
+                    faults.push(format!("{instrument:?} {}: peak {top:.2}", preset.name()));
+                }
+            }
+        }
+        // A tone and bursts of noise at -12 dBFS, through every effect preset.
+        let mut seed = 7u32;
+        let input: Vec<f32> = (0..RATE as usize)
+            .flat_map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let noise = seed as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                let burst = if i % 12_000 < 2_400 { noise } else { 0.0 };
+                let tone = (std::f32::consts::TAU * 220.0 * i as f32 / RATE).sin();
+                let sample = 0.25 * (0.7 * tone + 0.3 * burst);
+                [sample, sample]
+            })
+            .collect();
+        for &effect_type in EffectType::all() {
+            if effect_type == EffectType::Rack {
+                continue;
+            }
+            let effect = native(effect_type);
+            for preset in factory_presets(effect_type) {
+                let mut values = effect.params.clone();
+                for (index, value) in prepare_updates(&effect, &preset).unwrap() {
+                    values[index] = value;
+                }
+                let mut fx =
+                    foniq_dsp::factory::create_effect_with_params(effect_type, RATE, &values);
+                let mut output = input.clone();
+                for block in output.chunks_mut(1024) {
+                    fx.process(block, 2);
+                }
+                let top = peak(&output);
+                if !output.iter().all(|s| s.is_finite()) {
+                    faults.push(format!("{effect_type:?} {}: not a number", preset.name()));
+                } else if top > 4.0 {
+                    faults.push(format!("{effect_type:?} {}: peak {top:.2}", preset.name()));
+                } else if top < 1e-4 && !matches!(effect_type, EffectType::Gate) {
+                    faults.push(format!("{effect_type:?} {}: silent", preset.name()));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
     }
 
     #[test]

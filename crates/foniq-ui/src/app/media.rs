@@ -290,7 +290,11 @@ impl App {
         source: MediaSourceRef,
         raw: Arc<DecodedAudio>,
     ) -> Task<Message> {
-        match self.state.browser.audition_playback_plan(&source) {
+        match self
+            .state
+            .browser
+            .audition_playback_plan(&source, self.state.transport.bpm)
+        {
             crate::state::BrowserAuditionPlan::Raw
                 if raw.sample_rate == self.state.transport.sample_rate =>
             {
@@ -385,6 +389,15 @@ impl App {
         self.state.status_text = format!("Loaded pad {}: {name}", pad_index + 1);
     }
 
+    /// Sets a track the user just added to the level of Settings > Project.
+    pub(super) fn apply_new_track_volume(&mut self, track_id: TrackId) {
+        let gain = crate::ui_settings::new_track_gain(self.state.new_track_volume_db);
+        if let Some(track) = self.state.find_track_mut(track_id) {
+            track.gain = gain;
+            self.send_command(EngineCommand::SetTrackGain(track_id, gain));
+        }
+    }
+
     pub(super) fn ensure_audio_track_for_import(
         &mut self,
         preferred: Option<TrackId>,
@@ -409,6 +422,7 @@ impl App {
         }?;
         self.state.arrange_content_mut(id);
         self.state.arrangement.selected_track = Some(id);
+        self.apply_new_track_volume(id);
         Some(id)
     }
 

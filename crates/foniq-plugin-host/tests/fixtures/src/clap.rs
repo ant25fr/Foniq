@@ -470,6 +470,33 @@ unsafe fn echo_notes_an_octave_up(
             echo.key += 12;
             (output.try_push.unwrap())(output, &echo.header);
         }
+        // A MIDI message comes back as a note on its last data byte, so
+        // hosts can test that wheels and aftertouch arrive.
+        if (*header).space_id == clap_sys::events::CLAP_CORE_EVENT_SPACE_ID
+            && (*header).type_ == clap_sys::events::CLAP_EVENT_MIDI
+        {
+            let midi = &*(header as *const clap_sys::events::clap_event_midi);
+            let value = if midi.data[0] & 0xF0 == 0xD0 {
+                midi.data[1]
+            } else {
+                midi.data[2]
+            };
+            let echo = clap_sys::events::clap_event_note {
+                header: clap_sys::events::clap_event_header {
+                    size: std::mem::size_of::<clap_sys::events::clap_event_note>() as u32,
+                    time: (*header).time,
+                    space_id: clap_sys::events::CLAP_CORE_EVENT_SPACE_ID,
+                    type_: clap_sys::events::CLAP_EVENT_NOTE_ON,
+                    flags: 0,
+                },
+                note_id: -1,
+                port_index: 0,
+                channel: 0,
+                key: i16::from(midi.data[0] >> 4),
+                velocity: f64::from(value) / 127.0,
+            };
+            (output.try_push.unwrap())(output, &echo.header);
+        }
     }
 }
 

@@ -28,6 +28,7 @@ fn marquee(
             samples_per_beat: 100.0,
             playhead_samples: 0,
             playhead_beats: 0.0,
+            meter: foniq_core::meter::MeterMap::FOUR_FOUR,
         },
     );
 }
@@ -163,6 +164,7 @@ fn selecting_a_clip_replaces_a_stale_time_range_before_split_and_delete() {
         samples_per_beat: 100.0,
         playhead_samples: 300,
         playhead_beats: 3.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
 
     a.time_selection_active = true;
@@ -222,6 +224,7 @@ fn select_all_replaces_a_stale_time_range_before_split() {
         samples_per_beat: 100.0,
         playhead_samples: 300,
         playhead_beats: 3.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
     a.time_selection_active = true;
     a.selection_start_beats = 2.0;

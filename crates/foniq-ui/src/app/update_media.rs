@@ -22,6 +22,7 @@ impl App {
     fn text_field_editing(&self) -> bool {
         self.state.view.editing_track_name.is_some()
             || self.state.view.editing_clip_name.is_some()
+            || self.state.view.editing_take_lane.is_some()
             || self.state.view.editing_scene.is_some()
             || self.state.perform.editing_section_name.is_some()
     }
@@ -724,6 +725,7 @@ impl App {
         }
         if let Some(overlay) = menu_lifecycle::visible(&self.state) {
             menu_lifecycle::dismiss(&mut self.state, overlay);
+            self.stop_preview_unless_welcome_open();
             return Task::none();
         }
 

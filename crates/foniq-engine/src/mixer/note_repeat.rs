@@ -98,6 +98,35 @@ impl EngineTrack {
             self.routed_notes.schedule(instrument.as_mut());
             self.audition_notes.schedule(instrument.as_mut());
             instrument.render(&mut self.mix_buffer[..buf_size], channels);
+        } else if self.note_repeats.is_idle() {
+            // Nothing repeats: the instrument renders whole spans from one
+            // routed or auditioned note to the next, each note on its frame,
+            // rather than one call per frame (`docs/BUGS.md`, stopped load).
+            let (mut routed, mut auditioned) = (0, 0);
+            let mut frame = 0;
+            while frame < frames {
+                let instrument = self.instrument.as_mut().unwrap();
+                self.routed_notes
+                    .play_due(frame as u32, &mut routed, instrument.as_mut());
+                self.audition_notes
+                    .play_due(frame as u32, &mut auditioned, instrument.as_mut());
+                let next = [
+                    self.routed_notes.due_after(routed),
+                    self.audition_notes.due_after(auditioned),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|due| due as usize)
+                .filter(|&due| due > frame)
+                .min()
+                .unwrap_or(frames)
+                .min(frames);
+                instrument.render(
+                    &mut self.mix_buffer[frame * channels..next * channels],
+                    channels,
+                );
+                frame = next;
+            }
         } else {
             let mut routed = 0;
             let mut auditioned = 0;

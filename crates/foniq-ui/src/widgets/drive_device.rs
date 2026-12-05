@@ -154,6 +154,7 @@ impl<'a> DriveView<'a> {
             column![
                 heading("Transfer curve (dB)"),
                 canvas(TransferCurve {
+                    edit: Some((self.track_id, self.effect.id)),
                     params: &self.effect.params,
                     input_peak: self.input_peak(),
                     accent: self.accent(),

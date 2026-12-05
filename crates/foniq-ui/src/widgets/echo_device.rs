@@ -263,6 +263,7 @@ impl<'a> EchoView<'a> {
 
     fn plots(&self, tier: Tier, height: f32) -> Element<'a, Message> {
         let taps = iced::widget::canvas(TapsPlot {
+            edit: Some((self.track_id, self.effect.id)),
             params: &self.effect.params,
             bpm: self.bpm,
             accent: self.accent(),

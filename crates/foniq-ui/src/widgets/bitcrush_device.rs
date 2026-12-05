@@ -111,6 +111,7 @@ impl<'a> BitcrushView<'a> {
                 column![
                     row![heading("Waveform"), legend].align_y(Alignment::Center),
                     iced::widget::canvas(Scope {
+                        edit: Some((self.track_id, self.effect.id)),
                         params: &self.effect.params,
                         host_rate: self.host_rate,
                         input_peak,

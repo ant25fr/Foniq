@@ -4,7 +4,7 @@ Source: crates.io nam-rs 0.4.0, upstream commit 97fba1ea22dc19e68d408adf2abd7225
 https://github.com/OpenSauce/nam-rs.
 License: MIT, preserved in LICENSE, with the upstream projects it ports from listed in NOTICE.
 
-Local changes, all marked in the source as VYBE's and made for speed on the audio thread.
+Local changes, all marked in the source as Suhina's and made for speed on the audio thread.
 
 First, the activations (`src/fast_math.rs`). The WaveNet's `Tanh` activation uses the rational
 approximation NeuralAmpModelerCore uses in its fast mode (`NAM/activations.h` `fast_tanh`),
@@ -17,7 +17,7 @@ recurrence carries an approximation's error forward: with the fast functions a p
 out 39 dB below the signal, with these 127 dB below the published crate's output.
 
 A second change: `Model::copy_state_from` (and the same per part, beside each `reset`) copies
-another instance's streaming state, the fields `reset` clears, without allocating. VYBE's Amp
+another instance's streaming state, the fields `reset` clears, without allocating. Suhina's Amp
 Modeler runs one instance while both stereo sides feed it the same frames and hands the other
 side this state when they part (docs/spec/nam-amp-and-cab.md in the parent repository).
 
@@ -38,7 +38,7 @@ A third change, the WaveNet's block path (`src/wavenet/conv.rs`, `src/wavenet/ac
   never fuses a multiply and an add into one FMA by itself, so both give the same bits.
 
 One standard WaveNet (Tim R JCM2000 Crunch) at 48 kHz on an AMD Ryzen 5 5600X, the share of one
-core, built for plain x86-64 as VYBE ships:
+core, built for plain x86-64 as Suhina ships:
 
 | | 64-frame calls | 512-frame calls |
 |---|---|---|
@@ -57,8 +57,8 @@ overlaps the last one (it writes the shared samples again with the same values) 
 sample-at-a-time remainder: the resampler legs around a model feed spans such as 69 frames.
 
 The pack's own LSTM models through the published crate and through this one, the same machine
-and build, 90 s of guitar at 48 kHz in 512-frame calls: VYBE Clean (40 × 2) 57.6 % → 6.3 % of
-one core, VYBE Overdrive (18 × 3) 21.4 % → 3.9 %.
+and build, 90 s of guitar at 48 kHz in 512-frame calls: Suhina Clean (40 × 2) 57.6 % → 6.3 % of
+one core, Suhina Overdrive (18 × 3) 21.4 % → 3.9 %.
 
 Nothing else is changed. The crate's tests and benches are otherwise kept as published; the
 published crate leaves out `tests/fixtures`, so ten of its tests cannot find their files, before

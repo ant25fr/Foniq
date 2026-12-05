@@ -47,23 +47,46 @@ fn panel(frame: &mut canvas::Frame, size: Size) {
 /// The input level and the reduction over the last `span`, newest at the
 /// right, with the ceiling across.
 pub struct HistoryPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub history: &'a ReadingHistory<DynamicsReading>,
     pub now: Instant,
     pub span: Duration,
     pub ceiling_db: f32,
+    /// The parameter the ceiling's point sets, and its range in dB.
+    pub ceiling_param: (usize, f32, f32),
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for HistoryPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -182,7 +205,41 @@ impl canvas::Program<Message> for HistoryPlot<'_> {
                     .with_width(1.5),
             );
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+fn history_area(size: Size) -> Rectangle {
+    let labels = size.height >= 50.0;
+    let left = if labels { LABEL_W } else { 4.0 };
+    let bottom = if labels { LABEL_H } else { 4.0 };
+    Rectangle::new(
+        Point::new(left, 4.0),
+        Size::new(
+            (size.width - left - 6.0).max(1.0),
+            (size.height - bottom - 6.0).max(1.0),
+        ),
+    )
+}
+
+/// The ceiling line's point, at its newest end, moves the ceiling.
+impl crate::widgets::plot_points::PlotPoints for HistoryPlot<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let plot = history_area(size);
+        let y = plot.y + plot.height * (self.ceiling_db.clamp(FLOOR_DB, 0.0) / FLOOR_DB);
+        vec![Point::new(plot.x + plot.width - 8.0, y)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let plot = history_area(size);
+        let (index, min, max) = self.ceiling_param;
+        let db = crate::widgets::plot_points::fraction_y(plot, at.y) * FLOOR_DB;
+        vec![(index, db.clamp(min, max))]
     }
 }
 

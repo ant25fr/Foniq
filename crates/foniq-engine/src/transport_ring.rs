@@ -45,6 +45,7 @@ impl EngineCommand {
                 | Self::SetClipFades { .. }
                 | Self::SetClipPlaybackDirection { .. }
                 | Self::SetClipWarpMarkers { .. }
+                | Self::SetClipTempoRate { .. }
                 | Self::SetClipBounds { .. }
                 | Self::SetClipLoop { .. }
                 | Self::SetClipStartMarker { .. }

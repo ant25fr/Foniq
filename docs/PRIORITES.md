@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 1 | 1 | Métronome activable, tap tempo, volume et raccourcis | Faible | Fait |
 | 2 | 1 | MIDI mapping : MIDI learn des CC | Moyen | Fait (non testé avec un contrôleur) |
-| 3 | 1 | MIDI : pitch bend et plusieurs ports d'entrée | Moyen | Fait pour les instruments intégrés, sauf Drum Rack (pas les plugins) |
+| 3 | 1 | MIDI : pitch bend et plusieurs ports d'entrée | Moyen | Fait pour les instruments intégrés, sauf Drum Rack ; les plugins reçoivent pitch bend, molette et aftertouch (CLAP en MIDI, VST3 par `IMidiMapping`) |
 | 4 | 1 | Sends pré/post-fader | Faible | Fait |
 | 5 | 1 | Send d'un retour vers un autre retour (protection contre les boucles) | Moyen | Fait |
 | 6 | 1 | Export des stems | Faible à moyen | Fait |
@@ -22,7 +22,7 @@
 | 16 | 3 | Follow actions des clips | Moyen | Fait (voir BUGS.md) |
 | 17 | 3 | Ableton Link (licence à vérifier) | Moyen à élevé | À faire |
 | 18 | 3 | MPE et expression par note | Moyen à élevé | À faire |
-| 19 | Ajout | Séparateur de stems (voix, batterie, basse, autres) | Élevé | À faire | https://github.com/stemdeckapp/stemdeck
+| 19 | Ajout | Séparateur de stems (voix, batterie, basse, autres) | Élevé | Fait sans modèle appris (hauteur de la voix, filtre de Wiener) ; modèle ONNX au choix, exécuté par `foniq-stem-worker` (voir SEPARATEUR_STEMS.md) | https://github.com/stemdeckapp/stemdeck
 | 20 | Ajout | Prise en charge d'ARA (ARA 2, type Melodyne) pour les plugins | Élevé | À faire |
 | 21 | Bitwig | Probabilité et répétitions par note | Moyen | Fait : probabilité (0 à 100 %) et 1 à 8 répétitions par note (voir BUGS.md) |
 | 22 | Bitwig | Repères d'arrangement | Faible à moyen | Fait : rangée de repères dans Arrange, Set/précédent/suivant, renommage |
@@ -60,9 +60,10 @@
 - **43 à 49** : issus des demandes du 29/11/2026.
 - **21 à 31** : issus de la comparaison avec Bitwig Studio 6, détaillée dans
   `COMPARAISON_BITWIG.md`. Les 21, 22, 24 et 25 sont faites.
-- **19, séparateur de stems** : faisable en Rust avec ONNX Runtime (étude dans
-  `SEPARATEUR_STEMS.md`). À décider avant de commencer : le modèle, car les
-  poids de Demucs sont réservés à un usage scientifique.
+- **19, séparateur de stems** : une séparation spectrale sans modèle est
+  faite (02/12/2026). Un modèle reste faisable avec ONNX Runtime (étude dans
+  `SEPARATEUR_STEMS.md`) ; à décider avant : le modèle, car les poids de
+  Demucs sont réservés à un usage scientifique.
 - **20, ARA** : non pris en charge aujourd'hui (aucune trace dans le code,
   vérifié le 26/11/2026). Demande le SDK ARA, son intégration à l'hébergement
   VST3 et CLAP, y compris dans le pont isolé, et l'accès aux clips audio. La

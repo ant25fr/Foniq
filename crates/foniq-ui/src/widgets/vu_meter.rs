@@ -29,6 +29,22 @@ impl PeakHold {
     }
 }
 
+/// A meter that puts out `track_id`'s clip witness when clicked while it is
+/// lit, as Live's clip indicators do; unlit, the meter takes no clicks.
+pub fn clears_witness<'a>(
+    meter: impl Into<iced::Element<'a, crate::message::Message>>,
+    clipped: bool,
+    track_id: foniq_core::id::TrackId,
+) -> iced::Element<'a, crate::message::Message> {
+    if !clipped {
+        return meter.into();
+    }
+    iced::widget::mouse_area(meter)
+        .on_press(crate::message::Message::ClearClipWitness(track_id))
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
+}
+
 /// Horizontal stereo VU meter for track headers and the control bar's
 /// output. Two bars stacked vertically (L on top, R below), growing left
 /// to right in the given colour.

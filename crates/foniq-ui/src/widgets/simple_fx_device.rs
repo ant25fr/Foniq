@@ -103,6 +103,14 @@ impl<'a> SimpleFxView<'a> {
 
     fn plots(&self, height: f32) -> Element<'a, Message> {
         let (accent, params) = (self.accent(), self.device.params);
+        // Points on the plots edit an effect; a pad's or an instrument's
+        // copy has no effect to set.
+        let edit = match self.device.slot {
+            crate::domains::device_params::DeviceSlot::Effect(effect_id) => {
+                Some((self.track_id, effect_id))
+            }
+            _ => None,
+        };
         let content: Element<'a, Message> = match self.kind {
             SimpleKind::Chorus | SimpleKind::Flanger => {
                 let kind = if self.kind == SimpleKind::Chorus {
@@ -114,6 +122,7 @@ impl<'a> SimpleFxView<'a> {
                     self.scope(
                         "Delay (ms)",
                         DelaySweepPlot {
+                            edit,
                             kind,
                             params,
                             accent
@@ -133,7 +142,14 @@ impl<'a> SimpleFxView<'a> {
                 .into()
             }
             SimpleKind::PitchShifter => self
-                .scope("Transposition (st)", PitchPlot { params, accent })
+                .scope(
+                    "Transposition (st)",
+                    PitchPlot {
+                        edit,
+                        params,
+                        accent,
+                    },
+                )
                 .into(),
             SimpleKind::RingModulator | SimpleKind::FrequencyShifter => {
                 let kind = if self.kind == SimpleKind::RingModulator {
@@ -144,6 +160,7 @@ impl<'a> SimpleFxView<'a> {
                 self.scope(
                     "Output of a 1 kHz tone",
                     SidebandPlot {
+                        edit,
                         kind,
                         params,
                         accent,
@@ -152,7 +169,14 @@ impl<'a> SimpleFxView<'a> {
                 .into()
             }
             SimpleKind::Tape => row![
-                self.scope("Saturation", TapeCurvePlot { params, accent }),
+                self.scope(
+                    "Saturation",
+                    TapeCurvePlot {
+                        edit,
+                        params,
+                        accent,
+                    }
+                ),
                 vertical_rule(),
                 self.scope("Pitch drift (ct)", DriftPlot { params, accent }),
             ]
@@ -161,11 +185,22 @@ impl<'a> SimpleFxView<'a> {
             SimpleKind::Exciter => self
                 .scope(
                     "Harmonics added to a tone above the split",
-                    HarmonicsPlot { params, accent },
+                    HarmonicsPlot {
+                        edit,
+                        params,
+                        accent,
+                    },
                 )
                 .into(),
             SimpleKind::Microshift => self
-                .scope("Voices: delay and tuning", VoicesPlot { params, accent })
+                .scope(
+                    "Voices: delay and tuning",
+                    VoicesPlot {
+                        edit,
+                        params,
+                        accent,
+                    },
+                )
                 .into(),
         };
         plot_band(content, height, PAD)

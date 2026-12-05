@@ -84,6 +84,10 @@ impl NotePlay {
     }
 }
 
+/// How far apart in beats two passes of the Arrangement loop count, for
+/// [`sounds`]: past any Clip's own passes, so they never meet.
+pub const LOOP_PASS_BEATS: f64 = 1_048_576.0;
+
 /// Whether one pass of a note sounds. The draw depends only on the Clip, the
 /// note and the pass, so a render, an export and the playback they came from
 /// agree; each pass of a loop, and each copy of a Clip, draws its own.

@@ -30,6 +30,16 @@ impl PreviewVoice {
         self.instrument.replace(instrument)
     }
 
+    /// Panic: every pitch of the preview instrument let go.
+    pub(crate) fn release_every_note(&mut self) {
+        self.notes.release();
+        if let Some(instrument) = self.instrument.as_mut() {
+            for pitch in 0..128u8 {
+                instrument.note_off(pitch);
+            }
+        }
+    }
+
     /// Plays `notes` from the audition keyed `key` (none when it plays
     /// elsewhere) and mixes the result into `output` at `gain`. It renders
     /// only while it plays, still rings, or has a note-off to deliver.

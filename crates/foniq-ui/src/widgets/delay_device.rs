@@ -155,6 +155,7 @@ impl<'a> DelayView<'a> {
                     params: &self.effect.params,
                     bpm: self.bpm,
                     accent: self.accent(),
+                    edit: Some((self.track_id, self.effect.id)),
                 })
                 .width(Length::Fill)
                 .height(Length::Fill),

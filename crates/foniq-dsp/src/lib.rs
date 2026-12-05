@@ -23,6 +23,7 @@ pub mod loudness;
 pub mod maximizer;
 pub mod microshift;
 pub mod multiband_dynamics;
+pub mod onnx_model;
 mod oversampled;
 pub mod oversampling;
 pub mod phaser;
@@ -34,6 +35,7 @@ pub mod reverb;
 pub mod ring_modulator;
 pub mod saturator;
 pub mod spyglass;
+pub mod stems;
 pub mod stereo_widener;
 pub mod stretch_modes;
 pub mod tape;
@@ -41,3 +43,7 @@ pub mod time_stretch;
 mod true_peak;
 pub mod vinyl;
 pub mod vocoder;
+
+#[cfg(test)]
+#[path = "hostile_input_tests.rs"]
+mod hostile_input_tests;

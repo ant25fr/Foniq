@@ -12,6 +12,8 @@ use graph_test_support::{graph_engine, routing_channel};
 
 fn activation_clip(id: ClipId, value: f32) -> EngineClip {
     EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id,
         audio: Arc::new(DecodedAudio {

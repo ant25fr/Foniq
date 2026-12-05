@@ -5,12 +5,13 @@ use std::path::Path;
 use foniq_engine::render::BounceMode;
 
 /// The demos laid out in Arrange.
-const ARRANGED: [&str; 5] = [
+const ARRANGED: [&str; 6] = [
     "demo.foniq",
     "demo-dnb.foniq",
     "demo-liquid.foniq",
     "demo-jumpup.foniq",
     "demo-anthem.foniq",
+    "demo-meridian.foniq",
 ];
 /// The demo played from Perform's launcher.
 const LIVE: &str = "demo-perform.foniq";

@@ -277,8 +277,16 @@ fn collect_looping_clip_events(
 /// allocated at this size, so the audio thread never grows it.
 pub(super) const SCHEDULED_NOTES_PER_BLOCK: usize = 1_024;
 
+/// The highest MIDI pitch. A note past it (a corrupt project, a broken
+/// controller recorded into a clip) is never scheduled: every per-pitch table
+/// and mask downstream holds 128 keys.
+const LAST_PITCH: u8 = 127;
+
 /// A start past the block's room is dropped; its release finds nothing.
 fn schedule_on(note_ons: &mut Vec<TimedNoteOn>, event: TimedNoteOn) {
+    if event.1 > LAST_PITCH {
+        return;
+    }
     if note_ons.len() < SCHEDULED_NOTES_PER_BLOCK {
         note_ons.push(event);
     }
@@ -288,6 +296,9 @@ fn schedule_on(note_ons: &mut Vec<TimedNoteOn>, event: TimedNoteOn) {
 /// same pitch, keeping the later frame, or takes the place of a pitch that
 /// is listed more than once.
 fn schedule_off(note_offs: &mut Vec<(u32, u8)>, event: (u32, u8)) {
+    if event.1 > LAST_PITCH {
+        return;
+    }
     if note_offs.len() < SCHEDULED_NOTES_PER_BLOCK {
         note_offs.push(event);
         return;

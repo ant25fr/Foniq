@@ -105,6 +105,8 @@ fn prepared_source_and_live_growth_preserve_matching_storage_at_content_boundari
                     marker_allocation: markers.as_slice().as_ptr(),
                 });
                 EngineClip {
+                    tempo_rate: 1.0,
+                    follows_tempo: false,
                     audition: false,
                     id,
                     audio,

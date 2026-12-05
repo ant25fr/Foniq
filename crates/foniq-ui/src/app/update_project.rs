@@ -12,6 +12,9 @@ use super::*;
 /// the last window closes, and the window has to be looked up because the
 /// close request carries no id through our message type.
 fn exit_application() -> Task<Message> {
+    // The preferences are written on their own thread: on disk before the
+    // application goes.
+    crate::background_save::flush(std::time::Duration::from_secs(5));
     iced::window::get_latest().and_then(iced::window::close)
 }
 
@@ -175,6 +178,8 @@ impl App {
         self.drop_pending_load();
         match replacement {
             ProjectReplacement::Template(template) => {
+                // The last project's missing files are not this one's.
+                self.state.missing_files = Default::default();
                 self.start_from_template(template);
                 Task::none()
             }
@@ -218,6 +223,7 @@ impl App {
         }
         // Backing out of save-as also backs out of what asked for the save.
         self.state.project.exit_after_save = false;
+        self.install_after_save = false;
         self.state.project.pending_replacement = None;
         Task::none()
     }
@@ -239,6 +245,7 @@ impl App {
                 if !crate::domains::welcome::is_template(&path) {
                     self.remember_recent_project(path);
                 }
+                return self.find_missing_files();
             }
             Err(err) => {
                 if err.is_missing_project() {
@@ -332,6 +339,9 @@ impl App {
                 {
                     return exit_application();
                 }
+                if completion_is_current && std::mem::take(&mut self.install_after_save) {
+                    return self.update(Message::InstallUpdate);
+                }
                 // The dialog's Save is done: go where it was headed. Edits
                 // made meanwhile keep this project open instead.
                 if !self.state.project.close_confirm_open && !manual_save_queued {
@@ -348,6 +358,7 @@ impl App {
                 // error stays on screen with the edits intact.
                 self.state.project.exit_after_save = false;
                 self.state.project.pending_replacement = None;
+                self.install_after_save = false;
                 self.save_runtime.save_failed(
                     self.state.auto_save_enabled,
                     self.state.project.current_path.is_some(),

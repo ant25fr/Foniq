@@ -119,23 +119,36 @@ impl FollowTime {
         }
     }
 
-    /// The time in beats for a Clip `clip_beats` long.
+    /// The time in beats for a Clip `clip_beats` long, in 4/4.
     pub fn beats(self, clip_beats: f64) -> f64 {
+        self.beats_in(clip_beats, crate::meter::TimeSignature::FOUR_FOUR)
+    }
+
+    /// The time in quarter-note beats for a Clip `clip_beats` long, its bars
+    /// and beat those of `signature`.
+    pub fn beats_in(self, clip_beats: f64, signature: crate::meter::TimeSignature) -> f64 {
+        let bar = signature.bar_length();
         match self {
             Self::ClipEnd => clip_beats,
-            Self::OneBeat => 1.0,
-            Self::OneBar => 4.0,
-            Self::TwoBars => 8.0,
-            Self::FourBars => 16.0,
-            Self::EightBars => 32.0,
-            Self::SixteenBars => 64.0,
+            Self::OneBeat => signature.beat_length(),
+            Self::OneBar => bar,
+            Self::TwoBars => 2.0 * bar,
+            Self::FourBars => 4.0 * bar,
+            Self::EightBars => 8.0 * bar,
+            Self::SixteenBars => 16.0 * bar,
         }
     }
 
-    /// The coarsest launch grid a time of `beats` lands on.
+    /// The coarsest launch grid a time of `beats` lands on, in 4/4.
     pub fn boundary(beats: f64) -> MusicalBoundary {
+        Self::boundary_in(beats, crate::meter::TimeSignature::FOUR_FOUR)
+    }
+
+    /// The coarsest launch grid a time of `beats` lands on: whole bars of
+    /// `signature` are a bar boundary, which the engine counts in it.
+    pub fn boundary_in(beats: f64, signature: crate::meter::TimeSignature) -> MusicalBoundary {
         let fits = |grid: f64| (beats / grid - (beats / grid).round()).abs() < 1e-3;
-        if fits(4.0) {
+        if fits(signature.bar_length()) {
             MusicalBoundary::OneBar
         } else if fits(1.0) {
             MusicalBoundary::OneBeat
@@ -235,5 +248,21 @@ mod tests {
     fn a_follow_action_round_trips_and_fills_missing_fields() {
         let follow: FollowAction = serde_json::from_str(r#"{"a":"next"}"#).unwrap();
         assert_eq!((follow.a, follow.chance_a), (FollowKind::Next, 100));
+    }
+
+    #[test]
+    fn follow_times_count_bars_and_beats_of_the_signature() {
+        use crate::meter::TimeSignature;
+        let seven_eight = TimeSignature::new(7, 8).unwrap();
+        assert_eq!(FollowTime::TwoBars.beats_in(0.0, seven_eight), 7.0);
+        assert_eq!(FollowTime::OneBeat.beats_in(0.0, seven_eight), 0.5);
+        assert_eq!(FollowTime::ClipEnd.beats_in(5.0, seven_eight), 5.0);
+        assert_eq!(FollowTime::TwoBars.beats(0.0), 8.0);
+        // Whole 7/8 bars land on the bar grid, which the engine counts in 7/8.
+        assert_eq!(
+            FollowTime::boundary_in(7.0, seven_eight),
+            MusicalBoundary::OneBar
+        );
+        assert_eq!(FollowTime::boundary(7.0), MusicalBoundary::OneBeat);
     }
 }

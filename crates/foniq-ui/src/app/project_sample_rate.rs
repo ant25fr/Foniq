@@ -2,7 +2,10 @@
 //!
 //! Audio clips count their frames at the project's sample rate and their
 //! audio must match the engine's, so a switch reloads the project through
-//! the same conversion opening one uses.
+//! the same conversion opening one uses. Instruments and effects are made
+//! for one rate too: the engine silences a device activated at another rate
+//! (a plugin, the Delay, the Exciter...), so a project holding devices is
+//! reloaded as well, which makes them again at the new rate.
 
 use foniq_project::Project;
 use iced::Task;
@@ -17,13 +20,12 @@ impl App {
         at_previous_rate: Project,
     ) -> Option<SampleRateConversion> {
         let sample_rate = self.state.transport.sample_rate;
-        (at_previous_rate.sample_rate != sample_rate && at_previous_rate.holds_audio()).then(|| {
-            SampleRateConversion {
-                project: at_previous_rate,
-                path: self.state.project.current_path.clone(),
-                dirty: self.state.project.dirty,
-                sample_rate,
-            }
+        let rebuilt = at_previous_rate.holds_audio() || holds_devices(&at_previous_rate);
+        (at_previous_rate.sample_rate != sample_rate && rebuilt).then(|| SampleRateConversion {
+            project: at_previous_rate,
+            path: self.state.project.current_path.clone(),
+            dirty: self.state.project.dirty,
+            sample_rate,
         })
     }
 
@@ -54,4 +56,18 @@ impl App {
         }
         self.state.status_text = format!("Converted project to {sample_rate} Hz");
     }
+}
+
+/// Any instrument or effect, on a track or on the master.
+fn holds_devices(project: &Project) -> bool {
+    project
+        .tracks
+        .iter()
+        .chain(project.master.as_ref())
+        .any(|track| {
+            !track.effects.is_empty()
+                || track.instrument.is_some()
+                || track.native_instrument.is_some()
+                || track.plugin_instrument.is_some()
+        })
 }

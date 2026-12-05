@@ -94,7 +94,17 @@ pub(super) struct OutputCallback {
     input_bridge: Arc<AudioInputBridge>,
     input_scratch: Vec<f32>,
     resample_scratch: Vec<f32>,
+    /// The engine panicked while rendering: it is left alone from then on,
+    /// the output is silent, and the interface was told once.
+    engine_failed: bool,
+    reporter: Option<StreamEventReporter>,
+    #[cfg(test)]
+    panic_for_test: bool,
 }
+
+/// What the interface reads when the engine stopped on an internal error.
+pub(super) const ENGINE_PANIC_MESSAGE: &str =
+    "The audio engine stopped on an internal error. Your project is safe: save it, then restart Foniq.";
 
 impl OutputCallback {
     pub(super) fn new(
@@ -119,57 +129,41 @@ impl OutputCallback {
             input_bridge,
             input_scratch: vec![0.0; scratch_frames as usize * channels],
             resample_scratch: vec![0.0; scratch_frames as usize * channels],
+            engine_failed: false,
+            reporter: None,
+            #[cfg(test)]
+            panic_for_test: false,
         }
     }
 
-    fn process(&mut self, data: &mut [f32]) {
-        if self.health.callback_action() == CallbackAction::SilenceAndYield {
-            if let Some(Ok(handle)) = self.rt_state.take() {
-                if let Err(error) =
-                    audio_thread_priority::demote_current_thread_from_real_time(handle)
-                {
-                    eprintln!("foniq: failed to demote disconnected audio thread: {error}");
+    /// Renders one buffer, never letting a panic out of the audio thread:
+    /// one that escapes would end the stream and poison the engine's lock.
+    fn render_guarded(&mut self, data: &mut [f32]) -> bool {
+        if self.engine_failed {
+            return false;
+        }
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.render(data))) {
+            Ok(processed) => processed,
+            Err(_) => {
+                self.engine_failed = true;
+                data.fill(0.0);
+                if let Some(reporter) = &self.reporter {
+                    reporter.report(AudioStreamEvent::Error(ENGINE_PANIC_MESSAGE.into()));
                 }
+                eprintln!("foniq: the audio engine panicked; output silenced");
+                false
             }
-            data.fill(0.0);
-            // ALSA can hot-loop callbacks after a USB device disappears.
-            std::thread::sleep(Duration::from_millis(10));
-            return;
         }
-        if self.rt_state.is_none() {
-            self.rt_state = Some(
-                match audio_thread_priority::promote_current_thread_to_real_time(
-                    self.buffer_frames,
-                    self.sample_rate,
-                ) {
-                    Ok(handle) => {
-                        crate::realtime::guard_current_thread();
-                        eprintln!("foniq: audio thread promoted to realtime");
-                        Ok(handle)
-                    }
-                    Err(error) => {
-                        eprintln!("foniq: failed to promote audio thread: {error}");
-                        Err(())
-                    }
-                },
-            );
-        }
+    }
 
-        if crate::realtime::take_overrun() && !self.overran {
-            self.overran = true;
-            eprintln!(
-                "foniq: an audio block took longer than the buffer; resting briefly after each block from now on"
-            );
-        }
-
-        let started = Instant::now();
-        // Devices that wait on another process share this block's time.
-        let frames = data.len() / self.channels.max(1);
-        let _deadline = foniq_core::audio_deadline::until(
-            started + Duration::from_secs_f64(frames as f64 / f64::from(self.sample_rate.max(1))),
-        );
+    /// The engine's part of a buffer: whether it rendered one.
+    fn render(&mut self, data: &mut [f32]) -> bool {
         let mut processed = false;
         if let Ok(mut guard) = self.engine_slot.try_lock() {
+            #[cfg(test)]
+            if self.panic_for_test {
+                panic!("injected engine panic");
+            }
             if let Some(engine) = guard.as_mut() {
                 let output_position = engine.output_position_samples();
                 let arrangement_position = engine.arrangement_position_samples();
@@ -220,7 +214,65 @@ impl OutputCallback {
                 processed = true;
             }
         }
-        if !processed {
+        processed
+    }
+
+    fn process(&mut self, data: &mut [f32]) {
+        if self.health.callback_action() == CallbackAction::SilenceAndYield {
+            if let Some(Ok(handle)) = self.rt_state.take() {
+                if let Err(error) =
+                    audio_thread_priority::demote_current_thread_from_real_time(handle)
+                {
+                    eprintln!("foniq: failed to demote disconnected audio thread: {error}");
+                }
+            }
+            data.fill(0.0);
+            // ALSA can hot-loop callbacks after a USB device disappears.
+            std::thread::sleep(Duration::from_millis(10));
+            return;
+        }
+        if self.rt_state.is_none() {
+            self.rt_state = Some(
+                match audio_thread_priority::promote_current_thread_to_real_time(
+                    self.buffer_frames,
+                    self.sample_rate,
+                ) {
+                    Ok(handle) => {
+                        crate::realtime::guard_current_thread();
+                        eprintln!("foniq: audio thread promoted to realtime");
+                        Ok(handle)
+                    }
+                    Err(error) => {
+                        eprintln!("foniq: failed to promote audio thread: {error}");
+                        Err(())
+                    }
+                },
+            );
+        }
+
+        if crate::realtime::take_overrun() && !self.overran {
+            self.overran = true;
+            eprintln!(
+                "foniq: an audio block took longer than the buffer; resting briefly after each block from now on"
+            );
+        }
+
+        let started = Instant::now();
+        // Devices that wait on another process share this block's time.
+        let frames = data.len() / self.channels.max(1);
+        let _deadline = foniq_core::audio_deadline::until(
+            started + Duration::from_secs_f64(frames as f64 / f64::from(self.sample_rate.max(1))),
+        );
+        let processed = self.render_guarded(data);
+        if processed {
+            // Never hand the device NaN or infinity: some drivers turn
+            // either into a full-scale burst.
+            for sample in data.iter_mut() {
+                if !sample.is_finite() {
+                    *sample = 0.0;
+                }
+            }
+        } else {
             data.fill(0.0);
         }
         self.cpu_load.record(
@@ -281,6 +333,7 @@ fn build_f32_stream(
     event_reporter: StreamEventReporter,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let health = callback.health.clone();
+    callback.reporter = Some(event_reporter.clone());
     device.build_output_stream(
         config,
         move |data: &mut [f32], _info| callback.process(data),
@@ -300,6 +353,7 @@ where
 {
     let mut scratch = vec![0.0; callback.scratch_frames as usize * callback.channels];
     let health = callback.health.clone();
+    callback.reporter = Some(event_reporter.clone());
     device.build_output_stream(
         config,
         move |data: &mut [T], _info| {
@@ -342,3 +396,7 @@ pub(super) fn callback_load_basis_points(
         .round()
         .clamp(0.0, 99_900.0) as u32
 }
+
+#[cfg(test)]
+#[path = "callback_tests.rs"]
+mod tests;

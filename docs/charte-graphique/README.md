@@ -219,7 +219,7 @@ Relevés dans le code ; à corriger ou à accepter, pas à imiter.
 | 5 | Voile des fenêtres modales : 50, 55, 62 ou 65 % selon la fenêtre | `app/views_*.rs` |
 | 6 | Deux colonnes de potard : `param_column` (36 px, texte 9) et `Param::column` (texte 10 et 11) | `effect_knob.rs`, `device_controls.rs` |
 | 7 | Potard de pan (arc 3 px) différent du potard d'appareil (arc 2,5 px) | `knob.rs` |
-| 8 | « Voices » du Plucked String affiché `8.00` au lieu de `8` | `domains/param_entry.rs` |
+| 8 | (corrigé le 02/12/2026) « Voices » du Plucked String s'affichait `8.00` | `domains/param_entry.rs` |
 | 9 | Le site (`site/index.html`) a sa propre palette et ses polices système | `site/` |
 
 ## 11. Liste de contrôle avant de livrer une interface

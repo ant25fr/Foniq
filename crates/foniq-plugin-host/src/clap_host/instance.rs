@@ -84,6 +84,10 @@ pub struct ClapPluginInstance {
     input_events_storage: Vec<ClapNoteEventWrapper>,
     param_events_storage: Vec<clap_sys::events::clap_event_param_value>,
     event_headers: Vec<*const clap_event_header>,
+    /// The latest pitch wheel, modulation wheel and aftertouch not yet
+    /// sent, by `MidiExpression::slot`.
+    pending_expressions: [Option<foniq_core::midi_expression::MidiExpression>; 3],
+    midi_events_storage: Vec<clap_sys::events::clap_event_midi>,
     note_events: Vec<foniq_core::note_output::BlockNote>,
     note_output: foniq_core::note_output::NoteOutput,
     sample_rate: f64,
@@ -277,7 +281,9 @@ impl ClapPluginInstance {
             max_frames: max_buffer_size,
             input_events_storage: Vec::with_capacity(2048),
             param_events_storage: Vec::with_capacity(2048),
-            event_headers: Vec::with_capacity(4096),
+            pending_expressions: [None; 3],
+            midi_events_storage: Vec::with_capacity(3),
+            event_headers: Vec::with_capacity(4096 + 3),
             note_events: Vec::with_capacity(2048),
             note_output: foniq_core::note_output::NoteOutput::default(),
             sample_rate,
@@ -588,7 +594,8 @@ impl PluginInstance for ClapPluginInstance {
                 .iter()
                 .all(|input| !input.connected || silent(input.samples))
             && self.note_events.is_empty()
-            && self.pending_params.is_empty();
+            && self.pending_params.is_empty()
+            && self.pending_expressions.iter().all(Option::is_none);
         let asked = self.take_process_request();
         if self.asleep && nothing_in && !asked {
             buffer.fill(0.0);
@@ -607,9 +614,8 @@ impl PluginInstance for ClapPluginInstance {
         // Build note events — sorted by time for CLAP spec compliance
         self.input_events_storage.clear();
         let input_events_storage = &mut self.input_events_storage;
-        // Sort events by frame offset so the plugin sees them in order
-        self.note_events
-            .sort_unstable_by_key(|event| (event.frame, event.on));
+        // In time order, as queued at one frame (see `sort_by_frame`).
+        foniq_core::note_output::sort_by_frame(&mut self.note_events);
         for ne in self.note_events.drain(..) {
             let event = clap_event_note {
                 header: clap_event_header {
@@ -654,13 +660,33 @@ impl PluginInstance for ClapPluginInstance {
                     value,
                 });
         }
+        // Wheels and aftertouch, as MIDI on the first note port at block
+        // start: CLAP instruments read them as their own MIDI input.
+        self.midi_events_storage.clear();
+        for expression in self.pending_expressions.iter_mut().filter_map(Option::take) {
+            self.midi_events_storage
+                .push(clap_sys::events::clap_event_midi {
+                    header: clap_event_header {
+                        size: std::mem::size_of::<clap_sys::events::clap_event_midi>() as u32,
+                        time: 0,
+                        space_id: CLAP_CORE_EVENT_SPACE_ID,
+                        type_: clap_sys::events::CLAP_EVENT_MIDI,
+                        flags: 0,
+                    },
+                    port_index: 0,
+                    data: expression.bytes(),
+                });
+        }
         let param_events_storage = &self.param_events_storage;
-        // Merge into one header list: params first (time 0), then the
-        // time-sorted notes.
+        // Merge into one header list: params and gestures first (time 0),
+        // then the time-sorted notes.
         self.event_headers.clear();
         let event_headers = &mut self.event_headers;
         for pe in param_events_storage {
             event_headers.push(&pe.header);
+        }
+        for me in &self.midi_events_storage {
+            event_headers.push(&me.header);
         }
         for ne in input_events_storage {
             event_headers.push(&ne.0.header);
@@ -751,6 +777,11 @@ impl PluginInstance for ClapPluginInstance {
 
     fn note_output(&self) -> Option<&foniq_core::note_output::NoteOutput> {
         Some(&self.note_output)
+    }
+
+    fn expression(&mut self, expression: foniq_core::midi_expression::MidiExpression) {
+        let expression = expression.clamped();
+        self.pending_expressions[expression.slot()] = Some(expression);
     }
 
     fn reset(&mut self) {

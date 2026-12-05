@@ -453,6 +453,10 @@ impl EchoEffect {
 }
 
 impl AudioEffect for EchoEffect {
+    fn rest_after_seconds(&self) -> f32 {
+        REST_SECONDS
+    }
+
     fn supports_level_meter(&self) -> bool {
         true
     }

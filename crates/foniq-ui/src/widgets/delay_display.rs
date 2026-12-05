@@ -85,37 +85,178 @@ pub struct EchoPlot<'a> {
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: Color,
+    /// The device a drag edits; `None` draws no point to move.
+    pub edit: Option<(foniq_core::id::TrackId, foniq_core::id::EffectId)>,
+}
+
+/// How close the pointer must come to the feedback point to take it.
+const REACH: f32 = 9.0;
+
+/// The undo step of a drag of the feedback point.
+#[derive(Debug, Default)]
+pub struct EchoPlotState {
+    drag: Option<crate::state::UndoGestureId>,
+}
+
+fn plot_rect(size: Size) -> (Rectangle, bool) {
+    let labels = size.height >= 60.0;
+    let left = if labels { LABEL_W } else { 4.0 };
+    let bottom = if labels { LABEL_H } else { 4.0 };
+    let plot = Rectangle::new(
+        Point::new(left, 6.0),
+        Size::new(
+            (size.width - left - 8.0).max(1.0),
+            (size.height - bottom - 8.0).max(1.0),
+        ),
+    );
+    (plot, labels)
+}
+
+impl EchoPlot<'_> {
+    fn value(&self, index: usize) -> f32 {
+        self.params
+            .get(index)
+            .copied()
+            .filter(|value| value.is_finite())
+            .unwrap_or(DELAY_PARAMS[index].default)
+    }
+
+    /// How many beats the plot shows: four times the first echo, at least
+    /// four. Feedback never changes it, so a drag holds the axis still.
+    fn span(&self) -> f64 {
+        let first = taps(self.params, self.bpm)
+            .first()
+            .map_or(1.0, |tap| tap.beats);
+        MIN_BEATS.max((first * 4.0).ceil())
+    }
+
+    /// The first repeat, whose height is the feedback: on the left line
+    /// after two of its times, or ping-pong's first bounce to the right.
+    fn feedback_point(&self, size: Size) -> Option<Point> {
+        self.edit?;
+        let (plot, _) = plot_rect(size);
+        let beats_per_ms = self.bpm.max(1.0) / 60_000.0;
+        let [left, right] = line_times_ms(self.params, self.bpm).map(|ms| ms * beats_per_ms);
+        let beats = if self.value(param::ROUTING) >= 0.5 {
+            left + right
+        } else {
+            left * 2.0
+        };
+        let feedback = self.value(param::FEEDBACK);
+        let db = if feedback > 0.0 {
+            20.0 * feedback.log10()
+        } else {
+            FLOOR_DB
+        };
+        let x = plot.x + plot.width * (beats / self.span()).clamp(0.0, 1.0) as f32;
+        let y = plot.y + plot.height * (db.clamp(FLOOR_DB, 0.0) / FLOOR_DB);
+        Some(Point::new(x, y))
+    }
+
+    fn near_feedback(&self, size: Size, at: Point) -> bool {
+        self.feedback_point(size)
+            .is_some_and(|point| point.distance(at) <= REACH)
+    }
+
+    /// The feedback a drag to height `y` gives: the repeat's level, none at
+    /// the floor.
+    pub fn dragged_feedback(&self, size: Size, y: f32) -> f32 {
+        let (plot, _) = plot_rect(size);
+        let fraction = ((y - plot.y) / plot.height).clamp(0.0, 1.0);
+        let range = &DELAY_PARAMS[param::FEEDBACK];
+        if fraction >= 1.0 {
+            return range.min;
+        }
+        10.0_f32
+            .powf(fraction * FLOOR_DB / 20.0)
+            .clamp(range.min, range.max)
+    }
 }
 
 impl canvas::Program<Message> for EchoPlot<'_> {
-    type State = ();
+    type State = EchoPlotState;
+
+    fn update(
+        &self,
+        state: &mut EchoPlotState,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        let ignored = (canvas::event::Status::Ignored, None);
+        let Some((track_id, effect_id)) = self.edit else {
+            return ignored;
+        };
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                match cursor.position_in(bounds) {
+                    Some(at) if self.near_feedback(bounds.size(), at) => {
+                        state.drag = Some(crate::state::UndoGestureId::new());
+                        (canvas::event::Status::Captured, None)
+                    }
+                    _ => ignored,
+                }
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (Some(gesture), Some(at)) = (state.drag, cursor.position()) else {
+                    return ignored;
+                };
+                let feedback = self.dragged_feedback(bounds.size(), at.y - bounds.y);
+                (
+                    canvas::event::Status::Captured,
+                    Some(
+                        Message::set_effect_params(
+                            track_id,
+                            effect_id,
+                            vec![(param::FEEDBACK, feedback)],
+                        )
+                        .in_undo_gesture(gesture),
+                    ),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.drag.take().is_some() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
+            _ => ignored,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &EchoPlotState,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.drag.is_some() {
+            mouse::Interaction::Grabbing
+        } else if cursor
+            .position_in(bounds)
+            .is_some_and(|at| self.near_feedback(bounds.size(), at))
+        {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::default()
+        }
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &EchoPlotState,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
             &canvas::Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 3.0.into()),
             th::bg_dark(),
         );
-        let labels = bounds.height >= 60.0;
-        let left = if labels { LABEL_W } else { 4.0 };
-        let bottom = if labels { LABEL_H } else { 4.0 };
-        let plot = Rectangle::new(
-            Point::new(left, 6.0),
-            Size::new(
-                (bounds.width - left - 8.0).max(1.0),
-                (bounds.height - bottom - 8.0).max(1.0),
-            ),
-        );
+        let (plot, labels) = plot_rect(bounds.size());
         let taps = taps(self.params, self.bpm);
-        let first = taps.first().map_or(1.0, |tap| tap.beats);
-        let span = MIN_BEATS.max((first * 4.0).ceil());
+        let span = self.span();
         let x = |beats: f64| plot.x + plot.width * (beats / span).clamp(0.0, 1.0) as f32;
         let y = |db: f32| plot.y + plot.height * (db.clamp(FLOOR_DB, 0.0) / FLOOR_DB);
         let grid = Color {
@@ -203,6 +344,16 @@ impl canvas::Program<Message> for EchoPlot<'_> {
                 true,
             );
         }
+        if let Some(point) = self.feedback_point(bounds.size()) {
+            let hovered = state.drag.is_some()
+                || cursor
+                    .position_in(bounds)
+                    .is_some_and(|at| point.distance(at) <= REACH);
+            frame.fill(
+                &canvas::Path::circle(point, if hovered { 6.0 } else { 5.0 }),
+                self.accent,
+            );
+        }
         vec![frame.into_geometry()]
     }
 }
@@ -251,5 +402,47 @@ mod tests {
     #[test]
     fn no_feedback_leaves_a_single_echo() {
         assert_eq!(taps(&params(&[(param::FEEDBACK, 0.0)]), 120.0).len(), 1);
+    }
+
+    fn editable(params: &[f32]) -> EchoPlot<'_> {
+        EchoPlot {
+            params,
+            bpm: 120.0,
+            accent: Color::WHITE,
+            edit: Some((
+                foniq_core::id::TrackId::new(),
+                foniq_core::id::EffectId::new(),
+            )),
+        }
+    }
+
+    #[test]
+    fn the_first_repeat_s_height_is_the_feedback_and_drags_it() {
+        let params = params(&[(param::FEEDBACK, 0.5)]);
+        let plot = editable(&params);
+        let size = Size::new(300.0, 120.0);
+        let point = plot.feedback_point(size).unwrap();
+        assert!(plot.near_feedback(size, point));
+        let feedback = plot.dragged_feedback(size, point.y);
+        assert!((feedback - 0.5).abs() < 0.01, "{feedback}");
+        // Higher is more feedback, at most the device's own ceiling; the
+        // floor is none.
+        assert!(plot.dragged_feedback(size, point.y - 10.0) > feedback);
+        assert_eq!(plot.dragged_feedback(size, -50.0), 0.95);
+        assert_eq!(plot.dragged_feedback(size, 500.0), 0.0);
+        // The axis does not depend on the feedback.
+        assert_eq!(plot.span(), editable(&params_with_feedback(0.1)).span());
+    }
+
+    fn params_with_feedback(feedback: f32) -> Vec<f32> {
+        params(&[(param::FEEDBACK, feedback)])
+    }
+
+    #[test]
+    fn a_read_only_plot_has_no_point() {
+        let params = params(&[]);
+        let mut plot = editable(&params);
+        plot.edit = None;
+        assert!(plot.feedback_point(Size::new(300.0, 120.0)).is_none());
     }
 }

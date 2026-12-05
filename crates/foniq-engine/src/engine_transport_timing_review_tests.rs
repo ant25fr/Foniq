@@ -242,6 +242,8 @@ fn arrange_stop_then_seek_retains_the_processing_tail() {
 
 fn section(tracks: &[TrackId], frames: u64, looping: bool) -> Box<PreparedSectionPlaybackSource> {
     let clip = || EngineClip {
+        tempo_rate: 1.0,
+        follows_tempo: false,
         audition: false,
         id: ClipId::new(),
         audio: Arc::new(DecodedAudio {

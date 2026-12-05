@@ -26,7 +26,32 @@ fn hide_console_window() {
 #[cfg(not(windows))]
 fn hide_console_window() {}
 
-fn main() -> iced::Result {
+fn main() -> std::process::ExitCode {
+    // Run as the plugin bridge or scanner when the app spawned itself for
+    // one (no helper next to it, as after `cargo run`): before X11, the
+    // console or the GUI, exactly as the helpers start.
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some(foniq_plugin_host::bridge::child::IN_APP_BRIDGE_FLAG) => {
+            return foniq_plugin_host::bridge::helper::run();
+        }
+        Some(foniq_plugin_host::scanner::IN_APP_SCAN_FLAG) => {
+            return std::process::ExitCode::from(foniq_plugin_host::scan_helper::run_with_args(
+                args,
+            ));
+        }
+        _ => {}
+    }
+    match run_app() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("foniq: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_app() -> iced::Result {
     // Answer version queries before touching X11, audio, or the GUI, so a
     // packaged build can identify itself on a headless machine.
     if std::env::args()

@@ -33,9 +33,9 @@ impl<'a> KnobRows<'a> {
         Param::new(self.track_id, self.device, index, self.accent, self.entry)
     }
 
-    fn columns(&self, indices: std::ops::Range<usize>) -> Element<'a, Message> {
+    fn columns(&self, indices: &[usize]) -> Element<'a, Message> {
         let mut knobs = row![].spacing(GAP).align_y(Alignment::Center);
-        for index in indices {
+        for &index in indices {
             knobs = knobs.push(container(self.param(index).column(KNOB)).width(COL_W));
         }
         container(knobs)
@@ -77,25 +77,38 @@ impl<'a> KnobRows<'a> {
         (lines.into(), rows.len() as f32 * (ROW_H + 12.0))
     }
 
+    fn every(&self) -> Vec<usize> {
+        (0..self.device.descriptors.len()).collect()
+    }
+
     /// Every knob on two rows; returns the element and its height.
     pub fn tall(&self) -> (Element<'a, Message>, f32) {
-        let count = self.device.descriptors.len();
-        let split = count.div_ceil(2);
-        let rows = column![self.columns(0..split), self.columns(split..count)].into();
+        self.tall_in(&self.every())
+    }
+
+    /// The knobs `order` names on two rows, in that order.
+    pub fn tall_in(&self, order: &[usize]) -> (Element<'a, Message>, f32) {
+        let (first, second) = order.split_at(order.len().div_ceil(2));
+        let rows = column![self.columns(first), self.columns(second)].into();
         (rows, 2.0 * ROW_H)
     }
 
     /// The knobs on lines of labelled values, for cards too short for
     /// columns; returns the element and its height.
     pub fn lines(&self, width: f32) -> (Element<'a, Message>, f32) {
-        let widths = vec![LINE_ITEM_W; self.device.descriptors.len()];
+        self.lines_in(width, &self.every())
+    }
+
+    /// The knobs `order` names on lines of labelled values, in that order.
+    pub fn lines_in(&self, width: f32, order: &[usize]) -> (Element<'a, Message>, f32) {
+        let widths = vec![LINE_ITEM_W; order.len()];
         let lines = pack(&widths, (width - PAD * 2.0).max(LINE_ITEM_W), LINE_GAP);
         let height = lines.len() as f32 * LINE_H + lines.len().saturating_sub(1) as f32 * 4.0 + 8.0;
         let mut body = column![].spacing(4).align_x(Alignment::Center);
         for range in lines {
             let mut line = row![].spacing(LINE_GAP).align_y(Alignment::Center);
-            for index in range {
-                line = line.push(self.param(index).line_item());
+            for place in range {
+                line = line.push(self.param(order[place]).line_item());
             }
             body = body.push(line);
         }

@@ -67,7 +67,9 @@ pub(super) fn channel(
                 | InstrumentStateInfo::WavetableSynth { params }
                 | InstrumentStateInfo::FmSynth { params }
                 | InstrumentStateInfo::PluckedString { params }
-                | InstrumentStateInfo::AnalogDrums { params } => {
+                | InstrumentStateInfo::AnalogDrums { params }
+                | InstrumentStateInfo::Mallets { params }
+                | InstrumentStateInfo::HybridSynth { params } => {
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
                     }
@@ -125,6 +127,8 @@ pub(super) fn channel(
         }
         if let Some(audio) = req.clip_audio.get(&clip.id) {
             channel.playback_source.push_audio_clip(EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: clip.id,
                 audio: Arc::clone(audio),

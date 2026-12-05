@@ -144,7 +144,7 @@ impl Model {
     /// Makes this instance continue exactly as `other` does: the streaming state that
     /// [`reset`](Self::reset) clears, copied from `other`, and a slimmable model's selection.
     /// Both must come from the same model (`from_nam` of one `NamModel`); a part whose shape
-    /// differs is left as it is. Allocates nothing, so it is real-time safe. (VYBE's change,
+    /// differs is left as it is. Allocates nothing, so it is real-time safe. (Suhina's change,
     /// `VENDORED.md`: a stereo device runs one instance while both sides are equal and hands
     /// the other side this state when they part.)
     pub fn copy_state_from(&mut self, other: &Self) {

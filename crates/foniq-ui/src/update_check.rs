@@ -2,9 +2,8 @@
 //! version has been published and, if so, offer a link to the releases
 //! page.
 //!
-//! Deliberately passive. FONIQ never downloads or installs anything on
-//! the user's behalf, so the only action the notice offers is opening a
-//! browser. Every failure path here is silent: a DAW is routinely run on
+//! Passive until asked: the notice opens the releases page, or on the
+//! user's press installs the release in place (`update_install`). Every failure path here is silent: a DAW is routinely run on
 //! machines with no network (studios, stages), and a release check that
 //! could not complete is not a problem the user needs to hear about. An
 //! unreachable network therefore behaves exactly like the feature being
@@ -135,6 +134,10 @@ pub struct UpdateCheckState {
     /// A check is currently on the wire. Runtime-only: gates the manual
     /// "Check now" button so a slow request cannot be stacked.
     pub in_flight: bool,
+    /// The newer release is being downloaded and put in place.
+    pub installing: bool,
+    /// What the install left to do: restart, or quit for the installer.
+    pub installed: Option<crate::update_install::Installed>,
 }
 
 impl Default for UpdateCheckState {
@@ -145,6 +148,8 @@ impl Default for UpdateCheckState {
             available: None,
             dismissed: false,
             in_flight: false,
+            installing: false,
+            installed: None,
         }
     }
 }

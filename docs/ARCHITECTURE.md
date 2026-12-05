@@ -311,8 +311,9 @@ runtime UI/engine state and is not persisted.
 
 The prototype branch adds a project-owned `PerformLayout`: Sections or Clips.
 New Project chooses it once; opening an existing project restores it. Missing
-layout fields default to Sections. Instrument and Track Mutes remain runtime
-Perform modes in either layout.
+layout fields default to Sections. The Instrument and Track Mutes modes are
+no longer reachable from the header or F1 to F3 (removed on request); their
+code remains behind `PerformMode` and is not shown.
 
 Clip Projects own a separate `ClipStore`, keyed by stable Clip identities with
 Project Track and row coordinates. No Section is created to represent a Clip
@@ -384,11 +385,13 @@ in Section projects. Clicking in the Browser gives its
 Results the arrow keys for selection and audition; clicking outside returns
 navigation to the workspace. Playing Clips
 show a progress line in the grid and their shared Audio/MIDI inspector.
-In Clip Projects, Instrument and Track Mutes dock square pads on the left and
-reuse the Clip grid beside them, with the existing draggable Perform divider.
-The grid shows the playing combination while keyboard badges stay on the active
-controller surface. Narrow workspaces scroll the dock horizontally. Section
-Projects retain their existing pad sizing and construction layout.
+The former Instrument and Track Mutes pad docks are no longer reachable.
+Arrange's lower pane (`ViewState::arrange_lower`, kept in `ui.json`) is the
+detail card, the mixing console or nothing, chosen by the two buttons beside
+the help in the status bar.
+Full screen (the bar's last button, or F11) is not kept: `ViewMsg::ToggleFullscreen`
+asks the app to read the window's mode and set the other one, and
+`ViewMsg::FullscreenChanged` stores the result in `ViewState::fullscreen`.
 Duplicate creates a new slot on the same Track. Whole-clip clipboard, slicing,
 and operations that create multitrack or multi-clip slot content are deferred;
 the current router rejects those operations to preserve one part per slot.
@@ -744,6 +747,10 @@ through the selected Track's instrument when that Track can play MIDI, and
 otherwise through the preview voice, which the UI builds for each hardware
 sample rate. Raw plays the file once at once; Warp loops it from the next bar.
 
+The welcome screen previews a template or project by rendering the first 20
+seconds of its Arrange offline, without plugins, in a background task
+(`app/project_preview.rs`), and plays it on the same audition bus.
+
 `EngineTrack` is the shared project channel strip: it owns the instrument,
 effects, sends, gain/pan, mute/solo, meters, and preallocated render scratch.
 Time-based content is a separate `PreparedPlaybackSource` behind an owned
@@ -1026,4 +1033,124 @@ quantized launch, so the engine needs nothing new and Capture records it.
 - Warping detects a clip's BPM, then time-stretches it to the project tempo
   with Signalsmith Stretch (near-unity ratios use a resampler instead).
   Changing the project tempo re-warps every warped clip so the arrangement
-  stays in sync.
+  stays in sync. Until a clip's new stretch arrives, the engine reads the old
+  one faster or slower (`EngineClip::tempo_rate`, sent by `SetClipTempoRate`
+  for Arrange; set by the engine itself for warped launcher Clips flagged
+  `follows_tempo`), so it stays on its beats; `ReplaceClipAudio` sets the
+  rate back to 1.
+- The Browser's Warp audition reads an ambiguous loop length (1 bar at 87 or
+  2 at 174) at the octave nearest the project tempo
+  (`LoopGridFit::nearest_reading`), unless the file name gives the tempo.
+
+## Missing files, in-app updates and stems
+
+- **Missing files.** A project's clips whose file is gone stay in
+  `project.unresolved_clips`. `domains/missing_files.rs` lists their files
+  (with the length their clips need), searches folders on a blocking thread
+  until done or stopped through a shared `SearchControl`, keeps every file of
+  each name, chooses one long enough (`file_io::probe_seconds`) whose folders
+  end as the original's, and points the clips at it; `app/missing_files.rs` then rebuilds the project through
+  `project_for_save` and `hydrate_project_async`, as an open would.
+- **In-app updates.** `update_install.rs` reads how FONIQ was installed
+  (Windows installer or portable folder, AppImage, tarball, macOS bundle),
+  downloads the matching release package, checks it against
+  `SHA256SUMS.txt` (required after 1.0.0), and replaces the files. With
+  unsaved changes, Install saves first (`App::install_after_save`) and
+  installs once that save is done. A
+  running file cannot be overwritten on Windows: it is renamed to `.old`
+  and removed at the next start (`remove_leftovers`).
+- **Stems.** `foniq-dsp/src/stems.rs` splits audio with STFT masks that sum
+  to one, so the stems add up to the source; a multichannel Wiener filter
+  needs a first pass over the clip to learn each stem's stereo image, per
+  stretch of 8 s with the whole clip's as a light prior; past two channels
+  each pair is separated alone. `separate_until` stops when its progress
+  callback says so. An
+  ONNX model can be chosen in Settings > Stems: `foniq-dsp/src/onnx_model.rs`
+  reads its inputs and outputs by seeking through the protobuf, without a
+  runtime, and `foniq-stem-worker`, a process of its own, runs it with ONNX
+  Runtime: a model that crashes or runs out of memory takes only that
+  process down, and FONIQ falls back on its own separation. `app/stems.rs` runs it on what
+  the clip is heard as, writes WAV files, and makes one audio track per stem
+  in one undo step. A `StemJob` shared with that thread carries the progress
+  the status bar shows and its Cancel; the worker's `progress` lines feed it
+  and a cancel kills the worker. Bounces and stems of a project never saved go
+  to Documents/FONIQ/Unsaved Renders (`unsaved_renders_folder`).
+
+## Instruments drawn and edited by their curves
+
+- **Curves edited at the mouse.** A card's plot that a knob shapes also
+  takes the mouse at its points (see the design skill). Each drag carries an
+  `UndoGestureId`, so it is one undo step, and freezes the plot's axis while
+  it lasts. `widgets/envelope_editor.rs` is the shared ADSR; Plucked String,
+  Analog Drums and Mallets have their own plots beside it.
+- **Mallets** (`foniq-instruments/src/mallets.rs`) is modal: `modes()`
+  computes each partial's ratio, level and decay from the parameters, and the
+  card's plots draw that same function, so the picture is the sound. Its
+  Pedal parameter lifts the dampers: a key let go while it is down is
+  `held` and released when the pedal comes up.
+- **Hybrid Synth** (`foniq-instruments/src/hybrid.rs`, voice in
+  `hybrid_voice.rs`) chooses one oscillator module and one filter module
+  per instrument, in the manner of Bitwig's Polymer. Pitch and filter
+  coefficients are refreshed every 8 samples by a counter inside each voice,
+  so rendering in any cut sounds the same. `oscillator_preview()` and
+  `filter_response()` are what the card's pads draw.
+- **New parameters go last.** A project stores an instrument's parameters
+  as a list by index; parameters added to an instrument are appended with a
+  default that keeps the old sound, so older projects open unchanged.
+- **Popups** are placed by `widgets/anchored.rs` from the layout's own size,
+  never from a window size kept in the state.
+- **`Message::Batch`** carries several messages from one input (a press that
+  moves the mallet and plays the note), handled in order.
+
+## Multi-core rendering
+
+- **What runs in parallel.** A track whose chain (clips or instrument,
+  effects, fader) takes nothing from another channel is rendered before the
+  graph walk, all such tracks at once (`engine_chains.rs`); the walk then
+  skips their nodes and renders groups, returns and the master, which read
+  their outputs as before. A track tied to another channel or to a single
+  reader of the engine stays in the walk: sidechain input, MIDI From either
+  way, a device being recovered, a frozen render, Note Repeat.
+- **Watched tracks render apart too.** The track spectrum, an effect's
+  analysers, a capture and an offline stem read what a chain left in its
+  nodes once the jobs are done (`tap_chain`): an effect's input from its one
+  incoming edge, its output from its node. A watched effect with several
+  inputs keeps its track in the walk.
+- **One way to render a chain.** Without threads (tests, the setting off) the
+  same chains run one after another, so the whole test suite exercises the
+  code the threads run; a test renders a project with and without threads
+  and compares every sample.
+- **What a chain may touch.** Its own track, its own nodes, the edges into
+  them and their delay lines, through pointers taken once per block; the
+  rest is read only. Note and meter events and the presentation of routed
+  notes are done on the audio thread before and after, in channel order.
+- **The pool** (`render_pool.rs`): workers at the audio priority, parked
+  between blocks. The audio thread publishes a run, wakes them, takes jobs
+  itself and waits for the last; jobs are taken from one atomic counter that
+  carries the run's number, so nothing locks or allocates and a late worker
+  cannot take a job of the next run. A job that panics still counts as done.
+- **Effects at rest.** While the transport is stopped, an effect node that
+  has heard and made only silence for as long as its tail asks
+  (`AudioEffect::rest_after_seconds`: 4 s by default, 20 s for the Delay, 10 s
+  for the Echo, kept between 4 and 600 s) is skipped while its input
+  stays silent (`effect_sleep.rs`, on both the chain and the walk paths).
+  Any drained command or playback wakes every node. Instruments always
+  render, and plugins (`AudioEffect::may_sleep` false) and effects with a
+  sidechain input never rest.
+- **A quantised jump during a Capture** waits for its bar like any other and
+  closes the Capture when it fires, reserving its retirement slot from the
+  atomic counter (`engine_tempo.rs`).
+- **Where the threads come from.** The app gives the live engine one thread
+  per core beside the audio thread (at most 15) before it starts; Settings >
+  Audio > Multi-core processing turns their use off and on. An export always
+  uses every core.
+
+## Points on device plots
+
+`widgets/plot_points.rs` gives any device plot points the mouse moves, as its
+knobs do. A plot implements `PlotPoints`: where its points sit (`points`) and
+the parameters a drag of one sets (`dragged`); `edit` names the effect, or
+`slot` an instrument's parameter. The module handles the press, one undo step
+per gesture (`UndoGestureId`), the hand cursor and drawing the points, and
+drops values that are not finite. A plot shown without a device (`edit` of
+`None`) offers no point.

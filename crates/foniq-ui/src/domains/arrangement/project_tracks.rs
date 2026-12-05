@@ -112,6 +112,7 @@ impl ArrangementState {
         Arc::make_mut(&mut self.timeline).ensure(id);
         self.selected_track = Some(id);
         self.selected_channels = vec![id];
+        action.added_track = Some(id);
         action.status = Some(format!("{} tracks", project_tracks.tracks.len()));
         Some(id)
     }
@@ -354,6 +355,20 @@ impl ArrangementState {
                 {
                     track.midi_effects = effects;
                     engine.send(EngineCommand::SetMidiEffects(track_id, effects.in_key(key)));
+                }
+            }
+            ArrangementMsg::SetMidiEffectField(track_id, field, value) => {
+                let key = project_tracks.key;
+                if let Some(track) = project_tracks
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.id == track_id)
+                {
+                    let effects = field.set(track.midi_effects, value);
+                    if effects != track.midi_effects {
+                        track.midi_effects = effects;
+                        engine.send(EngineCommand::SetMidiEffects(track_id, effects.in_key(key)));
+                    }
                 }
             }
             ArrangementMsg::AddSelectionToGroup(group) => {

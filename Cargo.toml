@@ -50,12 +50,13 @@ members = [
     "crates/foniq-plugin-host",
     "crates/foniq-plugin-host/tests/fixtures",
     "crates/foniq-project",
+    "crates/foniq-stem-worker",
     "crates/foniq-ui",
 ]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/ant25fr/Foniq"
@@ -137,6 +138,7 @@ assets = [
     ["target/release/foniq", "usr/bin/", "755"],
     ["target/release/foniq-plugin-scan", "usr/bin/", "755"],
     ["target/release/foniq-plugin-bridge", "usr/bin/", "755"],
+    ["target/release/foniq-stem-worker", "usr/bin/", "755"],
     ["assets/linux/foniq.desktop", "usr/share/applications/", "644"],
     ["assets/icon/foniq-icon.svg", "usr/share/icons/hicolor/scalable/apps/foniq.svg", "644"],
     ["assets/icon/foniq-16.png", "usr/share/icons/hicolor/16x16/apps/foniq.png", "644"],
@@ -152,6 +154,7 @@ assets = [
     ["assets/demo-jumpup.foniq", "usr/share/foniq/demo-jumpup.foniq", "644"],
     ["assets/demo-perform.foniq", "usr/share/foniq/demo-perform.foniq", "644"],
     ["assets/demo-anthem.foniq", "usr/share/foniq/demo-anthem.foniq", "644"],
+    ["assets/demo-meridian.foniq", "usr/share/foniq/demo-meridian.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.

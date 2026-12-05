@@ -175,6 +175,10 @@ impl AudioEngine {
         mut cmd: EngineCommand,
         allowance: &mut RetirementAllowance,
     ) -> bool {
+        // Whatever the command changes, resting effects hear it again.
+        for node in &mut self.routing.as_mut().nodes {
+            node.quiet_frames = 0;
+        }
         self.prepare_device_edit(&mut cmd);
         if self.retain_device_parameter(&cmd) {
             return false;
@@ -214,6 +218,19 @@ impl AudioEngine {
                     .and_then(|track| track.instrument.as_mut())
                 {
                     instrument.set_pitch_bend(semitones);
+                }
+            }
+            EngineCommand::ExternalExpression {
+                track_id,
+                expression,
+            } => {
+                if let Some(instrument) = self
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.id == track_id)
+                    .and_then(|track| track.instrument.as_mut())
+                {
+                    instrument.expression(expression);
                 }
             }
             EngineCommand::ExternalModulation { track_id, amount } => {
@@ -484,6 +501,8 @@ impl AudioEngine {
                 self.command_add_clip(
                     track_id,
                     EngineClip {
+                        tempo_rate: 1.0,
+                        follows_tempo: false,
                         audition: insertion.audition,
                         id: clip_id,
                         audio,
@@ -527,11 +546,22 @@ impl AudioEngine {
                     clip.start_marker = start_marker;
                     clip.loop_start = loop_start;
                     clip.loop_end = loop_end;
+                    clip.tempo_rate = 1.0;
                     retired
                 } else {
                     audio
                 };
                 self.retire_event(EngineEvent::RetiredAudioBuffer(retired), allowance);
+                self.recalculate_audio_length();
+            }
+            EngineCommand::SetClipTempoRate {
+                track_id,
+                clip_id,
+                tempo_rate,
+            } => {
+                if let Some(clip) = self.arrangement_clip_mut(track_id, clip_id) {
+                    clip.tempo_rate = tempo_rate;
+                }
                 self.recalculate_audio_length();
             }
             EngineCommand::ReplaceClipBuffer {
@@ -770,6 +800,7 @@ impl AudioEngine {
             }
 
             // -- Infrastructure --
+            EngineCommand::SetMulticore(on) => self.multicore = on,
             EngineCommand::SetSampleRate(sr) => {
                 self.sample_rate = sr;
                 self.loudness.set_sample_rate(sr);
@@ -1163,6 +1194,24 @@ impl AudioEngine {
                         sample_rate,
                         project_swing,
                     );
+                }
+            }
+            EngineCommand::AllNotesOff => {
+                for track in &mut self.tracks {
+                    track.release_every_note();
+                    // As a MIDI reset: the wheels and pressure go back to
+                    // rest, whatever moved them.
+                    if let Some(instrument) = track.instrument.as_mut() {
+                        instrument.set_pitch_bend(0.0);
+                        instrument.set_modulation(0.0);
+                        for expression in foniq_core::midi_expression::MidiExpression::AT_REST {
+                            instrument.expression(expression);
+                        }
+                    }
+                }
+                self.audition.midi.release_preview_voice();
+                if !self.transport.is_playing() {
+                    self.stopped_note_repeat_anchor = None;
                 }
             }
             EngineCommand::StopNoteRepeat { id, track_id } => {

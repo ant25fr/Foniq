@@ -24,7 +24,7 @@ use crate::state::{
 mod messages;
 pub use messages::{
     ArrangementAction, ArrangementCtx, ArrangementMsg, AudioSliceMarkers, ClipRenderedGeometry,
-    ClipTransposeRenderRequest,
+    ClipTransposeRenderRequest, MidiEffectField,
 };
 mod audio_join;
 pub use audio_join::{render_joined_audio, AudioJoinRequest, PreparedAudioJoin};
@@ -431,6 +431,9 @@ impl TimelineEditorState {
             }
             ArrangementMsg::DeleteTakeLane(track_id, lane) => {
                 return self.op_delete_take_lane(engine, track_id, lane);
+            }
+            ArrangementMsg::RenameTakeLane(track_id, lane, name) => {
+                return self.op_rename_take_lane(track_id, lane, &name);
             }
             ArrangementMsg::AuditionTake(track_id, lane) => {
                 let frozen = project_tracks

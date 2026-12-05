@@ -206,6 +206,14 @@ pub enum EngineCommand {
         loop_start: u64,
         loop_end: u64,
     },
+    /// Plays a warped Arrange Clip's audio at `tempo_rate` frames per sample
+    /// while its stretch to a new tempo is being made; `ReplaceClipAudio`
+    /// sets it back to 1.
+    SetClipTempoRate {
+        track_id: TrackId,
+        clip_id: ClipId,
+        tempo_rate: f64,
+    },
     /// Replace only the rendered buffer while preserving Clip geometry.
     /// Used by duration-preserving Transpose renders.
     ReplaceClipBuffer {
@@ -326,6 +334,8 @@ pub enum EngineCommand {
 
     // -- Infrastructure --
     SetSampleRate(u32),
+    /// Render independent track chains on the engine's render threads.
+    SetMulticore(bool),
     /// Select which track streams post-effects samples to the UI
     /// spectrum analyser ring (`None` disables the tap).
     /// `TrackId::MASTER` taps the summed master bus.
@@ -533,6 +543,12 @@ pub enum EngineCommand {
         track_id: TrackId,
         amount: f32,
     },
+    /// The same gestures as MIDI carries them, for a hosted plugin on the
+    /// track, which reads the wheels and aftertouch itself.
+    ExternalExpression {
+        track_id: TrackId,
+        expression: foniq_core::midi_expression::MidiExpression,
+    },
     ExternalNoteOn {
         track_id: TrackId,
         pitch: u8,
@@ -548,6 +564,10 @@ pub enum EngineCommand {
         track_id: TrackId,
         pitch: u8,
     },
+    /// Panic: every instrument lets every note go, whatever played it, its
+    /// pitch bend and modulation back at rest, and note repeats stop. Clips
+    /// keep playing their next notes.
+    AllNotesOff,
     /// Begin engine-scheduled repeats after the already-played source note.
     StartNoteRepeat {
         id: u8,
@@ -607,6 +627,9 @@ impl EngineCommand {
                 track_id, clip_id, ..
             }
             | Self::SetClipWarpMarkers {
+                track_id, clip_id, ..
+            }
+            | Self::SetClipTempoRate {
                 track_id, clip_id, ..
             }
             | Self::MoveNoteClip {

@@ -148,6 +148,9 @@ impl<'a> MaximizerView<'a> {
             .align_y(Alignment::Center)
             .height(HEADING_H),
             canvas(HistoryPlot {
+                // Its ceiling is set in its own unit, on its knob.
+                edit: None,
+                ceiling_param: (0, -24.0, 0.0),
                 history: &self.panel.dynamics,
                 now: self.now,
                 span: SPAN,

@@ -80,3 +80,66 @@ fn a_failed_process_call_reports_no_notes() {
         plugin.deactivate();
     }
 }
+
+#[test]
+fn a_clap_instrument_hears_the_wheels_and_aftertouch_as_midi() {
+    use foniq_core::midi_expression::MidiExpression;
+    use foniq_instruments::Instrument;
+    let fixture = support::Fixture::new();
+    let mut instrument =
+        foniq_plugin_host::PluginInstrumentWrapper::new(fixture.load_instrument("clap", 64));
+    instrument.expression(MidiExpression::PitchBend(8191));
+    instrument.expression(MidiExpression::PitchBend(-1));
+    instrument.expression(MidiExpression::ModWheel(90));
+    instrument.expression(MidiExpression::Pressure(30));
+    let mut buffer = [0.0; 128];
+    let activity = support::allocation::count_activity(|| instrument.render(&mut buffer, 2));
+    assert_eq!(activity, (0, 0));
+    // The fixture echoes each message as a note: its status nibble as the
+    // key, its value as the velocity. Only the latest bend is sent.
+    assert_eq!(
+        instrument.note_output().map(NoteOutput::notes),
+        Some(
+            &[
+                BlockNote::on(0, 0xE, 63),
+                BlockNote::on(0, 0xB, 90),
+                BlockNote::on(0, 0xD, 30)
+            ][..]
+        )
+    );
+    instrument.render(&mut buffer, 2);
+    assert_eq!(
+        instrument.note_output().map(NoteOutput::notes),
+        Some(&[][..]),
+        "a gesture is sent once"
+    );
+    instrument.stop_processing();
+}
+
+#[test]
+fn a_vst3_instrument_hears_the_wheels_and_aftertouch_on_its_mapped_parameters() {
+    use foniq_core::midi_expression::MidiExpression;
+    use foniq_instruments::Instrument;
+    let fixture = support::Fixture::new();
+    let module = unsafe { libloading::Library::new(&fixture.module).unwrap() };
+    let received = |slot: u32| unsafe {
+        module
+            .get::<unsafe extern "C" fn(u32) -> f64>(b"fixture_expression_value")
+            .unwrap()(slot)
+    };
+    let mut instrument =
+        foniq_plugin_host::PluginInstrumentWrapper::new(fixture.load_instrument("vst3", 64));
+    instrument.expression(MidiExpression::PitchBend(8191));
+    instrument.expression(MidiExpression::ModWheel(127));
+    instrument.expression(MidiExpression::Pressure(0));
+    let mut buffer = [0.0; 128];
+    let activity = support::allocation::count_activity(|| instrument.render(&mut buffer, 2));
+    assert_eq!(activity, (0, 0));
+    assert_eq!(received(0), 1.0, "pitch wheel at the top");
+    assert_eq!(received(1), 1.0, "modulation wheel at the top");
+    assert_eq!(received(2), 0.0, "no aftertouch");
+    instrument.expression(MidiExpression::PitchBend(0));
+    instrument.render(&mut buffer, 2);
+    assert!((received(0) - 0.5).abs() < 1e-4, "the wheel back at rest");
+    instrument.stop_processing();
+}

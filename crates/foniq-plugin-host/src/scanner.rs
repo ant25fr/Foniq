@@ -56,7 +56,7 @@ const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// helper binary is not next to the current executable (e.g. ad-hoc
 /// cargo invocations of a single crate).
 pub fn scan_plugins_sandboxed(settings: &PluginSettings) -> ScanReport {
-    let Some(helper) = helper_binary() else {
+    let Some((helper, prefix)) = helper_binary() else {
         log::warn!("foniq-plugin-scan helper not found; scanning in-process (unsafe)");
         return ScanReport {
             plugins: scan_plugins(settings),
@@ -70,7 +70,7 @@ pub fn scan_plugins_sandboxed(settings: &PluginSettings) -> ScanReport {
             PluginFormat::Clap => "clap",
             PluginFormat::Vst3 => "vst3",
         };
-        match scan_in_subprocess(&helper, format_arg, &path) {
+        match scan_in_subprocess(&helper, prefix, format_arg, &path) {
             Ok(infos) => report.plugins.extend(infos),
             Err(reason) => {
                 log::warn!("plugin scan failed for {path:?}: {reason}");
@@ -81,20 +81,33 @@ pub fn scan_plugins_sandboxed(settings: &PluginSettings) -> ScanReport {
     report
 }
 
-fn helper_binary() -> Option<PathBuf> {
+/// The first argument that makes the `foniq` app scan one bundle, as the
+/// `foniq-plugin-scan` helper does, instead of opening its window.
+pub const IN_APP_SCAN_FLAG: &str = "--plugin-scan";
+
+/// The scan helper and the arguments it takes before the format and path.
+/// Without the helper next to the app (an app started by `cargo run`), the
+/// app itself scans in a subprocess, so a crashing bundle still cannot
+/// close it.
+fn helper_binary() -> Option<(PathBuf, Option<&'static str>)> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     // Same directory as the app binary; one level up covers cargo's
     // target/<profile>/examples/ layout.
     let name = format!("foniq-plugin-scan{}", std::env::consts::EXE_SUFFIX);
-    [dir, dir.parent()?]
+    let helper = [dir, dir.parent()?]
         .iter()
         .map(|d| d.join(&name))
-        .find(|p| p.is_file())
+        .find(|p| p.is_file());
+    match helper {
+        Some(helper) => Some((helper, None)),
+        None => crate::bridge::child::in_app_helper().map(|app| (app, Some(IN_APP_SCAN_FLAG))),
+    }
 }
 
 fn scan_in_subprocess(
     helper: &Path,
+    prefix: Option<&str>,
     format_arg: &str,
     path: &Path,
 ) -> Result<Vec<PluginInfo>, String> {
@@ -104,6 +117,7 @@ fn scan_in_subprocess(
     let mut command = Command::new(helper);
     #[cfg(not(windows))]
     crate::bridge::sandbox::apply_env(&mut command);
+    command.args(prefix);
     let mut child = command
         .arg(format_arg)
         .arg(path)

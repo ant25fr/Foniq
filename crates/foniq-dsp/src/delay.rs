@@ -347,6 +347,10 @@ impl AudioEffect for DelayEffect {
         true
     }
 
+    fn rest_after_seconds(&self) -> f32 {
+        REST_SECONDS
+    }
+
     fn set_audio_context(&mut self, context: foniq_core::audio_context::DeviceAudioContext) {
         self.quiet.tempo(context.bpm);
         self.timing

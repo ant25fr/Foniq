@@ -24,6 +24,19 @@ pub(super) fn moved_playhead(played: u64, ratio: f64) -> u64 {
     }
 }
 
+/// Keeps the warped audio of a launcher Clip on its beats when a beat takes
+/// `ratio` times as many samples: it reads its stretch faster or slower until
+/// the interface hands it the one made for the new tempo.
+fn follow_tempo(clips: &mut [crate::playback_source::EngineClip], ratio: f64) {
+    if !(ratio.is_finite() && ratio > 0.0) {
+        return;
+    }
+    for clip in clips.iter_mut().filter(|clip| clip.follows_tempo) {
+        clip.position = (clip.position as f64 * ratio).round() as u64;
+        clip.tempo_rate = clip.read_rate() / ratio;
+    }
+}
+
 impl AudioEngine {
     /// Gives the project `bpm`. Sections, their takes, a Clip take and a
     /// Performance Capture keep the tempo they started at.
@@ -56,7 +69,11 @@ impl AudioEngine {
         let moved = |position: u64| (position as f64 * ratio).round() as u64;
         let resize = |clip: &mut PreparedClipPlayback| {
             clip.length_samples = moved(clip.length_samples).max(1);
+            follow_tempo(&mut clip.source.clips, ratio);
         };
+        for track in &mut self.tracks {
+            follow_tempo(&mut track.launcher_source.clips, ratio);
+        }
         self.performance_position = moved_playhead(self.performance_position, ratio);
         // The Arrange cursor, which Perform leaves where it is, keeps its beat.
         self.transport.seek(moved(self.transport.position()));
@@ -131,6 +148,20 @@ impl AudioEngine {
             bar: meter.bar.saturating_add(bars as u32),
         };
         self.clip_resync_track = Some(0);
+    }
+
+    /// Samples one bar takes in the signature Clips play in.
+    pub(super) fn perform_bar_samples(&self) -> u64 {
+        self.section_length_samples(self.perform_meter.signature.bar_length())
+    }
+
+    /// The first bar line of the Perform signature at or after `now`.
+    pub(super) fn next_perform_bar(&self, now: u64) -> u64 {
+        let meter = self.perform_meter;
+        if now <= meter.anchor {
+            return meter.anchor;
+        }
+        meter.anchor + self.next_grid_boundary(now - meter.anchor, meter.signature.bar_length())
     }
 
     /// The next boundary of a launch grid `beats` long, counted in 4/4 bars:

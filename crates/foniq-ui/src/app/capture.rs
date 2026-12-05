@@ -236,6 +236,19 @@ impl App {
                 );
             }
         }
+        let meter = meter_with_capture(
+            self.state.transport.meter,
+            &materialized
+                .signature_changes
+                .iter()
+                .map(|&(at, signature)| (at as f64 / materialized.samples_per_beat, signature))
+                .collect::<Vec<_>>(),
+            materialized.end_beat(),
+        );
+        if meter != self.state.transport.meter {
+            self.state.transport.meter = meter;
+            self.send_command(EngineCommand::SetMeterMap(meter));
+        }
         let clip_count = apply_capture_to_arrangement(
             &mut self.state.arrangement.timeline,
             materialized,
@@ -254,6 +267,44 @@ struct CaptureAutomationValue {
     track_id: TrackId,
     target: AutomationTarget,
     normalized: f32,
+}
+
+/// The Arrange signatures once a take that played in `changes` (each from
+/// its beat, in order) is written: each starts on the bar line at or after
+/// its beat, and the signature Arrange had where the take ends comes back on
+/// the bar after it, so what follows keeps its bars.
+pub(crate) fn meter_with_capture(
+    meter: foniq_core::meter::MeterMap,
+    changes: &[(f64, foniq_core::meter::TimeSignature)],
+    end_beat: f64,
+) -> foniq_core::meter::MeterMap {
+    let Some(&(first, _)) = changes.first() else {
+        return meter;
+    };
+    let original = meter;
+    let bar_at = |meter: &foniq_core::meter::MeterMap, beat: f64| {
+        let position = meter.position_at(beat);
+        if (beat - position.start_beat).abs() < 1e-6 {
+            position.bar
+        } else {
+            position.bar.saturating_add(1)
+        }
+    };
+    let mut meter = meter;
+    let mut last_bar = bar_at(&meter, first);
+    for &(beat, signature) in changes {
+        let bar = bar_at(&meter, beat);
+        if meter.signature_at_bar(bar) != signature {
+            meter.set_change(bar, signature);
+        }
+        last_bar = bar;
+    }
+    let restore = original.position_at(end_beat).signature;
+    let end_bar = bar_at(&meter, end_beat);
+    if end_bar > last_bar && meter.signature_at_bar(end_bar) != restore {
+        meter.set_change(end_bar, restore);
+    }
+    meter
 }
 
 fn capture_stop_command() -> EngineCommand {
@@ -537,6 +588,7 @@ mod tests {
             controlled_track_ids: vec![captured_track],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 4.0,
+            signature_changes: Vec::new(),
         };
 
         let mut engine = DiscardingEngine;
@@ -672,6 +724,7 @@ mod tests {
             controlled_track_ids: vec![track_id],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 1.0,
+            signature_changes: Vec::new(),
         };
         let mut engine = DiscardingEngine;
         assert_eq!(
@@ -743,6 +796,7 @@ mod tests {
             controlled_track_ids: vec![track_id],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 1.0,
+            signature_changes: Vec::new(),
         };
 
         apply_capture_to_arrangement(&mut arrange, captured, &mut DiscardingEngine);
@@ -787,6 +841,7 @@ mod tests {
             controlled_track_ids: vec![track_id],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 4.0,
+            signature_changes: Vec::new(),
         };
         let mut engine = crate::domains::test_support::RecordingEngine::default();
         apply_capture_to_arrangement(&mut arrange, captured, &mut engine);
@@ -832,6 +887,7 @@ mod tests {
             controlled_track_ids: vec![track_id],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 4.0,
+            signature_changes: Vec::new(),
         };
         let mut engine = crate::domains::test_support::RecordingEngine::default();
         apply_capture_to_arrangement(&mut arrange, captured, &mut engine);
@@ -946,6 +1002,7 @@ mod tests {
             controlled_track_ids: vec![track_id],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 4.0,
+            signature_changes: Vec::new(),
         };
         let mut engine = DiscardingEngine;
         assert_eq!(
@@ -1051,6 +1108,7 @@ mod tests {
             controlled_track_ids: vec![filler_track, audible_track],
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: 22_050.0,
+            signature_changes: Vec::new(),
         };
         let mut timeline = Arc::new(ArrangementTimeline::default());
         let mut commands =
@@ -1117,6 +1175,34 @@ mod tests {
         assert!(
             heard.lock().unwrap().contains(&72),
             "the UI committed the later Track, but its commands were dropped"
+        );
+    }
+
+    #[test]
+    fn a_take_in_three_four_writes_its_bars_and_gives_four_four_back_after() {
+        use foniq_core::meter::{MeterMap, TimeSignature};
+        let waltz = TimeSignature::new(3, 4).unwrap();
+        let four = TimeSignature::FOUR_FOUR;
+        // The take starts on bar 2 (beat 8) in 4/4; the waltz starts on its
+        // second bar (beat 12) and the take ends after two waltz bars.
+        let meter = meter_with_capture(MeterMap::FOUR_FOUR, &[(8.0, four), (12.0, waltz)], 18.0);
+        assert_eq!(meter.signature_at_bar(2), four);
+        assert_eq!(meter.signature_at_bar(3), waltz);
+        assert_eq!(meter.signature_at_bar(4), waltz);
+        assert_eq!(meter.signature_at_bar(5), four);
+        assert_eq!(meter.bar_start(5), 18.0);
+        // A change between bar lines waits for the next one.
+        let late = meter_with_capture(MeterMap::FOUR_FOUR, &[(13.0, waltz)], 30.0);
+        assert_eq!(late.signature_at_bar(3), four);
+        assert_eq!(late.signature_at_bar(4), waltz);
+        // Nothing changes when the take never left the Arrange signature.
+        assert_eq!(
+            meter_with_capture(MeterMap::FOUR_FOUR, &[(0.0, four)], 16.0),
+            MeterMap::FOUR_FOUR
+        );
+        assert_eq!(
+            meter_with_capture(MeterMap::FOUR_FOUR, &[], 16.0),
+            MeterMap::FOUR_FOUR
         );
     }
 }

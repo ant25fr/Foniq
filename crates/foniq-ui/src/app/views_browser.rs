@@ -488,7 +488,7 @@ impl App {
         let bpm = if selected {
             self.state
                 .browser
-                .waveform_loop_fit
+                .loop_fit_at(self.state.transport.bpm)
                 .map(|fit| format!("{:.0}", fit.source_bpm))
                 .unwrap_or_else(|| "—".into())
         } else {

@@ -402,6 +402,9 @@ impl App {
         if action.persist_settings {
             self.persist_ui_settings();
         }
+        if action.toggle_fullscreen {
+            return toggle_fullscreen();
+        }
         if let Some(rename) = action.rename {
             use crate::domains::view::RenameRequest;
             return match rename {
@@ -416,6 +419,11 @@ impl App {
                 RenameRequest::Clip(track_id, clip_id, name) => {
                     self.update(Message::rename_clip(track_id, clip_id, name))
                 }
+                RenameRequest::TakeLane(track_id, lane, name) => self.update(Message::Arrangement(
+                    crate::domains::arrangement::ArrangementMsg::RenameTakeLane(
+                        track_id, lane, name,
+                    ),
+                )),
             };
         }
         Task::none()
@@ -689,6 +697,9 @@ impl App {
     /// pump every background service.
     pub(super) fn handle_tick(&mut self) -> Task<Message> {
         self.cmd_tx.flush();
+        if let Some(error) = crate::background_save::take_errors().pop() {
+            self.state.status_text = error;
+        }
         self.poll_audio_stream_events();
         if let Some(task) = self.poll_audio_input() {
             return task;
@@ -777,3 +788,18 @@ impl App {
 #[cfg(test)]
 #[path = "actions_tests.rs"]
 mod perform_action_tests;
+
+/// Puts the window in full screen, or back in its frame, from the mode it is
+/// really in, and tells the view which one it ended in.
+fn toggle_fullscreen() -> Task<Message> {
+    use iced::window::{self, Mode};
+    window::get_latest().and_then(|id| {
+        window::get_mode(id).then(move |mode| {
+            let on = mode != Mode::Fullscreen;
+            let target = if on { Mode::Fullscreen } else { Mode::Windowed };
+            window::change_mode::<Message>(id, target).chain(Task::done(Message::View(
+                crate::domains::view::ViewMsg::FullscreenChanged(on),
+            )))
+        })
+    })
+}

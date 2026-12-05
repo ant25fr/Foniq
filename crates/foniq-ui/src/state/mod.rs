@@ -228,6 +228,8 @@ pub struct ViewState {
     /// The last press on a channel name, which a quick second one completes.
     pub name_press: Option<(TrackId, std::time::Instant)>,
     pub editing_clip_name: Option<(TrackId, ClipId)>,
+    /// The take lane being renamed: its track and lane id.
+    pub editing_take_lane: Option<(TrackId, u32)>,
     /// The launcher scene being renamed, by its row.
     pub editing_scene: Option<u32>,
     /// The scene whose name is being dragged, by its row.
@@ -251,6 +253,10 @@ pub struct ViewState {
     pub mixer_send_bank: usize,
     /// Whether Perform's launcher hides the mixer under its tracks.
     pub session_mixer_hidden: bool,
+    /// What Arrange shows under its timeline.
+    pub arrange_lower: ArrangeLowerPane,
+    /// Whether the window fills the screen, as last set or read.
+    pub fullscreen: bool,
     /// That mixer's height, once its top edge has been dragged.
     pub session_mixer_height: Option<f32>,
     /// The drag of that edge: where the pointer and the height were.
@@ -288,6 +294,7 @@ impl Default for ViewState {
             editing_track_name: None,
             name_press: None,
             editing_clip_name: None,
+            editing_take_lane: None,
             editing_scene: None,
             dragged_scene: None,
             last_scene_press: None,
@@ -298,6 +305,8 @@ impl Default for ViewState {
             shortcut_capture: None,
             mixer_send_bank: 0,
             session_mixer_hidden: false,
+            arrange_lower: ArrangeLowerPane::Detail,
+            fullscreen: false,
             session_mixer_height: None,
             session_mixer_resize: None,
         }
@@ -511,6 +520,8 @@ pub enum ContextMenuTarget {
         row: u32,
     },
     ArrangementEmpty,
+    /// The metronome button: its count-in, as Live's metronome menu.
+    Metronome,
     /// Free space on a track's row in Arrange: a track added from here goes
     /// below it.
     ArrangementLane {
@@ -648,6 +659,7 @@ pub enum SettingsTab {
     Project,
     Plugins,
     Warping,
+    Stems,
     Perform,
     Appearance,
     Shortcuts,
@@ -1006,12 +1018,16 @@ pub struct AppState {
     pub export_mp3_rate: foniq_core::wav_depth::Mp3Rate,
     pub export_artist: String,
     pub loudness_restarts: bool,
+    /// Whether independent tracks render on several cores.
+    pub multicore: bool,
     /// Whether recorded notes are quantized, and the grid they go to.
     pub record_quantize: bool,
     pub record_grid: crate::domains::midi_recording::RecordGrid,
     pub record_overdub: bool,
     /// Bars counted before an Arrange take starts from stopped; 0 for none.
     pub record_count_in: u8,
+    /// The fader level of a track the user adds, in dB (Settings > Project).
+    pub new_track_volume_db: f32,
     /// The device cards shown folded, saved with the project. Folding is a
     /// way of looking at a chain, so Undo leaves it alone.
     pub folded_devices: std::collections::HashSet<foniq_core::effect::FoldedDevice>,
@@ -1025,6 +1041,8 @@ pub struct AppState {
     /// Automatically detect sample BPM and warp to project tempo on
     /// import. Mirrored from `UiSettings::auto_warp_on_import`.
     pub auto_warp_on_import: bool,
+    /// The ONNX model Separate Stems may use, and what was read of it.
+    pub stem_model: crate::domains::stem_model::StemModelState,
     /// Minimum BPM-detect confidence required to auto-warp. Mirrored
     /// from `UiSettings::warp_confidence_threshold`.
     pub warp_confidence_threshold: f32,
@@ -1035,6 +1053,7 @@ pub struct AppState {
     pub cue_marker_name: Option<String>,
     pub modulation_ui: crate::domains::modulation::ModulationState,
     pub rack_ui: crate::domains::rack::RackUiState,
+    pub missing_files: crate::domains::missing_files::MissingFilesState,
     /// The racks saved as presets, by name, as the Browser lists them.
     pub rack_presets: Vec<(String, std::path::PathBuf)>,
     /// The saved rack each rack was last loaded from or saved as.
@@ -1104,10 +1123,12 @@ impl Default for AppState {
             export_mp3_rate: Default::default(),
             export_artist: String::new(),
             loudness_restarts: true,
+            multicore: true,
             record_quantize: false,
             record_grid: Default::default(),
             record_overdub: false,
             record_count_in: 0,
+            new_track_volume_db: 0.0,
             folded_devices: Default::default(),
             midi_timing_offset_ms: 0,
             computer_keyboard: Default::default(),
@@ -1115,12 +1136,14 @@ impl Default for AppState {
             update_check: crate::update_check::UpdateCheckState::default(),
             project: ProjectState::default(),
             auto_warp_on_import: false,
+            stem_model: Default::default(),
             warp_confidence_threshold: 0.6,
             automation_ui: crate::domains::automation::AutomationState::default(),
             cue_marker_selected: None,
             cue_marker_name: None,
             modulation_ui: Default::default(),
             rack_ui: Default::default(),
+            missing_files: Default::default(),
             rack_presets: Vec::new(),
             rack_preset_names: Default::default(),
             track_heights: Default::default(),
@@ -1149,6 +1172,33 @@ impl AppState {
     pub fn tempo_lane(&self) -> Option<&foniq_core::automation::AutomationLane> {
         self.arrange_content(foniq_core::id::TrackId::MASTER)
             .and_then(|content| foniq_core::tempo::tempo_lane(&content.automation))
+    }
+
+    /// Copy the project's signatures into the grids, so bar snaps land on
+    /// bar lines. The clip editor counts from its clip's own start, so it
+    /// keeps the opening signature throughout, as a Live clip keeps one.
+    pub fn sync_grid_meter(&mut self) {
+        let meter = self.transport.meter;
+        self.view.arrange_grid.meter = meter;
+        let signature = self
+            .launcher_clip_signature()
+            .unwrap_or_else(|| meter.signature_at_bar(0));
+        self.view.clip_grid.meter = foniq_core::meter::MeterMap::uniform(signature);
+    }
+
+    /// The signature of the scene whose row holds the Clip open in the
+    /// Clips view, when that scene sets one: its bars are counted in it.
+    pub fn launcher_clip_signature(&self) -> Option<foniq_core::meter::TimeSignature> {
+        if self.view.workspace != Workspace::Perform
+            || self.perform.layout != foniq_project::PerformLayout::Clips
+        {
+            return None;
+        }
+        let clip = self
+            .perform
+            .clips
+            .by_id(self.perform.clip_editor.selected?)?;
+        self.perform.clips.scene(clip.row)?.signature
     }
 
     pub fn project_snapshot(&self) -> ProjectSnapshot {

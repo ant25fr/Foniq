@@ -147,7 +147,10 @@ fn is_note_repeat_release(
 impl super::App {
     /// Whether a dialog covers the project, which keys must not reach.
     pub(super) fn keys_are_covered(&self) -> bool {
-        self.state.welcome.open || self.state.welcome.naming.is_some() || self.state.about_open
+        self.state.welcome.open
+            || self.state.welcome.naming.is_some()
+            || self.state.about_open
+            || self.state.missing_files.open
     }
 
     pub(super) fn handle_keyboard_input(
@@ -185,6 +188,7 @@ impl super::App {
             }
             if self.state.view.editing_track_name.is_some()
                 || self.state.view.editing_clip_name.is_some()
+                || self.state.view.editing_take_lane.is_some()
                 || self.state.view.editing_scene.is_some()
             {
                 return self.cancel_rename();
@@ -556,15 +560,6 @@ pub(crate) fn global_key_handler(
     if modifiers.is_empty() {
         if matches!(key, iced::keyboard::Key::Named(Named::Home)) {
             return Some(Message::Transport(TransportMsg::SeekToBeat(0.0)));
-        }
-        let mode = match key {
-            iced::keyboard::Key::Named(Named::F1) => Some(PerformMode::Sections),
-            iced::keyboard::Key::Named(Named::F2) => Some(PerformMode::TrackMutes),
-            iced::keyboard::Key::Named(Named::F3) => Some(PerformMode::Instrument),
-            _ => None,
-        };
-        if let Some(mode) = mode {
-            return Some(Message::Perform(PerformMsg::SelectMode(mode)));
         }
         if let iced::keyboard::Key::Character(ref character) = key {
             let bank = match character.as_str() {
@@ -951,22 +946,15 @@ mod tests {
     }
 
     #[test]
-    fn function_keys_select_the_three_perform_modes() {
+    fn function_keys_no_longer_switch_to_the_removed_perform_pages() {
         use iced::keyboard::{key::Named, Key, Modifiers};
 
-        let expected = [
-            (Named::F1, PerformMode::Sections),
-            (Named::F2, PerformMode::TrackMutes),
-            (Named::F3, PerformMode::Instrument),
-        ];
-        for (key, expected_mode) in expected {
-            assert!(matches!(
+        for key in [Named::F1, Named::F2, Named::F3] {
+            assert!(!matches!(
                 gkh(Key::Named(key), Modifiers::empty()),
-                Some(Message::Perform(PerformMsg::SelectMode(mode))) if mode == expected_mode
+                Some(Message::Perform(PerformMsg::SelectMode(_)))
             ));
         }
-
-        assert!(gkh(Key::Named(Named::F1), Modifiers::SHIFT).is_none());
     }
 
     #[test]

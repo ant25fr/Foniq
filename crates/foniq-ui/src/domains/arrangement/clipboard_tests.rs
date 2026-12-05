@@ -159,6 +159,7 @@ fn copy_and_paste_pass_over_the_tracks_of_a_folded_group() {
         samples_per_beat: 100.0,
         playhead_samples: 9_000,
         playhead_beats: 90.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
     copy(&mut editor, &project, &mut clipboard, ctx);
     // Pasted from C, the second clip lands on D, the next track shown.
@@ -202,6 +203,7 @@ fn audio_cross_timeline_paste_remints_identity_and_anchors_at_playhead() {
         samples_per_beat: 100.0,
         playhead_samples: 9_000,
         playhead_beats: 90.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
 
     copy(&mut source_editor, &project, &mut clipboard, ctx);

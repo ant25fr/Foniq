@@ -206,6 +206,13 @@ fn apply(instance: &mut dyn PluginInstance, event: Event) {
         Event::Param { index, value } => {
             let _ = instance.set_param(index as usize, value);
         }
+        Event::Expression { bytes } => {
+            // Bytes from the host's ring: anything else is ignored.
+            if let Some(expression) = foniq_core::midi_expression::MidiExpression::from_bytes(bytes)
+            {
+                instance.expression(expression);
+            }
+        }
         Event::Reset => instance.reset(),
         Event::StopProcessing => instance.stop_processing(),
     }

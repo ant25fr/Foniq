@@ -162,6 +162,7 @@ fn two_presses_on_a_title_fold_a_card_and_two_more_open_it() {
             track_id,
             effect_id: Some(effect_id),
             midi: false,
+            modulators: false,
         })
     };
     let press = |app: &mut App, effect_id| {
@@ -199,6 +200,7 @@ async fn folded_cards_are_saved_with_the_project() {
         track_id,
         effect_id: Some(effect_id),
         midi: false,
+        modulators: false,
     };
     let _ = app.update(Message::ToggleDeviceFold(device(delay)));
     // A fold of a device that is gone is not kept.
@@ -228,4 +230,45 @@ async fn folded_cards_are_saved_with_the_project() {
     // A new project starts with every card open.
     reopened.reset_to_new_project();
     assert!(reopened.state.folded_devices.is_empty());
+}
+
+#[test]
+fn the_modulators_card_folds_on_a_double_click_and_the_fold_is_saved() {
+    let (mut app, track_id, _) = app();
+    let fold = FoldedDevice::modulators(track_id);
+    let open = app.modulator_card_width(&app.state.project_tracks.tracks[0], 2000.0);
+    for _ in 0..2 {
+        let _ = app.update(Message::DeviceTitlePressed(fold));
+    }
+    assert!(app.is_device_folded(fold));
+    assert!(app.folded_devices_to_save().contains(&fold));
+    let folded = app.modulator_card_width(&app.state.project_tracks.tracks[0], 2000.0);
+    assert!(folded < open, "{folded} < {open}");
+    // The fold reads back from a project saved before the card could fold.
+    let old: FoldedDevice =
+        serde_json::from_str(&serde_json::to_string(&FoldedDevice::instrument(track_id)).unwrap())
+            .unwrap();
+    assert!(!old.modulators);
+}
+
+#[test]
+fn the_modulators_card_narrows_with_the_device_section_and_keeps_its_targets() {
+    use super::modulator_devices::MODULATOR_WIDTHS;
+    let (mut app, track_id, _) = app();
+    let _ = app.update(Message::Modulation(
+        crate::domains::modulation::ModulationMsg::Add(
+            track_id,
+            foniq_core::modulation::ModulatorKind::Lfo,
+        ),
+    ));
+    let track = &app.state.project_tracks.tracks[0];
+    assert!(!track.modulators.is_empty());
+
+    let wide = app.modulator_card_width(track, 2000.0);
+    let medium = app.modulator_card_width(track, MODULATOR_WIDTHS.medium);
+    let narrow = app.modulator_card_width(track, 300.0);
+
+    assert_eq!(wide, MODULATOR_WIDTHS.expanded);
+    assert_eq!(medium, MODULATOR_WIDTHS.medium);
+    assert_eq!(narrow, MODULATOR_WIDTHS.compact);
 }

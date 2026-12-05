@@ -113,8 +113,42 @@ pub fn render_stems_with_plugins(
     stems: &[TrackId],
     progress: impl FnMut(u8),
 ) -> Result<(Stems, Vec<String>), String> {
-    execute::render_with_stems(req, Some(plugins), stems, progress)
+    execute::render_with_stems(req, Some(plugins), stems, progress, None)
         .map(|(mix, stems)| (stems, mix.warnings))
+}
+
+/// What one render costs while playing and once stopped: a probe for the
+/// load of a stopped project (`docs/BUGS.md`), not used by the application.
+#[doc(hidden)]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StopLoad {
+    /// Time spent rendering the request's range, played.
+    pub playing: std::time::Duration,
+    pub played_frames: u64,
+    /// Time spent rendering `stopped_frames` once stopped, in blocks of
+    /// [`BLOCK_FRAMES`] (the blocks themselves, without the stop).
+    pub stopped: std::time::Duration,
+    pub stopped_frames: u64,
+    /// The part of `stopped` spent on the last quarter of `stopped_frames`,
+    /// once the tails have died out.
+    pub stopped_last_quarter: std::time::Duration,
+    /// Time spent rendering a quarter of `stopped_frames` stopped before
+    /// playing.
+    pub before: std::time::Duration,
+    /// The same with the stop and the note releases.
+    pub stopped_wall: std::time::Duration,
+}
+
+/// Renders `req` played, then `stopped_frames` with the transport stopped,
+/// and times both.
+#[doc(hidden)]
+pub fn measure_stop_load(req: &BounceRequest, stopped_frames: u64) -> Result<StopLoad, String> {
+    let mut load = StopLoad {
+        stopped_frames,
+        ..StopLoad::default()
+    };
+    execute::render_with_stems(req, None, &[], |_| {}, Some(&mut load))?;
+    Ok(load)
 }
 
 #[path = "render_dependencies.rs"]

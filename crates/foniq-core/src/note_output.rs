@@ -89,6 +89,23 @@ impl NoteOutput {
     }
 }
 
+/// Puts the notes waiting for a plugin in time order, keeping the order they
+/// were queued in at one frame: a key pressed and let go within one block
+/// arrives as an on then an off at the same frame, and must stay so, or the
+/// key is released before it is pressed and sounds forever. Renderers queue a
+/// release before a retrigger, which is kept the same way. Sorts in place,
+/// without allocating, for the audio thread; the queue is short and mostly in
+/// order already.
+pub fn sort_by_frame(notes: &mut [BlockNote]) {
+    for next in 1..notes.len() {
+        let mut at = next;
+        while at > 0 && notes[at - 1].frame > notes[at].frame {
+            notes.swap(at - 1, at);
+            at -= 1;
+        }
+    }
+}
+
 /// Adds `note` to a queue of notes waiting for a plugin, without growing it.
 /// Once the queue is crowded no more notes start, and what room is left holds
 /// one release for each pitch still held, so no key stays down. False when the
@@ -115,6 +132,37 @@ pub fn queue_note(queue: &mut Vec<BlockNote>, note: BlockNote) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_tapped_within_one_block_is_pressed_before_it_is_let_go() {
+        let mut notes = vec![BlockNote::on(0, 60, 100), BlockNote::off(0, 60)];
+        sort_by_frame(&mut notes);
+        assert_eq!(notes, [BlockNote::on(0, 60, 100), BlockNote::off(0, 60)]);
+    }
+
+    #[test]
+    fn notes_go_in_time_order_keeping_their_queue_order_at_one_frame() {
+        let mut notes = vec![
+            BlockNote::off(40, 62),
+            BlockNote::on(40, 62, 90),
+            BlockNote::on(0, 60, 100),
+            BlockNote::off(7, 60),
+            BlockNote::on(7, 60, 80),
+            BlockNote::off(0, 64),
+        ];
+        sort_by_frame(&mut notes);
+        assert_eq!(
+            notes,
+            [
+                BlockNote::on(0, 60, 100),
+                BlockNote::off(0, 64),
+                BlockNote::off(7, 60),
+                BlockNote::on(7, 60, 80),
+                BlockNote::off(40, 62),
+                BlockNote::on(40, 62, 90),
+            ]
+        );
+    }
 
     #[test]
     fn keeps_notes_in_push_order_until_cleared() {

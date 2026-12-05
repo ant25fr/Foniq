@@ -96,6 +96,12 @@ impl App {
             Some(InstrumentKind::AnalogDrums) => Some(InstrumentStateInfo::AnalogDrums {
                 params: track.instrument_params.clone(),
             }),
+            Some(InstrumentKind::Mallets) => Some(InstrumentStateInfo::Mallets {
+                params: track.instrument_params.clone(),
+            }),
+            Some(InstrumentKind::HybridSynth) => Some(InstrumentStateInfo::HybridSynth {
+                params: track.instrument_params.clone(),
+            }),
             Some(InstrumentKind::Sampler) => Some(InstrumentStateInfo::Sampler {
                 params: track.instrument_params.clone(),
                 source: track.sample_source.clone(),

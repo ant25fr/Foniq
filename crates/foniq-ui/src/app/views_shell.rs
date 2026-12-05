@@ -91,6 +91,62 @@ impl App {
         self.workspace_span().width
     }
 
+    /// What the workspace shows under it: Arrange's own choice, and the
+    /// detail card everywhere else.
+    pub(super) fn arrange_lower_pane(&self) -> crate::state::ArrangeLowerPane {
+        if self.state.view.workspace == Workspace::Arrange {
+            self.state.view.arrange_lower
+        } else {
+            crate::state::ArrangeLowerPane::Detail
+        }
+    }
+
+    /// The console's height under Arrange: the whole desk when it fits in
+    /// half the window, else half, the desk scrolling inside.
+    pub(super) fn arrange_mixer_height(&self) -> f32 {
+        self.mix_desk_height()
+            .min(self.state.view.window_height * 0.5)
+            .max(crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT)
+    }
+
+    /// The two buttons beside the help that show the rack or the console
+    /// under Arrange, or neither so the sequencer takes the whole height.
+    fn view_arrange_panes(&self) -> Option<Element<'_, Message>> {
+        use crate::state::ArrangeLowerPane;
+        if self.state.view.workspace != Workspace::Arrange {
+            return None;
+        }
+        let shown = self.state.view.arrange_lower;
+        let toggle = |glyph: char, pane: ArrangeLowerPane, says: &'static str| {
+            crate::widgets::help::help(
+                super::views_control_bar_style::segment_button(
+                    icons::icon(glyph).size(12),
+                    iced::Size::new(24.0, 18.0),
+                    (shown == pane).then(th::accent),
+                    Message::View(ViewMsg::ToggleArrangeLower(pane)),
+                ),
+                says,
+            )
+        };
+        Some(
+            row![
+                toggle(
+                    icons::LAYOUT_LIST,
+                    ArrangeLowerPane::Detail,
+                    "Show or hide the clip editor and rack under Arrange",
+                ),
+                toggle(
+                    icons::SLIDERS_VERTICAL,
+                    ArrangeLowerPane::Mixer,
+                    "Show or hide the mixer under Arrange",
+                ),
+            ]
+            .spacing(4)
+            .align_y(iced::Alignment::Center)
+            .into(),
+        )
+    }
+
     // ── View ──
 
     pub(super) fn view(&self) -> Element<'_, Message> {
@@ -115,7 +171,17 @@ impl App {
                 Message::View(ViewMsg::BeginDetailPanelResize),
             )
         };
-        let work_column = column![workspace, divider, self.view_detail_panel()];
+        let work_column = match self.arrange_lower_pane() {
+            crate::state::ArrangeLowerPane::Detail => {
+                column![workspace, divider, self.view_detail_panel()]
+            }
+            crate::state::ArrangeLowerPane::Mixer => column![
+                workspace,
+                Space::with_height(PANE_GAP),
+                shell_card(self.view_mixer()).height(Length::Fixed(self.arrange_mixer_height()))
+            ],
+            crate::state::ArrangeLowerPane::Hidden => column![workspace],
+        };
         let browser_workspace = matches!(
             self.state.view.workspace,
             Workspace::Arrange | Workspace::Perform
@@ -214,6 +280,8 @@ impl App {
             .is_some_and(|naming| naming.renaming.is_none())
         {
             self.view_template_name()
+        } else if self.state.missing_files.open {
+            self.view_missing_files()
         } else if self.state.welcome.open {
             self.view_welcome()
         } else if self.state.project.file_menu_open {
@@ -224,9 +292,10 @@ impl App {
             self.view_quick_add_overlay()
         } else if self.state.view.context_menu.is_some() {
             self.view_context_menu_overlay()
-        } else if self.state.view.editing_clip_name.is_some()
-            && !(self.state.view.workspace == Workspace::Perform
-                && self.state.perform.layout == foniq_project::PerformLayout::Clips)
+        } else if self.state.view.editing_take_lane.is_some()
+            || (self.state.view.editing_clip_name.is_some()
+                && !(self.state.view.workspace == Workspace::Perform
+                    && self.state.perform.layout == foniq_project::PerformLayout::Clips))
         {
             self.view_rename_overlay()
         } else if self.state.devices.context_menu.is_some() {
@@ -287,8 +356,37 @@ impl App {
                 }
             });
 
-        row![open, dismiss]
-            .spacing(2)
+        // Install puts the release in place; once it is, Restart starts it.
+        let update = &self.state.update_check;
+        let (label, message) = if update.installing {
+            ("Installing...", None)
+        } else if update.installed.is_some() {
+            ("Restart now", Some(Message::RestartAfterUpdate))
+        } else if self.install_after_save {
+            ("Saving...", None)
+        } else if self.state.project.dirty {
+            ("Save and install", Some(Message::InstallUpdate))
+        } else {
+            ("Install", Some(Message::InstallUpdate))
+        };
+        let install = crate::widgets::hint::with_hint(
+            button(text(label).size(11).color(th::bg_dark()))
+                .on_press_maybe(message)
+                .padding([1, 8])
+                .style(|_theme: &Theme, _status| button::Style {
+                    background: Some(th::accent().into()),
+                    text_color: th::bg_dark(),
+                    border: iced::Border {
+                        radius: 3.0.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            "Download this version, check it and put it in place of this one",
+        );
+
+        row![open, install, dismiss]
+            .spacing(4)
             .align_y(iced::Alignment::Center)
             .into()
     }
@@ -336,6 +434,48 @@ impl App {
         })
     }
 
+    /// The stem separation's progress and its Cancel button.
+    fn view_stem_progress(&self) -> Option<Element<'_, Message>> {
+        let job = self.stem_job.as_ref()?;
+        let percent = job.percent();
+        let cancel = button(text("Cancel").size(STATUS_TEXT_SIZE))
+            .padding([1, 8])
+            .on_press_maybe((!job.cancelled()).then_some(Message::CancelStems))
+            .style(|_theme: &Theme, status| {
+                let bg = match status {
+                    button::Status::Hovered | button::Status::Pressed => {
+                        Some(th::bg_hover().into())
+                    }
+                    _ => None,
+                };
+                button::Style {
+                    background: bg,
+                    text_color: th::text(),
+                    border: iced::Border {
+                        color: th::text_dim(),
+                        width: 1.0,
+                        radius: 3.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
+        Some(
+            row![
+                text("Stems").size(STATUS_TEXT_SIZE).color(th::text()),
+                progress_bar(0.0..=100.0, f32::from(percent))
+                    .width(140)
+                    .height(5),
+                text(format!("{percent}%"))
+                    .size(STATUS_TEXT_SIZE)
+                    .color(th::text()),
+                crate::widgets::help::help(cancel, "Stop the separation; nothing is changed"),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into(),
+        )
+    }
+
     pub(super) fn view_status(&self) -> Element<'_, Message> {
         let quiet = |label: String| -> Element<'_, Message> {
             text(label)
@@ -369,6 +509,7 @@ impl App {
         .height(Length::Fixed(STATUS_TEXT_SIZE * 1.3))
         .clip(true);
         let mut content = row![message]
+            .push_maybe(self.view_arrange_panes())
             .spacing(STATUS_SPACING)
             .align_y(iced::Alignment::Center);
         content = content.push_maybe(self.view_reenable_automation());
@@ -385,6 +526,8 @@ impl App {
                 .spacing(8)
                 .align_y(iced::Alignment::Center),
             ),
+            // A separation in flight shows how far it is, and stops.
+            None if self.stem_job.is_some() => content.push_maybe(self.view_stem_progress()),
             // An export in flight owns the bar; a release notice can wait
             // for the next frame that has room.
             None => content.push_maybe(

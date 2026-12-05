@@ -70,6 +70,9 @@ pub trait PluginInstance: Send {
         self.note_off(pitch);
     }
     fn reset(&mut self);
+    /// A keyboard gesture (pitch wheel, modulation wheel, aftertouch) for
+    /// the next block. Plugins without a way to take it ignore it.
+    fn expression(&mut self, _expression: foniq_core::midi_expression::MidiExpression) {}
     /// The notes the plugin output during its last process call, with frame
     /// offsets inside that call's buffer.
     fn note_output(&self) -> Option<&foniq_core::note_output::NoteOutput> {

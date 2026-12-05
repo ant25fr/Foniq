@@ -26,7 +26,11 @@ pub mod param {
     pub const VELOCITY: usize = 6;
     pub const VOICES: usize = 7;
     pub const VOLUME_DB: usize = 8;
-    pub const COUNT: usize = 9;
+    /// Where along the string it is plucked: 0 leaves the pluck as it was.
+    pub const POSITION: usize = 9;
+    pub const BRIGHTNESS: usize = 10;
+    pub const FINE: usize = 11;
+    pub const COUNT: usize = 12;
 }
 
 pub static PLUCKED_PARAMS: &[ParamDescriptor] = &[
@@ -93,7 +97,49 @@ pub static PLUCKED_PARAMS: &[ParamDescriptor] = &[
         default: -3.0,
         unit: "dB",
     },
+    ParamDescriptor {
+        name: "Position",
+        min: 0.0,
+        max: 0.5,
+        default: 0.0,
+        unit: "",
+    },
+    ParamDescriptor {
+        name: "Brightness",
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        unit: "",
+    },
+    ParamDescriptor {
+        name: "Fine",
+        min: -50.0,
+        max: 50.0,
+        default: 0.0,
+        unit: "ct",
+    },
 ];
+
+/// The pluck as the string's shape before it is let go: `burst` filtered
+/// by Brightness (a softer pick), then combed by the pick Position, which
+/// takes out the harmonics with a node where the string is plucked.
+pub fn shape_pluck(burst: &mut [f32], period: usize, position: f32, brightness: f32) {
+    let brightness = brightness.clamp(0.0, 1.0);
+    if brightness < 1.0 {
+        let k = 0.04 + 0.96 * brightness * brightness;
+        let mut low = 0.0;
+        for sample in burst.iter_mut() {
+            low += k * (*sample - low);
+            *sample = low;
+        }
+    }
+    let offset = (position.clamp(0.0, 0.5) * period as f32).round() as usize;
+    if offset > 0 && offset < burst.len() {
+        for index in (offset..burst.len()).rev() {
+            burst[index] -= burst[index - offset];
+        }
+    }
+}
 
 /// How fast the volume follows an edit, so a moved knob does not click.
 const SMOOTHING_SECONDS: f32 = 0.005;
@@ -204,13 +250,16 @@ impl Voice {
         velocity: u8,
         age: u64,
         sample_rate: f32,
-        stretch: f32,
         bend: f32,
+        pluck: (f32, f32, f32, f32),
     ) {
+        // Stretch, pick Position, Brightness and Fine.
+        let (stretch, position, brightness, fine) = pluck;
         self.pitch = pitch;
         self.age = age;
         self.velocity = velocity as f32 / 127.0;
-        self.period = f64::from(sample_rate) / f64::from(frequency(pitch)) + f64::from(stretch);
+        let hz = frequency(pitch) * (fine / 1200.0).exp2();
+        self.period = f64::from(sample_rate) / f64::from(hz) + f64::from(stretch);
         self.bend(bend);
         // The pluck: a burst of noise shaped by the velocity. Only the loop's
         // own length is excited (the tail of the ring, which is what the first
@@ -221,6 +270,12 @@ impl Voice {
         for sample in &mut self.ring[start..] {
             *sample = burst() * self.velocity;
         }
+        shape_pluck(
+            &mut self.ring[start..],
+            self.delay_int,
+            position,
+            brightness,
+        );
         self.write = 0;
         self.loop_lp = 0.0;
         self.env.trigger();
@@ -343,14 +398,19 @@ impl PluckedString {
         self.age += 1;
         let count = (self.params[param::VOICES] as usize).clamp(1, MAX_VOICES);
         let index = crate::poly::choose(&self.voices[..count], pitch);
-        let stretch = self.params[param::STRETCH];
+        let pluck = (
+            self.params[param::STRETCH],
+            self.params[param::POSITION],
+            self.params[param::BRIGHTNESS],
+            self.params[param::FINE],
+        );
         self.voices[index].start(
             pitch,
             velocity,
             self.age,
             self.sample_rate,
-            stretch,
             self.tuned,
+            pluck,
         );
     }
 
@@ -539,6 +599,34 @@ mod tests {
         assert_eq!(plucked.get_param(param::DAMPING), 1.0);
         assert!(!plucked.set_param(param::DAMPING, f32::NAN));
         assert!(!plucked.set_param(param::COUNT, 1.0));
+    }
+
+    #[test]
+    fn position_brightness_and_fine_shape_the_pluck() {
+        // Plucked at the middle, the even harmonics go.
+        let mut burst: Vec<f32> = (0..100).map(|i| if i == 0 { 1.0 } else { 0.0 }).collect();
+        shape_pluck(&mut burst, 100, 0.5, 1.0);
+        assert_eq!(burst[50], -1.0);
+        // A dull pick smooths the burst.
+        let mut rough: Vec<f32> = (0..64)
+            .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
+        shape_pluck(&mut rough, 64, 0.0, 0.0);
+        assert!(rough.iter().skip(8).all(|s| s.abs() < 0.1), "{rough:?}");
+        // The defaults leave it alone.
+        let mut same = vec![0.3, -0.2, 0.5];
+        shape_pluck(&mut same, 3, 0.0, 1.0);
+        assert_eq!(same, [0.3, -0.2, 0.5]);
+        // Fifty cents up moves the pitch by a quarter tone.
+        let sr = 48_000.0;
+        let pitch_of = |fine: f32| {
+            let mut plucked = PluckedString::new(sr);
+            plucked.set_param(param::FINE, fine);
+            plucked.note_on(69, 100);
+            plucked.voices[0].period
+        };
+        let ratio = pitch_of(0.0) / pitch_of(50.0);
+        assert!((ratio - 2f64.powf(50.0 / 1200.0)).abs() < 1e-3, "{ratio}");
     }
 
     #[test]

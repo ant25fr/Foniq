@@ -20,6 +20,7 @@ fn copy_and_paste_multiple_clips_anchors_at_playhead_and_preserves_offsets_and_l
         samples_per_beat: 100.0,
         playhead_samples: 1_000,
         playhead_beats: 10.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
 
     a.update(ArrangementMsg::CopySelectedClips, &mut engine, ctx);
@@ -76,6 +77,7 @@ fn partial_time_selection_copies_audio_and_trimmed_midi() {
         samples_per_beat: 100.0,
         playhead_samples: 1_000,
         playhead_beats: 10.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
     };
 
     a.update(ArrangementMsg::CopySelectedClips, &mut engine, ctx);

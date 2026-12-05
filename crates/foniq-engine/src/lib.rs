@@ -5,6 +5,7 @@ pub mod commands;
 pub mod compensation;
 pub mod compensation_clock;
 pub mod compensation_controls;
+mod effect_sleep;
 pub mod effect_spectrum;
 pub mod engine;
 mod engine_audition;
@@ -18,6 +19,7 @@ pub mod mixer;
 pub mod note_repeat;
 pub mod playback_source;
 pub mod render;
+pub mod render_pool;
 pub mod transport;
 pub mod transport_ring;
 

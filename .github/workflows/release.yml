@@ -80,10 +80,10 @@ jobs:
         shell: bash
         run: |
           if [ -n "${{ matrix.target }}" ]; then
-            cargo build --release -p foniq --bins --target "${{ matrix.target }}"
+            cargo build --release -p foniq -p foniq-stem-worker --bins --target "${{ matrix.target }}"
             echo "BIN_DIR=target/${{ matrix.target }}/release" >> "$GITHUB_ENV"
           else
-            cargo build --release -p foniq --bins
+            cargo build --release -p foniq -p foniq-stem-worker --bins
             echo "BIN_DIR=target/release" >> "$GITHUB_ENV"
           fi
 
@@ -99,8 +99,8 @@ jobs:
         run: |
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
-          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/linux/foniq.desktop "stage/${PKG}/"
+          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge target/release/foniq-stem-worker "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/linux/foniq.desktop "stage/${PKG}/"
           cp assets/icon/foniq-icon.svg assets/icon/foniq-*.png assets/icon/foniq.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/512x512/apps
-          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge AppDir/usr/bin/
+          cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge target/release/foniq-stem-worker AppDir/usr/bin/
           cp assets/linux/foniq.desktop AppDir/
           cp assets/linux/foniq.desktop AppDir/usr/share/applications/
           cp assets/icon/foniq-512.png AppDir/foniq.png
@@ -136,10 +136,10 @@ jobs:
         run: |
           APP="stage/FONIQ.app"
           mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp "${BIN_DIR}/foniq" "${BIN_DIR}/foniq-plugin-scan" "${BIN_DIR}/foniq-plugin-bridge" "${APP}/Contents/MacOS/"
+          cp "${BIN_DIR}/foniq" "${BIN_DIR}/foniq-plugin-scan" "${BIN_DIR}/foniq-plugin-bridge" "${BIN_DIR}/foniq-stem-worker" "${APP}/Contents/MacOS/"
           # The package holds what its label says.
           file "${APP}/Contents/MacOS/foniq"
-          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq "${APP}/Contents/Resources/"
+          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
@@ -175,8 +175,8 @@ jobs:
         run: |
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
-          cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq "stage/${PKG}/"
+          cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe target/release/foniq-stem-worker.exe "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq "stage/${PKG}/"
           cp assets/icon/foniq.ico assets/icon/foniq-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 
@@ -206,3 +206,25 @@ jobs:
             foniq-*.dmg
             foniq-*.zip
             foniq-*-setup.exe
+
+  # One file of every package's SHA-256 sum, which the in-app update checks
+  # a download against.
+  sums:
+    name: Package sums
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Sum the packages
+        run: |
+          cd packages
+          sha256sum foniq-* > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SHA256SUMS.txt

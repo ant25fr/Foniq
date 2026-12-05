@@ -88,21 +88,42 @@ fn delays(kind: Delayed, params: &[f32]) -> Delays {
 /// The two read taps' delay in ms over two LFO cycles; they move in
 /// anti-phase around the centre delay.
 pub struct DelaySweepPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub kind: Delayed,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for DelaySweepPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -164,6 +185,7 @@ impl canvas::Program<Message> for DelaySweepPlot<'_> {
         };
         frame.stroke(&tap(std::f32::consts::PI), stroke(dim(self.accent), 1.5));
         frame.stroke(&tap(0.0), stroke(self.accent, 2.0));
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -284,20 +306,41 @@ impl canvas::Program<Message> for CombPlot<'_> {
 /// The transposition on a -12..+12 semitone ruler: where the input sits
 /// (0) and where the output lands.
 pub struct PitchPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for PitchPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let d = foniq_dsp::pitch_shifter::PITCH_SHIFTER_PARAMS;
         let semitones = value(self.params, d, 0);
@@ -351,10 +394,12 @@ impl canvas::Program<Message> for PitchPlot<'_> {
             &canvas::Path::circle(Point::new(x(0.0), mid), 4.0),
             th::text_dim(),
         );
-        frame.fill(
-            &canvas::Path::circle(Point::new(x(shift), mid), 6.0),
-            self.accent,
-        );
+        if self.edit.is_none() {
+            frame.fill(
+                &canvas::Path::circle(Point::new(x(shift), mid), 6.0),
+                self.accent,
+            );
+        }
         if plot.height >= 36.0 {
             frame.fill_text(canvas::Text {
                 content: format!("{shift:+.2} st  ·  x{ratio:.3}"),
@@ -366,6 +411,7 @@ impl canvas::Program<Message> for PitchPlot<'_> {
                 ..canvas::Text::default()
             });
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -380,21 +426,42 @@ pub enum Shifting {
 }
 
 pub struct SidebandPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub kind: Shifting,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for SidebandPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -440,7 +507,121 @@ impl canvas::Program<Message> for SidebandPlot<'_> {
                 line(&mut frame, shifted.abs(), mix, self.accent, 2.0);
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+use crate::widgets::plot_points::{fraction_x, fraction_y, Edit, PlotPoints};
+
+/// The centre delay (half way, where both taps cross) sets Delay; the top
+/// of the first sweep sets Depth. Both move up and down.
+impl PlotPoints for DelaySweepPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: iced::Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let p = delays(self.kind, self.params);
+        let top = self.kind.axis_ms();
+        let y = |ms: f32| plot.y + plot.height * (1.0 - (ms / top).clamp(0.0, 1.0));
+        let sweep = self.kind.sweep_ms() * p.depth;
+        vec![
+            Point::new(plot.x + plot.width * 0.5, y(p.delay)),
+            Point::new(plot.x + plot.width * 0.125, y(p.delay + sweep)),
+        ]
+    }
+
+    fn dragged(&self, size: iced::Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let d = self.kind.descriptors();
+        let ms = (1.0 - fraction_y(plot, at.y)) * self.kind.axis_ms();
+        if index == 0 {
+            vec![(2, ms.clamp(d[2].min, d[2].max))]
+        } else {
+            let delay = delays(self.kind, self.params).delay;
+            let depth = (ms - delay) / self.kind.sweep_ms();
+            vec![(1, depth.clamp(d[1].min, d[1].max))]
+        }
+    }
+}
+
+/// The output dot moves across the ruler: whole semitones, and Fine for
+/// what lies between.
+impl PlotPoints for PitchPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: iced::Size) -> Vec<Point> {
+        let d = foniq_dsp::pitch_shifter::PITCH_SHIFTER_PARAMS;
+        let (plot, _) = area(size);
+        let shift = value(self.params, d, 0) + value(self.params, d, 1) / 100.0;
+        let x = plot.x + plot.width * (shift.clamp(-12.0, 12.0) + 12.0) / 24.0;
+        vec![Point::new(x, plot.y + plot.height * 0.62)]
+    }
+
+    fn dragged(&self, size: iced::Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let d = foniq_dsp::pitch_shifter::PITCH_SHIFTER_PARAMS;
+        let (plot, _) = area(size);
+        let shift = fraction_x(plot, at.x) * 24.0 - 12.0;
+        // Within a tenth of a semitone of a whole one, it snaps to it.
+        let whole = shift.round().clamp(d[0].min, d[0].max);
+        let fine = if (shift - whole).abs() < 0.1 {
+            0.0
+        } else {
+            ((shift - whole) * 100.0).clamp(d[1].min, d[1].max)
+        };
+        vec![(0, whole), (1, fine)]
+    }
+}
+
+/// The shifted tone's line: across it sets the carrier (or the shift), up
+/// and down the mix.
+impl PlotPoints for SidebandPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: iced::Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let x = |hz: f32| plot.x + freq_to_norm(hz.clamp(20.0, 20_000.0)) * plot.width;
+        let top = |height: f32| plot.y + plot.height - plot.height * height.min(1.0) * 0.9;
+        match self.kind {
+            Shifting::Ring => {
+                let d = foniq_dsp::ring_modulator::RING_MODULATOR_PARAMS;
+                let carrier = value(self.params, d, 0);
+                let mix = value(self.params, d, 1);
+                vec![Point::new(x(TEST_HZ + carrier), top(mix * 0.5))]
+            }
+            Shifting::Frequency => {
+                let d = foniq_dsp::frequency_shifter::FREQUENCY_SHIFTER_PARAMS;
+                let shift = value(self.params, d, 0);
+                let mix = value(self.params, d, 1);
+                vec![Point::new(x((TEST_HZ + shift).abs()), top(mix))]
+            }
+        }
+    }
+
+    fn dragged(&self, size: iced::Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let hz = norm_to_freq(fraction_x(plot, at.x));
+        let height = ((1.0 - fraction_y(plot, at.y)) / 0.9).clamp(0.0, 1.0);
+        let d = match self.kind {
+            Shifting::Ring => foniq_dsp::ring_modulator::RING_MODULATOR_PARAMS,
+            Shifting::Frequency => foniq_dsp::frequency_shifter::FREQUENCY_SHIFTER_PARAMS,
+        };
+        let (moved, mix) = match self.kind {
+            Shifting::Ring => (hz - TEST_HZ, height * 2.0),
+            // Below the tone the shift goes down; past 0 Hz the drawn line
+            // folds, which a drag does not follow.
+            Shifting::Frequency => (hz - TEST_HZ, height),
+        };
+        vec![
+            (0, moved.clamp(d[0].min, d[0].max)),
+            (1, mix.clamp(d[1].min, d[1].max)),
+        ]
     }
 }
 

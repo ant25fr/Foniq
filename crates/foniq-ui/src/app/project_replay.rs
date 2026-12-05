@@ -465,7 +465,9 @@ impl App {
                 | InstrumentKind::WavetableSynth
                 | InstrumentKind::FmSynth
                 | InstrumentKind::PluckedString
-                | InstrumentKind::AnalogDrums => {}
+                | InstrumentKind::AnalogDrums
+                | InstrumentKind::Mallets
+                | InstrumentKind::HybridSynth => {}
             }
         }
 

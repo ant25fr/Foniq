@@ -16,15 +16,16 @@ pub struct TimeSignature {
 
 impl Default for TimeSignature {
     fn default() -> Self {
-        Self {
-            numerator: 4,
-            denominator: 4,
-        }
+        Self::FOUR_FOUR
     }
 }
 
 impl TimeSignature {
     pub const MAX_NUMERATOR: u8 = 32;
+    pub const FOUR_FOUR: Self = Self {
+        numerator: 4,
+        denominator: 4,
+    };
 
     /// A signature with 1 to 32 beats of a whole, half, quarter, eighth or
     /// sixteenth note.
@@ -113,10 +114,23 @@ pub struct MeterMap {
 
 impl Default for MeterMap {
     fn default() -> Self {
-        Self {
-            changes: [MeterChange::default(); MAX_METER_CHANGES],
-            len: 1,
-        }
+        Self::uniform(TimeSignature::FOUR_FOUR)
+    }
+}
+
+impl MeterMap {
+    /// 4/4 throughout, the default.
+    pub const FOUR_FOUR: Self = Self::uniform(TimeSignature::FOUR_FOUR);
+
+    /// One signature for the whole timeline.
+    pub const fn uniform(signature: TimeSignature) -> Self {
+        let change = MeterChange { bar: 0, signature };
+        let mut changes = [MeterChange {
+            bar: 0,
+            signature: TimeSignature::FOUR_FOUR,
+        }; MAX_METER_CHANGES];
+        changes[0] = change;
+        Self { changes, len: 1 }
     }
 }
 

@@ -1,6 +1,6 @@
 # Instruments
 
-Six instruments intégrés : Subtractive Synth, Wavetable Synth, FM Synth, Sampler, Drum Rack, Plucked String. Les plugins VST3 et CLAP ont une carte générique.
+Neuf instruments intégrés : Subtractive Synth, Wavetable Synth, FM Synth, Sampler, Drum Rack, Plucked String, Analog Drums, Mallets, Hybrid Synth. Les plugins VST3 et CLAP ont une carte générique.
 
 ## Anatomie commune
 
@@ -25,6 +25,7 @@ Six instruments intégrés : Subtractive Synth, Wavetable Synth, FM Synth, Sampl
 | Bande de graphe | fond `bg_dark`, pleine largeur, retrait 6 vertical |
 | Titre de groupe | 10 px, `text_dim` |
 | Séparateurs | filets `divider` de 1 px, horizontaux et verticaux |
+| Courbes réglées par des potards | leurs points se déplacent aussi à la souris : un geste = une étape d'annulation, l'axe ne bouge pas pendant le geste, curseur « main » au survol d'un point |
 
 ## Largeurs
 
@@ -34,7 +35,10 @@ Six instruments intégrés : Subtractive Synth, Wavetable Synth, FM Synth, Sampl
 | Wavetable, FM | 440 | 700 | 1100 | 1300 |
 | Sampler | 440 | 680 | 680 | 1300 |
 | Drum Rack | 440 | 440 | 681 | 1600 |
-| Plucked String | 334 | 334 | 334 | 534 |
+| Plucked String | 421 | 421 | 421 | 621 |
+| Analog Drums | 700 | 700 | 700 | 900 |
+| Mallets | 485 | 485 | 485 | 745 |
+| Hybrid Synth | 440 | 700 | 1100 | 1300 |
 
 Compacte tant que la mise en page moyenne ne tient pas ; ensuite la carte prend la place disponible jusqu'au maximum. Une chaîne trop pleine défile au lieu d'écraser les cartes.
 
@@ -88,9 +92,29 @@ Une rangée de potards avec noms et valeurs fait 74.
 
 ## Plucked String
 
-- Pas d'onglets. En haut : Envelope et Loop Filter ; au milieu : **Strings**, cordes pinçables à la souris (position horizontale = une octave, verticale = la corde) ; en bas : deux rangées de petits potards (30) en colonnes de 58.
+- Pas d'onglets. En haut : Envelope et Loop Filter ; au milieu : **Strings**, cordes pinçables à la souris (position horizontale = une octave, verticale = la corde) ; en bas : deux rangées de petits potards (30) en colonnes de 58, par groupes (Envelope, Pick ; String, Output).
+- Points à la souris : les quatre points de l'enveloppe (`envelope_editor.rs`, partagé), la coupure du Loop Filter (règle Damping).
 - Les graphes reçoivent 70 % de la hauteur en plus.
 - Sous 2 × 76 + 56 de hauteur, les potards passent sur des lignes.
+
+## Analog Drums
+
+- Pas d'onglets. En haut : **Decay**, une barre par élément ; presser ou glisser le long d'une rangée règle sa durée (Clap et Open Hat suivent Snare et Hat Decay). Au milieu : les huit pads. En bas : deux rangées de potards rangés élément par élément (Kick, Snare, Hat, Cymbal, Tom), le kit (Tune, Drive, Volume) en dernier.
+
+## Mallets
+
+- Modèle : Collision de Live (mailloche, résonateur). Pas d'onglets.
+- En haut : **Modes** (les partiels, hauteur = niveau ; le point du mode le plus haut règle Inharmonic) et **Decay** (la chute de chaque mode en dB ; points du fondamental = Decay et du mode le plus haut = Material).
+- Au milieu : **Strike**, le corps frappé dessiné selon Type (lame, lame de métal, lame libre, cloche, lamelle tenue, plaque, peau) avec la mailloche à sa Position ; presser joue un do 5 à cet endroit, glisser déplace la mailloche. Menu Type à droite du titre.
+- En bas : Mallet (Hardness, Noise, Position), Body (Decay, Material, Inharmonic, Release), Output (Tune, Velocity, Voices, Volume).
+
+## Hybrid Synth
+
+- Modèle : Polymer de Bitwig, mis en page comme le Subtractive Synth (mêmes paliers de largeur et de hauteur, `synth_device::arrange`).
+- Large (1100) : quatre modules côte à côte, **Oscillator**, **Filter**, **Filter Env**, **Amp Env**. Chacun : son nom et son menu de module à droite (oscillateur, filtre, mode ADSR / AD / AR), son affichage, puis ses quatre potards (Shape, Timbre, Sub, Noise ; Cutoff, Reso, Character, Env ; Attack, Decay, Sustain, Release).
+- Moyenne (700) : onglets Oscillator, Filter, Envelopes ; le module choisi à côté de l'Amp Env (Envelopes : les deux enveloppes). Compacte (440) : un module à la fois ; l'onglet Envelopes bascule Amp / Filter.
+- Dessous, à toutes les largeurs : Mode (Poly, Mono, Legato), Octave, Tune, Glide, Voices, Key, Velocity, Volume ; sur une ligne quand la carte est basse.
+- Affichage Oscillator : deux cycles de l'onde. Glisser : en largeur Shape suit le pointeur, en hauteur Timbre bouge de la distance parcourue (un clic ne fait rien sauter). Affichage Filter : réponse en dB de 20 Hz à 20 kHz, axe relevé au-dessus d'un pic résonant ; glisser règle Cutoff et Resonance de même. Le point et les valeurs réglées n'apparaissent pleinement qu'au survol et pendant le geste.
 
 ## Plugins
 
@@ -275,5 +299,84 @@ Valeurs telles que l'interface les formate (hôte à 48 kHz). Le Drum Rack n'a p
 | Damping | 0 % à 100 % | 60 % |
 | Stretch | 0 % à 100 % | 0 % |
 | Velocity | 0 % à 100 % | 80 % |
-| Voices | 1.00 à 16.00 | 8.00 |
+| Voices | 1 à 16 | 8 |
 | Volume | -60.0 dB à 6.0 dB | -3.0 dB |
+| Position | 0 % à 50 % | 0 % (pincement laissé tel quel) |
+| Brightness | 0 % à 100 % | 100 % |
+| Fine | -50 ct à 50 ct | 0 ct |
+
+### Analog Drums
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Tune | -12.00 st à 12.00 st | 0.00 st |
+| Kick Decay | 50 ms à 1.50 s | 450 ms |
+| Kick Sweep | 0 % à 100 % | 50 % |
+| Snare Decay | 40 ms à 800 ms | 180 ms |
+| Snare Snap | 0 % à 100 % | 60 % |
+| Hat Decay | 10 ms à 200 ms | 50 ms |
+| Tom Decay | 80 ms à 1.20 s | 350 ms |
+| Cym Decay | 200 ms à 4.00 s | 1.40 s |
+| Drive | 0 % à 100 % | 15 % |
+| Volume | -60.0 dB à 6.0 dB | -6.0 dB |
+| Kick Pitch | 30 Hz à 90 Hz | 48 Hz |
+| Kick Click | 0 % à 100 % | 0 % |
+| Snare Tone | 120 Hz à 300 Hz | 185 Hz |
+| Hat Tone | 3.0 kHz à 12.0 kHz | 7.5 kHz |
+
+### Mallets
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Type | Marimba / Vibes / Glock / Bell / Tine / Plate / Membrane | Marimba |
+| Hardness | 0 % à 100 % | 50 % |
+| Noise | 0 % à 100 % | 10 % |
+| Position | 0 % à 50 % | 22 % |
+| Decay | 50 ms à 10.00 s | 1.20 s |
+| Material | 0 % à 100 % | 50 % |
+| Inharmonic | -1.00 à 1.00 | 0.00 |
+| Release | 20 ms à 5.00 s | 400 ms |
+| Tune | -12.0 st à 12.0 st | 0.0 st |
+| Velocity | 0 % à 100 % | 80 % |
+| Voices | 1 à 16 | 8 |
+| Volume | -60.0 dB à 6.0 dB | -6.0 dB |
+
+### Hybrid Synth
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Oscillator | Classic / Swarm / Pulsar / Sines / Wavetable | Classic |
+| Shape | 0 % à 100 % | 67 % |
+| Timbre | 0 % à 100 % | 0 % |
+| Octave | -3 à 3 | 0 |
+| Tune | -12.0 st à 12.0 st | 0.0 st |
+| Sub | 0 % à 100 % | 0 % |
+| Noise | 0 % à 100 % | 0 % |
+| Filter | Ladder / SVF / Comb / Vowel / Off | Ladder |
+| Cutoff | 20 Hz à 20.0 kHz | 2.00 kHz |
+| Resonance | 0 % à 100 % | 20 % |
+| Character | 0 % à 100 % | 20 % |
+| Key Track | 0 % à 100 % | 50 % |
+| Filter Env | -4.0 oct à 4.0 oct | 1.2 oct |
+| F Attack, F Decay, F Sustain, F Release | 1 ms à 10.00 s ; 5 ms à 10.00 s ; 0 % à 100 % ; 5 ms à 10.00 s | 5 ms ; 400 ms ; 30 % ; 300 ms |
+| Env Mode | ADSR / AD / AR | ADSR |
+| Attack, Decay, Sustain, Release | 1 ms à 10.00 s ; 5 ms à 10.00 s ; 0 % à 100 % ; 5 ms à 10.00 s | 5 ms ; 300 ms ; 80 % ; 250 ms |
+| Glide | 0 ms à 2.00 s | 0 ms |
+| Voices | 1 à 16 | 8 |
+| Voice Mode | Poly / Mono / Legato | Poly |
+| Velocity | 0 % à 100 % | 70 % |
+| Volume | -60.0 dB à 6.0 dB | -8.0 dB |
+
+Ce que règlent Shape, Timbre et Character selon le module :
+
+| Module | Shape | Timbre / Character |
+|---|---|---|
+| Classic | sinus → triangle → dent de scie → carré | largeur d'impulsion du carré |
+| Swarm | écart des sept dents de scie (jusqu'à 0,7 demi-ton) | largeur stéréo |
+| Pulsar | étroitesse de la salve | formant dans la salve (sous 40 % de la fréquence d'échantillonnage) |
+| Sines | retire les harmoniques pairs | brillance des huit harmoniques |
+| Wavetable | position dans la table | table choisie |
+| Ladder | | saturation des quatre étages |
+| SVF | | passe-bas → passe-bande → passe-haut |
+| Comb | | amortissement de la boucle (Cutoff = hauteur, Resonance = réinjection) |
+| Vowel | | voyelle a, e, i, o, u (Cutoff décale les formants) |

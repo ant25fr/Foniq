@@ -6,6 +6,7 @@
 //! recording Session into the Arrangement, each launch of a looping source
 //! becomes one looping clip per track for as long as it played.
 
+use foniq_core::meter::TimeSignature;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -114,6 +115,8 @@ struct CaptureSession {
     controlled_tracks: Vec<(TrackId, bool)>,
     mute_changes: Vec<CapturedMuteChange>,
     performance: PerformanceLog,
+    /// Where Perform's signature took effect, from the take's start on.
+    signature_changes: Vec<(u64, TimeSignature)>,
 }
 
 #[derive(Debug)]
@@ -125,6 +128,7 @@ pub struct CompletedCapture {
     controlled_tracks: Vec<(TrackId, bool)>,
     mute_changes: Vec<CapturedMuteChange>,
     performance: CompletedPerformanceLog,
+    signature_changes: Vec<(u64, TimeSignature)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -146,6 +150,9 @@ pub struct MaterializedCapture {
     /// return the mixer to its pre-take state after commit.
     pub pre_capture_mutes: HashMap<TrackId, bool>,
     pub(crate) samples_per_beat: f64,
+    /// The signatures Perform played in, from the Arrange position each took
+    /// effect at, in order.
+    pub signature_changes: Vec<(u64, TimeSignature)>,
 }
 
 impl MaterializedCapture {
@@ -180,6 +187,18 @@ impl CompletedCapture {
             controlled_track_ids: Vec::new(),
             pre_capture_mutes: HashMap::new(),
             samples_per_beat: samples_per_beat(self.clock.sample_rate, self.clock.bpm),
+            signature_changes: self
+                .signature_changes
+                .iter()
+                .filter(|(at, _)| *at < self.engine_end_samples)
+                .map(|&(at, signature)| {
+                    let offset = at.saturating_sub(self.engine_start_samples);
+                    (
+                        self.clock.arrange_start_samples.saturating_add(offset),
+                        signature,
+                    )
+                })
+                .collect(),
         };
         let samples_per_beat = result.samples_per_beat;
         if samples_per_beat <= 0.0 {
@@ -475,8 +494,29 @@ impl CaptureState {
             controlled_tracks: std::mem::take(&mut self.prepared_controlled_tracks),
             mute_changes: Vec::new(),
             performance: PerformanceLog::default(),
+            signature_changes: Vec::new(),
         });
         self.phase = CapturePhase::Recording;
+    }
+
+    /// Perform plays in `signature` from `effective_at_samples` on (the
+    /// signature at the take's start is given with the start position).
+    pub fn signature_changed(&mut self, signature: TimeSignature, effective_at_samples: u64) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if !matches!(self.phase, CapturePhase::Recording | CapturePhase::Stopping) {
+            return;
+        }
+        let at = effective_at_samples.max(session.engine_start_samples);
+        if session.signature_changes.last().map(|(_, last)| *last) == Some(signature) {
+            return;
+        }
+        // A later report of the same moment replaces the earlier one.
+        session
+            .signature_changes
+            .retain(|(earlier, _)| *earlier < at);
+        session.signature_changes.push((at, signature));
     }
 
     pub fn track_mute_changed(
@@ -670,6 +710,7 @@ impl CaptureState {
             controlled_tracks: session.controlled_tracks,
             mute_changes: session.mute_changes,
             performance,
+            signature_changes: session.signature_changes,
         })
     }
 

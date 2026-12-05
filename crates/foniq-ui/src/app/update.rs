@@ -79,6 +79,23 @@ impl App {
         }
     }
 
+    /// [`Self::update_and_refresh_clips`], timed by the stall journal
+    /// ([`crate::ui_stall`]).
+    pub(super) fn update_watched(&mut self, message: Message) -> Task<Message> {
+        crate::ui_stall::enter(&message);
+        let task = self.update_and_refresh_clips(message);
+        crate::ui_stall::leave();
+        task
+    }
+
+    /// [`Self::view`], timed by the stall journal.
+    pub(super) fn view_watched(&self) -> iced::Element<'_, Message> {
+        crate::ui_stall::enter(&"view");
+        let view = self.view();
+        crate::ui_stall::leave();
+        view
+    }
+
     pub(super) fn update_and_refresh_clips(&mut self, message: Message) -> Task<Message> {
         let before = Arc::clone(&self.state.perform.clips);
         let recording = self
@@ -96,6 +113,7 @@ impl App {
         }
         self.frame_opened_note_clip();
         self.sync_sidechain_routing();
+        self.state.sync_grid_meter();
         let spb = self.state.transport.samples_per_beat();
         super::clip_launcher::refresh_edited_clips(
             &before,
@@ -512,10 +530,12 @@ impl App {
             Message::MenuItemSelected(overlay, action) => {
                 let task = self.update(*action);
                 menu_lifecycle::dismiss(&mut self.state, overlay);
+                self.stop_preview_unless_welcome_open();
                 return task;
             }
             Message::DismissMenu(overlay) => {
                 menu_lifecycle::dismiss(&mut self.state, overlay);
+                self.stop_preview_unless_welcome_open();
             }
             Message::UndoGesture { .. } => {
                 unreachable!("undo gesture wrappers are removed before routing")
@@ -540,6 +560,15 @@ impl App {
                 effect_id,
                 path,
             } => return self.load_rack_preset(track_id, effect_id, &path),
+            Message::MissingFiles(message) => return self.route_missing_files(message),
+            Message::StemModel(message) => return self.route_stem_model(message),
+            Message::Batch(messages) => {
+                let tasks: Vec<Task<Message>> = messages
+                    .into_iter()
+                    .map(|message| self.update(message))
+                    .collect();
+                return Task::batch(tasks);
+            }
             Message::PlaceChannel {
                 track_id,
                 gain,
@@ -852,8 +881,12 @@ impl App {
                     samples_per_beat,
                     playhead_samples,
                     playhead_beats,
+                    meter: self.state.transport.meter,
                 };
                 let action = self.route_arrangement_editor_message(msg, ctx);
+                if let Some(track_id) = action.added_track {
+                    self.apply_new_track_volume(track_id);
+                }
                 self.deselect_frozen_clips();
                 self.state
                     .active_timeline_editor_mut()
@@ -1044,6 +1077,21 @@ impl App {
                 source,
                 notes,
             } => self.on_audio_to_midi_read(track_id, clip_id, reading, &source, notes),
+            Message::SeparateStems { track_id, clip_id } => {
+                return self.separate_stems(track_id, clip_id)
+            }
+            Message::CancelStems => {
+                if let Some(job) = &self.stem_job {
+                    job.cancel();
+                    self.state.status_text = format!("Cancelling the stems of '{}'…", job.clip);
+                }
+            }
+            Message::StemsSeparated {
+                track_id,
+                clip_id,
+                source,
+                stems,
+            } => self.on_stems_separated(track_id, clip_id, &source, stems),
             Message::ImportLauncherClip { track_id, row } => {
                 if self.state.perform.layout != foniq_project::PerformLayout::Clips {
                     return Task::none();
@@ -1146,6 +1194,9 @@ impl App {
             | Message::UpdateCheckCompleted(..)
             | Message::DismissUpdateNotice
             | Message::OpenReleasesPage
+            | Message::InstallUpdate
+            | Message::UpdateInstalled(_)
+            | Message::RestartAfterUpdate
             | Message::RescanMidiInputs
             | Message::OpenMidiInput(..)
             | Message::CloseMidiInput
@@ -1334,6 +1385,7 @@ impl App {
                     track_id,
                     effect_id: Some(effect_id),
                     midi: false,
+                    modulators: false,
                 };
                 self.press_device_title(device, std::time::Instant::now());
             }
@@ -1499,12 +1551,21 @@ impl App {
             Message::DesktopPointerProbed { x, under } => {
                 return self.on_desktop_pointer_probed(x, under);
             }
+            Message::ToggleMulticore => {
+                self.state.multicore = !self.state.multicore;
+                self.send_command(EngineCommand::SetMulticore(self.state.multicore));
+                self.persist_ui_settings();
+            }
             Message::ToggleLoudnessRestarts => {
                 self.state.loudness_restarts = !self.state.loudness_restarts;
                 self.send_command(EngineCommand::SetLoudnessRestarts(
                     self.state.loudness_restarts,
                 ));
                 self.persist_ui_settings();
+            }
+            Message::KeepVisualMixView(view) => self.visual_mix_view = view,
+            Message::ClearClipWitness(track_id) => {
+                self.track_clip_at.remove(&track_id);
             }
             Message::ResetLoudness => {
                 self.state.loudness = Default::default();
@@ -1559,6 +1620,10 @@ impl App {
                 self.state.record_count_in = crate::ui_settings::record_count_in(bars);
                 self.persist_ui_settings();
             }
+            Message::SetNewTrackVolumeDb(db) => {
+                self.state.new_track_volume_db = crate::ui_settings::new_track_volume_db(db);
+                self.persist_ui_settings();
+            }
             Message::NudgeMidiTimingOffset(by) => {
                 let limit = super::MIDI_OFFSET_LIMIT_MS;
                 self.state.midi_timing_offset_ms = self
@@ -1569,6 +1634,7 @@ impl App {
                 self.persist_ui_settings();
             }
             Message::ToggleComputerKeyboard => self.toggle_computer_keyboard(),
+            Message::Panic => self.panic(),
             Message::ToggleMidiTrackArm(track_id) => {
                 return self.toggle_midi_track_arm(track_id);
             }

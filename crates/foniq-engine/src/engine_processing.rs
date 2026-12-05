@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Why a track rendered apart went silent.
+pub(crate) const CHAIN_PANIC_REASON: &str =
+    "the track stopped on an internal error and was silenced";
+
 pub(super) fn processing_errors<'a>(
     tracks: &'a mut [Box<EngineTrack>],
     buses: &'a mut [Box<EngineTrack>],
@@ -28,7 +32,11 @@ pub(super) fn processing_errors<'a>(
                     .take_processing_error()
                     .map(|reason| (id, Some(slot.id), reason))
             });
-            instrument.chain(effects)
+            let chain = track.chain_failure_unreported.then(|| {
+                track.chain_failure_unreported = false;
+                (id, None, CHAIN_PANIC_REASON)
+            });
+            chain.into_iter().chain(instrument).chain(effects)
         })
 }
 

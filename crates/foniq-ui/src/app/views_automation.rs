@@ -95,7 +95,7 @@ impl App {
                 .automation_ui
                 .is_overridden(track.id, lane.target);
             let mut header_row = row![
-                text(label)
+                text(label.clone())
                     .shaping(crate::typography::USER_TEXT_SHAPING)
                     .size(11)
                     .color(if overridden {
@@ -160,6 +160,7 @@ impl App {
                 stepped: lane.target.is_stepped(),
                 height,
                 pencil: pencil_on,
+                clip_title: label,
             })
             .width(body_width())
             .height(Length::Fixed(height));
@@ -424,6 +425,8 @@ impl App {
                 foniq_core::midi::InstrumentKind::FmSynth => "FM",
                 foniq_core::midi::InstrumentKind::PluckedString => "Plucked",
                 foniq_core::midi::InstrumentKind::AnalogDrums => "Drums",
+                foniq_core::midi::InstrumentKind::Mallets => "Mallets",
+                foniq_core::midi::InstrumentKind::HybridSynth => "Hybrid",
                 foniq_core::midi::InstrumentKind::Sampler => "Sampler",
                 foniq_core::midi::InstrumentKind::DrumRack => "Drum Rack",
             };

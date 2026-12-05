@@ -130,6 +130,7 @@ impl AudioEngine {
                 // Apply work owned by that exact musical boundary before the
                 // clock wraps so it cannot remain pending forever.
                 self.apply_track_mutes_due(loop_end);
+                self.arrange_loop_pass = self.arrange_loop_pass.wrapping_add(1);
                 // Kill anything sounding across the boundary, then
                 // continue sample-accurately from the loop start.
                 for track in &mut self.tracks {

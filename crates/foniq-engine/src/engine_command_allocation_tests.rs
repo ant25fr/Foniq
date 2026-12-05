@@ -68,6 +68,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetSendPreFader { .. }
         | C::ExternalPitchBend { .. }
         | C::ExternalModulation { .. }
+        | C::ExternalExpression { .. }
         | C::StampMidiInput { .. }
         | C::SetProjectSwing(_)
         | C::BeginClipPerformance
@@ -94,6 +95,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetClipFades { .. }
         | C::SetClipPlaybackDirection { .. }
         | C::SetClipWarpMarkers { .. }
+        | C::SetClipTempoRate { .. }
         | C::SetClipBounds { .. }
         | C::SetTrackGain(..)
         | C::SetAutomationLane { .. }
@@ -112,6 +114,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::RemoveBus(_)
         | C::SetSend { .. }
         | C::SetSampleRate(_)
+        | C::SetMulticore(_)
         | C::SetSpectrumTap(_)
         | C::SetEffectSpectrumTap(_)
         | C::SetSideSpectrumTap(_)
@@ -156,6 +159,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::StartNoteRepeat { .. }
         | C::UpdateNoteRepeatRate { .. }
         | C::StopNoteRepeat { .. }
+        | C::AllNotesOff
         | C::InsertEffect { .. }
         | C::AuditionNote { .. }
         | C::SetInstrument { .. } => Coverage::Table,
@@ -259,6 +263,8 @@ fn refresh_section_source(fixture: &Fixture, value: f32) -> Box<PreparedSectionP
             fixture.audio,
             PreparedPlaybackSource::new(
                 vec![crate::playback_source::EngineClip {
+                    tempo_rate: 1.0,
+                    follows_tempo: false,
                     audition: false,
                     id: ClipId::new(),
                     audio: Arc::new(DecodedAudio {
@@ -608,6 +614,11 @@ fn cases() -> Vec<Case> {
             clip_id: f.clip,
             new_position: 128,
         }),
+        case!("SetClipTempoRate", false, |f| C::SetClipTempoRate {
+            track_id: f.audio,
+            clip_id: f.clip,
+            tempo_rate: 1.5,
+        }),
         case!("SetClipGain", false, |f| C::SetClipGain {
             track_id: f.audio,
             clip_id: f.clip,
@@ -722,6 +733,7 @@ fn cases() -> Vec<Case> {
             amount: 0.5,
         }),
         case!("SetSampleRate", false, |_| C::SetSampleRate(48_000)),
+        case!("SetMulticore", false, |_| C::SetMulticore(false)),
         case!("SetSpectrumTap", false, |f| C::SetSpectrumTap(Some(
             f.synth
         ))),
@@ -973,6 +985,7 @@ fn cases() -> Vec<Case> {
             id: 0,
             track_id: f.synth,
         }),
+        case!("AllNotesOff", false, |_| C::AllNotesOff),
         case!("InsertEffect", false, |f| C::InsertEffect {
             track_id: f.empty,
             effect_id: EffectId::new(),

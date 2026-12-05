@@ -4,6 +4,7 @@ const CTX: ArrangementCtx = ArrangementCtx {
     samples_per_beat: 100.0,
     playhead_samples: 0,
     playhead_beats: 0.0,
+    meter: foniq_core::meter::MeterMap::FOUR_FOUR,
 };
 
 fn select(a: &mut ArrangementFixture, track_id: TrackId, clip_id: ClipId) {

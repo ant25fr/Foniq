@@ -63,21 +63,42 @@ fn time_label(seconds: f32, last: bool) -> String {
 }
 
 pub struct GainPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for GainPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -210,7 +231,85 @@ impl canvas::Program<Message> for GainPlot<'_> {
                 );
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+/// Where [`GainPlot`] draws.
+fn gain_area(size: Size) -> Rectangle {
+    let labels = size.height >= 60.0;
+    let left = if labels { LABEL_W } else { 4.0 };
+    let bottom = if labels { LABEL_H } else { 4.0 };
+    Rectangle::new(
+        Point::new(left, 6.0),
+        Size::new(
+            (size.width - left - 8.0).max(1.0),
+            (size.height - bottom - 8.0).max(1.0),
+        ),
+    )
+}
+
+fn gain_y(plot: Rectangle, gain: f32) -> f32 {
+    let db = 20.0 * gain.max(1e-6).log10();
+    plot.y + plot.height * (TOP_DB - db.clamp(FLOOR_DB, TOP_DB)) / (TOP_DB - FLOOR_DB)
+}
+
+/// The left channel's lowest point in the first cycle: where and how low.
+fn left_dip(params: &[f32]) -> (f32, f32) {
+    (0..STEPS / 2)
+        .map(|step| {
+            let cycles = step as f32 / (STEPS / 2) as f32;
+            (cycles, gains_at(params, cycles)[0])
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap_or((0.0, 1.0))
+}
+
+/// The dip of the left channel: up and down it sets Depth, across Offset,
+/// as their knobs do.
+impl crate::widgets::plot_points::PlotPoints for GainPlot<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let plot = gain_area(size);
+        let (cycles, gain) = left_dip(self.params);
+        // The plot shows two cycles.
+        vec![Point::new(
+            plot.x + plot.width * cycles / 2.0,
+            gain_y(plot, gain),
+        )]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        use foniq_dsp::auto_pan::{param, AUTO_PAN_PARAMS};
+        let plot = gain_area(size);
+        let target = at.y.clamp(plot.y, plot.y + plot.height);
+        // Depth deepens the dip; found by halving, as the gain law depends
+        // on the mode and shape.
+        let mut params = self.params.to_vec();
+        params.resize(param::COUNT.max(params.len()), 0.0);
+        for (index, slot) in params.iter_mut().enumerate().skip(self.params.len()) {
+            *slot = AUTO_PAN_PARAMS[index].default;
+        }
+        let (mut low, mut high) = (0.0_f32, 1.0_f32);
+        for _ in 0..20 {
+            let middle = (low + high) / 2.0;
+            params[param::DEPTH] = middle;
+            if gain_y(plot, left_dip(&params).1) < target {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        let depth = (low + high) / 2.0;
+        let (cycles, _) = left_dip(self.params);
+        let offset = self.params.get(param::OFFSET).copied().unwrap_or(0.0);
+        let moved = crate::widgets::plot_points::fraction_x(plot, at.x) * 2.0 - cycles;
+        let offset = (offset - moved).rem_euclid(1.0);
+        vec![(param::DEPTH, depth), (param::OFFSET, offset)]
     }
 }
 

@@ -91,6 +91,9 @@ fn the_stage_shows_every_channel_and_a_click_selects_one() {
     for id in &ids {
         assert!(chosen.contains(id), "{chosen:?}");
     }
+    // The master is on the stage too, under the tracks where they meet.
+    let master = &app.state.project_tracks.master;
+    assert_eq!((master.gain, master.pan), (1.0, 0.5));
     let _ = app.update(Message::select_track(ids[2]));
     assert_eq!(app.state.arrangement.selected_track, Some(ids[2]));
 }

@@ -440,6 +440,8 @@ fn offline_and_prepared_live_paths_share_the_exact_piecewise_warp_map() {
     let mut live = vec![0.0; 4];
     PreparedPlaybackSource::new(
         vec![EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: clip_id,
             audio,
@@ -533,6 +535,8 @@ fn clip_bounce_keeps_reverse_warp_and_shaped_fades_in_one_render() {
     let mut live = vec![0.0; 8];
     PreparedPlaybackSource::new(
         vec![EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: clip_id,
             audio,
@@ -1039,3 +1043,6 @@ fn empty_stem_request() -> BounceRequest {
         swing: Default::default(),
     }
 }
+
+#[path = "render_hostile_tests.rs"]
+mod hostile_tests;

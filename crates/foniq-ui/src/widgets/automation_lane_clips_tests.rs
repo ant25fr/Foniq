@@ -24,6 +24,7 @@ fn widget(clips: Vec<AutomationClip>) -> AutomationLaneWidget {
         height: LANE_HEIGHT,
         pencil: false,
         clips,
+        clip_title: "Volume".into(),
     };
     widget.grid.snap_enabled = false;
     widget
@@ -84,7 +85,7 @@ fn shift_dragging_along_the_top_makes_a_clip() {
 }
 
 #[test]
-fn a_point_at_the_top_of_a_clip_can_still_be_taken() {
+fn a_point_at_the_top_of_a_clip_sits_below_its_title_bar() {
     let mut widget = widget(vec![AutomationClip {
         start_beat: 0.0,
         cycle_beats: 4.0,
@@ -103,8 +104,12 @@ fn a_point_at_the_top_of_a_clip_can_still_be_taken() {
         point,
     );
 
-    assert!(point.y <= BAR_H);
+    // The highest value is drawn under the bar, not across it, so the bar
+    // and the point are each seen and taken.
+    assert!(point.y > BAR_H, "{} under {BAR_H}", point.y);
     assert!(taken.is_none());
+    let bar = Point::new(widget.beat_to_x(2.0), BAR_H / 2.0);
+    assert!(widget.y_to_value(bar.y, LANE_HEIGHT) >= 1.0);
 }
 
 #[test]

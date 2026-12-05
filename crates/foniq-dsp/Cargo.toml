@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rustfft = { workspace = true }
 signalsmith-stretch = "0.1.3"
 foniq-core = { workspace = true }
 

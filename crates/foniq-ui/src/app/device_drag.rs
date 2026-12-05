@@ -82,7 +82,9 @@ impl App {
             .flat_map(|track| {
                 let instrument = track.has_instrument.then_some(None);
                 let midi = (track.has_instrument && track.kind.is_midi())
-                    .then(|| FoldedDevice::midi_effects(track.id));
+                    .then(|| FoldedDevice::midi_effects(track.id))
+                    .into_iter()
+                    .chain(std::iter::once(FoldedDevice::modulators(track.id)));
                 instrument
                     .into_iter()
                     .chain(track.effects.iter().map(|effect| Some(effect.id)))
@@ -90,6 +92,7 @@ impl App {
                         track_id: track.id,
                         effect_id,
                         midi: false,
+                        modulators: false,
                     })
                     .chain(midi)
             })

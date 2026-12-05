@@ -85,10 +85,22 @@ impl App {
             let header = container(
                 row![
                     iced::widget::Space::with_width(14.0),
-                    text(&lane.name)
-                        .shaping(crate::typography::USER_TEXT_SHAPING)
-                        .size(10)
-                        .color(th::text_dim()),
+                    crate::widgets::hint::with_hint(
+                        iced::widget::mouse_area(
+                            text(&lane.name)
+                                .shaping(crate::typography::USER_TEXT_SHAPING)
+                                .size(10)
+                                .color(th::text_dim()),
+                        )
+                        .on_press(Message::View(
+                            ViewMsg::StartEditingTakeLane {
+                                track_id: track.id,
+                                lane: lane.id,
+                                name: lane.name.clone(),
+                            }
+                        )),
+                        "Click to rename this take",
+                    ),
                     iced::widget::horizontal_space(),
                     button(crate::icons::icon(crate::icons::HEADPHONES).size(10))
                         .on_press(Message::Arrangement(ArrangementMsg::AuditionTake(

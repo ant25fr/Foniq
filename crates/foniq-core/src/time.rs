@@ -45,8 +45,15 @@ impl MusicalTime {
 
     /// A length as whole bars plus leftover beats, such as "1 bar 2 beats".
     pub fn length_label(self) -> String {
-        let hundredths = (self.0.max(0.0) * 100.0).round() as u64;
-        let per_bar = (BEATS_PER_BAR * 100.0) as u64;
+        self.length_label_in(crate::meter::TimeSignature::FOUR_FOUR)
+    }
+
+    /// [`Self::length_label`] in bars and beats of `signature`, so 6/8
+    /// reads a bar of six eighths as "1 bar".
+    pub fn length_label_in(self, signature: crate::meter::TimeSignature) -> String {
+        let unit = signature.beat_length();
+        let hundredths = (self.0.max(0.0) / unit * 100.0).round() as u64;
+        let per_bar = u64::from(signature.numerator()) * 100;
         let bars = (hundredths / per_bar) as f64;
         let rest = (hundredths % per_bar) as f64 / 100.0;
         let plural = |count: f64, unit: &str| {
@@ -83,13 +90,20 @@ impl MusicalTime {
     /// A length as whole bars, beats and sixteenths, such as "4.0.0", as
     /// Ableton reads lengths.
     pub fn bars_beats_sixteenths(self) -> String {
+        self.bars_beats_sixteenths_in(crate::meter::TimeSignature::FOUR_FOUR)
+    }
+
+    /// [`Self::bars_beats_sixteenths`] in bars and beats of `signature`.
+    /// The last field stays in sixteenth notes whatever the beat unit.
+    pub fn bars_beats_sixteenths_in(self, signature: crate::meter::TimeSignature) -> String {
         let sixteenths = (self.0.max(0.0) * 4.0).round() as u64;
-        let per_bar = (BEATS_PER_BAR * 4.0) as u64;
+        let per_beat = ((signature.beat_length() * 4.0).round() as u64).max(1);
+        let per_bar = per_beat * u64::from(signature.numerator());
         format!(
             "{}.{}.{}",
             sixteenths / per_bar,
-            sixteenths % per_bar / 4,
-            sixteenths % 4
+            sixteenths % per_bar / per_beat,
+            sixteenths % per_beat
         )
     }
 }
@@ -173,6 +187,25 @@ mod tests {
         assert_eq!(label(4.1), "1 bar 0.1 beats");
         assert_eq!(label(12.3), "3 bars 0.3 beats");
         assert_eq!(label(4.0 + 1.0 / 3.0), "1 bar 0.33 beats");
+    }
+
+    #[test]
+    fn lengths_read_in_the_bars_and_beats_of_their_signature() {
+        use crate::meter::TimeSignature;
+        let six_eight = TimeSignature::new(6, 8).unwrap();
+        let three_four = TimeSignature::new(3, 4).unwrap();
+        assert_eq!(MusicalTime(3.0).length_label_in(six_eight), "1 bar");
+        assert_eq!(MusicalTime(4.0).length_label_in(six_eight), "1 bar 2 beats");
+        assert_eq!(MusicalTime(6.0).length_label_in(three_four), "2 bars");
+        assert_eq!(
+            MusicalTime(7.0).bars_beats_sixteenths_in(three_four),
+            "2.1.0"
+        );
+        assert_eq!(
+            MusicalTime(3.75).bars_beats_sixteenths_in(six_eight),
+            "1.1.1"
+        );
+        assert_eq!(MusicalTime(8.0).bars_beats_sixteenths(), "2.0.0");
     }
 
     #[test]

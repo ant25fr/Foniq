@@ -25,6 +25,8 @@ fn source(
             let mut warp_markers = foniq_core::warp_marker::WarpMarkers::default();
             assert!(warp_markers.add(32, 32, 0, 128, 128));
             EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id,
                 audio,

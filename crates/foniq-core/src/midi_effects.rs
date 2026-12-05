@@ -169,8 +169,10 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
-/// Notes the Humanizer holds back at once; past it they are not delayed.
-const DELAYED: usize = 64;
+/// Events the Humanizer holds back at once: a note on and off for every
+/// key. Past it, the one due soonest goes out early to make room, so a note
+/// off never overtakes its note on.
+const DELAYED: usize = 256;
 
 /// What Velocity and the Humanizer do to the notes sent on.
 #[derive(Debug, Clone)]
@@ -228,11 +230,20 @@ impl Shaper {
                 }
                 let most = (f32::from(settings.humanize.timing_ms.min(60)) / 1000.0 * sample_rate)
                     .round() as u32;
-                let delay = if most > 0 {
+                let random = if most > 0 {
                     self.next_random() % (most + 1)
                 } else {
                     0
                 };
+                // Never ahead of what this key still holds back (the note
+                // off of a key played again quickly).
+                let after = self.queue[..self.len]
+                    .iter()
+                    .filter(|(_, held)| held.pitch() == pitch)
+                    .map(|(left, _)| left.saturating_sub(offset))
+                    .max()
+                    .unwrap_or(0);
+                let delay = random.max(after);
                 self.delay[usize::from(pitch.min(127))] = delay;
                 return self.send(MidiOut::On { pitch, velocity }, offset, delay, out);
             }
@@ -242,12 +253,25 @@ impl Shaper {
     }
 
     fn send(&mut self, event: MidiOut, offset: u32, delay: u32, out: &mut impl FnMut(MidiOut)) {
-        if delay == 0 || self.len == DELAYED {
+        if delay == 0 {
             out(event);
-        } else {
-            self.queue[self.len] = (offset + delay, event);
-            self.len += 1;
+            return;
         }
+        if self.len == DELAYED {
+            // The first of those due soonest: an earlier event of the same
+            // key is never due later, so the order of each key is kept.
+            let mut soonest = 0;
+            for index in 1..self.len {
+                if self.queue[index].0 < self.queue[soonest].0 {
+                    soonest = index;
+                }
+            }
+            out(self.queue[soonest].1);
+            self.queue.copy_within(soonest + 1..self.len, soonest);
+            self.len -= 1;
+        }
+        self.queue[self.len] = (offset + delay, event);
+        self.len += 1;
     }
 
     fn frames_to_event(&self) -> Option<u32> {
@@ -309,6 +333,14 @@ impl MidiEffects {
 pub enum MidiOut {
     On { pitch: u8, velocity: u8 },
     Off { pitch: u8 },
+}
+
+impl MidiOut {
+    pub fn pitch(self) -> u8 {
+        match self {
+            MidiOut::On { pitch, .. } | MidiOut::Off { pitch } => pitch,
+        }
+    }
 }
 
 /// The running state of one track's [`MidiEffects`].
@@ -691,6 +723,70 @@ mod tests {
             starts.push(on);
         }
         assert!(starts.iter().any(|on| *on != starts[0]), "{starts:?}");
+    }
+
+    /// Every key down then up, `rounds` times a frame apart, through a
+    /// Humanizer of 60 ms: when each event was heard, from the first key.
+    fn crowd(rounds: u32) -> Vec<(u32, MidiOut)> {
+        let mut midi = MidiProcessor::default();
+        midi.set_clock(1_000.0, 120.0);
+        let settings = MidiEffects {
+            humanize: Humanize {
+                timing_ms: 60,
+                velocity: 0,
+            },
+            ..Default::default()
+        };
+        midi.set(settings, &mut |_| {});
+        let mut heard: Vec<(u32, MidiOut)> = Vec::new();
+        for round in 0..rounds {
+            for pitch in 0..128u8 {
+                midi.note_on_at(pitch, 100, round * 2, &mut |event| heard.push((0, event)));
+            }
+            for pitch in 0..128u8 {
+                midi.note_off_at(pitch, round * 2 + 1, &mut |event| heard.push((0, event)));
+            }
+        }
+        let mut frame = 0;
+        while let Some(wait) = midi.frames_to_event() {
+            frame += wait;
+            midi.advance(wait);
+            midi.fire(&mut |event| heard.push((frame, event)));
+        }
+        heard
+    }
+
+    /// Each key's events, in the order heard: true for a note on.
+    fn key_order(heard: &[(u32, MidiOut)], pitch: u8) -> Vec<bool> {
+        heard
+            .iter()
+            .filter(|(_, event)| event.pitch() == pitch)
+            .map(|(_, event)| matches!(event, MidiOut::On { .. }))
+            .collect()
+    }
+
+    #[test]
+    fn every_key_at_once_is_humanized_past_the_old_64_notes() {
+        let heard = crowd(1);
+        for pitch in 0..128u8 {
+            assert_eq!(key_order(&heard, pitch), [true, false], "{pitch}");
+        }
+        // Each waits its own random delay; at most 1 in 61 draws none.
+        let late = heard.iter().filter(|(at, _)| *at > 0).count();
+        assert!(late * 10 > heard.len() * 9, "{late} of {}", heard.len());
+    }
+
+    #[test]
+    fn a_crowd_past_the_queue_never_leaves_a_note_on_behind_its_note_off() {
+        // Three times what the queue holds, each key played again 2 ms on.
+        let heard = crowd(3);
+        for pitch in 0..128u8 {
+            assert_eq!(
+                key_order(&heard, pitch),
+                [true, false, true, false, true, false],
+                "{pitch}"
+            );
+        }
     }
 
     #[test]

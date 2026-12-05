@@ -6,7 +6,7 @@ pub(super) fn render_offline_inner(
     plugins: Option<&mut OfflinePlugins>,
     progress: impl FnMut(u8),
 ) -> Result<BounceResult, String> {
-    render_with_stems(req, plugins, &[], progress).map(|(result, _)| result)
+    render_with_stems(req, plugins, &[], progress, None).map(|(result, _)| result)
 }
 
 /// The mix of `req`, and the post-fader signal of each channel of `stems`
@@ -16,6 +16,7 @@ pub(super) fn render_with_stems(
     mut plugins: Option<&mut OfflinePlugins>,
     stems: &[TrackId],
     mut progress: impl FnMut(u8),
+    mut stop_load: Option<&mut StopLoad>,
 ) -> Result<(BounceResult, Vec<(TrackId, DecodedAudio)>), String> {
     if req.sample_rate == 0
         || !req.bpm.is_finite()
@@ -152,6 +153,8 @@ pub(super) fn render_with_stems(
         master,
         routing,
     });
+    // An export renders as fast as the machine allows: on every core.
+    engine.use_render_threads(AudioEngine::suggested_render_threads());
     if !stems.is_empty() {
         let rendered = usize::try_from(timing.render_end - timing.render_start)
             .map_err(|_| "Offline range exceeds addressable storage")?;
@@ -165,6 +168,12 @@ pub(super) fn render_with_stems(
     let sliced = tempo_automated || modulated;
     let (mut carry, mut written_frames) = (0.0, 0usize);
     let (mut first_output, mut end_output) = (None, None);
+    if let Some(load) = stop_load.as_deref_mut() {
+        load.before = engine
+            .render_offline_stopped(position, load.stopped_frames as usize / 4)
+            .0;
+    }
+    let started = std::time::Instant::now();
     loop {
         let done = if tempo_automated {
             end_output.is_some_and(|end: usize| written_frames >= end + latency)
@@ -253,6 +262,14 @@ pub(super) fn render_with_stems(
         } else {
             ((position as u128 * 100) / timing.render_end as u128).min(100) as u8
         });
+    }
+    if let Some(load) = stop_load.as_deref_mut() {
+        load.playing = started.elapsed();
+        load.played_frames = written_frames as u64;
+        let stopped = std::time::Instant::now();
+        (load.stopped, load.stopped_last_quarter) =
+            engine.render_offline_stopped(position, load.stopped_frames as usize);
+        load.stopped_wall = stopped.elapsed();
     }
     let (frames, first_stem_frame) = if tempo_automated {
         let first = first_output.unwrap_or(0);

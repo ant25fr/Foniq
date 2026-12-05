@@ -27,10 +27,6 @@ same editor you use in Arrange.
 - **Launch options** per track, which any clip can override: the boundary a
   launch waits for, and a mode. Play starts from the top, Legato picks up
   where the outgoing clip had reached, and At End waits for it to finish
-- **Instrument mode** turns the 16 pads into a playable instrument for the
-  selected track, with Full Level, 16 Levels, and Note Repeat
-- **Track Mutes mode** mutes and unmutes tracks on that same grid, through an
-  anti-click ramp so tails gate cleanly instead of clicking
 - **Swing** modelled on the MPC2000XL, set per project, per track, or per clip
 
 A project made with the former Sections opens as clips, one row per Section.
@@ -97,14 +93,15 @@ more room.
   Ctrl+A, and their faders, pans, sends, mutes and solos move as one
 - **Buses, returns and sends**, and a real master channel rather than a
   summing shortcut
-- **Built-in instruments**: subtractive, wavetable and FM synths, a plucked
-  string, synthesised analog drums, a sampler, and a drum rack with four banks
-  of 16 pads, a Sampler on every pad, and 808 and 909 kits
+- **Built-in instruments**: subtractive, wavetable, FM and hybrid synths, a
+  plucked string, mallets, synthesised analog drums, a sampler, and a drum
+  rack with four banks of 16 pads, a Sampler on every pad, and 808 and 909 kits
 - **Built-in effects**: EQ, filter, delay, echo, reverb, drive, saturator,
-  tape, exciter, bitcrush, compressor, multiband dynamics, true-peak limiter,
-  maximizer, ducking, gate, auto-pan, phaser, chorus, flanger, microshift,
-  stereo widener, pitch shifter, ring modulator, frequency shifter, gain, the
-  Spyglass analyser, and effect racks with macros and parallel chains
+  tape, vinyl, cabinet, exciter, bitcrush, compressor, multiband dynamics,
+  true-peak limiter, maximizer, ducking, gate, auto-pan, phaser, chorus,
+  flanger, microshift, stereo widener, pitch shifter, ring modulator,
+  frequency shifter, vocoder, gain, the Spyglass analyser, and effect racks
+  with macros and parallel chains
 - **Plugin hosting**: VST3 and CLAP instruments and effects with native GUIs,
   sandboxed plugin scanning, and state persisted in your project
 
@@ -119,15 +116,15 @@ more room.
 - **MIDI**: several input ports or the computer keyboard, notes with the
   sustain pedal, recording with replace or overdub, step input, and MIDI learn
   to put controllers on mixer and device parameters. The pitch wheel, the
-  modulation wheel and aftertouch play the built-in pitched instruments. Only
-  notes are recorded, plugins receive notes alone, and program changes are
-  ignored
+  modulation wheel and aftertouch play the built-in pitched instruments and
+  reach VST3 and CLAP plugins too. Only notes are recorded, and program changes
+  are ignored
 - Real-time safe audio engine: lock-free and allocation-free in the audio
   callback
 
 ## Status
 
-v1.0.0.
+v1.1.0.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
 Projects save to a self-contained versioned `.foniq` container (earlier `.fon`, `.vzp`
@@ -165,7 +162,8 @@ built-in instruments and effects. `assets/demo-liquid.foniq` is a second one,
 bright and anthemic, and `assets/demo-jumpup.foniq` a dark, hard jump-up one.
 `assets/demo-perform.foniq` holds that last piece as Clips and scenes to play
 in Perform. `assets/demo-anthem.foniq` is a melodic piece, a lead hook over
-layered basses.
+layered basses, and `assets/demo-meridian.foniq` another, a sung lead line in
+C minor over rolling basses.
 
 ## Architecture
 

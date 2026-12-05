@@ -54,7 +54,7 @@ impl Activation {
 
 /// `activation` over `src` into `dst`, the activation chosen once outside the loop so the
 /// loop vectorises (AVX2 picked at run time). The same values as [`Activation::apply`] per
-/// element. (VYBE's change, `VENDORED.md`.)
+/// element. (Suhina's change, `VENDORED.md`.)
 #[multiversion::multiversion(targets("x86_64+avx+avx2+fma"))]
 pub(super) fn apply_block(activation: Activation, src: &[f32], dst: &mut [f32]) {
     match activation {

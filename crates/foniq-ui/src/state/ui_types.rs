@@ -10,6 +10,7 @@ use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::clip_timeline::{BeatClipTimeline, FrameClipTimeline};
 use foniq_core::effect::{EffectType, ParamDescriptor};
 use foniq_core::id::{ClipId, EffectId, TrackId};
+use foniq_core::meter::MeterMap;
 use foniq_core::midi::{InstrumentKind, MidiNote, TrackKind, NOTE_CONTENT_END_BEATS};
 use foniq_core::track::{
     AudioInputRoute, ClipFades, ClipGainDb, ClipPlaybackDirection, ClipTranspose, DrumPadState,
@@ -1075,6 +1076,28 @@ pub enum Workspace {
     Mix,
 }
 
+/// What sits under the Arrange timeline: the detail card (clip editor or
+/// rack), the mixing console, or nothing, so the sequencer takes the height.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ArrangeLowerPane {
+    #[default]
+    Detail,
+    Mixer,
+    Hidden,
+}
+
+impl ArrangeLowerPane {
+    /// The pane a press on `pane`'s button leaves: it shows that one, or
+    /// hides it when it is already shown.
+    pub fn toggled(self, pane: Self) -> Self {
+        if self == pane {
+            Self::Hidden
+        } else {
+            pane
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailPanelTab {
     Clip,
@@ -1263,6 +1286,53 @@ impl SnapGrid {
         (beat / size).round() * size
     }
 
+    /// How many bars one step spans, for the straight bar divisions.
+    fn bars(self) -> Option<u32> {
+        if self.triplet {
+            return None;
+        }
+        match self.division {
+            GridDivision::EightBars => Some(8),
+            GridDivision::FourBars => Some(4),
+            GridDivision::TwoBars => Some(2),
+            GridDivision::Bar => Some(1),
+            _ => None,
+        }
+    }
+
+    /// The bar-step lines around `beat` under `meter`: the one at or before
+    /// it and the next. `None` for divisions finer than a bar, which stay
+    /// quarter-note based as they do in Live, and for 4/4 throughout, where
+    /// the plain step already lands on every bar.
+    fn bar_lines(self, beat: f64, meter: &MeterMap) -> Option<(f64, f64)> {
+        let bars = self.bars()?;
+        if meter.is_default() || !beat.is_finite() {
+            return None;
+        }
+        let bar = meter.position_at(beat).bar;
+        let first = bar - bar % bars;
+        let next = first.saturating_add(bars);
+        Some((meter.bar_start(first), meter.bar_start(next)))
+    }
+
+    /// [`Self::snap_beat`] with bars as `meter` counts them, so "1 Bar"
+    /// lands on every 3/4 bar line, not every fourth beat.
+    pub fn snap_beat_in(self, beat: f64, meter: &MeterMap) -> f64 {
+        match self.bar_lines(beat, meter) {
+            Some((start, next)) if beat - start > next - beat => next,
+            Some((start, _)) => start,
+            None => self.snap_beat(beat),
+        }
+    }
+
+    /// [`Self::snap_beat_floor`] with bars as `meter` counts them.
+    pub fn snap_beat_floor_in(self, beat: f64, meter: &MeterMap) -> f64 {
+        match self.bar_lines(beat, meter) {
+            Some((start, _)) => start,
+            None => self.snap_beat_floor(beat),
+        }
+    }
+
     /// Snap a beat value down to the start of the grid cell containing it.
     ///
     /// Creation gestures must land in the cell the pointer is actually
@@ -1293,6 +1363,10 @@ pub struct GridConfig {
     pub adaptive: bool,
     #[serde(deserialize_with = "deserialize_adaptive_bias")]
     pub adaptive_bias: i8,
+    /// The signatures bar steps follow. Not saved with the settings: the
+    /// app copies the project's in after every message.
+    #[serde(skip)]
+    pub meter: MeterMap,
 }
 
 fn deserialize_adaptive_bias<'de, D: serde::Deserializer<'de>>(
@@ -1337,6 +1411,7 @@ impl GridConfig {
             snap_enabled,
             adaptive,
             adaptive_bias,
+            meter: MeterMap::uniform(foniq_core::meter::TimeSignature::FOUR_FOUR),
         }
     }
 
@@ -1432,9 +1507,20 @@ impl GridConfig {
         }
     }
 
+    /// Spacing of the grid lines drawn from the start of a clip editor's
+    /// timeline: a bar step spans bars of the editor's signature.
+    pub fn line_step(self, pixels_per_beat: f32) -> f64 {
+        let grid = self.effective_grid(pixels_per_beat);
+        match grid.bars() {
+            Some(bars) => f64::from(bars) * self.meter.signature_at_bar(0).bar_length(),
+            None => grid.beat_size(),
+        }
+    }
+
     pub fn snap_beat(self, beat: f64, pixels_per_beat: f32) -> f64 {
         if self.snap_enabled {
-            self.effective_grid(pixels_per_beat).snap_beat(beat)
+            self.effective_grid(pixels_per_beat)
+                .snap_beat_in(beat, &self.meter)
         } else {
             beat
         }
@@ -1444,7 +1530,8 @@ impl GridConfig {
     /// [`SnapGrid::snap_beat_floor`].
     pub fn snap_beat_floor(self, beat: f64, pixels_per_beat: f32) -> f64 {
         if self.snap_enabled {
-            self.effective_grid(pixels_per_beat).snap_beat_floor(beat)
+            self.effective_grid(pixels_per_beat)
+                .snap_beat_floor_in(beat, &self.meter)
         } else {
             beat
         }

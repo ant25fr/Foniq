@@ -57,21 +57,42 @@ pub fn pitch_cents(params: &[f32], seconds: f64) -> f64 {
 }
 
 pub struct TapsPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub bpm: f64,
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for TapsPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
@@ -204,7 +225,59 @@ impl canvas::Program<Message> for TapsPlot<'_> {
             };
             frame.stroke(&curve.build(), stroke);
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+/// Where the repeats are drawn: the same rectangle as [`TapsPlot`]'s.
+fn taps_area(size: Size) -> Rectangle {
+    let labels = size.height >= 60.0;
+    let left = if labels { LABEL_W } else { 4.0 };
+    let bottom = if labels { LABEL_H } else { 4.0 };
+    Rectangle::new(
+        Point::new(left, 6.0),
+        Size::new(
+            (size.width - left - 10.0).max(1.0),
+            (size.height - bottom - 8.0).max(1.0),
+        ),
+    )
+}
+
+/// The second repeat's height is the feedback: dragged up or down, it sets
+/// it, as the Delay's point does. The time stays on its knob (synced
+/// divisions, and the axis follows it).
+impl crate::widgets::plot_points::PlotPoints for TapsPlot<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let plot = taps_area(size);
+        let bar_ms = 240_000.0 / self.bpm.max(1.0);
+        let time_bars = echo_time_ms(self.params, self.bpm) / bar_ms;
+        let span = span_bars(time_bars);
+        let at = time_bars * 2.0;
+        if at > span {
+            return Vec::new();
+        }
+        let db = echo_taps_db(self.params, 2)[1];
+        let x = plot.x + plot.width * (at / span).clamp(0.0, 1.0) as f32;
+        let y = plot.y + plot.height * (db.clamp(FLOOR_DB, 0.0) / FLOOR_DB);
+        vec![Point::new(x, y)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let plot = taps_area(size);
+        let fraction = crate::widgets::plot_points::fraction_y(plot, at.y);
+        let range = &ECHO_PARAMS[param::FEEDBACK];
+        if fraction >= 1.0 {
+            return vec![(param::FEEDBACK, range.min)];
+        }
+        // The repeat's level is feedback times what wear leaves.
+        let wear = 1.0 - 0.12 * effective(self.params, param::WEAR).min(1.0);
+        let level = 10.0_f32.powf(fraction * FLOOR_DB / 20.0) / wear.max(0.1);
+        vec![(param::FEEDBACK, level.clamp(range.min, range.max))]
     }
 }
 

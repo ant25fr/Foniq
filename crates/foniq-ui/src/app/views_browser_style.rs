@@ -15,10 +15,32 @@ pub(super) const BROWSER_TREE_INDENT_STEP: f32 = 8.0;
 pub(super) const BROWSER_ROW_RADIUS: f32 = 7.0;
 pub(super) const BROWSER_FIELD_RADIUS: f32 = 8.0;
 pub(super) const BROWSER_TREE_MAX_DEPTH: f32 = 5.0;
+/// The name a root shows in Results and in a file's context. The samples
+/// that come with FONIQ live in a folder named `sample`; Library calls them
+/// Samples, and so do the results.
 pub(super) fn browser_root_name(root: &Path) -> String {
+    static BUNDLED: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let bundled = BUNDLED.get_or_init(crate::state::bundled_samples_dir);
+    if bundled.as_deref() == Some(root) {
+        return "Samples".into();
+    }
     root.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| root.display().to_string())
+}
+
+#[cfg(test)]
+mod root_name_tests {
+    #[test]
+    fn the_bundled_samples_are_called_samples_as_in_library() {
+        if let Some(bundled) = crate::state::bundled_samples_dir() {
+            assert_eq!(super::browser_root_name(&bundled), "Samples");
+        }
+        assert_eq!(
+            super::browser_root_name(std::path::Path::new("/music/Drums")),
+            "Drums"
+        );
+    }
 }
 
 pub(super) fn browser_folder_context(

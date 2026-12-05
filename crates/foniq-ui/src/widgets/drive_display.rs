@@ -70,6 +70,8 @@ fn to_db(amplitude: f32) -> f32 {
 
 /// Output level against input level, both in dB.
 pub struct TransferCurve<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     /// The measured input peak, linear; zero when nothing is playing.
     pub input_peak: f32,
@@ -77,15 +79,34 @@ pub struct TransferCurve<'a> {
 }
 
 impl canvas::Program<Message> for TransferCurve<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -164,7 +185,71 @@ impl canvas::Program<Message> for TransferCurve<'_> {
                 );
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+impl TransferCurve<'_> {
+    fn value(&self, index: usize) -> f32 {
+        self.params
+            .get(index)
+            .copied()
+            .filter(|value| value.is_finite())
+            .unwrap_or(foniq_dsp::drive::DRIVE_PARAMS[index].default)
+    }
+
+    /// The input level where the drive starts to bend the curve.
+    fn knee_db(&self) -> f32 {
+        let gain = foniq_dsp::drive::drive_gain(self.value(foniq_dsp::drive::param::AMOUNT));
+        -20.0 * gain.max(1.0).log10()
+    }
+}
+
+/// The knee, moved across, sets Amount (further left, more drive); the end
+/// of the curve, moved up and down, sets Output.
+impl crate::widgets::plot_points::PlotPoints for TransferCurve<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = plot_area(size);
+        let span = TOP_DB - FLOOR_DB;
+        let x = |db: f32| plot.x + (db.clamp(FLOOR_DB, TOP_DB) - FLOOR_DB) / span * plot.width;
+        let y = |db: f32| plot.y + (TOP_DB - db.clamp(FLOOR_DB, TOP_DB)) / span * plot.height;
+        let out = |input_db: f32| {
+            to_db(transfer(
+                self.params,
+                foniq_core::level::db_to_amplitude(input_db),
+            ))
+        };
+        let knee = self.knee_db();
+        vec![
+            Point::new(x(knee), y(out(knee))),
+            Point::new(x(TOP_DB), y(out(TOP_DB))),
+        ]
+    }
+
+    fn dragged(&self, size: Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        use foniq_dsp::drive::{amount_for_gain, param, DRIVE_PARAMS};
+        let (plot, _) = plot_area(size);
+        let span = TOP_DB - FLOOR_DB;
+        if index == 0 {
+            let input_db = FLOOR_DB + crate::widgets::plot_points::fraction_x(plot, at.x) * span;
+            let gain = foniq_core::level::db_to_amplitude(-input_db.min(0.0));
+            vec![(param::AMOUNT, amount_for_gain(gain).clamp(0.0, 1.0))]
+        } else {
+            let wanted_db = TOP_DB - crate::widgets::plot_points::fraction_y(plot, at.y) * span;
+            let now = transfer(self.params, foniq_core::level::db_to_amplitude(TOP_DB)).abs();
+            let output = self.value(param::OUTPUT);
+            if now <= 1e-6 || output <= 1e-6 {
+                return Vec::new();
+            }
+            let range = &DRIVE_PARAMS[param::OUTPUT];
+            let scaled = output * foniq_core::level::db_to_amplitude(wanted_db) / now;
+            vec![(param::OUTPUT, scaled.clamp(range.min, range.max))]
+        }
     }
 }
 

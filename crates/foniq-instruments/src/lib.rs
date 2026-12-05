@@ -6,6 +6,9 @@ pub(crate) mod envelope;
 pub mod fm;
 pub mod fm_params;
 mod fm_voice;
+pub mod hybrid;
+mod hybrid_voice;
+pub mod mallets;
 mod media_owners;
 mod midi_fx;
 mod pitch_bend;
@@ -52,6 +55,8 @@ pub fn descriptors_for(kind: InstrumentKind) -> &'static [ParamDescriptor] {
         InstrumentKind::FmSynth => fm::FM_PARAMS,
         InstrumentKind::PluckedString => plucked::PLUCKED_PARAMS,
         InstrumentKind::AnalogDrums => analog_drums::ANALOG_DRUMS_PARAMS,
+        InstrumentKind::Mallets => mallets::MALLETS_PARAMS,
+        InstrumentKind::HybridSynth => hybrid::HYBRID_PARAMS,
         InstrumentKind::Sampler => sampler::SAMPLER_PARAMS,
         // The drum rack has per-pad state, no top-level params.
         InstrumentKind::DrumRack => &[],
@@ -103,6 +108,10 @@ pub trait Instrument: Send {
     /// Vibrato from the modulation wheel or aftertouch, from none at 0 to
     /// full at 1. Instruments without a pitch to swing ignore it.
     fn set_modulation(&mut self, _amount: f32) {}
+    /// A keyboard gesture as MIDI carries it, for hosted plugins, which
+    /// read the wheels and aftertouch themselves. Built-in instruments take
+    /// the same gestures through `set_pitch_bend` and `set_modulation`.
+    fn expression(&mut self, _expression: foniq_core::midi_expression::MidiExpression) {}
     /// Put the track's MIDI effects ahead of the notes. Instruments hosted
     /// from plugins take their notes as they are.
     fn set_midi_effects(&mut self, _effects: foniq_core::midi_effects::MidiEffects) {}
@@ -192,6 +201,8 @@ pub fn create_instrument(kind: InstrumentKind, sample_rate: f32) -> Box<dyn Inst
         InstrumentKind::FmSynth => wrap(FmSynth::new(sample_rate)),
         InstrumentKind::PluckedString => wrap(PluckedString::new(sample_rate)),
         InstrumentKind::AnalogDrums => wrap(AnalogDrums::new(sample_rate)),
+        InstrumentKind::Mallets => wrap(mallets::Mallets::new(sample_rate)),
+        InstrumentKind::HybridSynth => wrap(hybrid::HybridSynth::new(sample_rate)),
         InstrumentKind::Sampler => wrap(Sampler::new(sample_rate)),
         InstrumentKind::DrumRack => wrap(DrumRack::new(sample_rate)),
     }
@@ -201,6 +212,9 @@ fn wrap<T: Instrument + 'static>(instrument: T) -> Box<dyn Instrument> {
     Box::new(midi_fx::MidiFxInstrument::new(instrument))
 }
 
+#[cfg(test)]
+#[path = "hostile_input_tests.rs"]
+mod hostile_input_tests;
 #[cfg(test)]
 #[path = "pitch_bend_tests.rs"]
 mod pitch_bend_tests;

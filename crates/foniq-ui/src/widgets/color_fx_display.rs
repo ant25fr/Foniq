@@ -56,20 +56,41 @@ fn horizontal_line(frame: &mut canvas::Frame, plot: Rectangle, y: f32) {
 
 /// Output against input: the tape's curve, and in grey the straight wire.
 pub struct TapeCurvePlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for TapeCurvePlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -97,6 +118,7 @@ impl canvas::Program<Message> for TapeCurvePlot<'_> {
             }),
             stroke(self.accent, 2.0),
         );
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -168,6 +190,8 @@ impl canvas::Program<Message> for DriftPlot<'_> {
 /// The level of each harmonic the Exciter adds to a half-scale tone well
 /// above its split frequency.
 pub struct HarmonicsPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
 }
@@ -191,15 +215,34 @@ fn harmonic_levels(drive_db: f32, amount: f32) -> [f32; HARMONICS] {
 }
 
 impl canvas::Program<Message> for HarmonicsPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -244,26 +287,48 @@ impl canvas::Program<Message> for HarmonicsPlot<'_> {
                 );
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
 
 /// The two voices on a plane of delay (across) and tuning (up).
 pub struct VoicesPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
 }
 
 impl canvas::Program<Message> for VoicesPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
@@ -319,7 +384,110 @@ impl canvas::Program<Message> for VoicesPlot<'_> {
                 );
             }
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
+    }
+}
+
+use crate::widgets::plot_points::{fraction_x, fraction_y, Edit, PlotPoints};
+
+/// The knee, where the tape starts to round the curve, moves across: more
+/// to the left is more Drive.
+impl PlotPoints for TapeCurvePlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let drive = value(self.params, tape::TAPE_PARAMS, tape::param::DRIVE_DB);
+        let knee = 10f32.powf(-drive / 20.0).clamp(0.0, 1.0);
+        let y = plot.y + plot.height * (0.5 - 0.5 * tape::saturate(knee, drive).clamp(-1.0, 1.0));
+        vec![Point::new(plot.x + plot.width * (knee + 1.0) / 2.0, y)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let knee = (fraction_x(plot, at.x) * 2.0 - 1.0).max(1e-3);
+        let range = &tape::TAPE_PARAMS[tape::param::DRIVE_DB];
+        vec![(
+            tape::param::DRIVE_DB,
+            (-20.0 * knee.log10()).clamp(range.min, range.max),
+        )]
+    }
+}
+
+/// The second harmonic's bar, moved up and down, sets Amount.
+impl PlotPoints for HarmonicsPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let d = exciter::EXCITER_PARAMS;
+        let levels = harmonic_levels(
+            value(self.params, d, exciter::param::DRIVE_DB),
+            value(self.params, d, exciter::param::AMOUNT),
+        );
+        let slot = plot.width / HARMONICS as f32;
+        let y = plot.y + plot.height * (levels[1] / FLOOR_DB).clamp(0.0, 1.0);
+        vec![Point::new(plot.x + slot * 1.5, y)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let d = exciter::EXCITER_PARAMS;
+        let wanted_db = fraction_y(plot, at.y) * FLOOR_DB;
+        // The harmonic grows in proportion to Amount.
+        let full = harmonic_levels(value(self.params, d, exciter::param::DRIVE_DB), 1.0)[1];
+        let range = &d[exciter::param::AMOUNT];
+        let amount = if fraction_y(plot, at.y) >= 1.0 {
+            range.min
+        } else {
+            10f32.powf((wanted_db - full) / 20.0)
+        };
+        vec![(exciter::param::AMOUNT, amount.clamp(range.min, range.max))]
+    }
+}
+
+/// The left voice moves across for Delay and up and down for Detune; the
+/// right one mirrors it.
+impl PlotPoints for VoicesPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let d = microshift::MICROSHIFT_PARAMS;
+        let cents = value(self.params, d, microshift::param::DETUNE_CENTS);
+        let delay = value(self.params, d, microshift::param::DELAY_MS);
+        let top = d[microshift::param::DETUNE_CENTS].max.max(1e-3);
+        let longest = d[microshift::param::DELAY_MS].max.max(1e-3);
+        vec![Point::new(
+            plot.x + 4.0 + (plot.width - 8.0) * delay / longest,
+            plot.y + plot.height * (0.5 - 0.5 * cents / top),
+        )]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let d = microshift::MICROSHIFT_PARAMS;
+        let detune = &d[microshift::param::DETUNE_CENTS];
+        let delay = &d[microshift::param::DELAY_MS];
+        let across = ((at.x - plot.x - 4.0) / (plot.width - 8.0).max(1.0)).clamp(0.0, 1.0);
+        let up = (1.0 - 2.0 * fraction_y(plot, at.y)).abs();
+        vec![
+            (
+                microshift::param::DELAY_MS,
+                (across * delay.max).clamp(delay.min, delay.max),
+            ),
+            (
+                microshift::param::DETUNE_CENTS,
+                (up * detune.max).clamp(detune.min, detune.max),
+            ),
+        ]
     }
 }
 

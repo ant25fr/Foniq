@@ -123,13 +123,22 @@ impl App {
     pub(super) fn view_control_status(&self) -> Element<'_, Message> {
         let now = std::time::Instant::now();
         let held = self.state.output_hold.value(now);
-        let meter = canvas(
-            HorizontalVuMeterWidget::new(self.state.peak_l, self.state.peak_r, th::meter_green())
-                .clipped(self.track_clipped(foniq_core::id::TrackId::MASTER, now))
+        let master_clipped = self.track_clipped(foniq_core::id::TrackId::MASTER, now);
+        let meter = crate::widgets::vu_meter::clears_witness(
+            canvas(
+                HorizontalVuMeterWidget::new(
+                    self.state.peak_l,
+                    self.state.peak_r,
+                    th::meter_green(),
+                )
+                .clipped(master_clipped)
                 .held(held),
-        )
-        .width(Length::Fixed(OUTPUT_METER_WIDTH))
-        .height(Length::Fixed(OUTPUT_METER_HEIGHT));
+            )
+            .width(Length::Fixed(OUTPUT_METER_WIDTH))
+            .height(Length::Fixed(OUTPUT_METER_HEIGHT)),
+            master_clipped,
+            foniq_core::id::TrackId::MASTER,
+        );
         let meter = with_hint(meter, output_hint(held));
         let health = column![
             audio_stream_indicator(&self.state.audio_stream_health),
@@ -148,7 +157,28 @@ impl App {
             self.view_snap_group(),
             "Snap to the grid, its size, and triplets",
         );
-        row![snap, meter, health]
+        // Panic, as Cubase's MIDI Reset: every note still sounding let go.
+        let panic = crate::widgets::help::help(
+            container(style::segment_button(
+                icons::icon(icons::BAN).size(14),
+                Size::new(28.0, 24.0),
+                None,
+                Message::Panic,
+            ))
+            .padding(style::GROUP_INSET)
+            .style(style::group),
+            format!(
+                "Panic · stops every note still sounding, a stuck one too, and puts the pitch and modulation wheels back at rest ({})",
+                self.shortcuts
+                    .combos_for(crate::shortcuts::ShortcutAction::Panic)
+                    .first()
+                    .map_or_else(
+                        || "no shortcut".to_string(),
+                        |combo| combo.label(crate::app::ON_MACOS)
+                    )
+            ),
+        );
+        row![snap, panic, meter, health]
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
@@ -224,11 +254,14 @@ mod tests {
                 root: 1,
                 kind: foniq_core::scale::ScaleKind::HarmonicMinor,
             });
-        // One row from its narrowest, then two rows. The bar must not lean
+        // One row, then one with the compact transport from its narrowest,
+        // then two rows. The bar must not lean
         // on the width of the machine's own font, so a far wider one than
         // any sans serif stands in too.
         for default in [iced::Font::DEFAULT, iced::Font::MONOSPACE] {
-            for width in [1730.0, 1920.0, 1729.0, 1280.0, 960.0] {
+            for width in [
+                1776.0, 1920.0, 1775.0, 1700.0, 1640.0, 1639.0, 1280.0, 960.0,
+            ] {
                 app.state.view.window_width = width;
                 app.state.view.window_height = 900.0;
                 let bounds = super::super::view_harness::container_bounds_in(

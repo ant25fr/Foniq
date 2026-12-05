@@ -43,6 +43,8 @@ fn label(
 }
 
 pub struct Scope<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub host_rate: u32,
     /// The measured input peak, linear; zero when nothing is playing.
@@ -52,9 +54,15 @@ pub struct Scope<'a> {
 
 impl Scope<'_> {
     /// The input sine and what is held of it, one pair a host sample.
+    /// Host samples across the plot.
+    fn frames(&self) -> usize {
+        let rate = self.host_rate.max(1) as f32;
+        ((rate * DIVISION_MS * DIVISIONS as f32 / 1000.0).ceil() as usize).max(1)
+    }
+
     fn samples(&self, peak: f32) -> Vec<(f32, f32)> {
         let rate = self.host_rate.max(1) as f32;
-        let frames = (rate * DIVISION_MS * DIVISIONS as f32 / 1000.0).ceil() as usize;
+        let frames = self.frames();
         let divider = self
             .params
             .get(param::SR_REDUCE)
@@ -75,16 +83,88 @@ impl Scope<'_> {
     }
 }
 
+fn scope_area(size: Size) -> Rectangle {
+    let left = if size.height >= 60.0 { LABEL_W } else { 4.0 };
+    Rectangle::new(
+        Point::new(left, 4.0),
+        Size::new(
+            (size.width - left - 6.0).max(1.0),
+            (size.height - 8.0).max(1.0),
+        ),
+    )
+}
+
+/// One point at the end of the first held step: across it sets SR Reduce
+/// (how many samples a step holds), up and down Bits (higher, finer).
+impl crate::widgets::plot_points::PlotPoints for Scope<'_> {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        use crate::widgets::plot_points::fraction_of;
+        let plot = scope_area(size);
+        let value = |index: usize| {
+            self.params
+                .get(index)
+                .copied()
+                .filter(|value| value.is_finite())
+                .unwrap_or(BITCRUSH_PARAMS[index].default)
+        };
+        let frames = self.frames() as f32;
+        let divider = value(param::SR_REDUCE).round().max(1.0);
+        let bits = fraction_of(&BITCRUSH_PARAMS[param::BITS], value(param::BITS), false);
+        vec![Point::new(
+            plot.x + plot.width * (divider / frames).min(1.0),
+            plot.y + plot.height * (1.0 - bits),
+        )]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        use crate::widgets::plot_points::{fraction_x, fraction_y, value_at};
+        let plot = scope_area(size);
+        let reduce = &BITCRUSH_PARAMS[param::SR_REDUCE];
+        let divider = (fraction_x(plot, at.x) * self.frames() as f32)
+            .round()
+            .clamp(reduce.min, reduce.max);
+        let bits = value_at(
+            &BITCRUSH_PARAMS[param::BITS],
+            1.0 - fraction_y(plot, at.y),
+            false,
+        );
+        vec![(param::SR_REDUCE, divider), (param::BITS, bits.round())]
+    }
+}
+
 impl canvas::Program<Message> for Scope<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
@@ -181,6 +261,7 @@ impl canvas::Program<Message> for Scope<'_> {
                 iced::alignment::Horizontal::Right,
             );
         }
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -195,6 +276,7 @@ mod tests {
         params[param::BITS] = 16.0;
         params[param::SR_REDUCE] = 4.0;
         let scope = Scope {
+            edit: None,
             params: &params,
             host_rate: 48_000,
             input_peak: 0.5,

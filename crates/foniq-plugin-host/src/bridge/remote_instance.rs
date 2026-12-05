@@ -75,6 +75,8 @@ pub struct RemotePluginInstance {
     /// Note-offs a full event ring refused: retried at the next exchange, so
     /// a key the bridge could not hear released does not stay held.
     stranded_offs: u128,
+    /// Gestures the ring had no room for, latest value by slot.
+    stranded_expressions: [Option<foniq_core::midi_expression::MidiExpression>; 3],
     /// The extra block of delay, when asked for.
     pipeline: Option<Pipeline>,
 }
@@ -112,6 +114,7 @@ impl RemotePluginInstance {
             error: None,
             notes: NoteOutput::default(),
             stranded_offs: 0,
+            stranded_expressions: [None; 3],
             pipeline: None,
         }
     }
@@ -364,6 +367,17 @@ impl PluginInstance for RemotePluginInstance {
                 }
                 self.stranded_offs &= !(1u128 << pitch);
             }
+            for slot in &mut self.stranded_expressions {
+                let Some(expression) = *slot else {
+                    continue;
+                };
+                if !self.port.push(Event::Expression {
+                    bytes: expression.bytes(),
+                }) {
+                    break;
+                }
+                *slot = None;
+            }
             let heard = match pipeline
                 .as_mut()
                 .filter(|pipeline| channels <= pipeline.channel_room())
@@ -489,7 +503,20 @@ impl PluginInstance for RemotePluginInstance {
             frame: frame_offset,
         }) {
             // The ring was full: keep the release, the next block carries it.
-            self.stranded_offs |= 1u128 << pitch;
+            // A pitch past MIDI's range has no note to release.
+            self.stranded_offs |= 1u128.checked_shl(u32::from(pitch)).unwrap_or(0);
+        }
+    }
+
+    fn expression(&mut self, expression: foniq_core::midi_expression::MidiExpression) {
+        let expression = expression.clamped();
+        if !self.port.push(Event::Expression {
+            bytes: expression.bytes(),
+        }) {
+            // The ring was full: the next block sends the latest value.
+            self.stranded_expressions[expression.slot()] = Some(expression);
+        } else {
+            self.stranded_expressions[expression.slot()] = None;
         }
     }
 

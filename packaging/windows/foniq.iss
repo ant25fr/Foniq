@@ -32,12 +32,14 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; GroupDescription: "A
 Source: "..\..\target\release\foniq.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\release\foniq-stem-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-dnb.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-liquid.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-jumpup.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-perform.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-anthem.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-meridian.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]

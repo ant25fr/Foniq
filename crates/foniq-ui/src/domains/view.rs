@@ -19,6 +19,15 @@ pub enum ViewMsg {
     SetMixerSendBank(usize),
     /// Shows or hides the mixer under Perform's launcher.
     ToggleSessionMixer,
+    /// Shows this pane under the Arrange timeline, or hides it when shown.
+    ToggleArrangeLower(crate::state::ArrangeLowerPane),
+    /// Shows the clip editor under Arrange, whatever the lower pane was:
+    /// a double-click on a clip, as in Live.
+    ShowClipEditor,
+    /// Fills the screen with the window, or gives it back its frame.
+    ToggleFullscreen,
+    /// The window now fills the screen, or no longer does.
+    FullscreenChanged(bool),
     /// Pressed on the top edge of that mixer, `height` tall.
     BeginSessionMixerResize {
         height: f32,
@@ -75,6 +84,11 @@ pub enum ViewMsg {
         name: String,
     },
     StartEditingClipName(TrackId, ClipId),
+    StartEditingTakeLane {
+        track_id: TrackId,
+        lane: u32,
+        name: String,
+    },
     StartEditingSceneName {
         row: u32,
         name: String,
@@ -163,6 +177,7 @@ pub enum RenameRequest {
     Clip(TrackId, ClipId, String),
     /// A launcher scene, by its row; an empty name clears it.
     Scene(u32, String),
+    TakeLane(TrackId, u32, String),
 }
 
 /// Read-only cross-domain facts for view updates.
@@ -193,6 +208,8 @@ pub struct ViewAction {
     pub close_device_menu: bool,
     /// A global view preference changed and should be persisted.
     pub persist_settings: bool,
+    /// The window should leave or enter full screen, whichever it is not in.
+    pub toggle_fullscreen: bool,
 }
 
 impl ViewState {
@@ -217,6 +234,21 @@ impl ViewState {
                 self.detail_panel_tab = tab;
             }
             ViewMsg::SetMixerSendBank(bank) => self.mixer_send_bank = bank,
+            ViewMsg::ToggleArrangeLower(pane) => {
+                self.arrange_lower = self.arrange_lower.toggled(pane);
+                action.persist_settings = true;
+            }
+            // The app reads the window's mode before changing it, so a
+            // full screen left through the system is not toggled twice.
+            ViewMsg::ToggleFullscreen => action.toggle_fullscreen = true,
+            ViewMsg::ShowClipEditor => {
+                self.detail_panel_tab = DetailPanelTab::Clip;
+                if self.arrange_lower != crate::state::ArrangeLowerPane::Detail {
+                    self.arrange_lower = crate::state::ArrangeLowerPane::Detail;
+                    action.persist_settings = true;
+                }
+            }
+            ViewMsg::FullscreenChanged(on) => self.fullscreen = on,
             ViewMsg::ToggleSessionMixer => {
                 self.session_mixer_hidden = !self.session_mixer_hidden;
                 action.persist_settings = true;
@@ -377,6 +409,17 @@ impl ViewState {
                 self.editing_track_name = None;
                 self.editing_clip_name = None;
             }
+            ViewMsg::StartEditingTakeLane {
+                track_id,
+                lane,
+                name,
+            } => {
+                self.edit_name_text = name;
+                self.editing_take_lane = Some((track_id, lane));
+                self.editing_track_name = None;
+                self.editing_clip_name = None;
+                self.editing_scene = None;
+            }
             ViewMsg::StartEditingClipName(track_id, clip_id) => {
                 let name = timeline.get(track_id).and_then(|t| {
                     t.clips
@@ -402,6 +445,10 @@ impl ViewState {
             }
             ViewMsg::FinishEditing => {
                 let new_name = self.edit_name_text.clone();
+                if let Some((track_id, lane)) = self.editing_take_lane.take() {
+                    action.rename = Some(RenameRequest::TakeLane(track_id, lane, new_name));
+                    return action;
+                }
                 if let Some(row) = self.editing_scene.take() {
                     action.rename = Some(RenameRequest::Scene(row, new_name));
                     return action;
@@ -420,6 +467,7 @@ impl ViewState {
                 }
             }
             ViewMsg::CancelEditing => {
+                self.editing_take_lane = None;
                 self.editing_track_name = None;
                 self.editing_clip_name = None;
                 self.editing_scene = None;

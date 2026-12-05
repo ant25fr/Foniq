@@ -55,7 +55,7 @@ impl App {
                     .perform
                     .clip_record
                     .length
-                    .beats()
+                    .beats_in(self.state.perform.clip_editor.meter.signature)
                     .map(|beats| (beats * spb).round() as u64)
             });
         let id = original.as_ref().map_or_else(ClipId::new, |clip| clip.id);

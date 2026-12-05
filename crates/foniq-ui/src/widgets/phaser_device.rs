@@ -132,6 +132,7 @@ impl<'a> PhaserView<'a> {
         let mut content = row![column![
             heading("Gain (dB)"),
             iced::widget::canvas(ResponsePlot {
+                edit: Some((self.track_id, self.effect.id)),
                 params: &self.effect.params,
                 accent: self.accent(),
             })

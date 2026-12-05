@@ -4,8 +4,8 @@
 use foniq_core::audio_context::DeviceAudioContext;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 use foniq_core::rack::{
-    split_inner_param, MacroMapping, RackState, CHAIN_ON, CHAIN_VOLUME, MACROS, MAX_CHAINS,
-    PARAM_COUNT, RACK_PARAMS,
+    split_inner_param, split_range_param, MacroMapping, RackState, CHAIN_ON, CHAIN_VOLUME, MACROS,
+    MAX_CHAINS, PARAM_COUNT, RACK_PARAMS,
 };
 
 use crate::compensation_delay::CompensationDelay;
@@ -16,6 +16,10 @@ use crate::factory::create_effect_with_params;
 /// audio thread.
 const BLOCK_SAMPLES: usize = 8_192;
 const CHANNELS: usize = 2;
+/// Channels past the first pair that wait as long as it, so a track of more
+/// than two channels stays in time: up to eight in all, like Tape or the
+/// Maximizer. They pass otherwise untouched; the rack works the first pair.
+const PASSED: usize = 6;
 
 struct Chain {
     devices: Vec<(Box<dyn AudioEffect>, bool)>,
@@ -33,6 +37,11 @@ pub struct RackEffect {
     input: Vec<f32>,
     work: Vec<f32>,
     sum: Vec<f32>,
+    /// The first pair of a wider buffer, worked on its own.
+    pair: Vec<f32>,
+    /// The channels past the pair, `latency` frames of them, frame by frame.
+    passed: Vec<f32>,
+    passed_at: usize,
 }
 
 impl RackEffect {
@@ -85,6 +94,9 @@ impl RackEffect {
             input: vec![0.0; BLOCK_SAMPLES],
             work: vec![0.0; BLOCK_SAMPLES],
             sum: vec![0.0; BLOCK_SAMPLES],
+            pair: vec![0.0; BLOCK_SAMPLES],
+            passed: vec![0.0; latency as usize * PASSED],
+            passed_at: 0,
         };
         for (index, value) in params.iter().copied().take(PARAM_COUNT).enumerate() {
             if value.is_finite() {
@@ -127,6 +139,23 @@ impl RackEffect {
     fn edit(&mut self, index: usize, value: f32, automated: bool) -> bool {
         if !value.is_finite() {
             return false;
+        }
+        if let Some((chain, device, param, high)) = split_range_param(index) {
+            let Some(mapping) = self
+                .mappings
+                .iter_mut()
+                .find(|mapping| mapping.targets(chain, device, param))
+            else {
+                return false;
+            };
+            if high {
+                mapping.max = value;
+            } else {
+                mapping.min = value;
+            }
+            let macro_index = usize::from(mapping.macro_index);
+            self.apply_macro(macro_index, automated);
+            return true;
         }
         if let Some((chain, device, param)) = split_inner_param(index) {
             return self
@@ -183,6 +212,20 @@ impl RackEffect {
     }
 }
 
+impl RackEffect {
+    /// Delays the channels of one frame past the pair by the rack's latency.
+    fn pass_on(&mut self, rest: &mut [f32]) {
+        if self.passed.is_empty() {
+            return;
+        }
+        let at = self.passed_at * PASSED;
+        for (sample, held) in rest.iter_mut().zip(&mut self.passed[at..at + PASSED]) {
+            std::mem::swap(sample, held);
+        }
+        self.passed_at = (self.passed_at + 1) % (self.passed.len() / PASSED);
+    }
+}
+
 fn target_gain(params: &[f32; PARAM_COUNT], chain: usize) -> f32 {
     if chain >= MAX_CHAINS || params[CHAIN_ON + chain] < 0.5 {
         0.0
@@ -233,12 +276,35 @@ impl AudioEffect for RackEffect {
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         // A rack without chains is empty hardware: the signal passes.
-        if self.chains.is_empty() || !(1..=CHANNELS).contains(&channels) {
+        if self.chains.is_empty() || channels == 0 {
             return;
         }
-        for block in buffer.chunks_mut(BLOCK_SAMPLES) {
-            self.process_block(block, channels);
+        if channels <= CHANNELS {
+            for block in buffer.chunks_mut(BLOCK_SAMPLES) {
+                self.process_block(block, channels);
+            }
+            return;
         }
+        let mut pair = std::mem::take(&mut self.pair);
+        for block in buffer.chunks_mut(BLOCK_SAMPLES / CHANNELS * channels) {
+            let frames = block.len() / channels;
+            let worked = &mut pair[..frames * CHANNELS];
+            for (two, frame) in worked
+                .chunks_exact_mut(CHANNELS)
+                .zip(block.chunks_exact(channels))
+            {
+                two.copy_from_slice(&frame[..CHANNELS]);
+            }
+            self.process_block(worked, CHANNELS);
+            for (two, frame) in worked
+                .chunks_exact(CHANNELS)
+                .zip(block.chunks_exact_mut(channels))
+            {
+                frame[..CHANNELS].copy_from_slice(two);
+                self.pass_on(&mut frame[CHANNELS..]);
+            }
+        }
+        self.pair = pair;
     }
 
     fn reset(&mut self) {
@@ -250,6 +316,8 @@ impl AudioEffect for RackEffect {
                 delay.clear();
             }
         }
+        self.passed.fill(0.0);
+        self.passed_at = 0;
     }
 }
 

@@ -50,6 +50,15 @@ pub struct EngineClip {
     pub fades: ClipFades,
     pub playback_direction: ClipPlaybackDirection,
     pub warp_markers: WarpMarkers,
+    /// Frames of its audio the Clip reads per sample played: 1, except for a
+    /// warped Clip whose new stretch is still being made after a tempo
+    /// change. Its old stretch then plays faster or slower, on the beats it
+    /// was stretched to, until the new one replaces it. `duration`, the fades
+    /// and the loop stay counted in frames of the audio.
+    pub tempo_rate: f64,
+    /// A warped launcher Clip: when the tempo changes while it plays, the
+    /// engine changes its `tempo_rate` so it stays on its beats.
+    pub follows_tempo: bool,
 }
 
 impl std::fmt::Debug for EngineClip {
@@ -78,6 +87,26 @@ impl EngineClip {
             && self.linear_gain == other.linear_gain
             && self.fades == other.fades
             && self.playback_direction == other.playback_direction
+            && self.tempo_rate.to_bits() == other.tempo_rate.to_bits()
+    }
+
+    /// The speed the Clip reads its audio at, kept finite and positive.
+    pub fn read_rate(&self) -> f64 {
+        if self.tempo_rate.is_finite() && self.tempo_rate > 0.0 {
+            self.tempo_rate.clamp(0.125, 8.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Samples the Clip lasts on the timeline.
+    pub fn played_duration(&self) -> u64 {
+        let rate = self.read_rate();
+        if rate == 1.0 {
+            self.duration
+        } else {
+            (self.duration as f64 / rate).round() as u64
+        }
     }
     pub fn timeline(&self) -> FrameClipTimeline {
         FrameClipTimeline::new(
@@ -90,12 +119,41 @@ impl EngineClip {
     }
 
     pub fn end_position(&self) -> u64 {
-        self.position.saturating_add(self.duration)
+        self.position.saturating_add(self.played_duration())
     }
 
     pub fn is_active(&self, pos: u64, frames: u64) -> bool {
         let end = pos.saturating_add(frames);
         self.position < end && self.end_position() > pos
+    }
+
+    /// The frame of the Clip's own timeline sample `played` reads, and the
+    /// source frame it reads there, between two frames at a read rate.
+    fn read_position(
+        &self,
+        played: u64,
+        timeline: FrameClipTimeline,
+        warp_timeline_end: u64,
+    ) -> (u64, f64) {
+        let rate = self.read_rate();
+        if rate == 1.0 {
+            return (
+                played,
+                self.source_frame_at(played, timeline, warp_timeline_end),
+            );
+        }
+        let exact = played as f64 * rate;
+        let frame = (exact.floor() as u64).min(self.duration.saturating_sub(1));
+        let here = self.source_frame_at(frame, timeline, warp_timeline_end);
+        let next = self.source_frame_at(frame + 1, timeline, warp_timeline_end);
+        let fraction = (exact - frame as f64).clamp(0.0, 1.0);
+        // Across a loop wrap or a reversed read the next frame is not one on.
+        let source = if (next - here).abs() <= 2.0 {
+            here + (next - here) * fraction
+        } else {
+            here
+        };
+        (frame, source)
     }
 
     fn source_frame_at(
@@ -135,6 +193,8 @@ pub struct EngineNoteClip {
     groove_latch: Cell<Option<(i64, foniq_core::perform::SwingAmount)>>,
     /// Pitches whose current note lost its draw, for its later repeats.
     skipped_pitches: Cell<u128>,
+    /// The Arrangement loop's pass now playing.
+    loop_pass: Cell<u32>,
 }
 
 impl std::fmt::Debug for EngineNoteClip {
@@ -279,12 +339,21 @@ impl EngineNoteClip {
             note_sort_indices,
             groove_latch: Cell::new(None),
             skipped_pitches: Cell::new(0),
+            loop_pass: Cell::new(0),
         }
     }
 
+    /// Sets the Arrangement loop's pass the next draws belong to.
+    pub(crate) fn set_loop_pass(&self, pass: u32) {
+        self.loop_pass.set(pass);
+    }
+
     /// Draws whether a note starting now sounds, `pass_offset` beats from its
-    /// own place in the Clip.
+    /// own place in the Clip. Each pass of the Arrangement loop draws apart;
+    /// the first, as an export, adds nothing.
     pub(crate) fn roll(&self, note: &MidiNote, pass_offset: f64) -> bool {
+        let pass_offset =
+            pass_offset + f64::from(self.loop_pass.get()) * foniq_core::note_play::LOOP_PASS_BEATS;
         let plays = foniq_core::note_play::sounds(
             self.id.raw(),
             note.pitch,
@@ -690,8 +759,8 @@ impl PreparedPlaybackSource {
                 if global_frame < clip.position || global_frame >= clip.end_position() {
                     continue;
                 }
-                let clip_frame = global_frame - clip.position;
-                let source_frame = clip.source_frame_at(clip_frame, timeline, warp_timeline_end);
+                let (clip_frame, source_frame) =
+                    clip.read_position(global_frame - clip.position, timeline, warp_timeline_end);
                 let fade_gain = clip.fades.gain_at(clip_frame, clip.duration);
                 for ch in 0..channels {
                     let sample = if source_frame >= source_end as f64 {
@@ -885,6 +954,8 @@ mod tests {
             sample_rate: 48_000,
         });
         let clip = || EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition: false,
             id: ClipId::new(),
             audio: Arc::clone(&audio),
@@ -921,6 +992,8 @@ mod tests {
         });
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: ClipId::new(),
                 audio,
@@ -951,6 +1024,8 @@ mod tests {
         assert!(warp_markers.add(1, 2, 0, 4, 4));
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: ClipId::new(),
                 audio: Arc::new(DecodedAudio {
@@ -986,6 +1061,8 @@ mod tests {
         });
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: ClipId::new(),
                 audio,
@@ -1020,6 +1097,8 @@ mod tests {
         let original = Arc::clone(&audio);
         let mut source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: clip_id,
                 audio,
@@ -1054,6 +1133,8 @@ mod tests {
         let clip_id = ClipId::new();
         let mut source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: clip_id,
                 audio: Arc::new(DecodedAudio {
@@ -1089,6 +1170,8 @@ mod tests {
         let source = PreparedPlaybackSource::new(
             vec![
                 EngineClip {
+                    tempo_rate: 1.0,
+                    follows_tempo: false,
                     audition: false,
                     id: outgoing_id,
                     audio: Arc::new(DecodedAudio {
@@ -1108,6 +1191,8 @@ mod tests {
                     warp_markers: Default::default(),
                 },
                 EngineClip {
+                    tempo_rate: 1.0,
+                    follows_tempo: false,
                     audition: false,
                     id: incoming_id,
                     audio: Arc::new(DecodedAudio {
@@ -1148,6 +1233,8 @@ mod tests {
         });
         let audio_source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                tempo_rate: 1.0,
+                follows_tempo: false,
                 audition: false,
                 id: ClipId::new(),
                 audio,
@@ -1193,6 +1280,8 @@ mod tests {
     #[test]
     fn an_auditioned_clip_plays_alone() {
         let clip = |value: f32, audition| EngineClip {
+            tempo_rate: 1.0,
+            follows_tempo: false,
             audition,
             id: foniq_core::id::ClipId::new(),
             audio: std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {

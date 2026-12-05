@@ -376,3 +376,27 @@ fn the_extra_buffer_delays_the_same_sound_by_what_it_declares() {
     assert_eq!(later[delay..], now[..now.len() - delay]);
     assert!(now.iter().any(|&sample| sample.abs() > 0.1));
 }
+
+#[test]
+fn the_wheels_and_aftertouch_reach_a_plugin_in_its_bridge() {
+    use foniq_core::midi_expression::MidiExpression;
+    let fixture = Fixture::new();
+    let (mut plugin, child) = load(&fixture, "foniq.fixture.instrument", true, None);
+    child.set_offline(true);
+    plugin.expression(MidiExpression::PitchBend(-1));
+    plugin.expression(MidiExpression::ModWheel(90));
+    plugin.expression(MidiExpression::Pressure(30));
+    let mut audio = vec![0.0; 512 * 2];
+    plugin.process_audio(&mut audio, 2);
+    // The fixture echoes each MIDI message as a note: its status nibble as
+    // the key, its value as the velocity.
+    let played: Vec<(u8, u8)> = plugin
+        .note_output()
+        .expect("note output")
+        .notes()
+        .iter()
+        .map(|note| (note.pitch, note.velocity))
+        .collect();
+    assert_eq!(played, [(0xE, 63), (0xB, 90), (0xD, 30)]);
+    assert_eq!(plugin.take_processing_error(), None);
+}

@@ -133,6 +133,7 @@ impl<'a> AutoPanView<'a> {
                 column![
                     heading("Gain (dB)"),
                     iced::widget::canvas(GainPlot {
+                        edit: Some((self.track_id, self.effect.id)),
                         params: &self.effect.params,
                         bpm: self.bpm,
                         accent: self.accent(),

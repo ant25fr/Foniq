@@ -727,7 +727,7 @@ impl PerformState {
                         format!("Pattern {}", row + 1),
                         self.clip_record
                             .length
-                            .beats()
+                            .beats_in(self.clip_editor.meter.signature)
                             .unwrap_or(super::clip_record::DEFAULT_NEW_CLIP_BEATS),
                     ));
                 selected = self.select_launcher_clip(id);
@@ -882,7 +882,14 @@ impl LauncherClip {
     pub fn length_and_loop(&self, samples_per_beat: f64) -> (u64, bool) {
         match self.part() {
             Some(SlotPart::Audio(clip)) => {
-                (clip.timeline().launch_period().max(1), clip.loop_enabled)
+                // A stretch still made for another tempo lasts as long as the
+                // one being made will.
+                let rate = super::sections::stale_stretch_rate(clip, samples_per_beat);
+                let period = clip.timeline().launch_period();
+                (
+                    ((period as f64 / rate).round() as u64).max(1),
+                    clip.loop_enabled,
+                )
             }
             Some(SlotPart::Midi(clip)) => (
                 (clip.timeline().launch_period() * samples_per_beat)
@@ -910,6 +917,7 @@ impl LauncherClip {
             start_position: 0,
             source: Box::new(super::sections::prepare_track_source(
                 self.timeline.get(self.track_id),
+                Some(samples_per_beat),
             )),
         })
     }

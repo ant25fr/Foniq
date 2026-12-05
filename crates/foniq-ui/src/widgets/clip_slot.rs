@@ -49,6 +49,8 @@ pub struct ClipSlotState {
     press: Option<Point>,
     dragging: bool,
     modifiers: iced::keyboard::Modifiers,
+    /// The control under the pointer, whose help the status bar shows.
+    hovered: Option<Control>,
 }
 
 /// How far a press travels before it drags rather than clicks.
@@ -121,6 +123,20 @@ fn actions(has_clip: bool) -> &'static [Control] {
         &[Control::Record, Control::Loop, Control::Delete]
     } else {
         &[Control::Record]
+    }
+}
+
+impl Control {
+    /// What the help at the bottom left says over it; `has_clip` tells a
+    /// launch from a stop.
+    fn help(self, has_clip: bool) -> &'static str {
+        match (self, has_clip) {
+            (Control::Launch, true) => "Launch · click to play this clip, again to stop it",
+            (Control::Launch, false) => "Stop · click to stop the clip playing on this track",
+            (Control::Record, _) => "Record · click to record a new clip into this slot",
+            (Control::Loop, _) => "Loop · click to turn the clip's loop on or off",
+            (Control::Delete, _) => "Delete · click to remove this clip",
+        }
     }
 }
 
@@ -303,6 +319,23 @@ impl canvas::Program<Message> for ClipSlot<'_> {
                             )))),
                         );
                     }
+                }
+                // The help of the control under the pointer, said once as it
+                // comes and once as it goes.
+                let has_clip = self.clip.is_some();
+                let under = cursor
+                    .position_in(bounds)
+                    .and_then(|point| control_at(point.x, bounds.width, has_clip));
+                let before = std::mem::replace(&mut state.hovered, under);
+                let message = match (under, before) {
+                    (Some(control), _) if under != before => {
+                        Some(Message::ShowHelp(control.help(has_clip).into()))
+                    }
+                    (None, Some(control)) => Some(Message::HideHelp(control.help(has_clip).into())),
+                    _ => None,
+                };
+                if message.is_some() {
+                    return (canvas::event::Status::Ignored, message);
                 }
             }
             canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
@@ -993,6 +1026,42 @@ mod drag_tests {
 
     fn mouse(event: mouse::Event) -> canvas::Event {
         canvas::Event::Mouse(event)
+    }
+
+    #[test]
+    fn the_actions_of_a_slot_say_what_they_do_while_hovered() {
+        let track = TrackId::new();
+        let clip = crate::domains::perform::clip_record::empty_midi_clip(
+            ClipId::new(),
+            track,
+            0,
+            "Pattern 1".into(),
+            4.0,
+        );
+        let source = slot(Some(&clip), (track, 0), None);
+        let mut state = ClipSlotState::default();
+        let bounds = Rectangle::new(Point::ORIGIN, Size::new(150.0, SLOT_HEIGHT));
+        let mut move_to = |x: f32| {
+            let event = mouse(mouse::Event::CursorMoved {
+                position: Point::new(x, 12.0),
+            });
+            let cursor = mouse::Cursor::Available(Point::new(x, 12.0));
+            source.update(&mut state, event, bounds, cursor).1
+        };
+        assert!(
+            matches!(move_to(5.0), Some(Message::ShowHelp(help)) if help.starts_with("Launch"))
+        );
+        assert!(matches!(move_to(8.0), None), "said once");
+        assert!(
+            matches!(move_to(70.0), Some(Message::HideHelp(help)) if help.starts_with("Launch"))
+        );
+        let delete = 150.0 - TILE_INSET - ACTION_W / 2.0;
+        assert!(
+            matches!(move_to(delete), Some(Message::ShowHelp(help)) if help.starts_with("Delete"))
+        );
+        assert!(
+            matches!(move_to(400.0), Some(Message::HideHelp(help)) if help.starts_with("Delete"))
+        );
     }
 
     #[test]

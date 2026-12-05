@@ -148,6 +148,13 @@ fn parse_midi_message(message: &[u8]) -> Option<MidiEvent> {
     if message.is_empty() {
         return None;
     }
+    // Data bytes are seven-bit: one with the top bit set is a status byte, so
+    // the message is broken (a faulty controller, a dropped byte). Reading
+    // it would hand on pitches or controllers past 127, which no per-key or
+    // per-controller table holds.
+    if message.iter().skip(1).take(2).any(|byte| byte & 0x80 != 0) {
+        return None;
+    }
     let status = message[0] & 0xF0;
     match status {
         0x90 => {
@@ -258,6 +265,39 @@ mod tests {
                 velocity: 80
             })
         ));
+    }
+
+    #[test]
+    fn refuses_data_bytes_with_the_top_bit_set() {
+        assert!(parse_midi_message(&[0x90, 0xC8, 100]).is_none());
+        assert!(parse_midi_message(&[0x90, 60, 0xFF]).is_none());
+        assert!(parse_midi_message(&[0x80, 0x90]).is_none());
+        assert!(parse_midi_message(&[0xB0, 0x85, 1]).is_none());
+        assert!(parse_midi_message(&[0xE0, 0x80, 0x80]).is_none());
+    }
+
+    #[test]
+    fn every_byte_sequence_parses_into_midi_range_values() {
+        for status in 0x80..=0xFFu8 {
+            for first in 0..=0xFFu8 {
+                for second in [0u8, 1, 64, 127, 128, 255] {
+                    match parse_midi_message(&[status, first, second]) {
+                        Some(MidiEvent::NoteOn { pitch, velocity }) => {
+                            assert!(pitch < 128 && (1..128).contains(&velocity))
+                        }
+                        Some(MidiEvent::NoteOff { pitch }) => assert!(pitch < 128),
+                        Some(MidiEvent::ControlChange { cc, value }) => {
+                            assert!(cc < 128 && value < 128)
+                        }
+                        Some(MidiEvent::ChannelPressure { value }) => assert!(value < 128),
+                        Some(MidiEvent::PitchBend { value }) => {
+                            assert!((-8192..=8191).contains(&value))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
     }
 
     #[test]

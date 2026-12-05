@@ -53,6 +53,11 @@ impl EffectSpectrumTap {
         )
     }
 
+    /// Whether the interface watches a device of `track`.
+    pub(crate) fn watches(&self, track: TrackId) -> bool {
+        self.target.is_some_and(|target| target.track_id == track)
+    }
+
     pub(crate) fn select(&mut self, target: Option<EffectSpectrumTarget>) {
         self.target = target;
     }

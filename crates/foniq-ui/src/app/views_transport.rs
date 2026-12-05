@@ -28,6 +28,9 @@ const POSITION_WIDTH: f32 = 100.0;
 const TIME_WIDTH: f32 = 96.0;
 const BPM_INPUT_WIDTH: f32 = 40.0;
 const METRONOME_BUTTON_WIDTH: f32 = 42.0;
+/// The compact transport's Click and Map buttons and record grid.
+const COMPACT_METRONOME_BUTTON_WIDTH: f32 = 34.0;
+const COMPACT_QUANTIZE_GRID_WIDTH: f32 = 50.0;
 const SWING_WIDTH: f32 = 86.0;
 const SIGNATURE_WIDTH: f32 = 36.0;
 const QUANTIZE_BUTTON_WIDTH: f32 = 28.0;
@@ -108,15 +111,25 @@ fn display_field<'a>(
 }
 
 impl App {
-    pub(super) fn view_transport(&self) -> Element<'_, Message> {
-        row![self.view_transport_buttons(), self.view_position_display()]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into()
+    /// The transport, `compact` when the bar's one row is short of room:
+    /// the elapsed time is left out and the buttons are narrower.
+    pub(super) fn view_transport(&self, compact: bool) -> Element<'_, Message> {
+        row![
+            self.view_transport_buttons(compact),
+            self.view_position_display(compact)
+        ]
+        .spacing(if compact { 6 } else { 10 })
+        .align_y(Alignment::Center)
+        .into()
     }
 
-    fn view_transport_buttons(&self) -> Element<'_, Message> {
+    fn view_transport_buttons(&self, compact: bool) -> Element<'_, Message> {
         let playing = self.state.transport.is_playing();
+        let text_button_width = if compact {
+            COMPACT_METRONOME_BUTTON_WIDTH
+        } else {
+            METRONOME_BUTTON_WIDTH
+        };
         let buttons = row![
             transport_button(
                 icons::SKIP_BACK,
@@ -152,7 +165,7 @@ impl App {
                 Message::ToggleAudioRecording,
                 "Record into the armed track: audio, or the notes played on a MIDI keyboard",
             ),
-            self.view_record_quantize(),
+            self.view_record_quantize(compact),
             transport_button(
                 icons::REPEAT,
                 TRANSPORT_BUTTON_WIDTH,
@@ -161,18 +174,23 @@ impl App {
                 "Loop the marked region of Arrange",
             ),
             crate::widgets::help::help(
-                style::segment_button(
+                iced::widget::mouse_area(style::segment_button(
                     text("Click").font(typography::PERFORM_DISPLAY).size(11),
-                    Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                    Size::new(text_button_width, TRANSPORT_BUTTON_HEIGHT),
                     self.state.transport.metronome.then(th::accent),
                     Message::Transport(TransportMsg::ToggleMetronome),
-                ),
-                "Metronome on or off",
+                ))
+                .on_right_press(Message::View(ViewMsg::ShowContextMenu {
+                    x: self.state.view.cursor_x,
+                    y: self.state.view.cursor_y,
+                    target: crate::state::ContextMenuTarget::Metronome,
+                })),
+                "Metronome on or off · right-click for the count-in",
             ),
             crate::widgets::help::help(
                 style::segment_button(
                     text("Map").font(typography::PERFORM_DISPLAY).size(11),
-                    Size::new(METRONOME_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                    Size::new(text_button_width, TRANSPORT_BUTTON_HEIGHT),
                     self.midi_learn.active.then(th::accent),
                     Message::MidiMap(super::midi_mapping::MidiMapMsg::ToggleLearn),
                 ),
@@ -188,7 +206,7 @@ impl App {
 
     /// The Q switch of record quantization and the grid it uses, beside
     /// the record button.
-    fn view_record_quantize(&self) -> Element<'_, Message> {
+    fn view_record_quantize(&self, compact: bool) -> Element<'_, Message> {
         let size = Size::new(QUANTIZE_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT);
         let lit = self.state.record_quantize.then(th::accent);
         let switch = style::segment_button(
@@ -202,7 +220,11 @@ impl App {
             Some(self.state.record_grid),
             Message::SetRecordGrid,
         )
-        .width(Length::Fixed(QUANTIZE_GRID_WIDTH))
+        .width(Length::Fixed(if compact {
+            COMPACT_QUANTIZE_GRID_WIDTH
+        } else {
+            QUANTIZE_GRID_WIDTH
+        }))
         .padding([6, 4])
         .text_size(11)
         .style(style::group_pick_list)
@@ -219,7 +241,7 @@ impl App {
         .into()
     }
 
-    fn view_position_display(&self) -> Element<'_, Message> {
+    fn view_position_display(&self, compact: bool) -> Element<'_, Message> {
         let readout = position_readout(&self.state);
         let position = text(readout.position)
             .font(typography::PERFORM_TECH_STRONG)
@@ -230,30 +252,39 @@ impl App {
             .size(14)
             .color(th::text());
 
-        let fields = row![
+        let mut fields = row![
             display_field(position, "BAR  BEAT  16TH", POSITION_WIDTH),
             style::display_divider(),
-            display_field(time, readout.time_label, TIME_WIDTH),
-            style::display_divider(),
-            crate::widgets::help::help(
-                self.view_bpm_field(),
-                "Tempo · drag, type or nudge it; Tap sets it by tapping"
-            ),
-            style::display_divider(),
-            crate::widgets::help::help(
-                self.view_signature_field(),
-                "Time signature · type one such as 7/8 and press Enter"
-            ),
-            style::display_divider(),
-            crate::widgets::help::help(
-                self.view_key_field(),
-                "Key of the project, followed by the piano roll and Scale effects"
-            ),
-            style::display_divider(),
-            crate::widgets::help::help(self.view_swing_field(), "Swing applied to generated notes"),
-        ]
-        .height(Length::Fill)
-        .align_y(Alignment::Center);
+        ];
+        if !compact {
+            fields = fields
+                .push(display_field(time, readout.time_label, TIME_WIDTH))
+                .push(style::display_divider());
+        }
+        let fields = fields
+            .extend([
+                crate::widgets::help::help(
+                    self.view_bpm_field(),
+                    "Tempo · drag, type or nudge it; Tap sets it by tapping",
+                ),
+                style::display_divider(),
+                crate::widgets::help::help(
+                    self.view_signature_field(),
+                    "Time signature · type one such as 7/8 and press Enter",
+                ),
+                style::display_divider(),
+                crate::widgets::help::help(
+                    self.view_key_field(),
+                    "Key of the project, followed by the piano roll and Scale effects",
+                ),
+                style::display_divider(),
+                crate::widgets::help::help(
+                    self.view_swing_field(),
+                    "Swing applied to generated notes",
+                ),
+            ])
+            .height(Length::Fill)
+            .align_y(Alignment::Center);
 
         container(fields)
             .height(Length::Fixed(style::DISPLAY_HEIGHT))

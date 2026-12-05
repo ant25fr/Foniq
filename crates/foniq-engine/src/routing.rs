@@ -22,6 +22,9 @@ pub struct PreparedNode {
     pub bypass_state: Option<bool>,
     pub wet_warmup: u32,
     pub wet_fade_in: u32,
+    /// Frames an effect node has heard and made only silence while stopped
+    /// (see `effect_sleep`).
+    pub quiet_frames: u32,
     pub incoming: Vec<usize>,
     pub samples: Vec<f32>,
     /// On a fader node, the signal after mute and before fader and pan,
@@ -64,6 +67,12 @@ pub struct PreparedRouting {
     pub presentation: crate::compensation_clock::PresentationHistory,
     pub presentation_start: Option<crate::compensation_clock::PresentationPosition>,
     pub detector_buses: Vec<foniq_core::id::TrackId>,
+    /// Each channel's nodes in the graph's order: its chain.
+    pub(crate) chain_nodes: Vec<Vec<usize>>,
+    /// The channels whose chains render apart this block, and the same as
+    /// a list; sized here so a block never allocates them.
+    pub(crate) chain_eligible: Vec<bool>,
+    pub(crate) chain_jobs: Vec<usize>,
 }
 
 impl PreparedRouting {
@@ -259,6 +268,7 @@ impl PreparedRouting {
                 bypass_state: None,
                 wet_warmup: 0,
                 wet_fade_in: 0,
+                quiet_frames: 0,
                 channel: channels
                     .iter()
                     .position(|channel| channel.id == node.channel)
@@ -289,7 +299,7 @@ impl PreparedRouting {
             .iter()
             .map(|_| vec![0.0; max_frames * 2])
             .collect();
-        let routing = Box::new(Self {
+        let mut routing = Box::new(Self {
             channels: {
                 let mut track = 0;
                 let mut bus = 0;
@@ -357,7 +367,19 @@ impl PreparedRouting {
             presentation,
             presentation_start: None,
             detector_buses,
+            chain_nodes: Vec::new(),
+            chain_eligible: Vec::new(),
+            chain_jobs: Vec::new(),
         });
+        let mut chain_nodes = vec![Vec::new(); routing.channels.len()];
+        for &node in &routing.graph.order {
+            if let Some(chain) = chain_nodes.get_mut(routing.nodes[node].channel) {
+                chain.push(node);
+            }
+        }
+        routing.chain_eligible = vec![false; routing.channels.len()];
+        routing.chain_jobs = Vec::with_capacity(routing.channels.len());
+        routing.chain_nodes = chain_nodes;
         debug_assert_eq!(routing.storage_samples()?, storage_samples);
         Ok(routing)
     }

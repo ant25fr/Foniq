@@ -24,10 +24,20 @@ use crate::widgets::quiet_scroll;
 use super::views_automation::LaneChoice;
 use super::*;
 
-/// Width of the card with no modulator, and with some.
+/// Width of the card with no modulator.
 pub(super) const MODULATOR_EMPTY_W: f32 = 180.0;
-pub(super) const MODULATOR_CARD_W: f32 = 620.0;
+/// Widths of the card with modulators, chosen by the room the device
+/// section has, as every native card's. The widest is all it ever needs.
+pub(super) const MODULATOR_WIDTHS: crate::widgets::device_chrome::CardWidths =
+    crate::widgets::device_chrome::CardWidths {
+        compact: 460.0,
+        medium: 540.0,
+        expanded: 620.0,
+        max: 620.0,
+    };
+/// The settings column at its widest, and the least the targets keep.
 const SETTINGS_W: f32 = 340.0;
+const LINKS_MIN_W: f32 = 200.0;
 const KNOB: f32 = 38.0;
 const KNOB_COL_W: f32 = 60.0;
 const LINK_KNOB: f32 = 38.0;
@@ -52,6 +62,12 @@ impl std::fmt::Display for Named<ModDivision> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(self.0.label())
     }
+}
+
+/// The settings column of a card `width` wide: all it wants, less what the
+/// targets beside it must keep.
+fn settings_width(width: f32) -> f32 {
+    (width - LINKS_MIN_W).clamp(0.0, SETTINGS_W)
 }
 
 fn field_text(field: ModField, value: f32) -> String {
@@ -95,11 +111,14 @@ fn target_names(target: &AutomationTarget, track: &UiTrack) -> (String, String) 
 }
 
 impl App {
-    pub(super) fn modulator_card_width(&self, track: &UiTrack) -> f32 {
-        if track.modulators.is_empty() {
+    /// The card's width in a device section `section` pixels wide.
+    pub(super) fn modulator_card_width(&self, track: &UiTrack, section: f32) -> f32 {
+        if self.is_device_folded(foniq_core::effect::FoldedDevice::modulators(track.id)) {
+            crate::widgets::device_chrome::FOLDED_W
+        } else if track.modulators.is_empty() {
             MODULATOR_EMPTY_W
         } else {
-            MODULATOR_CARD_W
+            MODULATOR_WIDTHS.card_width(section)
         }
     }
 
@@ -107,8 +126,23 @@ impl App {
         &'a self,
         track: &'a UiTrack,
         accent: iced::Color,
+        width: f32,
     ) -> Element<'a, Message> {
         let id = track.id;
+        // A double-click on its title folds it, as any card.
+        let fold = foniq_core::effect::FoldedDevice::modulators(id);
+        if self.is_device_folded(fold) {
+            return crate::widgets::device_chrome::folded_card(
+                "Modulators",
+                accent,
+                track
+                    .modulators
+                    .iter()
+                    .any(|modulator| modulator.settings.enabled),
+                None,
+                Message::DeviceTitlePressed(fold),
+            );
+        }
         let count = track.modulators.len();
         let selected = self.state.modulation_ui.selected(id, count);
         let message = move |msg: ModulationMsg| Message::Modulation(msg);
@@ -127,9 +161,9 @@ impl App {
         let header = Header::new(
             "Modulators",
             accent,
-            "Move this channel's parameters".into(),
-        );
-        let width = self.modulator_card_width(track);
+            "Move this channel's parameters · double-click to fold".into(),
+        )
+        .press(Message::DeviceTitlePressed(fold));
         let Some(modulator) = track.modulators.get(selected) else {
             let body = column![
                 text("Add a modulator, then choose what it moves.")
@@ -187,7 +221,7 @@ impl App {
             container(bar).padding([4, 10]),
             row![
                 container(settings)
-                    .width(Length::Fixed(SETTINGS_W))
+                    .width(Length::Fixed(settings_width(width)))
                     .padding([0, 10]),
                 vertical_rule(),
                 container(links).width(Length::Fill).padding([0, 10]),
@@ -286,6 +320,7 @@ impl App {
                 canvas(LfoPlot {
                     settings,
                     cycles: self.modulator_cycles(&settings),
+                    travel: self.modulator_travel(&settings),
                     accent,
                 })
                 .width(Length::Fill)
@@ -326,6 +361,14 @@ impl App {
             (seconds * transport.bpm / 60.0, seconds)
         };
         settings.cycles(beat, seconds) - f64::from(settings.phase)
+    }
+
+    /// Cycles a modulator runs between two frames of the interface, for its
+    /// plot to show the way the dot came.
+    fn modulator_travel(&self, settings: &ModulatorSettings) -> f64 {
+        let frame = self.ui_tick_interval().as_secs_f64();
+        let beats = frame * self.state.transport.bpm / 60.0;
+        (settings.cycles(beats, frame) - settings.cycles(0.0, 0.0)).abs()
     }
 
     /// Whether a moving LFO plot is on screen, which needs a fast tick.

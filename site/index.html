@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FONIQ | Free and open source DAW</title>
-<meta name="description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<meta name="description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with clips and scenes.">
 <meta name="theme-color" content="#0c0d10">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="https://ant25fr.github.io/Foniq/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ant25fr.github.io/Foniq/">
 <meta property="og:title" content="FONIQ | Free and open source DAW">
-<meta property="og:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<meta property="og:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with clips and scenes.">
 <meta property="og:image" content="https://ant25fr.github.io/Foniq/images/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="FONIQ | Free and open source DAW">
-<meta name="twitter:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with Sections and pads.">
+<meta name="twitter:description" content="FONIQ is a free and open source DAW for electronic music, built around live jamming with clips and scenes.">
 <meta name="twitter:image" content="https://ant25fr.github.io/Foniq/images/og.png">
 <style>
 /* ============================================================
@@ -402,8 +402,8 @@ footer .for-mum { flex-basis: 100%; }
     <span class="ver">__VERSION__</span>
     <nav>
       <a href="#watch">Watch</a>
-      <a href="#perform">Sections</a>
-      <a href="#keys">Pads</a>
+      <a href="#perform">Perform</a>
+      <a href="#keys">Keys</a>
       <a href="#arrange">Capture</a>
       <a href="#mix">Mix</a>
       <a href="#devices">Instruments &amp; effects</a>
@@ -475,24 +475,24 @@ footer .for-mum { flex-basis: 100%; }
     <section class="padhero">
       <div class="padhero-in">
         <div>
-          <p class="hint"><i></i> Sixteen pads, already under your fingers</p>
+          <p class="hint"><i></i> Sixteen keys, a quick tour</p>
           <div class="padgrid" id="padgrid"></div>
           <p class="padlegend">
-            Press 1234 / QWER / ASDF / ZXCV. Give it five minutes and the layout starts to
-            disappear.
+            Press 1234 / QWER / ASDF / ZXCV. In Perform, the same keys launch the clip
+            cells they mark.
           </p>
         </div>
         <div class="padpanel">
           <div class="padpanel-head">
             <span class="padpanel-key" id="pp-key">1</span>
-            <span class="padpanel-title" id="pp-title">Sections</span>
+            <span class="padpanel-title" id="pp-title">Session view</span>
           </div>
           <div class="padpanel-body">
             <p id="pp-desc"></p>
             <p class="padpanel-meta" id="pp-meta"></p>
           </div>
           <figure>
-            <img id="pp-img" src="images/sections.webp" alt="The Perform pad grid in Sections mode" width="900">
+            <img id="pp-img" src="images/session.webp" alt="The Perform session view with the Drop II scene playing" width="900">
             <figcaption id="pp-cap"></figcaption>
           </figure>
         </div>
@@ -504,29 +504,29 @@ footer .for-mum { flex-basis: 100%; }
     <section class="band" id="perform">
       <div class="band-head">
         <span class="stripe" style="background: var(--kick)"></span>
-        <h2>Make music in Sections.</h2>
-        <span class="role">Perform &middot; Sections</span>
+        <h2>Jam in a session view.</h2>
+        <span class="role">Perform &middot; Clips and scenes</span>
       </div>
       <p class="lede">
-        A Section holds one musical idea. Put the drums, bass, chords and anything else that
-        belongs together into it. The next Section might be a small variation or a different tune
-        altogether.
+        Every track has its own column of clips, and every row is a scene. Launch one clip, a
+        whole scene or a group, and FONIQ keeps the changes in time. When the jam sounds right,
+        capture it into Arrange.
       </p>
       <ul class="grid2">
-        <li><b>Sections <kbd>F1</kbd></b><span>Launch complete musical ideas from the grid. Quantized starts keep the changes in time.</span></li>
-        <li><b>Track Mutes <kbd>F2</kbd></b><span>Bring parts in and out from the same pads. You can turn one loop into a full arrangement just by performing the mutes.</span></li>
-        <li><b>Instrument <kbd>F3</kbd></b><span>The selected instrument is mapped to sixteen pads, with Full Level, 16 Levels and Note Repeat.</span></li>
-        <li><b>Feel</b><span>Swing is modelled on the MPC2000XL and can live at project, track or clip level.</span></li>
-        <li><b>Clip launcher</b><span>Or give every track its own column of clips. Launch, copy, paste and drag them, and Play picks up whatever was playing when you stopped.</span></li>
-        <li><b>Record <kbd>F4</kbd></b><span>Record a take with a count-in, into the selected Section or the selected clip cell.</span></li>
+        <li><b>Clips</b><span>Launch, copy, paste and drag clips. Play picks up whatever was playing when you stopped, and each column has its own stop button.</span></li>
+        <li><b>Scenes</b><span>Name, colour, tempo and time signature per scene. Drag them, insert, duplicate and delete them, and the tempo follows the scene you launch.</span></li>
+        <li><b>A mixer under every column</b><span>Volume, pan, mute, solo, arm and every send with its pre/post switch, at a height you drag and keep.</span></li>
+        <li><b>Groups and returns</b><span>Group columns launch, stop, fold and mix their tracks. Returns sit beside the scenes.</span></li>
+        <li><b>Launch options</b><span>Per track, overridden per clip: the boundary a launch waits for, Play, Legato or At End, and follow actions.</span></li>
+        <li><b>Record <kbd>F4</kbd></b><span>Record a take with a count-in into the selected cell, in Overdub or Replace. Swing is modelled on the MPC2000XL.</span></li>
       </ul>
       <figure class="shot">
-        <img src="images/band-perform.webp" alt="The Perform workspace: a 16 pad grid of named Sections with Drop II playing, the Section editor beside it, the Browser on the left and the Reese Wavetable Synth below" width="1100">
-        <figcaption>Perform &middot; Sections mode &middot; Drop II playing &middot; the Reese Wavetable Synth below</figcaption>
+        <img src="images/band-perform.webp" alt="Perform as a session view: a column of clips per track with several clips playing, the scenes on the right, returns beside them and a mixer under each column" width="1100">
+        <figcaption>Perform &middot; session view &middot; the Drop II scene playing &middot; FM Synth and Drive on the Stab Bass</figcaption>
       </figure>
       <figure class="shot">
-        <img src="images/band-clips.webp" alt="The clip launcher: a column of clips per track with nine clips playing, and the kick and snare clip open in the piano roll" width="1100" loading="lazy">
-        <figcaption>Perform &middot; clip launcher &middot; nine clips playing &middot; the Two Step clip in the piano roll</figcaption>
+        <img src="images/band-clips.webp" alt="The session view with a clip open in the piano roll below the grid" width="1100" loading="lazy">
+        <figcaption>Perform &middot; the Stabs II clip in the piano roll, under the grid</figcaption>
       </figure>
     </section>
   </div>
@@ -539,15 +539,15 @@ footer .for-mum { flex-basis: 100%; }
         <span class="role">Capture &middot; Arrange</span>
       </div>
       <p class="lede">
-        Use Track Mutes while the music is playing, then press F5 to record what you did into
-        Arrange. You get normal clips and automation, so you can edit the take afterwards or
+        Launch clips and scenes, mute and mix while the music is playing, then press F5 to
+        record what you did into Arrange. You get normal clips and automation, so you can edit the take afterwards or
         record another one.
       </p>
 
       <h3 class="sub2">Capture the performance <em>F5</em></h3>
       <p class="lede">
-        Capture records Section launches, live notes, track mutes and automation. It does not
-        change the Sections you performed with. You can also record straight into an audio track
+        Capture records clip and scene launches, live notes, track mutes and automation. It does
+        not change the clips you performed with. You can also record straight into an audio track
         from your soundcard or the output of an instrument track. The waveform is drawn while you
         record.
       </p>
@@ -558,8 +558,8 @@ footer .for-mum { flex-basis: 100%; }
         <li><b>Autosave</b><span>Projects are saved to a versioned, self-contained file, with autosave working in the background.</span></li>
       </ul>
       <figure class="shot">
-        <img src="images/band-arrange.webp" alt="A drum and bass arrangement playing, with markers and track groups, and the Analog Drums and EQ of the kick and snare track below" width="1100">
-        <figcaption>Arrange &middot; a 104 bar arrangement playing &middot; Analog Drums and EQ in the rack</figcaption>
+        <img src="images/band-arrange.webp" alt="Northern Signal playing in Arrange, with markers, the Drums group folded and the Bass group open, and the Two Step clip in the piano roll below" width="1100">
+        <figcaption>Arrange &middot; Northern Signal, 128 bars, playing in Drop II &middot; the Two Step clip in the piano roll</figcaption>
       </figure>
     </div>
   </section>
@@ -578,15 +578,15 @@ footer .for-mum { flex-basis: 100%; }
         rack follows the selected channel and hosts FONIQ instruments, VST3 plugins and CLAP plugins.
       </p>
       <figure class="shot">
-        <img src="images/band-mix.webp" alt="The Mix workspace: group and track channel strips with four band EQs, sends, faders and meters, and the master channel with its loudness readout" width="1100">
-        <figcaption>Mix &middot; groups, tracks and sends &middot; loudness in LUFS on the master</figcaption>
+        <img src="images/band-mix.webp" alt="The Mix workspace: group and track channel strips with four band EQs, sends, faders and meters, and the Wavetable Synth and Saturator of the Reese track below" width="1100">
+        <figcaption>Mix &middot; groups, tracks and sends &middot; the Reese rack below</figcaption>
       </figure>
     </section>
 
     <section class="band" id="devices">
       <div class="band-head">
         <span class="stripe" style="background: var(--chords)"></span>
-        <h2>Seven instruments, ready to play.</h2>
+        <h2>Nine instruments, ready to play.</h2>
         <span class="role">Built in</span>
       </div>
       <p class="lede">
@@ -630,8 +630,18 @@ footer .for-mum { flex-basis: 100%; }
           <figcaption><b>Drum Rack.</b> 64 pads in four banks, a full Sampler on each, choke groups and 808 and 909 kits.</figcaption>
         </figure>
       </div>
+      <div class="devrow">
+        <figure style="--w: 1098">
+          <img src="images/inst-hybrid.webp" alt="The Hybrid Synth card with its oscillator shape, ladder filter curve and two envelopes" width="1098" height="370" loading="lazy">
+          <figcaption><b>Hybrid Synth.</b> One morphing oscillator with sub and noise, a ladder filter and two drawn envelopes. Poly, mono or legato.</figcaption>
+        </figure>
+        <figure style="--w: 545">
+          <img src="images/inst-mallets.webp" alt="The Mallets card with its modes, decay curves and strike bar" width="545" height="370" loading="lazy">
+          <figcaption><b>Mallets.</b> Struck bars, bells, tines, plates and membranes, from marimba and vibes to glockenspiel, with a pedal and a tremolo motor.</figcaption>
+        </figure>
+      </div>
 
-      <h3 class="sub2">Effects and DSP <em>28 devices</em></h3>
+      <h3 class="sub2">Effects and DSP <em>31 devices</em></h3>
       <p class="lede">
         The effects are built in too, and run in the same real-time engine, which neither
         allocates nor locks in the audio callback. Every device has presets, and you can drag one
@@ -669,9 +679,9 @@ footer .for-mum { flex-basis: 100%; }
       </div>
       <ul class="grid2">
         <li><b>Dynamics</b><span>Compressor, Limiter, Maximizer, Multiband Dynamics, Gate and Duck, which pumps along a drawn curve on the beat or from a sidechain.</span></li>
-        <li><b>Tone and drive</b><span>EQ, Filter, Drive, Saturator, Bitcrush, Tape and Exciter.</span></li>
+        <li><b>Tone and drive</b><span>EQ, Filter, Drive, Saturator, Bitcrush, Tape, Vinyl, Cabinet and Exciter.</span></li>
         <li><b>Space and time</b><span>Delay, Echo and Reverb.</span></li>
-        <li><b>Movement and pitch</b><span>Chorus, Flanger, Phaser, Auto-Pan, Pitch Shifter, Frequency Shifter, Ring Modulator and Microshift.</span></li>
+        <li><b>Movement and pitch</b><span>Chorus, Flanger, Phaser, Auto-Pan, Pitch Shifter, Frequency Shifter, Ring Modulator, Microshift and Vocoder.</span></li>
         <li><b>Utility</b><span>Gain, Stereo Widener, the Spyglass analyser and the Effect Rack: four parallel chains under eight macros.</span></li>
         <li><b>Before and around them</b><span>Chord, Scale and Arpeggiator MIDI effects, plus LFO, envelope and random modulators for volume, pan and built-in devices.</span></li>
       </ul>
@@ -684,8 +694,8 @@ footer .for-mum { flex-basis: 100%; }
         <span class="role">No extra hardware required</span>
       </div>
       <p class="lede">
-        Your computer keyboard is laid out like sixteen pads. The three Perform modes use the same
-        grid, so it becomes familiar quickly. After a while you stop looking at the keyboard and
+        Sixteen keys of your computer keyboard launch the clip cells they mark in Perform, four
+        rows of four, and you can rebind them. After a while you stop looking at the keyboard and
         listen to what you are playing. MIDI controllers work too, but you do not need one to
         start.
       </p>
@@ -694,7 +704,7 @@ footer .for-mum { flex-basis: 100%; }
         <div class="board">
           <div class="brow">
             <span class="key bound">Esc</span><i class="gap4"></i>
-            <span class="key bound">F1</span><span class="key bound">F2</span><span class="key bound">F3</span><span class="key bound">F4</span><i class="gap2"></i>
+            <span class="key">F1</span><span class="key">F2</span><span class="key">F3</span><span class="key bound">F4</span><i class="gap2"></i>
             <span class="key bound">F5</span><span class="key">F6</span><span class="key">F7</span><span class="key">F8</span><i class="gap2"></i>
             <span class="key">F9</span><span class="key">F10</span><span class="key">F11</span><span class="key">F12</span>
           </div>
@@ -746,15 +756,9 @@ footer .for-mum { flex-basis: 100%; }
       <div class="keysets">
         <div class="keyset">
           <h3>Perform</h3>
-          <div class="krow"><span class="kb"><kbd>F1</kbd></span><dfn>Sections mode</dfn></div>
-          <div class="krow"><span class="kb"><kbd>F2</kbd></span><dfn>Track Mutes mode</dfn></div>
-          <div class="krow"><span class="kb"><kbd>F3</kbd></span><dfn>Instrument mode</dfn></div>
-          <div class="krow"><span class="kb"><kbd>F4</kbd></span><dfn>Record on and off: Section Record, or the selected Clip cell</dfn></div>
+          <div class="krow"><span class="kb"><kbd>F4</kbd></span><dfn>Record on and off in the selected clip cell</dfn></div>
           <div class="krow"><span class="kb"><kbd>F5</kbd></span><dfn>Capture into Arrange</dfn></div>
-          <div class="krow"><span class="kb"><kbd>1</kbd><kbd>Q</kbd><kbd>A</kbd><kbd>Z</kbd></span><dfn>The pads, four rows of four, rebindable</dfn></div>
-          <div class="krow"><span class="kb"><kbd>[</kbd><kbd>]</kbd></span><dfn>Previous and next pad bank</dfn></div>
-          <div class="krow"><span class="kb"><kbd>N</kbd></span><dfn>Note Repeat while held, in Instrument mode. Reserved, so no pad can take it</dfn></div>
-          <div class="krow"><span class="kb"><kbd>Shift</kbd></span><dfn>Show the instrument target overlay while held</dfn></div>
+          <div class="krow"><span class="kb"><kbd>1</kbd><kbd>Q</kbd><kbd>A</kbd><kbd>Z</kbd></span><dfn>Launch the clip cells marked with these keys, four rows of four, rebindable</dfn></div>
           <div class="krow"><span class="kb"><kbd>Esc</kbd></span><dfn>Cancel a key rebind</dfn></div>
         </div>
 
@@ -958,41 +962,41 @@ cd Foniq &amp;&amp; cargo run --release</code>
   tick();
 
   /* the pad grid: same default mapping as the app */
-  /* Every image below is a crop from the running __VERSION__ build on a version
-     of the Drum and Bass demo project, framed on the control the pad is about. */
+  /* Every image below is a crop from the running __VERSION__ build on the demo
+     projects, framed on the control the entry is about. */
   var PADS = [
-    { k: '1', n: 'Sections',        m: 'Perform \u00b7 F1', s: 'images/sections.webp', c: 'Perform \u00b7 Sections mode \u00b7 Drop II playing',
-      d: 'Put one musical idea on a pad. The next Section can be a small variation or a different tune altogether.' },
-    { k: '2', n: 'Track Mutes',     m: 'Perform \u00b7 F2', s: 'images/trackmutes.webp', c: 'Perform \u00b7 Track Mutes \u00b7 Crash and Sub muted',
-      d: 'The same grid now controls the tracks. Bring drums, bass and chords in and out while the music keeps moving.' },
-    { k: '3', n: 'Instrument',      m: 'Perform \u00b7 F3', s: 'images/instrument.webp', c: 'Perform \u00b7 Instrument mode \u00b7 Reese across 16 pads',
-      d: 'The 16 pads become a playable instrument for the selected track, so you can play a part in rather than draw it. Hold Shift to see the targets.' },
-    { k: '4', n: 'Capture',         m: 'Perform into Arrange \u00b7 F5', s: 'images/capture.webp', c: 'Arrange \u00b7 Intro, Build and Drop I as clips under their markers',
-      d: 'Record the jam into Arrange. Section changes, live notes, mutes and automation are saved as clips and automation you can edit.' },
-    { k: 'Q', n: 'Section Record',  m: 'Perform \u00b7 F4', s: 'images/sectionrec.webp', c: 'Perform \u00b7 Section Record \u00b7 one bar count-in and Overdub',
-      d: 'Record into a Section with a count-in. Use Overdub to add notes or Replace to record over them.' },
-    { k: 'W', n: 'Swing',           m: 'Perform \u00b7 per project, track or clip', s: 'images/swing.webp', c: 'Perform \u00b7 the Hats clip swung at 1/16, 66% from its track',
+    { k: '1', n: 'Session view',    m: 'Perform', s: 'images/session.webp', c: 'Perform · the Drop II scene playing across eleven tracks',
+      d: 'Every track has a column of clips and every row is a scene. Launch one clip or a whole row, and each column keeps its own stop button.' },
+    { k: '2', n: 'Scenes',          m: 'Perform · the scene column', s: 'images/scenes.webp', c: 'Perform · scenes with their names and colours, Intro at 174 BPM',
+      d: 'Name and colour a scene, give it a tempo and a time signature, drag it to a new place, insert, duplicate or delete it.' },
+    { k: '3', n: 'Column mixer',    m: 'Perform · Mixer', s: 'images/colmixer.webp', c: 'Perform · sends, pan and fader under every column, returns and master on the right',
+      d: 'A mixer sits under each column: sends with their pre/post switch, pan, volume, mute, solo and arm. Drag its height and it stays.' },
+    { k: '4', n: 'Capture',         m: 'Perform into Arrange · F5', s: 'images/capture.webp', c: 'Arrange · Northern Signal, with its groups and markers',
+      d: 'Record the jam into Arrange. Clip and scene launches, live notes, mutes and automation are saved as clips and automation you can edit.' },
+    { k: 'Q', n: 'Launch options',  m: 'Perform · per track or clip', s: 'images/launch.webp', c: 'Perform · launch, quantize and follow actions of the selected clip',
+      d: 'Choose the boundary a launch waits for and its mode: Play, Legato or At End. Follow actions chain clips on their own.' },
+    { k: 'W', n: 'Swing',           m: 'Perform · per project, track or clip', s: 'images/swing.webp', c: 'Clip editor · track swing at 50%, following the project',
       d: 'Modelled on the MPC2000XL. Set it per project, per track, or per clip, and automate it.' },
-    { k: 'E', n: 'Note Repeat',     m: 'Perform \u00b7 hold N', s: 'images/noterepeat.webp', c: 'Perform \u00b7 Note Repeat latched at 1/16',
-      d: 'Hold N and a held pad repeats at the chosen rate, following the swing setting. N is reserved, so no pad can be rebound to it.' },
-    { k: 'R', n: 'Full Level',      m: 'Perform \u00b7 Instrument mode', s: 'images/fulllevel.webp', c: 'Perform \u00b7 Full Level pinned to velocity 127',
-      d: 'Pin every pad to maximum velocity while you play a part in.' },
-    { k: 'A', n: '16 Levels',       m: 'Perform \u00b7 Instrument mode', s: 'images/sixteenlevels.webp', c: 'Perform \u00b7 16 Levels on pitch, waiting for a source pad',
-      d: 'Spread one sound across all sixteen pads, so the grid becomes a controller for velocity or pitch across a chosen range.' },
-    { k: 'S', n: 'Quantized launch', m: 'Perform \u00b7 per Section', s: 'images/quantize.webp', c: 'Perform \u00b7 launch quantize on the Drop II Section',
-      d: 'Choose immediate, one beat, one bar or the end of the Section. The next Section starts on that boundary.' },
-    { k: 'D', n: 'Banks',           m: 'Perform \u00b7 [ and ]', s: 'images/banks.webp', c: 'Perform \u00b7 bank 1, ordered top left',
-      d: 'Square brackets move between banks of sixteen. A project can have more Sections than the sixteen pads shown on screen.' },
-    { k: 'F', n: 'Piano roll',      m: 'Arrange \u00b7 B', s: 'images/pianoroll.webp', c: 'Clip editor \u00b7 the Two Step clip in the piano roll',
-      d: 'Draw and select modes, multi-note editing, velocity, quantize, and adaptive snap grids. Arrow keys nudge and transpose.' },
-    { k: 'Z', n: 'Automation',      m: 'Arrange', s: 'images/automation.webp', c: 'Arrange \u00b7 a volume lane under the Reese track',
+    { k: 'E', n: 'Returns',         m: 'Perform and Mix', s: 'images/scenes.webp', c: 'Perform · the Dark Hall and Dub Echo returns beside the scenes',
+      d: 'Returns sit beside the scenes in Perform and at the end of the Mix. Group columns launch, stop, fold and mix their tracks.' },
+    { k: 'R', n: 'Record a take',   m: 'Perform · F4', s: 'images/launch.webp', c: 'Perform · Count-in 1 Bar, Overdub and 1/16 for the next take',
+      d: 'Record into the selected cell with a count-in. Use Overdub to add notes or Replace to record over them, quantized as you play.' },
+    { k: 'A', n: 'Hybrid Synth',    m: 'Built in', s: 'images/inst-hybrid.webp', c: 'Devices · the Hybrid Synth on its Init preset',
+      d: 'One morphing oscillator with sub and noise into a ladder filter, with its two envelopes drawn above the controls.' },
+    { k: 'S', n: 'Mallets',         m: 'Built in', s: 'images/inst-mallets.webp', c: 'Devices · Mallets set to Marimba',
+      d: 'Modal mallet percussion: drag along the strike bar to move the mallet, then shape hardness, body and decay.' },
+    { k: 'D', n: 'Automation',      m: 'Arrange', s: 'images/automation.webp', c: 'Arrange · a volume lane under the Reese track',
       d: 'Automate track, mixer, device and plugin parameters. Track mutes recorded during a performance appear here as editable lanes.' },
-    { k: 'X', n: 'Warping',         m: 'Browser and Arrange', s: 'images/warping.webp', c: 'Clip editor \u00b7 a percussion loop warped to 172 BPM',
+    { k: 'F', n: 'Piano roll',      m: 'Perform and Arrange · B', s: 'images/pianoroll.webp', c: 'Clip editor · the Stabs II clip in the piano roll',
+      d: 'Draw and select modes, multi-note editing, velocity, chance and repeats, quantize, and adaptive snap grids. Arrow keys nudge and transpose.' },
+    { k: 'Z', n: 'Warping',         m: 'Browser and Arrange', s: 'images/warping.webp', c: 'Clip editor · a percussion loop warped to 172 BPM',
       d: 'Preview a loop against the playing track. Warp detects its tempo, fits it to the project BPM and keeps it there when the tempo changes.' },
-    { k: 'C', n: 'Channel EQ',      m: 'Mix', s: 'images/channeleq.webp', c: 'Mix \u00b7 every channel with its own four band EQ',
+    { k: 'X', n: 'Channel EQ',      m: 'Mix', s: 'images/channeleq.webp', c: 'Mix · every channel with its own four band EQ',
       d: 'Every channel has a four band EQ and named sends to the returns. Returns and the master use the same channel strip.' },
-    { k: 'V', n: 'Device rack',     m: 'Mix', s: 'images/devicerack.webp', c: 'Mix \u00b7 Analog Drums and EQ on the Kick and Snare channel',
-      d: 'The rack holds FONIQ\u2019s own synths, sampler, drum rack and effects. It also loads VST3 and CLAP plugins with their native interfaces. Plugin scanning runs in a separate process, so a broken plugin does not crash FONIQ.' }
+    { k: 'C', n: 'Device rack',     m: 'Perform, Arrange and Mix', s: 'images/devicerack.webp', c: 'Mix · Wavetable Synth and Saturator on the Reese channel',
+      d: 'The rack holds FONIQ’s own synths, sampler, drum rack and effects. It also loads VST3 and CLAP plugins with their native interfaces. Plugin scanning runs in a separate process, so a broken plugin does not crash FONIQ.' },
+    { k: 'V', n: 'Plugins and MIDI', m: 'VST3 and CLAP', s: 'images/devicerack.webp', c: 'Devices · the rack that hosts plugins next to built-in devices',
+      d: 'Plugins can run in their own process, so a crash stays there. Notes, the pitch wheel, the modulation wheel and aftertouch reach them from your controller.' }
   ];
   var HUES = ['var(--kick)', 'var(--chords)', 'var(--chat)', 'var(--clap)'];
   var RGBA = ['rgba(204,127,61,.16)', 'rgba(188,174,64,.16)', 'rgba(82,164,96,.16)', 'rgba(63,149,164,.16)'];

@@ -240,6 +240,9 @@ pub struct FoldedDevice {
     /// The MIDI Effects card ahead of the instrument.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub midi: bool,
+    /// The Modulators card at the end of the chain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modulators: bool,
 }
 
 impl FoldedDevice {
@@ -248,6 +251,7 @@ impl FoldedDevice {
             track_id,
             effect_id: Some(effect_id),
             midi: false,
+            modulators: false,
         }
     }
 
@@ -256,6 +260,7 @@ impl FoldedDevice {
             track_id,
             effect_id: None,
             midi: false,
+            modulators: false,
         }
     }
 
@@ -264,6 +269,16 @@ impl FoldedDevice {
             track_id,
             effect_id: None,
             midi: true,
+            modulators: false,
+        }
+    }
+
+    pub fn modulators(track_id: crate::id::TrackId) -> Self {
+        Self {
+            track_id,
+            effect_id: None,
+            midi: false,
+            modulators: true,
         }
     }
 }

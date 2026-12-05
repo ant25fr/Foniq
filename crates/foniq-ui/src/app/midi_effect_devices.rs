@@ -1,16 +1,15 @@
 //! The MIDI effects card, at the head of an instrument track's devices.
 
-use foniq_core::midi_effects::{
-    ArpPattern, ArpRate, Arpeggiator, Humanize, MidiEffects, VelocityShape,
-};
+use foniq_core::midi_effects::{ArpPattern, ArpRate, Arpeggiator, MidiEffects};
 use foniq_core::scale::{ChordKind, Scale, ScaleKind, ROOT_NAMES};
-use iced::widget::{button, column, container, pick_list, row, text};
+use iced::widget::{button, canvas, column, container, pick_list, row, text};
 use iced::{Element, Length};
 
-use crate::domains::arrangement::ArrangementMsg;
+use crate::domains::arrangement::{ArrangementMsg, MidiEffectField};
 use crate::message::Message;
 use crate::state::UiTrack;
 use crate::theme as th;
+use crate::widgets::effect_knob::{EffectKnobWidget, KnobTarget};
 
 use super::*;
 
@@ -52,154 +51,33 @@ fn heading(label: &str) -> Element<'_, Message> {
 }
 
 /// A value of a menu, shown with what it sets.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Labelled<T> {
-    value: T,
-    label: &'static str,
-}
+/// Knob diameter of the Velocity and Humanize controls.
+const FIELD_KNOB: f32 = 26.0;
 
-impl<T> std::fmt::Display for Labelled<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.label)
-    }
-}
-
-/// A small menu of `choices`, showing the one equal to `now`.
-fn menu<'a, T: Copy + PartialEq + 'static>(
-    choices: &'static [Labelled<T>],
-    now: T,
-    on_pick: impl Fn(T) -> Message + 'a,
+/// A Velocity or Humanize knob with its name above and value below.
+fn field_knob<'a>(
+    track_id: foniq_core::id::TrackId,
+    effects: &MidiEffects,
+    field: MidiEffectField,
 ) -> Element<'a, Message> {
-    let shown = choices.iter().copied().find(|choice| choice.value == now);
-    pick_list(choices, shown, move |choice: Labelled<T>| {
-        on_pick(choice.value)
-    })
-    .text_size(10)
-    .style(crate::widgets::control_style::list(th::accent()))
-    .padding([2, 6])
+    let (min, max, default) = field.range();
+    let value = field.value(effects);
+    let mut knob =
+        EffectKnobWidget::for_instrument(track_id, 0, value, min, max, default, th::accent());
+    knob.target = KnobTarget::MidiEffect(field);
+    knob.bipolar = field == MidiEffectField::Drive;
+    column![
+        text(field.label()).size(9).color(th::text_dim()),
+        canvas(knob)
+            .width(Length::Fixed(FIELD_KNOB))
+            .height(Length::Fixed(FIELD_KNOB)),
+        text(field.value_text(value)).size(9).color(th::text()),
+    ]
+    .spacing(1)
+    .align_x(iced::Alignment::Center)
+    .width(Length::FillPortion(1))
     .into()
 }
-
-const DRIVES: &[Labelled<i8>] = &[
-    Labelled {
-        value: -60,
-        label: "Curve -60",
-    },
-    Labelled {
-        value: -30,
-        label: "Curve -30",
-    },
-    Labelled {
-        value: 0,
-        label: "Curve 0",
-    },
-    Labelled {
-        value: 30,
-        label: "Curve +30",
-    },
-    Labelled {
-        value: 60,
-        label: "Curve +60",
-    },
-];
-const LOWS: &[Labelled<u8>] = &[
-    Labelled {
-        value: 1,
-        label: "Low 1",
-    },
-    Labelled {
-        value: 20,
-        label: "Low 20",
-    },
-    Labelled {
-        value: 40,
-        label: "Low 40",
-    },
-    Labelled {
-        value: 64,
-        label: "Low 64",
-    },
-    Labelled {
-        value: 100,
-        label: "Low 100",
-    },
-];
-const HIGHS: &[Labelled<u8>] = &[
-    Labelled {
-        value: 64,
-        label: "High 64",
-    },
-    Labelled {
-        value: 90,
-        label: "High 90",
-    },
-    Labelled {
-        value: 110,
-        label: "High 110",
-    },
-    Labelled {
-        value: 127,
-        label: "High 127",
-    },
-];
-const RANDOMS: &[Labelled<u8>] = &[
-    Labelled {
-        value: 0,
-        label: "Random 0",
-    },
-    Labelled {
-        value: 5,
-        label: "Random 5",
-    },
-    Labelled {
-        value: 10,
-        label: "Random 10",
-    },
-    Labelled {
-        value: 20,
-        label: "Random 20",
-    },
-];
-const TIMINGS: &[Labelled<u8>] = &[
-    Labelled {
-        value: 0,
-        label: "Timing off",
-    },
-    Labelled {
-        value: 5,
-        label: "Timing 5 ms",
-    },
-    Labelled {
-        value: 10,
-        label: "Timing 10 ms",
-    },
-    Labelled {
-        value: 20,
-        label: "Timing 20 ms",
-    },
-    Labelled {
-        value: 40,
-        label: "Timing 40 ms",
-    },
-];
-const SPREADS: &[Labelled<u8>] = &[
-    Labelled {
-        value: 0,
-        label: "Force off",
-    },
-    Labelled {
-        value: 5,
-        label: "Force 5",
-    },
-    Labelled {
-        value: 10,
-        label: "Force 10",
-    },
-    Labelled {
-        value: 20,
-        label: "Force 20",
-    },
-];
 
 impl App {
     pub(super) fn view_midi_effects_card(&self, track: &UiTrack) -> Element<'_, Message> {
@@ -311,56 +189,18 @@ impl App {
                 .push(gates);
         }
 
-        let velocity = effects.velocity;
-        let with_velocity = move |velocity: VelocityShape| {
-            set(MidiEffects {
-                velocity,
-                ..effects
-            })
-        };
-        let humanize = effects.humanize;
-        let with_humanize = move |humanize: Humanize| {
-            set(MidiEffects {
-                humanize,
-                ..effects
-            })
-        };
-        let velocity_rows = column![
-            row![
-                menu(DRIVES, velocity.drive, move |drive| {
-                    with_velocity(VelocityShape { drive, ..velocity })
-                }),
-                menu(RANDOMS, velocity.random, move |random| {
-                    with_velocity(VelocityShape { random, ..velocity })
-                }),
-            ]
-            .spacing(4),
-            row![
-                menu(LOWS, velocity.low, move |low| {
-                    with_velocity(VelocityShape { low, ..velocity })
-                }),
-                menu(HIGHS, velocity.high, move |high| {
-                    with_velocity(VelocityShape { high, ..velocity })
-                }),
-            ]
-            .spacing(4),
+        let velocity_rows = row![
+            field_knob(id, &effects, MidiEffectField::Drive),
+            field_knob(id, &effects, MidiEffectField::Low),
+            field_knob(id, &effects, MidiEffectField::High),
+            field_knob(id, &effects, MidiEffectField::Random),
         ]
-        .spacing(4);
+        .spacing(2);
         let humanize_row = row![
-            menu(TIMINGS, humanize.timing_ms, move |timing_ms| {
-                with_humanize(Humanize {
-                    timing_ms,
-                    ..humanize
-                })
-            }),
-            menu(SPREADS, humanize.velocity, move |spread| {
-                with_humanize(Humanize {
-                    velocity: spread,
-                    ..humanize
-                })
-            }),
+            field_knob(id, &effects, MidiEffectField::Timing),
+            field_knob(id, &effects, MidiEffectField::Spread),
         ]
-        .spacing(4);
+        .spacing(2);
 
         container(iced::widget::scrollable(
             column![

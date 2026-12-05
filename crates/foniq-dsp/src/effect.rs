@@ -67,6 +67,21 @@ pub trait AudioEffect: Send {
     fn latency_samples(&self) -> u32 {
         0
     }
+    /// Whether the engine may stop calling the effect while the transport
+    /// is stopped and it has heard and made only silence for a while. A
+    /// plugin may make sound of its own (its window, its sequencer), so it
+    /// is always called.
+    fn may_sleep(&self) -> bool {
+        true
+    }
+
+    /// How long the engine waits, the transport stopped and the effect
+    /// silent, before it stops calling it: longer than the longest silence
+    /// the effect can leave between two sounds of its own, such as the gap
+    /// between a slow delay's echoes.
+    fn rest_after_seconds(&self) -> f32 {
+        4.0
+    }
     fn effect_type(&self) -> EffectType;
     fn param_descriptors(&self) -> &'static [ParamDescriptor];
     fn set_param(&mut self, index: usize, value: f32) -> bool;

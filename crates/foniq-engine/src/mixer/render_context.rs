@@ -13,6 +13,8 @@ pub(crate) struct InstrumentRenderContext<'a> {
     pub channels: usize,
     pub tempo_map: &'a TempoMap,
     pub project_swing: SwingAmount,
+    /// The Arrangement loop's pass, which each note's chance draws with.
+    pub loop_pass: u32,
 }
 
 #[derive(Clone, Copy)]

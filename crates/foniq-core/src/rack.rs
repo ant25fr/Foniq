@@ -25,6 +25,24 @@ pub fn inner_param(chain: usize, device: usize, param: usize) -> usize {
     INNER_BASE + chain * CHAIN_SPAN + device * DEVICE_SPAN + param
 }
 
+/// Where a macro's range over a device parameter is set: each mapping's
+/// low and high end, addressed by the parameter it moves. Changing it never
+/// rebuilds the rack.
+const RANGE_BASE: usize = 10_000;
+
+/// The index that sets the low (`high` false) or high end of the range a
+/// macro moves `param` of `device` in `chain` through.
+pub fn range_param(chain: usize, device: usize, param: usize, high: bool) -> usize {
+    RANGE_BASE + inner_param(chain, device, param) * 2 + usize::from(high)
+}
+
+/// The chain, device, parameter and end a range index addresses.
+pub fn split_range_param(index: usize) -> Option<(usize, usize, usize, bool)> {
+    let offset = index.checked_sub(RANGE_BASE)?;
+    let (chain, device, param) = split_inner_param(offset / 2)?;
+    Some((chain, device, param, offset % 2 == 1))
+}
+
 /// The chain, device and parameter an inner index addresses.
 pub fn split_inner_param(index: usize) -> Option<(usize, usize, usize)> {
     let offset = index.checked_sub(INNER_BASE)?;
@@ -251,6 +269,23 @@ impl RackState {
                 mapping.device -= 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    #[test]
+    fn a_range_index_names_its_parameter_and_end_and_no_inner_one() {
+        for (chain, device, param) in [(0, 0, 0), (3, 3, 99), (1, 2, 7)] {
+            for high in [false, true] {
+                let index = range_param(chain, device, param, high);
+                assert_eq!(split_range_param(index), Some((chain, device, param, high)));
+                assert_eq!(split_inner_param(index), None);
+            }
+        }
+        assert_eq!(split_range_param(inner_param(1, 1, 1)), None);
     }
 }
 

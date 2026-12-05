@@ -43,7 +43,8 @@ async fn render_async(
     tokio::task::spawn_blocking(move || {
         use std::sync::atomic::Ordering;
 
-        let outcome = (|| {
+        // A panic in the render still hands the plugins back below.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let result = foniq_engine::render::render_offline_with_plugins(
                 &request,
                 &mut plugins,
@@ -82,7 +83,8 @@ async fn render_async(
             }
             progress.store(100, Ordering::Relaxed);
             Ok(result)
-        })();
+        }))
+        .unwrap_or_else(|_| Err("the render stopped on an internal error".into()));
         // Plugin teardown is main-thread-affine for JUCE-based CLAP/VST3
         // devices. Return the instances to App; dropping them here would
         // violate the plugin contract after an otherwise successful export.

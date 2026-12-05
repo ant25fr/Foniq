@@ -72,6 +72,18 @@ struct Inner {
     silent_blocks: AtomicU64,
 }
 
+/// The first argument that makes the `foniq` app run as a plugin bridge
+/// instead of opening its window (see `src/main.rs`).
+pub const IN_APP_BRIDGE_FLAG: &str = "--plugin-bridge";
+
+/// The running app, when it is the `foniq` executable that can stand in for
+/// the helper. A test binary or another host of this crate cannot.
+pub(crate) fn in_app_helper() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let stem = exe.file_stem()?.to_str()?;
+    (stem == "foniq").then_some(exe)
+}
+
 /// A running bridge subprocess hosting one plugin instance.
 pub struct BridgeChild {
     inner: Arc<Inner>,
@@ -90,10 +102,17 @@ impl BridgeChild {
             .find(|p| p.is_file())
     }
 
-    /// Spawn the helper found next to the current executable.
+    /// Spawn the helper found next to the current executable. Without one
+    /// (an app started by `cargo run`, which builds the app alone), the app
+    /// itself runs as the helper when it answers to [`IN_APP_BRIDGE_FLAG`]:
+    /// a plugin is then still kept out of the app's process, and a crash in
+    /// it never closes FONIQ.
     pub fn spawn() -> Result<Arc<Self>, BridgeError> {
-        match Self::helper_binary() {
-            Some(path) => Self::spawn_with(&path),
+        if let Some(path) = Self::helper_binary() {
+            return Self::spawn_program(&path, &[]);
+        }
+        match in_app_helper() {
+            Some(app) => Self::spawn_program(&app, &[IN_APP_BRIDGE_FLAG]),
             None => Err(BridgeError::HelperMissing),
         }
     }
@@ -101,14 +120,19 @@ impl BridgeChild {
     /// Spawn a specific helper binary. Public so tests can point at a
     /// stand-in process.
     pub fn spawn_with(path: &Path) -> Result<Arc<Self>, BridgeError> {
+        Self::spawn_program(path, &[])
+    }
+
+    fn spawn_program(path: &Path, args: &[&str]) -> Result<Arc<Self>, BridgeError> {
         #[cfg(windows)]
         {
-            let (child, parent_write, parent_read) = spawn_with_big_pipes(path)?;
+            let (child, parent_write, parent_read) = spawn_with_big_pipes(path, args)?;
             Self::from_parts(child, parent_write, parent_read)
         }
         #[cfg(not(windows))]
         {
             let mut command = Command::new(path);
+            command.args(args);
             super::sandbox::apply_env(&mut command);
             let mut child = command
                 .stdin(Stdio::piped())
@@ -419,7 +443,10 @@ fn reap(inner: &Inner, grace: Duration) {
 const PIPE_SIZE: u32 = 1 << 20;
 
 #[cfg(windows)]
-fn spawn_with_big_pipes(path: &Path) -> Result<(Child, std::fs::File, std::fs::File), BridgeError> {
+fn spawn_with_big_pipes(
+    path: &Path,
+    args: &[&str],
+) -> Result<(Child, std::fs::File, std::fs::File), BridgeError> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
@@ -452,6 +479,7 @@ fn spawn_with_big_pipes(path: &Path) -> Result<(Child, std::fs::File, std::fs::F
     let child_stdin = Stdio::from(unsafe { OwnedHandle::from_raw_handle(in_read) });
     let child_stdout = Stdio::from(unsafe { OwnedHandle::from_raw_handle(out_write) });
     let mut command = Command::new(path);
+    command.args(args);
     super::sandbox::apply_env(&mut command);
     let child = command
         .stdin(child_stdin)

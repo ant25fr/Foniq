@@ -56,6 +56,15 @@ pub enum RackEdit {
         param: usize,
         macro_index: Option<usize>,
     },
+    /// Sets the low (`high` false) or high end of the range a macro moves a
+    /// parameter through, as Live's Min and Max in Map mode.
+    SetMapRange {
+        chain: usize,
+        device: usize,
+        param: usize,
+        high: bool,
+        value: f32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -229,6 +238,29 @@ impl RackMsg {
                 }
                 slot.params[param] = value.clamp(descriptor.min, descriptor.max);
             }
+            RackEdit::SetMapRange {
+                chain,
+                device,
+                param,
+                high,
+                value,
+            } => {
+                if !value.is_finite() {
+                    return None;
+                }
+                let effect_type = rack.chains.get(chain)?.devices.get(device)?.effect_type;
+                let descriptor = descriptors(effect_type).get(param)?;
+                let mapping = rack
+                    .mappings
+                    .iter_mut()
+                    .find(|mapping| mapping.targets(chain, device, param))?;
+                let value = value.clamp(descriptor.min, descriptor.max);
+                if high {
+                    mapping.max = value;
+                } else {
+                    mapping.min = value;
+                }
+            }
             RackEdit::Map {
                 chain,
                 device,
@@ -373,6 +405,26 @@ impl RackUiState {
                     effect_id: msg.effect_id,
                     param_index: inner_param(chain, device, param),
                     value: *value,
+                });
+            }
+            track.effects[position] = next;
+            return false;
+        }
+        // So does a range: the running rack takes it in place.
+        if let RackEdit::SetMapRange {
+            chain,
+            device,
+            param,
+            high,
+            ..
+        } = msg.edit
+        {
+            if let Some(mapping) = rack.mapping_of(chain, device, param) {
+                engine.send(EngineCommand::SetEffectParam {
+                    track_id: msg.track_id,
+                    effect_id: msg.effect_id,
+                    param_index: foniq_core::rack::range_param(chain, device, param, high),
+                    value: if high { mapping.max } else { mapping.min },
                 });
             }
             track.effects[position] = next;

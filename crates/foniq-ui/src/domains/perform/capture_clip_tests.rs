@@ -129,3 +129,24 @@ fn independent_loops_write_one_clip_per_launch_without_moving_other_tracks_bound
     assert_eq!(take.by_track[&b].note_clips.len(), 1);
     assert_eq!(take.by_track[&b].note_clips[0].position_beats, 0.5);
 }
+
+#[test]
+fn the_signatures_perform_played_in_reach_arrange_at_their_positions() {
+    use foniq_core::meter::TimeSignature;
+    let waltz = TimeSignature::new(3, 4).unwrap();
+    let mut capture = CaptureState::default();
+    capture.update(CaptureMsg::Toggle);
+    capture.prepare(40, 8, 120.0);
+    capture.start(6, None);
+    capture.signature_changed(TimeSignature::FOUR_FOUR, 6);
+    // Reported again unchanged: nothing new.
+    capture.signature_changed(TimeSignature::FOUR_FOUR, 10);
+    capture.signature_changed(waltz, 22);
+    // A change after the take ends is not kept.
+    capture.signature_changed(TimeSignature::FOUR_FOUR, 80);
+    let take = capture.finish(70).unwrap().materialize();
+    assert_eq!(
+        take.signature_changes,
+        vec![(40, TimeSignature::FOUR_FOUR), (56, waltz)]
+    );
+}

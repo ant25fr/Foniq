@@ -4,6 +4,8 @@
 use foniq_core::effect::ParamDescriptor;
 use foniq_core::midi::InstrumentKind;
 
+use crate::pitch_bend::PitchBend;
+
 pub mod param {
     pub const TUNE: usize = 0;
     pub const KICK_DECAY: usize = 1;
@@ -15,7 +17,11 @@ pub mod param {
     pub const CYMBAL_DECAY: usize = 7;
     pub const DRIVE: usize = 8;
     pub const VOLUME_DB: usize = 9;
-    pub const COUNT: usize = 10;
+    pub const KICK_PITCH: usize = 10;
+    pub const KICK_CLICK: usize = 11;
+    pub const SNARE_TONE: usize = 12;
+    pub const HAT_TONE: usize = 13;
+    pub const COUNT: usize = 14;
 }
 
 const fn knob(
@@ -45,6 +51,10 @@ pub static ANALOG_DRUMS_PARAMS: &[ParamDescriptor] = &[
     knob("Cym Decay", 0.2, 4.0, 1.4, "s"),
     knob("Drive", 0.0, 1.0, 0.15, ""),
     knob("Volume", -60.0, 6.0, -6.0, "dB"),
+    knob("Kick Pitch", 30.0, 90.0, 48.0, "Hz"),
+    knob("Kick Click", 0.0, 1.0, 0.0, ""),
+    knob("Snare Tone", 120.0, 300.0, 185.0, "Hz"),
+    knob("Hat Tone", 3_000.0, 12_000.0, 7_500.0, "Hz"),
 ];
 
 /// One drum of the kit.
@@ -189,7 +199,9 @@ impl Voice {
         sum / METAL_HZ.len() as f32
     }
 
-    fn next(&mut self, drum: Drum, params: &[f32; param::COUNT], rate: f32) -> f32 {
+    /// The next sample; `bend` scales every frequency of the drum, from the
+    /// pitch wheel and the vibrato.
+    fn next(&mut self, drum: Drum, params: &[f32; param::COUNT], rate: f32, bend: f32) -> f32 {
         let tail = self.tail;
         self.tail *= (-1.0 / (DECLICK_SECONDS * rate)).exp();
         if !self.active {
@@ -199,15 +211,25 @@ impl Voice {
             return tail;
         }
         let seconds = self.age as f32 / rate;
-        let tune = 2f32.powf(params[param::TUNE] / 12.0);
+        let tune = 2f32.powf(params[param::TUNE] / 12.0) * bend;
         let raw = match drum {
             Drum::Kick => {
                 let sweep = params[param::KICK_SWEEP] * 4.0 * (-seconds / 0.025).exp();
-                self.tone(48.0 * tune * (1.0 + sweep), rate)
+                let body = self.tone(params[param::KICK_PITCH] * tune * (1.0 + sweep), rate);
+                // The beater: a few milliseconds of bright noise on top.
+                let click = params[param::KICK_CLICK];
+                if click > 0.0 && seconds < 0.02 {
+                    let noise = self.white();
+                    let (_, _, high) = self.filter(noise, 3_000.0, 1.0, rate);
+                    body + high * click * (-seconds / 0.003).exp()
+                } else {
+                    body
+                }
             }
             Drum::Snare => {
                 let snap = params[param::SNARE_SNAP];
-                let body = self.tone(185.0 * tune, rate) * (-seconds / 0.04).exp();
+                let body =
+                    self.tone(params[param::SNARE_TONE] * tune, rate) * (-seconds / 0.04).exp();
                 let noise = self.white();
                 let (_, _, high) = self.filter(noise, 1_500.0 * tune, 1.2, rate);
                 body * (1.0 - snap) + high * snap * 0.8
@@ -225,7 +247,7 @@ impl Voice {
             }
             Drum::ClosedHat | Drum::OpenHat => {
                 let metal = self.metal(tune, rate);
-                let (_, _, high) = self.filter(metal, 7_500.0 * tune, 0.9, rate);
+                let (_, _, high) = self.filter(metal, params[param::HAT_TONE] * tune, 0.9, rate);
                 high * 0.9
             }
             Drum::LowTom | Drum::HighTom => {
@@ -235,7 +257,9 @@ impl Voice {
             }
             Drum::Cymbal => {
                 let metal = self.metal(tune * 1.35, rate) + self.white() * 0.25;
-                let (_, _, high) = self.filter(metal, 5_000.0 * tune, 1.1, rate);
+                // The cymbal sits two thirds of the hats' brightness.
+                let bright = params[param::HAT_TONE] * 2.0 / 3.0;
+                let (_, _, high) = self.filter(metal, bright * tune, 1.1, rate);
                 high * 0.6
             }
         };
@@ -292,6 +316,8 @@ pub struct AnalogDrums {
     voices: [Voice; Drum::ALL.len()],
     gain: f32,
     sample_rate: f32,
+    /// The pitch wheel and vibrato, which tune the whole kit.
+    bend: PitchBend,
 }
 
 impl AnalogDrums {
@@ -308,6 +334,7 @@ impl AnalogDrums {
             voices: [Voice::default(); Drum::ALL.len()],
             gain: 10f32.powf(params[param::VOLUME_DB] / 20.0),
             sample_rate,
+            bend: PitchBend::new(sample_rate),
         }
     }
 }
@@ -358,20 +385,36 @@ impl crate::Instrument for AnalogDrums {
     /// Drums ring for their own decay, however short the note.
     fn note_off(&mut self, _pitch: u8) {}
 
+    fn set_pitch_bend(&mut self, semitones: f32) {
+        self.bend.set(semitones);
+    }
+
+    fn set_modulation(&mut self, amount: f32) {
+        self.bend.set_modulation(amount);
+    }
+
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
         let target = 10f32.powf(self.params[param::VOLUME_DB] / 20.0);
         if !self.voices.iter().any(Voice::sounding) {
             self.gain = target;
+            // A silent kit takes the wheel at once, ready for the next hit.
+            self.bend.snap();
             return;
         }
         let smoothing = 1.0 - (-1.0 / (0.01 * self.sample_rate)).exp();
         let amount = self.params[param::DRIVE];
         for frame in buffer.chunks_exact_mut(channels.max(1)) {
             self.gain += (target - self.gain) * smoothing;
+            let semitones = self.bend.tick();
+            let bend = if semitones == 0.0 {
+                1.0
+            } else {
+                2f32.powf(semitones / 12.0)
+            };
             let mut mix = 0.0;
             for (drum, voice) in Drum::ALL.into_iter().zip(&mut self.voices) {
                 if voice.sounding() {
-                    mix += voice.next(drum, &self.params, self.sample_rate);
+                    mix += voice.next(drum, &self.params, self.sample_rate, bend);
                 }
             }
             let sample = drive(mix, amount) * self.gain;
@@ -399,8 +442,72 @@ mod tests {
         buffer
     }
 
+    #[test]
+    fn the_pitch_wheel_tunes_the_kit() {
+        let level_tom = |bend: f32| {
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_pitch_bend(bend);
+            let tail = hit(&mut drums, Drum::LowTom.note(), 24_000);
+            // The tom's body after its sweep, at 95 Hz or a whole tone up.
+            let body = &tail[9_600..];
+            (
+                level_at(body, 95.0),
+                level_at(body, 95.0 * 2f32.powf(2.0 / 12.0)),
+            )
+        };
+        let (rest_at_95, rest_up) = level_tom(0.0);
+        let (bent_at_95, bent_up) = level_tom(2.0);
+        assert!(rest_at_95 > rest_up * 3.0, "{rest_at_95} {rest_up}");
+        assert!(bent_up > bent_at_95 * 3.0, "{bent_up} {bent_at_95}");
+    }
+
     fn peak(samples: &[f32]) -> f32 {
         samples.iter().fold(0.0, |top, s| top.max(s.abs()))
+    }
+
+    /// The level of `hz` in `samples` at 48 kHz.
+    fn level_at(samples: &[f32], hz: f32) -> f32 {
+        let w = std::f32::consts::TAU * hz / 48_000.0;
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, s) in samples.iter().enumerate() {
+            re += s * (w * i as f32).cos();
+            im += s * (w * i as f32).sin();
+        }
+        (re * re + im * im).sqrt()
+    }
+
+    #[test]
+    fn kick_pitch_click_snare_and_hat_tone_change_their_drums() {
+        let kick = |pitch: f32, click: f32| {
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_param(param::KICK_SWEEP, 0.0);
+            drums.set_param(param::KICK_PITCH, pitch);
+            drums.set_param(param::KICK_CLICK, click);
+            hit(&mut drums, 36, 12_000)
+        };
+        let low = kick(40.0, 0.0);
+        let high = kick(80.0, 0.0);
+        assert!(level_at(&high, 80.0) > level_at(&high, 40.0));
+        assert!(level_at(&low, 40.0) > level_at(&low, 80.0));
+        // The click lives in the first milliseconds, high up.
+        let clean = kick(48.0, 0.0);
+        let clicked = kick(48.0, 1.0);
+        assert!(level_at(&clicked[..480], 4_000.0) > 4.0 * level_at(&clean[..480], 4_000.0));
+        assert_eq!(clean[2_000..], clicked[2_000..]);
+        // A darker hat has less top.
+        let hat = |tone: f32| {
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_param(param::HAT_TONE, tone);
+            hit(&mut drums, 42, 2_400)
+        };
+        assert!(level_at(&hat(3_000.0), 3_000.0) > level_at(&hat(12_000.0), 3_000.0));
+        let snare = |tone: f32| {
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_param(param::SNARE_SNAP, 0.0);
+            drums.set_param(param::SNARE_TONE, tone);
+            hit(&mut drums, 38, 4_800)
+        };
+        assert!(level_at(&snare(250.0), 250.0) > level_at(&snare(150.0), 250.0));
     }
 
     #[test]
