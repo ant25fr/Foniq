@@ -70,6 +70,13 @@ jobs:
           New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value "$env:RUNNER_TEMP\dumps" -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 1 -Force | Out-Null
           New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 3 -Force | Out-Null
+      # The stem worker loads Microsoft's ONNX Runtime at run time.
+      - name: Fetch ONNX Runtime
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in Linux) P=linux-x86_64;; Windows) P=windows-x86_64;; *) P=macos;; esac
+          PY="$(command -v python3 || command -v python)"
+          "$PY" scripts/fetch_onnxruntime.py "$P" "$RUNNER_TEMP/onnxruntime"
       - run: cargo test --workspace
       - name: Upload crash dumps (Windows)
         if: failure() && runner.os == 'Windows'

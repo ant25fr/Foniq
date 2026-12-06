@@ -139,6 +139,10 @@ assets = [
     ["target/release/foniq-plugin-scan", "usr/bin/", "755"],
     ["target/release/foniq-plugin-bridge", "usr/bin/", "755"],
     ["target/release/foniq-stem-worker", "usr/bin/", "755"],
+    # Microsoft's ONNX Runtime (scripts/fetch_onnxruntime.py target/onnxruntime):
+    # the worker looks for it in ../lib/foniq.
+    ["target/onnxruntime/libonnxruntime.so.*", "usr/lib/foniq/", "644"],
+    ["target/onnxruntime/ONNXRUNTIME-*.txt", "usr/share/doc/foniq/", "644"],
     ["assets/linux/foniq.desktop", "usr/share/applications/", "644"],
     ["assets/icon/foniq-icon.svg", "usr/share/icons/hicolor/scalable/apps/foniq.svg", "644"],
     ["assets/icon/foniq-16.png", "usr/share/icons/hicolor/16x16/apps/foniq.png", "644"],

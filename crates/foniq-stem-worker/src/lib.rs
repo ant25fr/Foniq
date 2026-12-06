@@ -147,6 +147,84 @@ pub fn model_shape(path: &Path) -> Result<(Option<usize>, usize), String> {
     }
 }
 
+/// ONNX Runtime linked in: its prebuilt library uses AVX2 on x86-64 and
+/// would stop the process on an older processor, so it is refused first.
+#[cfg(not(feature = "system-ort"))]
+fn runtime() -> Result<ort::environment::EnvironmentBuilder, String> {
+    #[cfg(target_arch = "x86_64")]
+    if !std::arch::is_x86_feature_detected!("avx2") {
+        return Err(NO_AVX2.to_string());
+    }
+    Ok(ort::init())
+}
+
+/// What the worker says on a processor without AVX2.
+pub const NO_AVX2: &str = "this processor lacks AVX2, which the ONNX Runtime built into \
+     this foniq-stem-worker needs; use a worker built with the default `system-ort` feature, \
+     with Microsoft's ONNX Runtime next to it";
+
+/// ONNX Runtime loaded at run time from where `system_runtime` finds it.
+#[cfg(feature = "system-ort")]
+fn runtime() -> Result<ort::environment::EnvironmentBuilder, String> {
+    let path = system_runtime().ok_or(
+        "no ONNX Runtime found: put Microsoft's library next to foniq-stem-worker \
+         (scripts/fetch_onnxruntime.py), install it (Debian: libonnxruntime1.21) \
+         or give its path in ORT_DYLIB_PATH",
+    )?;
+    ort::init_from(&path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The ONNX Runtime to load: `ORT_DYLIB_PATH`, else the first found next to
+/// the worker, in `../lib/foniq` (the `.deb`), or in the system's folders.
+#[cfg(feature = "system-ort")]
+fn system_runtime() -> Option<std::path::PathBuf> {
+    if let Some(path) = std::env::var_os("ORT_DYLIB_PATH").filter(|path| !path.is_empty()) {
+        return Some(path.into());
+    }
+    let mut folders: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+    {
+        folders.push(dir.join("../lib/foniq"));
+        folders.push(dir);
+    }
+    folders.extend(
+        [
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+            "/usr/local/lib",
+            "/opt/homebrew/lib",
+        ]
+        .map(std::path::PathBuf::from),
+    );
+    folders.iter().find_map(|folder| {
+        let entries = std::fs::read_dir(folder).ok()?;
+        let mut found: Vec<std::path::PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|file| file.to_str())
+                    .is_some_and(is_runtime_library)
+            })
+            .collect();
+        // The plain name first, then versions in order.
+        found.sort();
+        found.into_iter().next()
+    })
+}
+
+/// `libonnxruntime.so`, `libonnxruntime.so.1.21`, `libonnxruntime.1.21.dylib`,
+/// but not `libonnxruntime_providers_shared.so`.
+#[cfg_attr(not(feature = "system-ort"), allow(dead_code))]
+fn is_runtime_library(file: &str) -> bool {
+    let stem = format!("{}onnxruntime.", std::env::consts::DLL_PREFIX);
+    let suffix = std::env::consts::DLL_SUFFIX;
+    file.starts_with(&stem) && (file.ends_with(suffix) || file.contains(&format!("{suffix}.")))
+}
+
 /// A model run by ONNX Runtime.
 pub struct OnnxRuntimeModel {
     session: ort::session::Session,
@@ -158,7 +236,7 @@ pub struct OnnxRuntimeModel {
 impl OnnxRuntimeModel {
     pub fn load(path: &Path) -> Result<Self, String> {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let environment = ort::init()
+        let environment = runtime()?
             .with_name("foniq-stem-worker")
             .build()
             .map_err(|error| error.to_string())?;
@@ -220,6 +298,18 @@ mod tests {
                 .flat_map(|share| input.iter().map(move |x| x * share))
                 .collect())
         }
+    }
+
+    #[test]
+    fn only_the_runtime_library_itself_is_taken() {
+        let (pre, suf) = (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        assert!(is_runtime_library(&format!("{pre}onnxruntime{suf}")));
+        assert!(is_runtime_library(&format!("{pre}onnxruntime{suf}.1.21")));
+        assert!(is_runtime_library(&format!("{pre}onnxruntime.1.21{suf}")));
+        assert!(!is_runtime_library(&format!(
+            "{pre}onnxruntime_providers_shared{suf}"
+        )));
+        assert!(!is_runtime_library(&format!("{pre}onnxruntime.1.21.txt")));
     }
 
     #[test]

@@ -15,7 +15,19 @@ path = "src/main.rs"
 foniq-core = { workspace = true }
 foniq-dsp = { workspace = true }
 foniq-audio-io = { workspace = true }
-ort = "=2.0.0-rc.15"
+# API 21 (ONNX Runtime 1.21) is the newest this worker needs: the runtime
+# it links by default is newer and serves it, and so can a system's own.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "api-21"] }
+
+[features]
+# ONNX Runtime from Microsoft, loaded at run time from next to the worker
+# (`scripts/fetch_onnxruntime.py` fetches it for the packages), else from
+# `ORT_DYLIB_PATH` or the system's libraries. It runs on a processor without
+# AVX2, which the build of `bundled-ort` does not.
+default = ["system-ort"]
+system-ort = ["ort/load-dynamic"]
+# ONNX Runtime downloaded at build time and linked in: needs AVX2 on x86-64.
+bundled-ort = ["ort/download-binaries", "ort/copy-dylibs", "ort/tls-native"]
 
 [dev-dependencies]
 tempfile = "3"
