@@ -263,7 +263,7 @@ pub(super) fn render_with_stems(
             ((position as u128 * 100) / timing.render_end as u128).min(100) as u8
         });
     }
-    if let Some(load) = stop_load.as_deref_mut() {
+    if let Some(load) = stop_load {
         load.playing = started.elapsed();
         load.played_frames = written_frames as u64;
         let stopped = std::time::Instant::now();

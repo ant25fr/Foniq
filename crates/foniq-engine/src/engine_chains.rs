@@ -421,8 +421,8 @@ pub(super) unsafe fn render_chain(block: &ChainBlock<'_>, channel_index: usize) 
             NodeStage::Effect(effect_id) => {
                 for &edge_index in &this.incoming {
                     let samples: &Vec<f32> = &*block.edge_samples.add(edge_index);
-                    for sample in 0..len {
-                        this.samples[sample] += samples[sample];
+                    for (into, from) in this.samples[..len].iter_mut().zip(&samples[..len]) {
+                        *into += *from;
                     }
                 }
                 render_effect(block, track, this, index, channel_index, effect_id);

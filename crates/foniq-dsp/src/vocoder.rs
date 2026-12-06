@@ -138,9 +138,10 @@ impl VocoderEffect {
         // Neighbouring bands cross where each is half down.
         let q = spacing.sqrt() / (spacing - 1.0);
         let shift = 2f32.powf(self.params[param::FORMANT] / 12.0);
-        for band in 0..bands {
-            self.modulator[band].bandpass(frequencies[band], q, rate);
-            self.carrier[band].bandpass(frequencies[band] * shift, q, rate);
+        let filters = self.modulator.iter_mut().zip(self.carrier.iter_mut());
+        for ((modulator, carrier), &frequency) in filters.zip(&frequencies).take(bands) {
+            modulator.bandpass(frequency, q, rate);
+            carrier.bandpass(frequency * shift, q, rate);
         }
         self.envelope[bands..].fill(0.0);
         self.bands = bands;

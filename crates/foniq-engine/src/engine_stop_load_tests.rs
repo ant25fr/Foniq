@@ -46,8 +46,9 @@ impl AudioEffect for Probe {
         }
         let level = f32::from_bits(self.level.load(Ordering::Relaxed));
         if level != 0.0 {
-            // Slow enough that the pool's threads take some of the jobs.
-            std::thread::sleep(std::time::Duration::from_micros(200));
+            // Slow enough that the pool's threads take some of the jobs,
+            // even on a machine busy with other tests.
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         samples.iter_mut().for_each(|sample| *sample += level);
     }
@@ -175,8 +176,12 @@ fn silent_stopped_chains_stay_on_the_audio_thread_until_one_sounds() {
         "still rendered"
     );
 
-    // A chain that sounds hands the next blocks to the pool again.
-    tracks[0].0.set_level(0.25);
+    // Chains that sound hand the next blocks to the pool again. All three
+    // sound, so the audio thread cannot do every job itself while the
+    // pool's threads wake.
+    for (counts, _) in &tracks {
+        counts.set_level(0.25);
+    }
     run(&mut engine, 30);
     assert!(
         elsewhere(&tracks) > before,
