@@ -511,12 +511,15 @@ impl Voice {
                 // Timbre widens them.
                 let width = c.timbre.clamp(0.0, 1.0);
                 let (mut left, mut right) = (0.0, 0.0);
-                for index in 0..SWARM {
-                    let phase = self.swarm[index];
-                    let increment = self.swarm_increments[index];
-                    let sample = saw(phase, increment);
-                    self.swarm[index] = (phase + increment).fract();
-                    let pan = SWARM_PLACES[index] * width;
+                let voices = self
+                    .swarm
+                    .iter_mut()
+                    .zip(&self.swarm_increments)
+                    .zip(&SWARM_PLACES);
+                for ((phase, &increment), &place) in voices {
+                    let sample = saw(*phase, increment);
+                    *phase = (*phase + increment).fract();
+                    let pan = place * width;
                     left += sample * (1.0 - pan) * 0.5;
                     right += sample * (1.0 + pan) * 0.5;
                 }
@@ -597,11 +600,13 @@ impl Voice {
             _ => {
                 let mid = 0.5 * (left + right);
                 let mut out = 0.0;
-                for formant in 0..3 {
-                    let band = self.svf[formant]
-                        .process(mid, self.svf_coefficients[formant])
-                        .band;
-                    out += band * VOWEL_GAINS[formant];
+                let formants = self
+                    .svf
+                    .iter_mut()
+                    .zip(&self.svf_coefficients)
+                    .zip(&VOWEL_GAINS);
+                for ((svf, &coefficients), &gain) in formants {
+                    out += svf.process(mid, coefficients).band * gain;
                 }
                 [out, out]
             }
@@ -617,7 +622,7 @@ impl Voice {
             }
         }
         let envelope = self.filter_envelope.tick(&c.filter_times);
-        if self.count % CONTROL_PERIOD == 0 {
+        if self.count.is_multiple_of(CONTROL_PERIOD) {
             self.update(c, envelope);
         }
         self.count = self.count.wrapping_add(1);
