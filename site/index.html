@@ -127,97 +127,73 @@ h1 {
 .btn-2:hover { border-color: var(--line-2); background: var(--panel); }
 .plat { width: 100%; font-family: var(--mono); font-size: 11px; color: var(--dimmer); margin-top: 3px; }
 
-/* ---------- promotional film ---------- */
-.showreel { padding: 34px 0 52px; }
-.showreel-head {
-  display: grid; gap: 10px; align-items: end; margin-bottom: 18px;
-}
-@media (min-width: 780px) {
-  .showreel-head { grid-template-columns: minmax(0, .78fr) minmax(320px, 1fr); gap: 36px; }
-}
-.showreel-head h2 { max-width: 14ch; }
-.showreel-head .lede { margin: 0; }
-.monitor {
-  border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden;
-  background: var(--panel); box-shadow: 0 24px 70px rgba(0,0,0,.28);
-}
-.monitor-bar {
-  min-height: 38px; padding: 8px 13px; border-bottom: 1px solid var(--line);
-  display: flex; align-items: center; gap: 9px;
-  font-family: var(--mono); font-size: 10px; letter-spacing: .12em;
-  text-transform: uppercase; color: var(--dimmer);
-}
-.monitor-light {
-  width: 7px; height: 7px; border-radius: 50%; flex: none;
-  background: var(--blue); box-shadow: 0 0 10px rgba(61,130,216,.75);
-}
-.monitor-bar span:last-child { margin-left: auto; color: var(--dim); }
-.video-frame { position: relative; aspect-ratio: 16 / 9; background: #050608; }
-.video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.monitor-foot {
-  padding: 9px 13px; border-top: 1px solid var(--line);
-  display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-  font-family: var(--mono); font-size: 10px; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--dimmer);
-}
-.monitor-foot a { color: var(--dim); text-underline-offset: 3px; }
-.monitor-foot a:hover { color: var(--text); }
-
-/* ---------- pad hero ---------- */
-.padhero { padding: 44px 0 76px; }
-.padhero-in { display: grid; gap: 30px; align-items: start; }
-/* Grid items default to min-width:auto and so refuse to shrink below their
-   content. On a phone that widened the whole document instead of letting
-   the pad labels wrap. */
-.padhero-in > * { min-width: 0; }
-@media (min-width: 1000px) { .padhero-in { grid-template-columns: minmax(0,1fr) minmax(0,1.02fr); gap: 40px; } }
-
+/* ---------- tour: vertical tabs ---------- */
+.tour { padding: 44px 0 76px; }
+.tour-head { margin-bottom: 26px; }
+.tour-head h2 { max-width: 20ch; }
+.tour-grid { display: grid; gap: 18px; align-items: start; }
+.tour-grid > * { min-width: 0; }
+@media (min-width: 900px) { .tour-grid { grid-template-columns: 250px minmax(0, 1fr); gap: 26px; } }
 .hint {
   font-family: var(--mono); font-size: 11px; letter-spacing: .14em;
   text-transform: uppercase; color: var(--dim); margin: 0 0 14px;
   display: flex; align-items: center; gap: 9px;
 }
 .hint i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); flex: none; }
-.padgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
-.pad {
-  position: relative; aspect-ratio: 1.34 / 1; min-width: 0;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
-  cursor: pointer; text-align: left; padding: 10px 11px;
-  display: flex; flex-direction: column; justify-content: space-between;
-  transition: background .09s linear, border-color .09s linear, transform .06s linear;
+.tabs {
+  display: flex; flex-direction: column; gap: 0;
+  border: 1px solid var(--line); border-radius: 5px; background: var(--panel); overflow: hidden;
 }
-.pad:hover { border-color: var(--line-2); background: var(--panel-2); }
-.pad.lit { transform: translateY(1px); }
-.pad .k { font-family: var(--mono); font-size: 11px; color: var(--dimmer); letter-spacing: .06em; }
-.pad .n { font-size: 13px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em;
-  overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .pad { transition: none; } }
-.padlegend { font-family: var(--mono); font-size: 11px; color: var(--dimmer); margin-top: 14px; letter-spacing: .04em; }
+.tab {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  background: transparent; border: 0; border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent; padding: 13px 15px; cursor: pointer;
+  color: var(--dim); font-size: 15px; font-weight: 600; letter-spacing: -.01em;
+  transition: background .09s linear, color .09s linear;
+}
+.tab:last-child { border-bottom: 0; }
+.tab:hover { background: var(--panel-2); color: var(--text); }
+.tab .no { font-family: var(--mono); font-size: 11px; color: var(--dimmer); font-weight: 400; min-width: 1.4em; }
+.tab[aria-selected="true"] { background: var(--panel-2); color: var(--text); border-left-color: var(--hue, var(--blue)); }
+.tab[aria-selected="true"] .no { color: var(--hue, var(--blue)); }
+.tab .new {
+  margin-left: auto; font-family: var(--mono); font-size: 9px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--ink); background: var(--blue);
+  padding: 1px 5px; border-radius: 2px; font-weight: 600;
+}
+@media (max-width: 899px) {
+  .tabs { flex-direction: row; overflow-x: auto; }
+  .tab { width: auto; flex: none; border-bottom: 0; border-right: 1px solid var(--line); border-left: 0;
+    border-top: 3px solid transparent; white-space: nowrap; }
+  .tab[aria-selected="true"] { border-left-color: transparent; border-top-color: var(--hue, var(--blue)); }
+  .tab .new { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tab { transition: none; } }
 
-.padpanel { border: 1px solid var(--line); border-radius: 5px; background: var(--panel); overflow: hidden; }
-.padpanel-head { padding: 15px 18px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 11px; }
-.padpanel-key {
-  font-family: var(--mono); font-size: 11px; padding: 3px 9px;
-  border: 1px solid var(--line-2); border-radius: 3px; color: var(--dim);
-}
-.padpanel-title { font-weight: 700; font-size: 19px; letter-spacing: -.02em; }
-.padpanel-body { padding: 18px; }
-.padpanel-body p { margin: 0 0 14px; color: var(--dim); font-size: 16px; }
-.padpanel-meta {
-  font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
-  text-transform: uppercase; color: var(--dimmer); margin: 0;
-}
-.padpanel figure { margin: 0; border-top: 1px solid var(--line); background: var(--ink); }
-/* Fixed box, and the image is contained inside it. Never stretched to the
-   box width, so a crop with an odd aspect cannot blow itself up. */
-.padpanel figure img {
-  display: block; width: 100%; aspect-ratio: 4 / 3;
-  object-fit: contain; object-position: center; background: var(--ink);
-}
-.padpanel figcaption {
+.tabpanel { border: 1px solid var(--line); border-radius: 5px; background: var(--panel); overflow: hidden; }
+.tabpanel[hidden] { display: none; }
+.tp-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.tp-title { font-weight: 700; font-size: 21px; letter-spacing: -.02em; margin: 0; }
+.tp-role { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dimmer); margin-left: auto; }
+.tp-body { padding: 18px 20px 4px; }
+.tp-body p { margin: 0 0 14px; color: var(--dim); font-size: 16px; max-width: 70ch; }
+.tp-list { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 7px; font-size: 15px; color: var(--dim); }
+.tp-list li { padding-left: 16px; position: relative; max-width: 74ch; }
+.tp-list li::before { content: ""; position: absolute; left: 0; top: .7em; width: 6px; height: 2px; background: var(--hue, var(--blue)); }
+.tp-list b { color: var(--text); font-weight: 600; }
+.tabpanel figure { margin: 0; border-top: 1px solid var(--line); background: var(--ink); }
+.tabpanel figure + figure { border-top: 1px solid var(--line); }
+.tabpanel figure img { display: block; width: 100%; height: auto; background: var(--ink); }
+.tabpanel figcaption {
   font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
   color: var(--dimmer); padding: 8px 14px; border-top: 1px solid var(--line);
 }
+code { font-family: var(--mono); font-size: .88em; color: var(--text); }
+.tabpanel figcaption b { color: var(--dim); font-weight: 600; }
+.tp-gallery { display: grid; gap: 1px; background: var(--line); border-top: 1px solid var(--line); }
+@media (min-width: 700px) { .tp-gallery { grid-template-columns: 1fr 1fr; } }
+.tp-gallery figure { border-top: 0; }
+
 
 /* ---------- bands ---------- */
 .band { padding: 74px 0; border-top: 1px solid var(--line); }
@@ -401,7 +377,7 @@ footer .for-mum { flex-basis: 100%; }
     <svg class="wordmark" viewBox="0 0 299.32 50.16" role="img" aria-label="FONIQ"><path fill="currentColor" fill-rule="evenodd" d="M93.27,49.89C81.63,48.57 72.85,42.02 69.52,32.17C68.69,29.73 68.67,29.53 68.67,25.16C68.67,20.75 68.69,20.61 69.56,18.09C72.74,8.83 80.81,2.33 91.55,0.38C94.65,-0.18 107.11,-0.10 110.20,0.50C116.90,1.81 122.38,4.67 126.47,8.99C128.54,11.18 129.55,12.65 130.85,15.37C132.60,19.04 132.93,20.56 132.93,25.02C132.93,29.40 132.56,31.32 131.11,34.45C127.41,42.46 120.18,47.78 110.61,49.53C107.92,50.02 96.53,50.25 93.27,49.89ZM260.75,50.00C260.31,49.94 259.00,49.77 257.84,49.61C255.21,49.26 250.72,47.79 248.44,46.54C243.55,43.84 239.85,40.10 237.61,35.63C234.08,28.55 234.08,21.77 237.60,14.71C241.19,7.52 248.24,2.47 257.44,0.50C259.32,0.10 260.91,0.02 267.23,0.03C274.06,0.04 275.03,0.10 277.53,0.64C288.19,2.96 295.82,9.54 298.60,18.82C299.23,20.92 299.32,21.63 299.32,25.02C299.32,28.14 299.21,29.26 298.75,30.96C298.09,33.39 296.22,37.42 295.65,37.64C295.29,37.78 293.56,36.33 289.08,32.14L287.50,30.66L287.95,28.80C289.86,20.87 285.31,13.78 276.83,11.49C275.08,11.01 273.79,10.91 268.23,10.80C261.19,10.67 259.52,10.83 256.16,11.95C249.40,14.21 245.22,20.67 246.30,27.18C247.04,31.66 249.89,35.44 254.04,37.42C257.08,38.87 259.40,39.33 264.67,39.51L269.12,39.66L273.74,44.04C276.45,46.62 278.33,48.59 278.28,48.83C278.14,49.56 275.12,49.92 268.16,50.02C264.52,50.07 261.18,50.06 260.75,50.00ZM0.00,34.82L0.00,20.26L28.05,20.26L56.09,20.26L56.09,25.55L56.09,30.85L33.47,30.85L10.85,30.85L10.79,40.04L10.72,49.23L5.36,49.31L0.00,49.38ZM141.82,25.03L141.82,0.68L144.53,0.69L147.24,0.69L150.94,3.22C152.98,4.61 155.78,6.52 157.16,7.46C158.54,8.40 161.10,10.15 162.85,11.34C170.59,16.64 182.91,25.00 188.25,28.58L194.07,32.49L194.14,16.59L194.21,0.68L199.63,0.68L205.05,0.68L205.05,25.03L205.05,49.37L202.37,49.37L199.69,49.37L194.90,46.15C184.67,39.28 176.08,33.47 169.73,29.16C166.09,26.69 160.77,23.07 157.89,21.13L152.67,17.59L152.60,33.41L152.53,49.23L147.17,49.31L141.82,49.38ZM216.16,49.17C216.16,49.06 216.14,38.14 216.11,24.89L216.07,0.82L221.47,0.82L226.88,0.82L226.88,25.02L226.88,49.23L221.52,49.31C218.58,49.35 216.16,49.29 216.16,49.17ZM0.21,12.18C-0.04,11.93 0.52,9.94 1.27,8.39C2.23,6.41 4.91,3.61 6.81,2.59C7.65,2.15 9.23,1.53 10.32,1.23C12.25,0.69 12.81,0.68 38.12,0.68L63.95,0.68L64.12,3.50C64.34,7.06 64.34,9.53 64.13,11.10L63.96,12.32L32.16,12.32C14.66,12.32 0.29,12.26 0.21,12.18ZM109.67,38.93C112.91,38.28 116.29,36.49 118.27,34.38C125.79,26.33 121.73,14.51 110.41,11.50C108.80,11.07 107.16,10.91 102.92,10.77C92.35,10.44 88.02,11.49 83.87,15.40C80.94,18.17 79.50,21.55 79.56,25.55C79.67,32.80 85.42,38.25 94.06,39.29C97.22,39.67 107.11,39.44 109.67,38.93Z"/><path fill="#c67c33" d="M282.75,48.11C281.56,46.98 276.63,42.32 271.79,37.75C266.95,33.19 263.00,29.29 263.00,29.09C263.00,28.79 264.29,28.73 270.21,28.73L277.43,28.73L280.48,31.57C295.69,45.77 299.24,49.19 299.24,49.65C299.24,50.14 298.97,50.16 292.08,50.16L284.92,50.16Z"/></svg>
     <span class="ver">__VERSION__</span>
     <nav>
-      <a href="#watch">Watch</a>
+      <a href="#tour">Tour</a>
       <a href="#perform">Perform</a>
       <a href="#keys">Keys</a>
       <a href="#arrange">Capture</a>
@@ -429,7 +405,7 @@ footer .for-mum { flex-basis: 100%; }
           </p>
           <div class="cta">
             <a class="btn" href="#download">Download __VERSION__</a>
-            <a class="btn-2" href="#watch">Watch it work</a>
+            <a class="btn-2" href="#tour">Take the tour</a>
             <a class="btn-2" href="https://github.com/ant25fr/Foniq">View source</a>
             <span class="plat">Linux &middot; macOS &middot; Windows &middot; GPL-3.0-or-later</span>
           </div>
@@ -437,64 +413,66 @@ footer .for-mum { flex-basis: 100%; }
       </div>
     </section>
 
-    <section class="showreel" id="watch" aria-labelledby="showreel-title">
-      <div class="showreel-head">
-        <div>
-          <p class="hint"><i></i> FONIQ in use</p>
-          <h2 id="showreel-title">Watch FONIQ at work.</h2>
-        </div>
-        <p class="lede">
-          This is under-it-all, built live in the clip launcher with Track Mutes and Capture,
-          followed by the captured arrangement and the mix. It was recorded with version 0.6.0,
-          when FONIQ was still named vibez.
-        </p>
+<section class="tour" id="tour" aria-labelledby="tour-title">
+      <div class="tour-head">
+        <p class="hint"><i></i> A quick tour</p>
+        <h2 id="tour-title">One tab for each part of FONIQ.</h2>
       </div>
-      <div class="monitor">
-        <div class="monitor-bar">
-          <span class="monitor-light" aria-hidden="true"></span>
-          <span>Now playing</span>
-          <span>Clips &rarr; Capture &rarr; Arrange &rarr; Mix</span>
+      <div class="tour-grid">
+        <div class="tabs" role="tablist" aria-orientation="vertical" aria-label="FONIQ features">
+          <button type="button" class="tab" role="tab" id="tab-session" aria-controls="panel-session" aria-selected="false" tabindex="-1" style="--hue:var(--kick)"><span class="no">1</span>Session mode</button>
+          <button type="button" class="tab" role="tab" id="tab-arrange" aria-controls="panel-arrange" aria-selected="false" tabindex="-1" style="--hue:var(--bass)"><span class="no">2</span>Arrange mode</button>
+          <button type="button" class="tab" role="tab" id="tab-console" aria-controls="panel-console" aria-selected="false" tabindex="-1" style="--hue:var(--clap)"><span class="no">3</span>Console<span class="new">new</span></button>
+          <button type="button" class="tab" role="tab" id="tab-visual" aria-controls="panel-visual" aria-selected="false" tabindex="-1" style="--hue:var(--clap)"><span class="no">4</span>Visual Mix<span class="new">new</span></button>
+          <button type="button" class="tab" role="tab" id="tab-automation" aria-controls="panel-automation" aria-selected="false" tabindex="-1" style="--hue:var(--bass)"><span class="no">5</span>Automation clips<span class="new">new</span></button>
+          <button type="button" class="tab" role="tab" id="tab-instruments" aria-controls="panel-instruments" aria-selected="false" tabindex="-1" style="--hue:var(--chords)"><span class="no">6</span>Instruments<span class="new">new</span></button>
+          <button type="button" class="tab" role="tab" id="tab-dsp" aria-controls="panel-dsp" aria-selected="false" tabindex="-1" style="--hue:var(--chat)"><span class="no">7</span>Effects and DSP<span class="new">new</span></button>
+          <button type="button" class="tab" role="tab" id="tab-only" aria-controls="panel-only" aria-selected="false" tabindex="-1" style="--hue:var(--blue)"><span class="no">8</span>And more<span class="new">new</span></button>
         </div>
-        <div class="video-frame">
-          <iframe
-            src="https://www.youtube-nocookie.com/embed/7NR65r6sl3c"
-            title="vibez v0.6.0, the earlier name of FONIQ"
-            loading="lazy"
-            referrerpolicy="strict-origin-when-cross-origin"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowfullscreen>
-          </iframe>
-        </div>
-        <div class="monitor-foot">
-          <a href="https://youtu.be/7NR65r6sl3c">Watch on YouTube &nearr;</a>
-          <span>Made with FONIQ</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="padhero">
-      <div class="padhero-in">
-        <div>
-          <p class="hint"><i></i> Sixteen keys, a quick tour</p>
-          <div class="padgrid" id="padgrid"></div>
-          <p class="padlegend">
-            Press 1234 / QWER / ASDF / ZXCV. In Perform, the same keys launch the clip
-            cells they mark.
-          </p>
-        </div>
-        <div class="padpanel">
-          <div class="padpanel-head">
-            <span class="padpanel-key" id="pp-key">1</span>
-            <span class="padpanel-title" id="pp-title">Session view</span>
-          </div>
-          <div class="padpanel-body">
-            <p id="pp-desc"></p>
-            <p class="padpanel-meta" id="pp-meta"></p>
-          </div>
-          <figure>
-            <img id="pp-img" src="images/session.webp" alt="The Perform session view with the Drop II scene playing" width="900">
-            <figcaption id="pp-cap"></figcaption>
-          </figure>
+        <div class="tabpanels">
+          <section class="tabpanel" role="tabpanel" id="panel-session" aria-labelledby="tab-session" hidden style="--hue:var(--kick)">
+            <div class="tp-head"><h3 class="tp-title">Jam with clips and scenes.</h3><span class="tp-role">Perform</span></div>
+            <div class="tp-body"><p>Every track has a column of clips and every row is a scene. Launch one clip, a whole scene or a group, and FONIQ keeps every change in time.</p><ul class="tp-list"><li><b>Scenes</b> with their own name, colour, tempo and time signature: the tempo follows the scene you launch.</li><li><b>Follow actions</b> chain clips on their own, with launch boundary and Play, Legato or At End set per track or clip.</li><li><b>A mixer under every column</b>: sends with pre/post, pan, volume, mute, solo and arm.</li><li><b>Group columns and returns</b> beside the scenes: launch, stop, fold and mix.</li><li><b>Record a take</b> with a count-in (F4), in Overdub or Replace, quantized as you play.</li></ul></div>
+            <figure><img src="images/band-perform.webp" alt="Perform session view with several clips playing, the scene column and a mixer under each column" loading="lazy"><figcaption>Perform · session view · the Drop II scene playing</figcaption></figure>
+            <figure><img src="images/colmixer.webp" alt="The mixer under the session columns with sends, pan and faders" loading="lazy"><figcaption>Perform · the mixer under every column, returns and master on the right</figcaption></figure>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-arrange" aria-labelledby="tab-arrange" hidden style="--hue:var(--bass)">
+            <div class="tp-head"><h3 class="tp-title">Press F5, and the jam lands on the timeline.</h3><span class="tp-role">Arrange · Capture</span></div>
+            <div class="tp-body"><p>Capture records clip and scene launches, live notes, track mutes and automation as ordinary clips and lanes. Edit the take afterwards or record another one: the clips you performed with are never changed.</p><ul class="tp-list"><li><b>Markers and sections</b> (Intro, Build, Drop) with an overview minimap of the whole song.</li><li><b>Multi-track editing</b> for audio and MIDI: drag, resize, split, join, duplicate and time selection.</li><li><b>Warping</b> with automatic BPM detection, fades and crossfades, and slicing at transients straight into a Drum Rack.</li><li><b>Convert to MIDI</b>: the drum hits or the melody of an audio clip become notes on a new track.</li><li><b>Note probability and repeats</b>, 1 to 8 per note, in the piano roll.</li></ul></div>
+            <figure><img src="images/band-arrange.webp" alt="Northern Signal in Arrange with markers, a folded Drums group and the Two Step clip in the piano roll" loading="lazy"><figcaption>Arrange · Northern Signal, 128 bars, playing in Drop II</figcaption></figure>
+            <figure><img src="images/capture.webp" alt="Arrange after a capture with the overview minimap, markers Intro to Outro, and grouped tracks" loading="lazy"><figcaption>Arrange · the minimap and markers over a captured performance</figcaption></figure>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-console" aria-labelledby="tab-console" hidden style="--hue:var(--clap)">
+            <div class="tp-head"><h3 class="tp-title">A real console, not a row of faders.</h3><span class="tp-role">Mix</span></div>
+            <div class="tp-body"><p>Every channel has its own four-band EQ, named sends to its returns, and a fader with a dB scale beside an LED meter. The master is an actual channel, and the rack below follows the selected one.</p><ul class="tp-list"><li><b>Move channels together</b>: Ctrl-click, Shift-click or Ctrl+A, and faders, pans, sends, mutes and solos move as one.</li><li><b>Sidechain routing</b> from any track, and <b>plugin delay compensation</b> keeps every path in time.</li><li><b>Loudness</b>: LUFS, true peak and LRA on the master.</li><li><b>Export</b> to WAV, FLAC or MP3, with dithering, 24 bit or 32 bit float, title and artist.</li></ul></div>
+            <figure><img src="images/band-mix.webp" alt="The Mix workspace with channel strips, four band EQs, sends, faders and meters" loading="lazy"><figcaption>Mix · channel strips with EQ and sends, the Reese rack below</figcaption></figure>
+            <figure><img src="images/channeleq.webp" alt="Channel strips each with a four band EQ and sends" loading="lazy"><figcaption>Mix · every channel with its own four-band EQ</figcaption></figure>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-visual" aria-labelledby="tab-visual" hidden style="--hue:var(--clap)">
+            <div class="tp-head"><h3 class="tp-title">See your mix as a map.</h3><span class="tp-role">Mix</span></div>
+            <div class="tp-body"><p>Visual Mix is a tab beside Clip and Devices, under the console. It places every track by pan and level, so you hear the stereo image and see it too.</p><ul class="tp-list"><li><b>Drag a track</b> to set its pan and its volume at once, and read the dB and L/R values.</li><li><b>Zoom around the pointer</b> with the wheel; press the wheel and drag to move the view.</li><li><b>Master and groups</b> are in the picture, with the colour of each track.</li><li><b>Same controls as the strips</b>: what you move here moves on the faders.</li></ul></div>
+          <figure><img src="images/visual-mix-panel.webp" alt="The Visual Mix: every track as a coloured dot placed by pan from left to right and level in dB from top to bottom" loading="lazy"><figcaption>Mix · Visual Mix · pan from L to R, level in dB, with the values of the track being dragged</figcaption></figure>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-automation" aria-labelledby="tab-automation" hidden style="--hue:var(--bass)">
+            <div class="tp-head"><h3 class="tp-title">Automation you move like a clip.</h3><span class="tp-role">Arrange</span></div>
+            <div class="tp-body"><p>Automate track, mixer, device and plugin parameters on tracks, buses, sends and master. A stretch of a lane becomes an automation clip: move it, copy it, repeat it, like a MIDI clip.</p><ul class="tp-list"><li><b>Clips of automation</b> you can drag, copy and repeat along the timeline.</li><li><b>Shift-drag along the top of a lane</b> to make a clip from what is drawn, then drag its bar to move it, with Ctrl to copy, or its end to repeat.</li><li><b>Lanes under their track</b>, drawn with the pencil, one per parameter.</li><li><b>Performance gestures</b>: the track mutes you play during a Capture land here as editable lanes.</li><li><b>Modulators</b>: LFO, envelope and random sources for volume, pan and built-in devices.</li></ul></div>
+            <figure><img src="images/automation-clip.webp" alt="An automation clip named Instrument: Osc A Position drawn in a lane under the Reese track in Arrange" loading="lazy"><figcaption>Arrange · an automation clip on Osc A Position, in a lane under the Reese track</figcaption></figure>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-instruments" aria-labelledby="tab-instruments" hidden style="--hue:var(--chords)">
+            <div class="tp-head"><h3 class="tp-title">Nine instruments, written for FONIQ.</h3><span class="tp-role">Built in</span></div>
+            <div class="tp-body"><p>Synths, a sampler and drums in Rust, each drawing what it does: waveforms, filter curves and envelopes sit above the controls. VST3 and CLAP plugins load into the same rack.</p><ul class="tp-list"><li><b>Hybrid Synth, Mallets, Plucked String and Analog Drums</b> are new in FONIQ.</li><li><b>Wavetable, Subtractive, FM</b> synths, a <b>Sampler</b> with zones and crossfaded loops, and a <b>Drum Rack</b> with 64 pads.</li><li><b>MIDI effects</b> before them: Chord, Scale, Arpeggiator, velocity curve and humanize.</li><li><b>Plugins in a sandbox</b>: scanning runs in a separate process, so a broken plugin cannot crash FONIQ.</li></ul></div>
+            <div class="tp-gallery"><figure><img src="images/inst-hybrid.webp" alt="Hybrid Synth card with oscillator shape, ladder filter and envelopes" loading="lazy"><figcaption><b>Hybrid Synth.</b> Morphing oscillator, sub, noise, ladder filter.</figcaption></figure><figure><img src="images/inst-mallets.webp" alt="Mallets card with modes, decay curves and strike bar" loading="lazy"><figcaption><b>Mallets.</b> Marimba, vibes, glockenspiel, bells, plates.</figcaption></figure><figure><img src="images/inst-pluck.webp" alt="Plucked String card with envelope and loop filter" loading="lazy"><figcaption><b>Plucked String.</b> Karplus-Strong, damping, stretch.</figcaption></figure><figure><img src="images/inst-analog.webp" alt="Analog Drums card with eight pads" loading="lazy"><figcaption><b>Analog Drums.</b> Eight synthesized drum voices.</figcaption></figure><figure><img src="images/inst-wavetable.webp" alt="Wavetable Synth card" loading="lazy"><figcaption><b>Wavetable Synth.</b> Two oscillators, warp, unison.</figcaption></figure><figure><img src="images/inst-fm.webp" alt="FM Synth card with algorithm diagram" loading="lazy"><figcaption><b>FM Synth.</b> Four operators, eight algorithms.</figcaption></figure><figure><img src="images/inst-sampler.webp" alt="Sampler card with a loop waveform" loading="lazy"><figcaption><b>Sampler.</b> Zones, reverse, crossfaded loops.</figcaption></figure><figure><img src="images/inst-drumrack.webp" alt="Drum Rack card with its pad grid" loading="lazy"><figcaption><b>Drum Rack.</b> 64 pads, 808 and 909 kits.</figcaption></figure></div>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-dsp" aria-labelledby="tab-dsp" hidden style="--hue:var(--chat)">
+            <div class="tp-head"><h3 class="tp-title">Thirty-one effects, drawn as they work.</h3><span class="tp-role">Built in</span></div>
+            <div class="tp-body"><p>The effects run in the same real-time engine, which neither allocates nor locks in the audio callback. Every device has presets, and you can drag one from the Browser onto the rack.</p><ul class="tp-list"><li><b>Dynamics</b>: Multiband Dynamics, Maximizer, Gate and Duck, besides Compressor and Limiter.</li><li><b>Colour</b>: Tape, Vinyl, Cabinet, Exciter, Saturator and Drive.</li><li><b>Movement and pitch</b>: Chorus, Flanger, Microshift, Pitch Shifter, Frequency Shifter, Ring Modulator and Vocoder.</li><li><b>Utility</b>: Stereo Widener, the Spyglass analyser, and the Effect Rack with four parallel chains under eight macros.</li></ul></div>
+            <div class="tp-gallery"><figure><img src="images/fx-echo.webp" alt="Echo card with repeats and wow and flutter curve" loading="lazy"><figcaption><b>Echo.</b> Tape-style delay.</figcaption></figure><figure><img src="images/fx-reverb.webp" alt="Reverb card with its impulse response" loading="lazy"><figcaption><b>Reverb.</b> Impulse response drawn.</figcaption></figure><figure><img src="images/fx-compressor.webp" alt="Compressor card with transfer curve" loading="lazy"><figcaption><b>Compressor.</b> Sidechain input.</figcaption></figure><figure><img src="images/fx-saturator.webp" alt="Saturator card with transfer curve and spectrum" loading="lazy"><figcaption><b>Saturator.</b> Curves and harmonics.</figcaption></figure><figure><img src="images/fx-phaser.webp" alt="Phaser card with frequency response" loading="lazy"><figcaption><b>Phaser.</b> Notches and LFO.</figcaption></figure><figure><img src="images/fx-maximizer.webp" alt="Maximizer card" loading="lazy"><figcaption><b>Maximizer.</b> True-peak limiter.</figcaption></figure></div>
+          </section>
+          <section class="tabpanel" role="tabpanel" id="panel-only" aria-labelledby="tab-only" hidden style="--hue:var(--blue)">
+            <div class="tp-head"><h3 class="tp-title">Everything else FONIQ adds.</h3><span class="tp-role">Beyond the basics</span></div>
+            <div class="tp-body"><p>On top of the clip launcher, the editor and the console, FONIQ keeps adding what a producer reaches for.</p><ul class="tp-list"><li><b>Capture, automation clips and Visual Mix</b>, as shown in the tabs above.</li><li><b>Hybrid Synth, Mallets, Plucked String and Analog Drums</b>, and 31 effects instead of a handful.</li><li><b>MIDI</b>: several input ports, MIDI learn, step input, sustain pedal, recording with replace or overdub, and pitch wheel, modulation wheel and aftertouch that reach VST3 and CLAP plugins.</li><li><b>Chord, Scale and Arpeggiator</b> MIDI effects, and LFO, envelope and random modulators.</li><li><b>Loudness and export</b>: LUFS, FLAC and MP3 export, dithering and 32 bit float.</li><li><b>The Browser</b> auditions loops against the playing track, in RAW or WARP.</li><li><b>20 themes</b>, from Charcoal to Porcelain, and your own saved alongside them.</li><li><b>A project that stays safe</b>: versioned self-contained <b>.foniq</b> file, autosave and undo that keeps playback running.</li></ul></div>
+            <figure><img src="images/devicerack.webp" alt="Wavetable Synth and Saturator in the device rack, with MIDI effects at the left" loading="lazy"><figcaption>Devices · MIDI effects, the Wavetable Synth and the Saturator in one rack</figcaption></figure>
+          </section>
         </div>
       </div>
     </section>
@@ -831,24 +809,38 @@ footer .for-mum { flex-basis: 100%; }
       </p>
     </section>
 
-    <section class="band">
+    <section class="band" id="alpha">
       <div class="band-head">
         <span class="stripe" style="background: var(--chords)"></span>
         <h2>FONIQ is in alpha.</h2>
         <span class="role">Alpha &middot; __VERSION__</span>
       </div>
       <p class="lede">
-        FONIQ is free software, released under the GPL and developed in public. It is still alpha
-        software. Project files can change between releases, and some features are still partial.
+        FONIQ is free software, released under the GPL and developed in public. You can make
+        music with it today, but it is still a working alpha rather than a promise of stability:
+        project files can change between releases, and some features are partial. A crash or a
+        freeze is treated as a bug before any new feature.
       </p>
       <div class="hgrid">
         <div class="hcell">
           <span class="tag part">Today</span>
-          <p><b>Linux leads development.</b> macOS and Windows are built and tested by CI, but receive less hands-on testing.</p>
+          <p><b>Linux leads development.</b> macOS and Windows are built and tested by CI on every change, but receive less hands-on testing.</p>
+        </div>
+        <div class="hcell">
+          <span class="tag part">Today</span>
+          <p><b>Projects.</b> They save to a versioned, self-contained <code>.foniq</code> file with autosave. Earlier <code>.fon</code>, <code>.vzp</code> and JSON projects still open, but breaking format changes are still possible.</p>
         </div>
         <div class="hcell">
           <span class="tag part">Partial</span>
-          <p><b>MIDI controllers.</b> Several inputs, MIDI learn and live recording with quantize. Controller movements are not recorded yet, pitch bend does not reach plugins or the Drum Rack, and hardware testing is limited.</p>
+          <p><b>MIDI controllers.</b> Several inputs, MIDI learn, step input and recording with quantize, replace or overdub. The pitch wheel, modulation wheel and aftertouch reach the built-in pitched instruments and plugins. Only notes are recorded, program changes are ignored, and hardware testing is limited.</p>
+        </div>
+        <div class="hcell">
+          <span class="tag part">Partial</span>
+          <p><b>Racks and sampling.</b> The Effect Rack holds built-in effects only, the Sampler spreads one sample across the keyboard, and MIDI takes cannot be comped yet.</p>
+        </div>
+        <div class="hcell">
+          <span class="tag miss">Not yet</span>
+          <p><b>MPE, Ableton Link and linked clips.</b> Per-note expression, tempo sync over a network and clips that share their notes are on the list, not built.</p>
         </div>
         <div class="hcell">
           <span class="tag miss">Not yet</span>
@@ -961,93 +953,31 @@ cd Foniq &amp;&amp; cargo run --release</code>
   window.addEventListener('resize', tick);
   tick();
 
-  /* the pad grid: same default mapping as the app */
-  /* Every image below is a crop from the running __VERSION__ build on the demo
-     projects, framed on the control the entry is about. */
-  var PADS = [
-    { k: '1', n: 'Session view',    m: 'Perform', s: 'images/session.webp', c: 'Perform · the Drop II scene playing across eleven tracks',
-      d: 'Every track has a column of clips and every row is a scene. Launch one clip or a whole row, and each column keeps its own stop button.' },
-    { k: '2', n: 'Scenes',          m: 'Perform · the scene column', s: 'images/scenes.webp', c: 'Perform · scenes with their names and colours, Intro at 174 BPM',
-      d: 'Name and colour a scene, give it a tempo and a time signature, drag it to a new place, insert, duplicate or delete it.' },
-    { k: '3', n: 'Column mixer',    m: 'Perform · Mixer', s: 'images/colmixer.webp', c: 'Perform · sends, pan and fader under every column, returns and master on the right',
-      d: 'A mixer sits under each column: sends with their pre/post switch, pan, volume, mute, solo and arm. Drag its height and it stays.' },
-    { k: '4', n: 'Capture',         m: 'Perform into Arrange · F5', s: 'images/capture.webp', c: 'Arrange · Northern Signal, with its groups and markers',
-      d: 'Record the jam into Arrange. Clip and scene launches, live notes, mutes and automation are saved as clips and automation you can edit.' },
-    { k: 'Q', n: 'Launch options',  m: 'Perform · per track or clip', s: 'images/launch.webp', c: 'Perform · launch, quantize and follow actions of the selected clip',
-      d: 'Choose the boundary a launch waits for and its mode: Play, Legato or At End. Follow actions chain clips on their own.' },
-    { k: 'W', n: 'Swing',           m: 'Perform · per project, track or clip', s: 'images/swing.webp', c: 'Clip editor · track swing at 50%, following the project',
-      d: 'Modelled on the MPC2000XL. Set it per project, per track, or per clip, and automate it.' },
-    { k: 'E', n: 'Returns',         m: 'Perform and Mix', s: 'images/scenes.webp', c: 'Perform · the Dark Hall and Dub Echo returns beside the scenes',
-      d: 'Returns sit beside the scenes in Perform and at the end of the Mix. Group columns launch, stop, fold and mix their tracks.' },
-    { k: 'R', n: 'Record a take',   m: 'Perform · F4', s: 'images/launch.webp', c: 'Perform · Count-in 1 Bar, Overdub and 1/16 for the next take',
-      d: 'Record into the selected cell with a count-in. Use Overdub to add notes or Replace to record over them, quantized as you play.' },
-    { k: 'A', n: 'Hybrid Synth',    m: 'Built in', s: 'images/inst-hybrid.webp', c: 'Devices · the Hybrid Synth on its Init preset',
-      d: 'One morphing oscillator with sub and noise into a ladder filter, with its two envelopes drawn above the controls.' },
-    { k: 'S', n: 'Mallets',         m: 'Built in', s: 'images/inst-mallets.webp', c: 'Devices · Mallets set to Marimba',
-      d: 'Modal mallet percussion: drag along the strike bar to move the mallet, then shape hardness, body and decay.' },
-    { k: 'D', n: 'Automation',      m: 'Arrange', s: 'images/automation.webp', c: 'Arrange · a volume lane under the Reese track',
-      d: 'Automate track, mixer, device and plugin parameters. Track mutes recorded during a performance appear here as editable lanes.' },
-    { k: 'F', n: 'Piano roll',      m: 'Perform and Arrange · B', s: 'images/pianoroll.webp', c: 'Clip editor · the Stabs II clip in the piano roll',
-      d: 'Draw and select modes, multi-note editing, velocity, chance and repeats, quantize, and adaptive snap grids. Arrow keys nudge and transpose.' },
-    { k: 'Z', n: 'Warping',         m: 'Browser and Arrange', s: 'images/warping.webp', c: 'Clip editor · a percussion loop warped to 172 BPM',
-      d: 'Preview a loop against the playing track. Warp detects its tempo, fits it to the project BPM and keeps it there when the tempo changes.' },
-    { k: 'X', n: 'Channel EQ',      m: 'Mix', s: 'images/channeleq.webp', c: 'Mix · every channel with its own four band EQ',
-      d: 'Every channel has a four band EQ and named sends to the returns. Returns and the master use the same channel strip.' },
-    { k: 'C', n: 'Device rack',     m: 'Perform, Arrange and Mix', s: 'images/devicerack.webp', c: 'Mix · Wavetable Synth and Saturator on the Reese channel',
-      d: 'The rack holds FONIQ’s own synths, sampler, drum rack and effects. It also loads VST3 and CLAP plugins with their native interfaces. Plugin scanning runs in a separate process, so a broken plugin does not crash FONIQ.' },
-    { k: 'V', n: 'Plugins and MIDI', m: 'VST3 and CLAP', s: 'images/devicerack.webp', c: 'Devices · the rack that hosts plugins next to built-in devices',
-      d: 'Plugins can run in their own process, so a crash stays there. Notes, the pitch wheel, the modulation wheel and aftertouch reach them from your controller.' }
-  ];
-  var HUES = ['var(--kick)', 'var(--chords)', 'var(--chat)', 'var(--clap)'];
-  var RGBA = ['rgba(204,127,61,.16)', 'rgba(188,174,64,.16)', 'rgba(82,164,96,.16)', 'rgba(63,149,164,.16)'];
-
-  var grid = document.getElementById('padgrid');
-  var byKey = {};
-  PADS.forEach(function (p, i) {
-    var row = Math.floor(i / 4);
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'pad';
-    b.innerHTML = '<span class="k"></span><span class="n"></span>';
-    b.querySelector('.k').textContent = p.k;
-    b.querySelector('.n').textContent = p.n;
-    b.setAttribute('aria-label', p.n + ', pad ' + p.k);
-    b.addEventListener('click', function () { pick(p.k); });
-    grid.appendChild(b);
-    byKey[p.k] = { el: b, data: p, hue: HUES[row], wash: RGBA[row] };
-  });
-
-  function pick(k) {
-    var entry = byKey[k];
-    if (!entry) { return; }
-    Object.keys(byKey).forEach(function (other) {
-      var e = byKey[other];
-      e.el.classList.remove('lit');
-      e.el.style.background = '';
-      e.el.style.borderColor = '';
+  /* vertical tabs: arrows, Home and End move between them, #hash opens one */
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  function show(tab, focus) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     });
-    entry.el.classList.add('lit');
-    entry.el.style.borderColor = entry.hue;
-    entry.el.style.background = entry.wash;
-
-    document.getElementById('pp-key').textContent = entry.data.k;
-    document.getElementById('pp-title').textContent = entry.data.n;
-    document.getElementById('pp-desc').textContent = entry.data.d;
-    document.getElementById('pp-meta').textContent = entry.data.m;
-    document.getElementById('pp-cap').textContent = entry.data.c;
-    var img = document.getElementById('pp-img');
-    img.src = entry.data.s;
-    img.alt = entry.data.n + ' in FONIQ';
+    if (focus) { tab.focus(); }
   }
-  pick('1');
-
-  document.addEventListener('keydown', function (ev) {
-    var t = ev.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) { return; }
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) { return; }
-    var k = ev.key.toUpperCase();
-    if (byKey[k]) { pick(k); ev.preventDefault(); }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { show(t, false); });
+    t.addEventListener('keydown', function (ev) {
+      var n = tabs.length, j = -1;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') { j = (i + 1) % n; }
+      else if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') { j = (i + n - 1) % n; }
+      else if (ev.key === 'Home') { j = 0; }
+      else if (ev.key === 'End') { j = n - 1; }
+      if (j >= 0) { show(tabs[j], true); ev.preventDefault(); }
+    });
   });
+  var first = document.getElementById('tab-' + location.hash.replace('#tab-', '')) || tabs[0];
+  show(first, false);
+
 })();
 </script>
 </body>
