@@ -63,7 +63,7 @@ impl LfoPlot {
     /// The way the dot came since the last frame, newest last, in pieces
     /// that never cross the cycle's end (the curve starts over there).
     fn trail(&self, width: f32, height: f32) -> Vec<Vec<Point>> {
-        if !(self.travel >= TRAIL_TRAVEL) || self.blurred() {
+        if self.travel.is_nan() || self.travel < TRAIL_TRAVEL || self.blurred() {
             return Vec::new();
         }
         let steps = ((width * self.travel as f32).ceil() as usize).clamp(2, 256);

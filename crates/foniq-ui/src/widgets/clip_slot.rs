@@ -1051,7 +1051,7 @@ mod drag_tests {
         assert!(
             matches!(move_to(5.0), Some(Message::ShowHelp(help)) if help.starts_with("Launch"))
         );
-        assert!(matches!(move_to(8.0), None), "said once");
+        assert!(move_to(8.0).is_none(), "said once");
         assert!(
             matches!(move_to(70.0), Some(Message::HideHelp(help)) if help.starts_with("Launch"))
         );
