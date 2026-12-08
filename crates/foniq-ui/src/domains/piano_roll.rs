@@ -447,6 +447,7 @@ impl PianoRollState {
                 let duration_beats = 16.0;
                 let track = tracks.ensure(track_id);
                 track.note_clips.push(UiNoteClip {
+                    muted: false,
                     id: clip_id,
                     name: format!("Pattern {}", track.note_clips.len() + 1),
                     position_beats,

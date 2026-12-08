@@ -165,6 +165,8 @@ fn project_with_source(source: MediaSourceRef) -> Project {
         arrange: TimelineInfo {
             take_lanes: Vec::new(),
             clips: vec![ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -206,6 +208,8 @@ fn arrange_and_section_share_one_embedded_media_row() {
     let track = TrackInfo::new("Audio");
     let track_id = track.id;
     let clip = |id| ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -319,6 +323,7 @@ fn sliced_drum_rack_pads_and_reconstruction_notes_survive_reopen_with_one_media_
         pads: vec![pad("Loop Slice 1", 0.0, 0.4), pad("Loop Slice 2", 0.4, 1.0)],
     });
     let note_clip = NoteClipInfo {
+        muted: false,
         id: ClipId::new(),
         track_id: track.id,
         name: "Loop Slices".into(),

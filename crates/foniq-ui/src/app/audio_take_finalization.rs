@@ -214,6 +214,8 @@ mod tests {
             arrange: foniq_project::TimelineInfo {
                 take_lanes: Vec::new(),
                 clips: vec![foniq_core::track::ClipInfo {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     stretch: Default::default(),
                     take_lane: None,
                     color_index: None,

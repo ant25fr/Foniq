@@ -44,6 +44,8 @@ fn project_tracks(kinds: &[TrackKind]) -> ProjectTracksState {
 
 fn audio_clip(position: u64) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),
@@ -75,6 +77,7 @@ fn audio_clip(position: u64) -> UiClip {
 
 fn note_clip(position_beats: f64) -> UiNoteClip {
     UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "MIDI".into(),
         position_beats,
@@ -583,4 +586,54 @@ fn section_paste_after_undo_reload_keeps_the_same_edit_cursor_anchor() {
             .position,
         800
     );
+}
+
+#[test]
+fn a_muted_clip_stays_muted_when_copied_and_pasted() {
+    let project = project_tracks(&[TrackKind::Audio, TrackKind::Midi]);
+    let (audio_track, midi_track) = (project.tracks[0].id, project.tracks[1].id);
+    let mut audio = audio_clip(600);
+    audio.muted = true;
+    let mut notes = note_clip(6.0);
+    notes.muted = true;
+    let mut editor = TimelineEditorState::default();
+    for selection in [
+        ArrangementSelection::AudioClip {
+            track_id: audio_track,
+            clip_id: audio.id,
+        },
+        ArrangementSelection::NoteClip {
+            track_id: midi_track,
+            clip_id: notes.id,
+        },
+    ] {
+        editor.selected_clips.insert(selection);
+    }
+    Arc::make_mut(&mut editor.timeline)
+        .ensure(audio_track)
+        .clips
+        .push(audio);
+    Arc::make_mut(&mut editor.timeline)
+        .ensure(midi_track)
+        .note_clips
+        .push(notes);
+    let mut clipboard = ClipClipboard::default();
+    let ctx = ArrangementCtx {
+        samples_per_beat: 100.0,
+        playhead_samples: 9_000,
+        playhead_beats: 90.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
+    };
+
+    copy(&mut editor, &project, &mut clipboard, ctx);
+    editor.selected_track = Some(audio_track);
+    let (_, engine) = paste(&mut editor, &project, &mut clipboard, ctx);
+
+    let audio_clips = &editor.timeline.get(audio_track).unwrap().clips;
+    let note_clips = &editor.timeline.get(midi_track).unwrap().note_clips;
+    assert_eq!(audio_clips.len(), 2);
+    assert_eq!(note_clips.len(), 2);
+    assert!(audio_clips.iter().all(|clip| clip.muted));
+    assert!(note_clips.iter().all(|clip| clip.muted));
+    let _ = engine;
 }

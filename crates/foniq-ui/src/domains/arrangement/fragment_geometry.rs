@@ -41,6 +41,13 @@ pub(super) fn audio_fragment(
     fragment.fades = clip
         .fades
         .for_fragment(clip.duration, local_start, duration);
+    if clip.duration > 0 {
+        let whole = clip.duration as f64;
+        fragment.gain_envelope = clip.gain_envelope.segment(
+            (local_start as f64 / whole) as f32,
+            ((local_start.saturating_add(duration)) as f64 / whole) as f32,
+        );
+    }
     fragment
         .transient_markers
         .retain_source_range(fragment.source_offset, fragment.source_end());
@@ -116,6 +123,7 @@ mod repeat_tests {
     #[test]
     fn a_cut_note_keeps_the_hits_that_fit_what_is_left() {
         let clip: UiNoteClip = UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Roll".into(),
             position_beats: 0.0,

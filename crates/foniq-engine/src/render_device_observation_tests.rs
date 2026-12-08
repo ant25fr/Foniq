@@ -449,6 +449,8 @@ fn request() -> (BounceRequest, EffectId) {
             }),
         );
         clips.push(ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,

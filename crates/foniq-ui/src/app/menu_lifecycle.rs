@@ -62,6 +62,53 @@ mod tests {
     use crate::state::{ContextMenu, ContextMenuTarget};
 
     use super::super::test_support::app as test_app;
+    use crate::domains::view::AT_POINTER;
+
+    #[test]
+    fn a_menu_asked_at_the_pointer_opens_where_the_pointer_is_when_the_click_is_handled() {
+        let mut app = test_app();
+        // The view was built with the pointer elsewhere; it moved since.
+        let _ = app.update(Message::View(ViewMsg::CursorMoved(10.0, 10.0)));
+        let click = Message::View(ViewMsg::ShowContextMenu {
+            x: AT_POINTER,
+            y: AT_POINTER,
+            target: ContextMenuTarget::ArrangementEmpty,
+        });
+        let _ = app.update(Message::View(ViewMsg::CursorMoved(640.0, 330.0)));
+        let _ = app.update(click);
+        let menu = app.state.view.context_menu.as_ref().expect("a menu");
+        assert_eq!((menu.x, menu.y), (640.0, 330.0));
+
+        let _ = app.update(Message::Devices(
+            crate::domains::devices::DevicesMsg::ShowContextMenu {
+                x: AT_POINTER,
+                y: AT_POINTER,
+                track_id: foniq_core::id::TrackId::new(),
+            },
+        ));
+        let menu = app.state.devices.context_menu.as_ref().expect("a menu");
+        assert_eq!((menu.x, menu.y), (640.0, 330.0));
+    }
+
+    #[test]
+    fn a_pointer_that_is_no_number_still_opens_the_menu_inside_the_window() {
+        let mut app = test_app();
+        app.state.view.cursor_x = f32::NAN;
+        app.state.view.cursor_y = f32::INFINITY;
+        let _ = app.update(Message::View(ViewMsg::ShowContextMenu {
+            x: AT_POINTER,
+            y: AT_POINTER,
+            target: ContextMenuTarget::ArrangementEmpty,
+        }));
+        let menu = app.state.view.context_menu.as_ref().expect("a menu");
+        assert!(menu.x.is_finite() && menu.y.is_finite());
+        let placed = crate::widgets::anchored::origin(
+            iced::Point::new(f32::NAN, f32::NAN),
+            iced::Size::new(200.0, 80.0),
+            iced::Size::new(800.0, 600.0),
+        );
+        assert!(placed.x.is_finite() && placed.y.is_finite());
+    }
 
     #[test]
     fn backdrop_or_escape_dismisses_an_open_menu_exactly_once() {

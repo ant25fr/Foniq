@@ -11,6 +11,8 @@ fn section(name: &str, early: TrackId, full: TrackId, lead: u32) -> CapturedTime
             .ensure(track)
             .clips
             .push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: ClipId::new(),
@@ -113,6 +115,7 @@ fn midi_offsets_preserve_note_duration_velocity_and_groove() {
             .ensure(track)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: "Notes".into(),
                 position_beats: 0.0,

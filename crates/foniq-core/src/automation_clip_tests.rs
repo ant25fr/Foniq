@@ -119,3 +119,37 @@ fn a_lane_without_clips_is_saved_as_before() {
         serde_json::from_str(&serde_json::to_string(&held).unwrap()).unwrap();
     assert_eq!(read, held);
 }
+
+#[test]
+fn a_duplicate_follows_its_clip_and_repeats_what_it_held() {
+    let mut lane = ramp();
+    assert!(lane.make_clip(0.0, 4.0));
+    assert!(lane.duplicate_clip(0));
+    assert_eq!(lane.clips.len(), 2);
+    assert_eq!(lane.clips[1].start_beat, 4.0);
+    close(value(&lane, 4.0), 0.0);
+    close(value(&lane, 6.0), 0.5);
+    close(value(&lane, 0.0), 0.0);
+    assert!(!lane.duplicate_clip(5));
+}
+
+#[test]
+fn a_clip_copied_into_another_lane_leaves_its_own_alone() {
+    let mut source = ramp();
+    assert!(source.make_clip(0.0, 4.0));
+    let before = source.clone();
+    let mut other = AutomationLane::new(AutomationTarget::TrackGain);
+    other.insert_point(AutomationPoint {
+        beat: 0.0,
+        value: 0.9,
+        curve: 0.0,
+    });
+    assert!(source.copy_clip_into(0, &mut other, 8.0));
+    assert_eq!(source, before);
+    assert_eq!(other.clips.len(), 1);
+    assert_eq!(other.clips[0].start_beat, 8.0);
+    close(value(&other, 10.0), 0.5);
+    // What the other lane held before the copy still plays before it.
+    close(value(&other, 0.0), 0.9);
+    assert!(!source.copy_clip_into(3, &mut other, 0.0));
+}

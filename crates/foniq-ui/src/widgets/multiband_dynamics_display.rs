@@ -29,13 +29,17 @@ const LABEL_H: f32 = 14.0;
 /// How close to a threshold line a press must land to grab it.
 const GRAB_DISTANCE: f32 = 7.0;
 
-/// Band trace colours, shared with the EQ bands: low, mid, high.
-pub fn band_color(band: usize) -> Color {
-    match band {
-        0 => th::eq_lf(),
-        1 => th::eq_hmf(),
-        _ => th::eq_hf(),
-    }
+/// Band trace colours: the device's one accent, fainter from the low band to
+/// the high one, the labels telling them apart.
+pub fn band_color(accent: Color, band: usize) -> Color {
+    th::with_alpha(
+        accent,
+        match band {
+            0 => 1.0,
+            1 => 0.72,
+            _ => 0.5,
+        },
+    )
 }
 
 const BAND_LABELS: [&str; 3] = ["LOW", "MID", "HIGH"];
@@ -91,6 +95,7 @@ pub struct BandScope<'a> {
     pub now: Instant,
     pub span: Duration,
     pub bypass: bool,
+    pub accent: Color,
 }
 
 /// Which band's threshold line is being dragged, and its undo gesture.
@@ -244,7 +249,7 @@ impl canvas::Program<Message> for BandScope<'_> {
             let color = if dim {
                 th::text_muted()
             } else {
-                band_color(band)
+                band_color(self.accent, band)
             };
             if readings.len() > 1 {
                 let trace = canvas::Path::new(|builder| {
@@ -376,10 +381,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn band_colors_match_the_eq_band_palette() {
-        assert_eq!(band_color(0), th::eq_lf());
-        assert_eq!(band_color(1), th::eq_hmf());
-        assert_eq!(band_color(2), th::eq_hf());
+    fn the_bands_share_one_hue_and_only_fade() {
+        let accent = Color::from_rgb(0.2, 0.6, 0.9);
+        for band in 0..3 {
+            let color = band_color(accent, band);
+            assert_eq!((color.r, color.g, color.b), (accent.r, accent.g, accent.b));
+        }
+        assert!(band_color(accent, 0).a > band_color(accent, 1).a);
+        assert!(band_color(accent, 1).a > band_color(accent, 2).a);
         assert_eq!(BAND_LABELS.len(), 3);
         let apart = spread_labels([20.0, 50.0, 80.0], 12.0, (0.0, 100.0));
         assert_eq!(apart, [20.0, 50.0, 80.0]);

@@ -43,6 +43,7 @@ fn take_before_the_fader(request: &mut BounceRequest, track: TrackId) {
     // The centre pan law passes 1/sqrt(2) a side; this makes it unity.
     info.gain = std::f32::consts::SQRT_2;
     info.pan = 0.5;
+    info.track_delay_ms = 0.0;
     info.mute = false;
     info.sends.clear();
     info.output = None;
@@ -145,6 +146,7 @@ impl App {
         let clip_id = ClipId::new();
         let duration = outcome.audio.num_frames() as u64;
         self.send_command(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id,
@@ -162,6 +164,8 @@ impl App {
             warp_markers: Default::default(),
         });
         self.state.arrange_content_mut(track_id).clips.push(UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: clip_id,
@@ -267,6 +271,7 @@ impl App {
         audio.color_index = source.color_index;
         audio.gain = source.gain;
         audio.pan = source.pan;
+        audio.track_delay_ms = source.track_delay_ms;
         audio.mute = source.mute;
         audio.solo = source.solo;
         audio.sends = source.sends.clone();
@@ -301,6 +306,10 @@ impl App {
         self.send_command(EngineCommand::ReorderTracks(order));
         self.send_command(EngineCommand::SetTrackGain(audio_track, source.gain));
         self.send_command(EngineCommand::SetTrackPan(audio_track, source.pan));
+        self.send_command(EngineCommand::SetTrackDelay(
+            audio_track,
+            source.track_delay_ms,
+        ));
         self.send_command(EngineCommand::SetTrackMute(audio_track, source.mute));
         self.send_command(EngineCommand::SetTrackSolo(audio_track, source.solo));
         for bus_id in source.pre_fader_sends {
@@ -379,6 +388,40 @@ mod tests {
         let lanes = &app.state.arrange_content(to).unwrap().take_lanes;
         assert_eq!(lanes.len(), 1);
         assert_eq!(lanes[0].name, "Take 1");
+    }
+
+    #[test]
+    fn the_render_leaves_the_track_delay_out_and_the_new_track_takes_it() {
+        let mut app = super::super::test_support::app();
+        let mut source = ProjectTrack::new(TrackId::new(), "Voice".into(), 1);
+        source.track_delay_ms = 18.0;
+        let audio = ProjectTrack::new(TrackId::new(), "Bounce".into(), 2);
+        let (from, to) = (source.id, audio.id);
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .extend([source, audio]);
+
+        app.finish_track_render(
+            TrackRender {
+                source: from,
+                replace: true,
+            },
+            to,
+        );
+        assert_eq!(
+            app.state.project_tracks.find(to).unwrap().track_delay_ms,
+            18.0
+        );
+
+        let mut request = app.offline_render_request(BounceMode::Track(to), (0, 1));
+        request.tracks.push(foniq_core::track::TrackInfo {
+            track_delay_ms: 18.0,
+            id: to,
+            ..foniq_core::track::TrackInfo::new("t")
+        });
+        take_before_the_fader(&mut request, to);
+        let rendered = request.tracks.iter().find(|info| info.id == to).unwrap();
+        assert_eq!(rendered.track_delay_ms, 0.0);
     }
 
     #[test]

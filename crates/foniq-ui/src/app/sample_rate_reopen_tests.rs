@@ -11,6 +11,8 @@ const DEVICE_RATE: u32 = 48_000;
 
 fn percs_at_two_seconds(track_id: foniq_core::id::TrackId, source: &Path) -> ClipInfo {
     ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,

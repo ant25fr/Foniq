@@ -29,6 +29,26 @@ if [ -z "${LIBCLANG_PATH:-}" ] && [ -n "${APPDATA:-}" ]; then
     done
 fi
 
+# A build the session started in the background (cargo clean, build, tests)
+# may still run when the turn ends: two cargo processes in one target folder
+# corrupt it. Wait for them instead of building beside them, then build what
+# is left. The short pause lets a command just launched in the background
+# start its cargo before it is looked for.
+cargo_running() {
+    tasklist 2>/dev/null | grep -qiE '^(cargo|rustc)\.exe' ||
+        pgrep -x cargo >/dev/null 2>&1
+}
+sleep 5
+waited=0
+while cargo_running && [ "$waited" -lt 480 ]; do
+    sleep 5
+    waited=$((waited + 5))
+done
+if cargo_running; then
+    # Still busy after eight minutes: leave the stamp, build next time.
+    exit 0
+fi
+
 mkdir -p target
 # Dated before the build, so an edit made while it runs is built next time.
 touch "$stamp.new"

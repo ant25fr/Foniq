@@ -95,8 +95,26 @@ pub const WIDTH: f32 = 132.0;
 
 /// Whether the device shows a sidechain column: it has a supported input, or
 /// routes that no supported input matches any more.
+///
+/// A native Duck on its Beat trigger listens to no source: it shows no column
+/// (its routes are kept, and come back with the Sidechain trigger).
 pub fn shows_for(effect: &UiEffect) -> bool {
+    if ducks_on_the_beat(effect) {
+        return false;
+    }
     effect.external_inputs.iter().any(|input| input.supported()) || !effect.sidechains.is_empty()
+}
+
+/// A native Duck whose trigger is the song position, not a signal.
+fn ducks_on_the_beat(effect: &UiEffect) -> bool {
+    use foniq_dsp::duck::{param, trigger};
+    effect.effect_type == foniq_core::effect::EffectType::Duck
+        && effect.plugin_ref.is_none()
+        && effect.plugin_name.is_none()
+        && effect
+            .params
+            .get(param::TRIGGER)
+            .is_some_and(|value| value.round() as usize != trigger::SIDECHAIN)
 }
 
 pub fn view<'a>(
@@ -240,4 +258,52 @@ pub fn view<'a>(
             .height(Length::Fill)
             .into(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use foniq_core::{
+        effect::EffectType,
+        id::EffectId,
+        routing::{ExternalInputDescriptor, ExternalInputId},
+    };
+    use foniq_dsp::duck::{param, trigger};
+
+    fn duck(trigger: usize, effect_type: EffectType) -> UiEffect {
+        let mut params = vec![0.0; param::COUNT];
+        params[param::TRIGGER] = trigger as f32;
+        UiEffect {
+            reconfiguration_failed: false,
+            latency_samples: None,
+            id: EffectId::new(),
+            effect_type,
+            bypass: false,
+            params,
+            descriptors: &[],
+            plugin_name: None,
+            has_plugin_gui: false,
+            plugin_ref: None,
+            sidechains: Vec::new(),
+            inactive_sidechains: Vec::new(),
+            external_inputs: vec![ExternalInputDescriptor {
+                id: ExternalInputId(0),
+                name: "Sidechain".into(),
+                channels: 2,
+            }],
+            rack: None,
+        }
+    }
+
+    #[test]
+    fn a_duck_on_the_beat_shows_no_source_and_comes_back_with_the_sidechain() {
+        assert!(!shows_for(&duck(trigger::SYNC, EffectType::Duck)));
+        assert!(shows_for(&duck(trigger::SIDECHAIN, EffectType::Duck)));
+    }
+
+    #[test]
+    fn other_effects_keep_their_source_whatever_their_first_parameter() {
+        // The first parameter of a Compressor is no trigger.
+        assert!(shows_for(&duck(0, EffectType::Compressor)));
+    }
 }

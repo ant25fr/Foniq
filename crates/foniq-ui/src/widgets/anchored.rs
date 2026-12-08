@@ -13,6 +13,7 @@ pub struct Anchored<'a, Message, Theme = iced::Theme, Renderer = iced::Renderer>
     content: Element<'a, Message, Theme, Renderer>,
     at: Point,
     width: f32,
+    slide: bool,
 }
 
 /// `content` at `at`, at most `width` wide.
@@ -25,6 +26,22 @@ pub fn anchored<'a, Message, Theme, Renderer>(
         content: content.into(),
         at,
         width,
+        slide: false,
+    }
+}
+
+/// As [`anchored`], for a menu whose first rows are the ones wanted: short of
+/// room below the pointer it slides up only as far as it must, so its top
+/// stays as near the pointer as the window allows, instead of opening wholly
+/// above it, which puts its first rows far from the click.
+pub fn anchored_sliding<'a, Message, Theme, Renderer>(
+    content: impl Into<Element<'a, Message, Theme, Renderer>>,
+    at: Point,
+    width: f32,
+) -> Anchored<'a, Message, Theme, Renderer> {
+    Anchored {
+        slide: true,
+        ..anchored(content, at, width)
     }
 }
 
@@ -33,6 +50,11 @@ const EDGE: f32 = 4.0;
 
 /// Where a popup `size` goes for a pointer at `at` in `area`.
 pub fn origin(at: Point, size: Size, area: Size) -> Point {
+    // A point that is no number places nothing out of the window.
+    let at = Point::new(
+        if at.x.is_finite() { at.x } else { 0.0 },
+        if at.y.is_finite() { at.y } else { 0.0 },
+    );
     let x = at.x.min(area.width - size.width - EDGE).max(0.0);
     let y = if at.y + size.height <= area.height - EDGE {
         at.y
@@ -42,6 +64,18 @@ pub fn origin(at: Point, size: Size, area: Size) -> Point {
         (area.height - size.height - EDGE).max(0.0)
     };
     Point::new(x, y.max(0.0))
+}
+
+/// Where a popup `size` goes for a pointer at `at` in `area`, its top kept as
+/// near the pointer as the window allows.
+pub fn origin_sliding(at: Point, size: Size, area: Size) -> Point {
+    let at = Point::new(
+        if at.x.is_finite() { at.x } else { 0.0 },
+        if at.y.is_finite() { at.y } else { 0.0 },
+    );
+    let x = at.x.min(area.width - size.width - EDGE).max(0.0);
+    let y = at.y.min(area.height - size.height - EDGE).max(0.0);
+    Point::new(x, y)
 }
 
 impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer>
@@ -74,7 +108,11 @@ where
             renderer,
             &layout::Limits::new(Size::ZERO, room),
         );
-        let place = origin(self.at, child.size(), area);
+        let place = if self.slide {
+            origin_sliding(self.at, child.size(), area)
+        } else {
+            origin(self.at, child.size(), area)
+        };
         layout::Node::with_children(area, vec![child.move_to(place)])
     }
 
@@ -212,6 +250,28 @@ mod tests {
         let at = Point::new(300.0, 600.0);
         let placed = origin(at, Size::new(200.0, 250.0), AREA);
         assert_eq!(placed, Point::new(300.0, 350.0));
+    }
+
+    #[test]
+    fn a_sliding_menu_keeps_its_top_as_near_the_pointer_as_the_window_allows() {
+        let size = Size::new(200.0, 250.0);
+        assert_eq!(
+            origin_sliding(Point::new(300.0, 400.0), size, AREA),
+            Point::new(300.0, 400.0)
+        );
+        // Short of room, it moves up by the overflow only, not wholly above.
+        assert_eq!(
+            origin_sliding(Point::new(300.0, 600.0), size, AREA),
+            Point::new(300.0, 446.0)
+        );
+        assert_eq!(
+            origin_sliding(Point::new(10.0, 300.0), Size::new(200.0, 900.0), AREA).y,
+            0.0
+        );
+        assert_eq!(
+            origin_sliding(Point::new(f32::NAN, f32::NAN), size, AREA),
+            Point::new(0.0, 0.0)
+        );
     }
 
     #[test]

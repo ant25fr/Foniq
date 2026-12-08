@@ -31,6 +31,7 @@ pub use audio_join::{render_joined_audio, AudioJoinRequest, PreparedAudioJoin};
 mod clip_copies;
 mod clip_drag;
 mod clip_moves;
+mod clip_mute;
 mod clip_spans;
 mod clipboard;
 mod content_swap;
@@ -367,6 +368,11 @@ impl TimelineEditorState {
                 edge,
                 frames,
             } => return self.set_audio_clip_fade(engine, track_id, clip_id, edge, frames),
+            ArrangementMsg::SetClipGainEnvelope {
+                track_id,
+                clip_id,
+                envelope,
+            } => return self.set_clip_gain_envelope(engine, track_id, clip_id, envelope),
             ArrangementMsg::SetAudioClipFadeCurve {
                 track_id,
                 clip_id,
@@ -460,6 +466,12 @@ impl TimelineEditorState {
             }
             ArrangementMsg::ToggleSelectedClipLoop => {
                 return self.op_toggle_selected_clip_loop(engine);
+            }
+            ArrangementMsg::ToggleSelectedClipMute => {
+                return self.op_toggle_selected_clip_mute(engine);
+            }
+            ArrangementMsg::TrimSelectedToPlayhead { end } => {
+                return self.op_trim_selected_to_playhead(engine, ctx, end);
             }
             ArrangementMsg::ResizeSelectedClips {
                 anchor,
@@ -586,6 +598,7 @@ impl TimelineEditorState {
                     if let Some(clip) = track.note_clips.iter().find(|c| c.id == clip_id) {
                         let new_pos = clip.position_beats + clip.duration_beats;
                         new_clip_data = Some(UiNoteClip {
+                            muted: clip.muted,
                             id: new_clip_id,
                             name: clip.name.clone(),
                             position_beats: new_pos,
@@ -843,6 +856,8 @@ impl TimelineEditorState {
 }
 
 mod audio_clip_inspector;
+mod pitch_edit;
+pub use pitch_edit::PitchEditDone;
 mod clip_edges;
 mod clip_trims;
 mod fragment_geometry;

@@ -119,6 +119,9 @@ pub(crate) struct HeardNotePosition {
 }
 
 /// Engine-to-UI events must remain cheap to construct in the audio callback.
+// A band spectrum is a fixed-size array: boxing it would allocate in the
+// audio callback, which is worse than a larger event.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum EngineEvent {
     ClipInsertionStorageRequested(crate::clip_insertion::ClipInsertionStorageRequest),
@@ -149,6 +152,7 @@ pub enum EngineEvent {
     RetiredAudioClip(crate::playback_source::EngineClip),
     RetiredNoteClip(crate::playback_source::EngineNoteClip),
     RetiredWarpMarkers(foniq_core::warp_marker::WarpMarkers),
+    RetiredGainEnvelope(foniq_core::track::GainEnvelope),
     RetiredTrackOrder(Vec<TrackId>),
     RetiredInstrumentMedia(foniq_instruments::InstrumentMediaOwners),
     RoutingRetired(Box<crate::routing::PreparedRouting>),
@@ -245,6 +249,22 @@ pub enum EngineEvent {
         effect_id: foniq_core::id::EffectId,
         generation: u64,
         meter: foniq_core::effect::ScopeMeter,
+    },
+
+    /// The spectrum of each band of an imager, after its effect.
+    EffectBandSpectra {
+        track_id: TrackId,
+        effect_id: foniq_core::id::EffectId,
+        generation: u64,
+        meter: foniq_core::effect::BandSpectraMeter,
+    },
+
+    /// The key a key finder has lately heard.
+    EffectKey {
+        track_id: TrackId,
+        effect_id: foniq_core::id::EffectId,
+        generation: u64,
+        meter: foniq_core::effect::KeyMeter,
     },
 
     /// An analyser's latest measures.
@@ -436,6 +456,7 @@ impl EngineEvent {
             | Self::RetiredAudioClip(_)
             | Self::RetiredAudioBuffer(_)
             | Self::RetiredWarpMarkers(_)
+            | Self::RetiredGainEnvelope(_)
             | Self::RetiredTrackOrder(_)
             | Self::RetiredInstrumentMedia(_)
             | Self::RoutingRetired(_)
@@ -449,6 +470,8 @@ impl EngineEvent {
             | Self::EffectDynamics { .. }
             | Self::EffectAnalysis { .. }
             | Self::EffectScope { .. }
+            | Self::EffectBandSpectra { .. }
+            | Self::EffectKey { .. }
             | Self::TrackNoteActivity(_)
             | Self::ClipQueued { .. }
             | Self::ClipEventsDropped { .. }
@@ -586,6 +609,7 @@ impl PartialEq for EngineEvent {
                 Arc::ptr_eq(left, right)
             }
             (Self::RetiredWarpMarkers(left), Self::RetiredWarpMarkers(right)) => left == right,
+            (Self::RetiredGainEnvelope(left), Self::RetiredGainEnvelope(right)) => left == right,
             (Self::RetiredTrackOrder(left), Self::RetiredTrackOrder(right)) => left == right,
             (
                 Self::PerformanceCaptureStopped {

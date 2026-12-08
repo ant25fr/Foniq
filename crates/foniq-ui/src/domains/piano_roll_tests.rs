@@ -8,6 +8,7 @@ fn midi_track_with_clip() -> (TimelineEditorState, TrackId, ClipId) {
     let mut timeline = TimelineEditorState::default();
     let track = timeline.ensure(track_id);
     track.note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Pattern 1".to_string(),
         position_beats: 0.0,

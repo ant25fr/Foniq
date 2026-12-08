@@ -21,6 +21,15 @@ pub(super) fn channel(
         .pre_fader_sends
         .extend_from_slice(&info.pre_fader_sends);
     let selected = dependencies::selected_track(req.mode);
+    // A track or clip rendered alone goes back on the timeline, where the
+    // Track Delay applies to it again: it is left out of the render.
+    channel
+        .track_delay
+        .set_milliseconds(if selected == Some(info.id) {
+            0.0
+        } else {
+            info.track_delay_ms
+        });
     channel.set_manual_mute(
         if selected == Some(info.id) {
             false
@@ -130,6 +139,7 @@ pub(super) fn channel(
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
+                muted: clip.muted,
                 id: clip.id,
                 audio: Arc::clone(audio),
                 position: clip.position,
@@ -141,6 +151,7 @@ pub(super) fn channel(
                 loop_end: clip.loop_end,
                 linear_gain: clip.gain_db.linear(),
                 fades: clip.fades.clamped_to(clip.duration),
+                gain_envelope: clip.gain_envelope.clone(),
                 playback_direction: clip.playback_direction,
                 warp_markers: clip.warp_markers.clone(),
             });
@@ -156,7 +167,7 @@ pub(super) fn channel(
         if selected == Some(info.id) && !clip_included(clip.id, req.mode, true) {
             continue;
         }
-        channel.playback_source.push_note_clip(EngineNoteClip::new(
+        let mut note_clip = EngineNoteClip::new(
             clip.id,
             clip.position_beats,
             clip.duration_beats,
@@ -166,7 +177,9 @@ pub(super) fn channel(
             clip.loop_start_beats,
             clip.loop_end_beats,
             clip.groove_grid,
-        ));
+        );
+        note_clip.muted = clip.muted;
+        channel.playback_source.push_note_clip(note_clip);
     }
     channel
 }

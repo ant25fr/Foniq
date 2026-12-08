@@ -51,6 +51,7 @@ pub fn clip(
         })
         .collect();
     NoteClipInfo {
+        muted: false,
         start_marker_beats: None,
         id: ClipId::new(),
         track_id: track.id,

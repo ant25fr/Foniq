@@ -14,16 +14,21 @@ use crate::state::UiEffect;
 use crate::theme as th;
 use crate::widgets::effect_knob::{param_column, EffectKnobWidget};
 use crate::widgets::multiband_dynamics_display::BandScope;
+use crate::widgets::multiband_spectrum_display::SpectrumScope as MbSpectrumScope;
 
 const PAD: f32 = 10.0;
-/// One knob column's width including its spacing.
-const KNOB_COL_W: f32 = 78.0;
+/// One knob column's width, as the shared knob column draws it, and the gap
+/// between two.
+const KNOB_COL_W: f32 = crate::widgets::effect_knob::PARAM_COLUMN_WIDTH;
+const KNOB_GAP: f32 = 6.0;
 /// One knob row's height, matching the shared device layout.
 const KNOB_ROW_H: f32 = crate::widgets::device_layout::KNOB_ROW_H;
 /// The scope's smallest and largest height, so it follows the rack's
 /// height like the other DSPs' plots.
 const SCOPE_MIN_H: f32 = 64.0;
 const SCOPE_MAX_H: f32 = 420.0;
+/// From this scope height, the reduction over time shows under the spectrum.
+const HISTORY_SPLIT_H: f32 = 150.0;
 /// How far back the scope reaches.
 const SCOPE_SPAN: Duration = Duration::from_secs(8);
 
@@ -51,6 +56,11 @@ pub struct MultibandDynamicsView<'a> {
     pub now: Instant,
 }
 
+/// Knob columns that fit a card `width` wide.
+fn knobs_per_row(width: f32) -> usize {
+    (((width - PAD * 2.0 + KNOB_GAP) / (KNOB_COL_W + KNOB_GAP)).floor() as usize).max(1)
+}
+
 impl<'a> MultibandDynamicsView<'a> {
     pub fn view(&self, size: Size) -> Element<'a, Message> {
         let knob_color = if self.effect.bypass {
@@ -60,7 +70,7 @@ impl<'a> MultibandDynamicsView<'a> {
         };
 
         // Knobs wrap to as many rows as fit the card's width.
-        let per_row = (((size.width - PAD * 2.0) / KNOB_COL_W).floor() as usize).max(1);
+        let per_row = knobs_per_row(size.width);
         let row_count = self.effect.descriptors.len().div_ceil(per_row);
         let knobs_h = row_count as f32 * KNOB_ROW_H + (row_count.saturating_sub(1)) as f32 * 6.0;
         // The scope takes whatever height the rack leaves above the knobs,
@@ -68,7 +78,30 @@ impl<'a> MultibandDynamicsView<'a> {
         let scope_h = (size.height - PAD * 2.0 - 8.0 - knobs_h)
             .clamp(SCOPE_MIN_H, SCOPE_MAX_H)
             .max(0.0);
-        let scope = container(
+        // The spectrum scope takes the top of the room; under it, when there
+        // is height for both, the reduction over time.
+        let (spectrum_h, history_h) = if scope_h >= HISTORY_SPLIT_H {
+            let spectrum = (scope_h * 0.62).round();
+            (spectrum, scope_h - spectrum - 6.0)
+        } else {
+            (scope_h, 0.0)
+        };
+        let edit = Some((self.track_id, self.effect.id));
+        let spectrum = container(
+            canvas(MbSpectrumScope {
+                edit,
+                params: &self.effect.params,
+                spectra: self.panel.band_spectra.as_ref(),
+                reduction_db: self.panel.band_reduction_db,
+                bypass: self.effect.bypass,
+                accent: self.accent,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(spectrum_h));
+        let history = container(
             canvas(BandScope {
                 track_id: self.track_id,
                 effect_id: self.effect.id,
@@ -77,17 +110,22 @@ impl<'a> MultibandDynamicsView<'a> {
                 now: self.now,
                 span: SCOPE_SPAN,
                 bypass: self.effect.bypass,
+                accent: self.accent,
             })
             .width(Length::Fill)
             .height(Length::Fill),
         )
         .width(Length::Fill)
-        .height(Length::Fixed(scope_h));
+        .height(Length::Fixed(history_h.max(0.0)));
+        let mut scope = column![spectrum].spacing(6).width(Length::Fill);
+        if history_h > 0.0 {
+            scope = scope.push(history);
+        }
 
-        let mut knob_rows = column![].spacing(6);
+        let mut knob_rows = column![].spacing(KNOB_GAP);
         for (chunk_index, chunk) in self.effect.descriptors.chunks(per_row).enumerate() {
             let offset = chunk_index * per_row;
-            let mut knob_row = row![].spacing(6);
+            let mut knob_row = row![].spacing(KNOB_GAP);
             for (i, descriptor) in chunk.iter().enumerate() {
                 let index = offset + i;
                 let value = self
@@ -135,6 +173,16 @@ pub type BandHistory = ReadingHistory<MultibandReading>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wide_cards_put_every_knob_on_one_row() {
+        let count = foniq_dsp::multiband_dynamics::MULTIBAND_DYNAMICS_PARAMS.len();
+        assert!(knobs_per_row(FULL_W) >= count);
+        assert!(knobs_per_row(MAX_W) >= count);
+        // The narrow cards still wrap rather than clip.
+        assert!(knobs_per_row(COMPACT_W) < count);
+        assert!(knobs_per_row(1.0) >= 1);
+    }
 
     #[test]
     fn widths_grow_with_the_knob_rows() {

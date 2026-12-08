@@ -132,6 +132,12 @@ impl Message {
             t, p,
         ))
     }
+    pub fn set_track_delay(t: TrackId, milliseconds: f32) -> Self {
+        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackDelay(
+            t,
+            milliseconds,
+        ))
+    }
     pub fn set_track_mute(t: TrackId) -> Self {
         Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackMute(t))
     }

@@ -14,7 +14,7 @@ use crate::domains::delay::is_native_delay;
 use crate::domains::device_levels::MeteredPanel;
 use crate::domains::drive::is_native_drive;
 use crate::domains::echo::is_native_echo;
-use crate::domains::eq::is_native_eq;
+use crate::domains::eq::{is_native_eq, is_native_parametric_eq};
 use crate::domains::filter::is_native_filter;
 use crate::domains::gain::is_native_gain;
 use crate::domains::gate::is_native_gate;
@@ -46,6 +46,22 @@ fn is_spyglass(effect: &UiEffect) -> bool {
     super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::Spyglass)
 }
 
+fn is_imager(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::Imager)
+}
+
+fn is_key_finder(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::KeyFinder)
+}
+
+fn is_de_esser(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::DeEsser)
+}
+
+fn is_vocoder(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::Vocoder)
+}
+
 fn is_duck(effect: &UiEffect) -> bool {
     super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::Duck)
 }
@@ -59,11 +75,16 @@ pub(super) struct DeviceMeters {
 fn is_metered(effect: &UiEffect) -> bool {
     is_native_gain(effect)
         || is_native_eq(effect)
+        || is_native_parametric_eq(effect)
         || is_native_compressor(effect)
         || is_native_limiter(effect)
         || is_maximizer(effect)
         || is_spyglass(effect)
         || is_duck(effect)
+        || is_vocoder(effect)
+        || is_imager(effect)
+        || is_key_finder(effect)
+        || is_de_esser(effect)
         || is_native_filter(effect)
         || is_native_gate(effect)
         || is_native_drive(effect)
@@ -187,7 +208,7 @@ impl App {
             .find(|effect| effect.id == effect_id)?;
         if is_native_gain(effect) {
             Some(Metered::Gain)
-        } else if is_native_eq(effect) {
+        } else if is_native_eq(effect) || is_native_parametric_eq(effect) {
             Some(Metered::Eq)
         } else if is_native_filter(effect) {
             Some(Metered::Filter)
@@ -202,6 +223,10 @@ impl App {
             || is_maximizer(effect)
             || is_spyglass(effect)
             || is_duck(effect)
+            || is_vocoder(effect)
+            || is_imager(effect)
+            || is_key_finder(effect)
+            || is_de_esser(effect)
             || is_native_saturator(effect)
             || is_native_bitcrush(effect)
             || is_native_delay(effect)
@@ -272,6 +297,40 @@ impl App {
             self.card_panels
                 .entry(effect_id)
                 .accept_analysis(meter, Instant::now());
+        }
+    }
+
+    pub(super) fn accept_device_band_spectra(
+        &mut self,
+        track_id: TrackId,
+        effect_id: EffectId,
+        generation: u64,
+        meter: foniq_core::effect::BandSpectraMeter,
+    ) {
+        match self.metered(track_id, effect_id, generation) {
+            Some(Metered::Card) => self
+                .card_panels
+                .entry(effect_id)
+                .accept_band_spectra(meter, Instant::now()),
+            Some(Metered::Multiband) => self
+                .multiband_panels
+                .entry(effect_id)
+                .accept_band_spectra(meter, Instant::now()),
+            _ => {}
+        }
+    }
+
+    pub(super) fn accept_device_key(
+        &mut self,
+        track_id: TrackId,
+        effect_id: EffectId,
+        generation: u64,
+        meter: foniq_core::effect::KeyMeter,
+    ) {
+        if self.metered(track_id, effect_id, generation) == Some(Metered::Card) {
+            self.card_panels
+                .entry(effect_id)
+                .accept_key(meter, Instant::now());
         }
     }
 
@@ -379,5 +438,36 @@ mod tests {
         };
         app.accept_device_scope(id, duck, app.device_meters.generation, heard);
         assert_eq!(app.card_panels.panel(duck).scope, Some(heard));
+    }
+
+    #[test]
+    fn a_visible_vocoder_receives_the_level_of_its_bands() {
+        let mut app = super::super::test_support::app();
+        let track = ProjectTrack::new(TrackId::new(), "Voice".into(), 2);
+        let id = track.id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        let _ = app.update(Message::Devices(DevicesMsg::AddEffect(
+            id,
+            EffectType::Vocoder,
+        )));
+        app.state.arrangement.selected_track = Some(id);
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        app.poll_device_meters();
+
+        let vocoder = app.state.find_track(id).unwrap().effects[0].id;
+        let generation = app.device_meters.generation;
+        let heard = foniq_core::effect::ScopeMeter {
+            peaks: [90; foniq_core::effect::SCOPE_SLICES],
+            head: 16,
+        };
+        app.accept_device_scope(id, vocoder, generation.wrapping_sub(1), heard);
+        assert_eq!(app.card_panels.panel(vocoder).scope, None);
+        app.accept_device_scope(id, vocoder, generation, heard);
+        assert_eq!(app.card_panels.panel(vocoder).scope, Some(heard));
+        // Once the readings stop, the bands are not left standing.
+        app.card_panels.entry(vocoder).clear_readings();
+        assert_eq!(app.card_panels.panel(vocoder).scope, None);
     }
 }

@@ -22,6 +22,8 @@ fn engine() -> (AudioEngine, rtrb::Producer<EngineCommand>) {
     });
     let mut track = EngineTrack::new(TrackId::new());
     track.playback_source.clips.push(EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,

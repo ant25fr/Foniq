@@ -56,6 +56,8 @@ fn add_audio_clip(
     let id = ClipId::new();
     let tid = a.tracks[track_idx].id;
     let clip = UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id,
@@ -101,6 +103,7 @@ mod edge_trims;
 mod group_move;
 mod loop_off;
 mod loop_region;
+mod mute_trim;
 mod note_clips;
 mod overwrite;
 mod overwrite_edits;

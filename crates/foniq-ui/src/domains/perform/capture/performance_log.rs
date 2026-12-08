@@ -281,6 +281,7 @@ impl CompletedPerformanceLog {
                 .or_default()
                 .note_clips
                 .push(UiNoteClip {
+                    muted: false,
                     id: foniq_core::id::ClipId::new(),
                     name: match groove_grid {
                         GrooveGrid::Off => "Capture · Live notes",

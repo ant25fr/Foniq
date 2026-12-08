@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 mod support;
 
 use foniq_core::{
@@ -66,6 +65,8 @@ fn render(
         }],
     });
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -100,6 +101,7 @@ fn render(
         sample_rate: 48000,
     });
     let notes = NoteClipInfo {
+        muted: false,
         id: ClipId::new(),
         track_id: detector.id,
         name: "Earlier detector context".into(),

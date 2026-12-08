@@ -707,6 +707,10 @@ unsafe fn render_fader(
 ) {
     let channels = block.block.channels;
     let len = block.len;
+    // Track Delay: the whole strip, sends included, sounds later.
+    track
+        .track_delay
+        .process(&mut this.samples[..len], channels, block.sample_rate);
     let target_pos =
         block.channel_clocks[channel_index].position(block.node_input_latency[index], 0);
     let controls = &block.automation_controls[this.controls.clone()];

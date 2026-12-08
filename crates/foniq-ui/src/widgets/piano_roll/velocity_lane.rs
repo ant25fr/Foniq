@@ -521,6 +521,7 @@ mod tests {
 
     fn clip(notes: Vec<MidiNote>, selected_notes: HashSet<usize>) -> UiNoteClip {
         UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Velocity test".into(),
             position_beats: 0.0,

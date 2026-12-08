@@ -189,6 +189,7 @@ impl TrackClipCanvas {
                 start < visible_end && end > visible_start
             })
             .map(|c| TimelineClip {
+                muted: c.muted,
                 clip_id: c.id,
                 position: c.position,
                 duration: c.duration,
@@ -199,6 +200,7 @@ impl TrackClipCanvas {
                 loop_start: c.loop_start,
                 loop_end: c.loop_end,
                 gain_db: c.gain_db.db(),
+                gain_envelope: c.gain_envelope.clone(),
                 fade_in_frames: c.fades.fade_in_frames(),
                 fade_out_frames: c.fades.fade_out_frames(),
                 fade_in_curve: c.fades.fade_in_curve(),
@@ -249,6 +251,7 @@ impl TrackClipCanvas {
                     && clip.position_beats + clip.duration_beats > visible_start
             })
             .map(|c| TimelineNoteClip {
+                muted: c.muted,
                 clip_id: c.id,
                 color: c.color_index.map(crate::theme::clip_color),
                 position_beats: c.position_beats,
@@ -355,6 +358,7 @@ impl TrackClipCanvas {
     pub fn with_note_take_preview(self, clip: &crate::state::UiNoteClip) -> Self {
         let notes = note_clip_summary(clip, self.pixels_per_beat());
         let preview = TimelineNoteClip {
+            muted: clip.muted,
             clip_id: clip.id,
             color: None,
             position_beats: clip.position_beats,
@@ -753,8 +757,12 @@ impl canvas::Program<Message> for TrackClipCanvas {
                     return (canvas::event::Status::Captured, None);
                 }
                 if let Some(pos) = cursor.position_in(bounds) {
-                    let screen_x = bounds.x + pos.x;
-                    let screen_y = bounds.y + pos.y;
+                    // Inside a scrollable `bounds` is in the scrolled content: the
+                    // menu opens where the window's pointer is.
+                    let (screen_x, screen_y) = (
+                        crate::domains::view::AT_POINTER,
+                        crate::domains::view::AT_POINTER,
+                    );
 
                     // Hit test for clip
                     if let Some(ClipHit {
@@ -1169,8 +1177,8 @@ impl canvas::Program<Message> for TrackClipCanvas {
 
             // -- Track shift key state for multi-select --
             canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
-                state.shift_held = modifiers.shift();
                 state.alt_held = modifiers.alt();
+                state.shift_held = modifiers.shift();
                 state.modifiers = modifiers;
             }
 

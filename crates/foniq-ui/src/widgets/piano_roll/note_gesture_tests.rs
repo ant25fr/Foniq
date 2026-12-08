@@ -49,6 +49,7 @@ impl Editor {
             .ensure(track_id)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: clip_id,
                 name: "Notes".into(),
                 position_beats: 0.0,

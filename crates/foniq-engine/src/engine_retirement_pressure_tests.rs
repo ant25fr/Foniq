@@ -8,6 +8,8 @@ use graph_test_support::{graph_engine, routing_channel};
 
 fn pressure_clip(id: ClipId, value: f32) -> EngineClip {
     EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,

@@ -241,6 +241,8 @@ impl App {
                 let path = loaded.path.clone();
                 self.rebuild_from_loaded_project(loaded);
                 self.adopt_clip_layout();
+                // The whole project shows in Arrange as it opens.
+                self.frame_whole_song();
                 // A template is something to start from, listed on its own.
                 if !crate::domains::welcome::is_template(&path) {
                     self.remember_recent_project(path);

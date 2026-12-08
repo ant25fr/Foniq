@@ -131,6 +131,17 @@ pub fn write_timed(
     tempos: &[(f64, f64)],
     signatures: &[(f64, u8, u8)],
 ) -> Result<Vec<u8>, MidiFileError> {
+    write_marked(tracks, tempos, signatures, &[])
+}
+
+/// As [`write_timed`], with named markers as `(beat, name)` written in the
+/// tempo track, where other software lists them.
+pub fn write_marked(
+    tracks: &[MidiExportTrack],
+    tempos: &[(f64, f64)],
+    signatures: &[(f64, u8, u8)],
+    markers: &[(f64, String)],
+) -> Result<Vec<u8>, MidiFileError> {
     use midly::num::{u15, u24, u28, u4, u7};
     use midly::{
         Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind,
@@ -166,6 +177,13 @@ pub fn write_timed(
                 ticks(beat),
                 1,
                 TrackEventKind::Meta(MetaMessage::Tempo(tempo)),
+            )
+        }))
+        .chain(markers.iter().map(|(beat, name)| {
+            (
+                ticks(*beat),
+                2,
+                TrackEventKind::Meta(MetaMessage::Marker(name.as_bytes())),
             )
         }))
         .collect();
@@ -457,6 +475,7 @@ mod export_tests {
     #[test]
     fn a_looped_clip_is_unrolled_and_reads_back() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Loop".into(),
@@ -509,6 +528,7 @@ mod export_tests {
     #[test]
     fn a_pass_that_loses_its_draw_is_not_written() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Dice".into(),

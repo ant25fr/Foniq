@@ -86,6 +86,8 @@ pub struct AudioEngine {
     spectrum_track: Option<TrackId>,
     effect_spectrum: crate::effect_spectrum::EffectSpectrumTap,
     effect_spectrum_rx: Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>>,
+    /// The second listener of the same tap: a Parametric EQ's own analyser.
+    effect_spectrum_second_rx: Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>>,
     /// The side signal of one effect's output (the Stereo Widener's scope).
     side_spectrum: crate::effect_spectrum::EffectSpectrumTap,
     side_spectrum_rx: Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>>,
@@ -137,6 +139,8 @@ pub struct AudioEngine {
     transport_rx: crate::transport_ring::TransportReceiver,
     /// UI end of the transport ring, parked here until the UI takes it.
     transport_tx: Option<crate::transport_ring::TransportSender>,
+    live_note_rx: Consumer<crate::live_midi::LiveNote>,
+    live_note_tx: Option<crate::live_midi::LiveNoteSender>,
     pub(super) event_tx: Producer<EngineEvent>,
     clip_event_drops: u64,
     reported_clip_event_drops: u64,
@@ -296,13 +300,14 @@ impl AudioEngine {
     pub fn new() -> (Self, Producer<EngineCommand>, Consumer<EngineEvent>) {
         let (cmd_tx, cmd_rx) = RingBuffer::<EngineCommand>::new(RING_BUFFER_CAPACITY);
         let (transport_tx, transport_rx) = crate::transport_ring::transport_ring();
+        let (live_note_tx, live_note_rx) = crate::live_midi::live_note_ring();
         let (event_tx, event_rx) = RingBuffer::<EngineEvent>::new(RING_BUFFER_CAPACITY);
         let (spectrum_tx, spectrum_rx) = RingBuffer::<f32>::new(SPECTRUM_RING_CAPACITY);
-        let (effect_spectrum, effect_spectrum_rx) =
+        let (effect_spectrum, [effect_spectrum_rx, effect_spectrum_second_rx]) =
             crate::effect_spectrum::EffectSpectrumTap::new(SPECTRUM_RING_CAPACITY);
-        let (side_spectrum, side_spectrum_rx) =
+        let (side_spectrum, [side_spectrum_rx, _]) =
             crate::effect_spectrum::EffectSpectrumTap::new_side(SPECTRUM_RING_CAPACITY);
-        let (mid_spectrum, mid_spectrum_rx) =
+        let (mid_spectrum, [mid_spectrum_rx, _]) =
             crate::effect_spectrum::EffectSpectrumTap::new(SPECTRUM_RING_CAPACITY);
 
         let engine = Self {
@@ -349,6 +354,7 @@ impl AudioEngine {
             spectrum_track: None,
             effect_spectrum,
             effect_spectrum_rx: Some(effect_spectrum_rx),
+            effect_spectrum_second_rx: Some(effect_spectrum_second_rx),
             side_spectrum,
             side_spectrum_rx: Some(side_spectrum_rx),
             metronome: false,
@@ -377,6 +383,8 @@ impl AudioEngine {
             cmd_rx,
             transport_rx: crate::transport_ring::TransportReceiver::new(transport_rx),
             transport_tx: Some(transport_tx),
+            live_note_rx,
+            live_note_tx: Some(live_note_tx),
             event_tx,
             clip_event_drops: 0,
             reported_clip_event_drops: 0,
@@ -419,6 +427,13 @@ impl AudioEngine {
         self.transport_tx.take()
     }
 
+    /// Take the sender of keyboard notes played straight into the engine, for
+    /// the thread of the MIDI driver, before the engine moves to the audio
+    /// thread; returns `None` if already taken.
+    pub fn take_live_note_sender(&mut self) -> Option<crate::live_midi::LiveNoteSender> {
+        self.live_note_tx.take()
+    }
+
     /// Take the consumer side of the spectrum-analyser ring. Must be
     /// called on the UI thread before the engine moves to the audio
     /// thread; returns `None` if already taken.
@@ -432,6 +447,15 @@ impl AudioEngine {
         &mut self,
     ) -> Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>> {
         self.effect_spectrum_rx.take()
+    }
+
+    /// Take before moving the engine to its callback thread: the ring of the
+    /// second effect analyser, so two EQ cards on one track each see their own
+    /// spectrum.
+    pub fn take_second_effect_spectrum_consumer(
+        &mut self,
+    ) -> Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>> {
+        self.effect_spectrum_second_rx.take()
     }
 
     /// Take before moving the engine to its callback thread: the side
@@ -1045,6 +1069,10 @@ mod transport_ring_tests;
 mod content_rebuild_tests;
 
 #[cfg(test)]
+#[path = "engine_track_delay_tests.rs"]
+mod track_delay_tests;
+
+#[cfg(test)]
 #[path = "engine_note_edit_allocation_tests.rs"]
 mod note_edit_allocation_tests;
 
@@ -1308,6 +1336,9 @@ mod section_owner_retention_tests;
 #[path = "engine_presentation_review_tests.rs"]
 mod presentation_review_tests;
 
+#[cfg(test)]
+#[path = "engine_live_note_tests.rs"]
+mod live_note_tests;
 #[cfg(test)]
 #[path = "engine_recording_observation_tests.rs"]
 mod recording_observation_tests;

@@ -70,6 +70,7 @@ fn empty_track_canvas() -> TrackClipCanvas {
 
 fn note_clip(position_beats: f64) -> crate::state::UiNoteClip {
     crate::state::UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Dense capture".into(),
         position_beats,
@@ -422,6 +423,8 @@ fn physical_right_click_opens_clip_and_empty_arrange_context_menus() {
 
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -490,6 +493,7 @@ fn per_track_canvas_ignores_global_track_creation_shortcuts() {
 fn recording_preview_is_visible_but_not_hit_testable() {
     let preview_id = ClipId::new();
     let canvas = empty_track_canvas().with_recording_preview(TimelineNoteClip {
+        muted: false,
         clip_id: preview_id,
         position_beats: 0.0,
         duration_beats: 4.0,
@@ -513,6 +517,8 @@ fn recording_preview_is_visible_but_not_hit_testable() {
 fn audio_recording_waveform_is_visible_but_not_hit_testable() {
     let preview_id = ClipId::new();
     let canvas = empty_track_canvas().with_audio_recording_preview(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id: preview_id,
@@ -546,6 +552,8 @@ fn selected_audio_fade_handle_drag_emits_realtime_edits_in_one_undo_gesture() {
     let mut canvas = empty_track_canvas();
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -621,6 +629,8 @@ fn fade_drag_snaps_to_an_overlapping_neighbour_across_pointer_moves() {
     let outgoing_id = ClipId::new();
     let incoming_id = ClipId::new();
     let timeline_clip = |clip_id, position, name: &str| TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -743,6 +753,8 @@ fn selected_audio_fade_curve_handle_drag_emits_vertical_curve_edits() {
     let mut canvas = empty_track_canvas();
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -867,6 +879,8 @@ fn overlapping_fade_controls_choose_the_handle_nearest_the_pointer() {
     let mut canvas = empty_track_canvas();
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -915,6 +929,8 @@ fn canvas_with_selected_audio_clip() -> (TrackClipCanvas, ClipId) {
     let mut canvas = empty_track_canvas();
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -2024,6 +2040,8 @@ fn a_double_click_on_a_clip_selects_it_and_opens_its_editor() {
     let mut canvas = empty_track_canvas();
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,
@@ -2076,4 +2094,43 @@ fn a_double_click_on_a_clip_selects_it_and_opens_its_editor() {
         .iter()
         .any(|message| matches!(message, Message::View(ViewMsg::ShowClipEditor))));
     assert!(state.drag.is_none());
+}
+
+#[test]
+fn muting_one_clip_redraws_the_cached_layer_so_it_is_darkened() {
+    let mut content = TrackTimelineContent::default();
+    content.note_clips.push(note_clip(0.0));
+    content.note_clips.push(note_clip(32.0));
+    let resting = cached_layer_key(&content, |_| {});
+
+    let mut muted = content.clone();
+    muted.note_clips[1].muted = true;
+    assert_ne!(cached_layer_key(&muted, |_| {}), resting);
+    muted.note_clips[1].muted = false;
+    assert_eq!(cached_layer_key(&muted, |_| {}), resting);
+}
+
+#[test]
+fn a_right_click_in_a_scrolled_lane_asks_for_the_menu_at_the_pointer() {
+    let (canvas, _) = canvas_with_selected_audio_clip();
+    let mut state = ClipInteractionState::default();
+    // In a scrolled list the lane's bounds sit far down the content.
+    let bounds = Rectangle::new(Point::new(0.0, 900.0), Size::new(800.0, 80.0));
+    let position = Point::new(canvas.beat_to_x(6.8), 900.0 + CLIP_BODY_Y);
+    let message = <TrackClipCanvas as canvas::Program<Message>>::update(
+        &canvas,
+        &mut state,
+        canvas::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        )),
+        bounds,
+        mouse::Cursor::Available(position),
+    )
+    .1;
+    match message {
+        Some(Message::View(ViewMsg::ShowContextMenu { x, y, .. })) => {
+            assert!(x.is_nan() && y.is_nan(), "({x}, {y})");
+        }
+        other => panic!("no menu asked: {other:?}"),
+    }
 }

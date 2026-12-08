@@ -8,6 +8,8 @@ fn clip(
     duration: u64,
 ) -> (ClipInfo, Arc<DecodedAudio>) {
     let info = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,

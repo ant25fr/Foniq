@@ -1005,6 +1005,14 @@ impl AudioEngine {
                         binding.get_mut(&mut self.tracks, &mut self.buses, &mut self.master);
                     if let Some(track) = track {
                         if node.stage == NodeStage::AfterFader {
+                            if !bus_channel {
+                                // Track Delay: the whole strip, sends included, sounds later.
+                                track.track_delay.process(
+                                    &mut prepared.nodes[index].samples[..len],
+                                    channels,
+                                    self.sample_rate,
+                                );
+                            }
                             let target_pos = prepared.channel_clocks[channel_index]
                                 .position(prepared.compensation.node_input_latency[index], 0);
                             let controls = &prepared.automation_controls

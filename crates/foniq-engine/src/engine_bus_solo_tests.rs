@@ -45,6 +45,7 @@ fn channel(id: TrackId) -> RoutingChannel {
 }
 fn clip(track: TrackId, value: f32) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: crate::clip_insertion::PreparedClipInsertion::new(),
         track_id: track,
         clip_id: ClipId::new(),

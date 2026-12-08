@@ -257,7 +257,9 @@ impl TimelineEditorState {
         // Gain, fades and colour carry over; loop, reverse and Warp are in
         // the new audio.
         let gain_db = old.gain_db;
+        let gain_envelope = old.gain_envelope.clone();
         let color_index = old.color_index;
+        let muted = old.muted;
         let fades = old
             .fades
             .unlinked()
@@ -277,7 +279,8 @@ impl TimelineEditorState {
         self.discard_audio_clip_inspector_edits_for(old_clip_id);
 
         engine.send(EngineCommand::AddClip {
-            insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
+            gain_envelope: gain_envelope.clone(),
+            insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new().with_muted(muted),
             track_id,
             clip_id: success.new_clip_id,
             audio: Arc::clone(&success.new_audio),
@@ -295,6 +298,7 @@ impl TimelineEditorState {
         });
         if let Some(track) = self.find_content_mut(track_id) {
             track.clips.push(UiClip {
+                muted,
                 stretch: Default::default(),
                 color_index,
                 id: success.new_clip_id,
@@ -309,6 +313,7 @@ impl TimelineEditorState {
                 loop_start: 0,
                 loop_end: 0,
                 gain_db,
+                gain_envelope,
                 fades,
                 playback_direction: Default::default(),
                 transient_markers: Default::default(),
@@ -437,6 +442,7 @@ impl TimelineEditorState {
         // Add joined clip
         let new_id = ClipId::new();
         let joined = UiNoteClip {
+            muted: false,
             id: new_id,
             name: "Joined".to_string(),
             position_beats: start_pos,
@@ -502,7 +508,9 @@ impl TimelineEditorState {
             .filter(|fragment| !kept || fragment.id != original_id)
         {
             engine.send(EngineCommand::AddClip {
-                insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
+                gain_envelope: clip.gain_envelope.clone(),
+                insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new()
+                    .with_muted(clip.muted),
                 track_id,
                 clip_id: clip.id,
                 audio: Arc::clone(&clip.audio),

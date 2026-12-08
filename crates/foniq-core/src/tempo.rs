@@ -73,10 +73,80 @@ pub fn beat_at(lanes: &[AutomationLane], seconds: f64, project_bpm: f64) -> f64 
     drawn + (seconds - elapsed) * bpm_at(lanes, drawn, project_bpm) / 60.0
 }
 
+/// The tempo as playback steps through it, from the song start to `end`:
+/// each `(beat, bpm)` holds until the next. The steps are those of
+/// [`seconds_at`], so a file written from them keeps every note where it
+/// plays; equal neighbours are merged.
+pub fn tempo_steps(lanes: &[AutomationLane], end: f64, project_bpm: f64) -> Vec<(f64, f64)> {
+    let Some(lane) = tempo_lane(lanes) else {
+        return vec![(0.0, project_bpm)];
+    };
+    let drawn = lane.points.last().map_or(0.0, |point| point.beat).max(0.0);
+    let steps = (drawn.min(end.max(0.0)) * 4.0).ceil() as usize;
+    let mut tempos: Vec<(f64, f64)> = Vec::new();
+    let mut push = |beat: f64, bpm: f64| {
+        if tempos.last().is_none_or(|&(_, last)| last != bpm) {
+            tempos.push((beat, bpm));
+        }
+    };
+    for step in 0..steps {
+        let from = step as f64 * 0.25;
+        let to = (from + 0.25).min(drawn);
+        push(from, bpm_at(lanes, (from + to) * 0.5, project_bpm));
+    }
+    // Past the last point the tempo holds.
+    if end > drawn || steps == 0 {
+        push(
+            drawn.min(end.max(0.0)),
+            bpm_at(lanes, drawn.max(end), project_bpm),
+        );
+    }
+    tempos
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::automation::AutomationPoint;
+
+    #[test]
+    fn tempo_steps_time_every_beat_as_playback_does() {
+        let mut lane = AutomationLane::new(AutomationTarget::Tempo);
+        for (beat, bpm) in [(0.0, 80.0), (6.0, 150.0), (6.0, 100.0), (13.3, 172.0)] {
+            lane.insert_point(AutomationPoint {
+                beat,
+                value: normalized_from_bpm(bpm),
+                curve: 0.3,
+            });
+        }
+        let lanes = std::slice::from_ref(&lane);
+        let steps = tempo_steps(lanes, 20.0, 120.0);
+        // Seconds to `beat` through the written steps, as a MIDI player
+        // reads them.
+        let through_steps = |beat: f64| {
+            let mut seconds = 0.0;
+            for (index, &(from, bpm)) in steps.iter().enumerate() {
+                let to = steps
+                    .get(index + 1)
+                    .map_or(f64::INFINITY, |next| next.0)
+                    .min(beat);
+                if to > from {
+                    seconds += (to - from) * 60.0 / bpm;
+                }
+            }
+            seconds
+        };
+        for beat in [0.5, 3.0, 6.0, 9.25, 13.3, 17.0, 20.0] {
+            let played = seconds_at(lanes, beat, 120.0);
+            assert!((through_steps(beat) - played).abs() < 1e-9, "beat {beat}");
+        }
+        // Inside a step the two part by far less than a millisecond.
+        let inside = seconds_at(lanes, 9.125, 120.0);
+        assert!((through_steps(9.125) - inside).abs() < 1e-3);
+        assert!(steps
+            .windows(2)
+            .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 != pair[1].1));
+    }
 
     #[test]
     fn a_lane_moves_the_tempo_and_its_absence_leaves_the_project_tempo() {

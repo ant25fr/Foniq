@@ -31,3 +31,11 @@ fn interaction_tick_stays_at_ui_tick_rate() {
         Duration::from_millis(foniq_core::constants::UI_TICK_MS)
     );
 }
+
+#[test]
+fn a_midi_wake_with_nothing_to_read_changes_nothing() {
+    let mut app = app();
+    // No port is open: nothing is subscribed, and a stray wake is harmless.
+    let _ = app.update(crate::message::Message::MidiArrived);
+    assert!(app.midi_ports.open.is_empty());
+}

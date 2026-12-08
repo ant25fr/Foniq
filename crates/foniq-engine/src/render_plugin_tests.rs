@@ -88,6 +88,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
         .sampler_audio
         .insert(tid, (Arc::clone(&sample), "Vox".into()));
     let clip = NoteClipInfo {
+        muted: false,
         id: ClipId::new(),
         track_id: tid,
         name: "Vocal hits".into(),
@@ -143,6 +144,8 @@ fn audio_echo_fixture() -> (BounceRequest, Vec<Command>) {
     commands.push(Command::add_track(tid));
     for position in [0, 1536] {
         let clip = ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,
@@ -169,6 +172,7 @@ fn audio_echo_fixture() -> (BounceRequest, Vec<Command>) {
             warped_to_bpm: None,
         };
         commands.push(Command::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::with_capacity(
                 request.audio_clips.len() + 1,
             ),
@@ -353,6 +357,8 @@ fn strict_render_uses_plugin_effects_on_tracks_buses_and_master() {
     let master_fx = plugin_effect();
     master.effects.push(master_fx.clone());
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -436,6 +442,8 @@ fn effect_chain_applied_during_bounce() {
     });
     let audio = audio_of(100, 1.0);
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,

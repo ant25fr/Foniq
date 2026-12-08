@@ -24,6 +24,7 @@ mod pan;
 mod pitch_mask;
 mod render_context;
 mod routed_notes;
+mod track_delay;
 pub use effect_slot::EffectSlot;
 pub(crate) use effect_slot::MeterSide;
 pub(crate) use glide::{glide_frames, Glide, SendGlides};
@@ -183,6 +184,8 @@ pub struct EngineTrack {
     /// Handed to each instrument the track gets.
     pub midi_effects: foniq_core::midi_effects::MidiEffects,
     pub swing_offset: Option<SwingOffset>,
+    /// Track Delay: shifts the channel's output (sends included) later.
+    pub(crate) track_delay: track_delay::TrackDelay,
     /// Block-evaluated automation override; manual FOLLOW/offset remains intact.
     automation_swing_offset: Option<SwingOffset>,
     /// Pre-allocated per-track mix buffer (interleaved stereo).
@@ -770,6 +773,8 @@ mod tests {
         let audio = make_test_audio(64, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -809,6 +814,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -858,6 +865,8 @@ mod tests {
     fn clip_not_active_before_position() {
         let audio = make_test_audio(100, 0.5);
         let clip = EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -883,6 +892,8 @@ mod tests {
     fn clip_active_when_overlapping() {
         let audio = make_test_audio(100, 0.5);
         let clip = EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -909,6 +920,8 @@ mod tests {
         let audio = make_test_audio(100, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -953,6 +966,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1005,6 +1020,8 @@ mod tests {
 
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1057,6 +1074,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1089,6 +1108,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1117,6 +1138,8 @@ mod tests {
         let audio = make_test_audio(100, 0.5);
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1166,6 +1189,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -1228,6 +1253,8 @@ mod tests {
         });
         let mut track = EngineTrack::new(TrackId::new());
         track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,

@@ -279,6 +279,22 @@ impl ArrangementState {
                     }
                 }
             }
+            ArrangementMsg::SetTrackDelay(track_id, milliseconds) => {
+                let milliseconds = foniq_core::track::clamp_track_delay_ms(milliseconds);
+                let shift = project_tracks
+                    .find(track_id)
+                    .map_or(0.0, |track| milliseconds - track.track_delay_ms);
+                for id in self.channel_group(track_id) {
+                    if let Some(track) = project_tracks.find_mut(id) {
+                        track.track_delay_ms = if id == track_id {
+                            milliseconds
+                        } else {
+                            foniq_core::track::clamp_track_delay_ms(track.track_delay_ms + shift)
+                        };
+                        engine.send(EngineCommand::SetTrackDelay(id, track.track_delay_ms));
+                    }
+                }
+            }
             ArrangementMsg::SetTrackMute(track_id) => {
                 if let Some(mute) = project_tracks.find(track_id).map(|track| !track.mute) {
                     for id in self.channel_group(track_id) {

@@ -5,6 +5,19 @@ use super::ArrangementSelection;
 use super::*;
 use foniq_core::id::ClipId;
 
+/// A preview that starts on the head of its file, decoded at once, and moves
+/// on to the whole file when that is decoded. The number is the audition
+/// request it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AuditionHead {
+    #[default]
+    None,
+    /// The head is being decoded; nothing plays yet.
+    Waiting(u64),
+    /// The head plays; the whole file takes its place when it arrives.
+    Playing(u64),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SampleBrowserMode {
     #[default]
@@ -302,6 +315,14 @@ pub struct BrowserState {
     pub audition_playing: bool,
     pub audition_queued: bool,
     pub audition_position_frames: u64,
+    /// Where the next audition starts, because the playhead was dragged
+    /// there while nothing played. Not the position the last voice reached:
+    /// a new sample always starts at its beginning.
+    pub audition_start_at: Option<u64>,
+    /// The next audition is another treatment of the sample that plays (Raw
+    /// to Warp): it goes on from the same proportion of the sample as the
+    /// voice has reached when it starts, however long each one is.
+    pub audition_continues: bool,
     /// Treatment currently handed to the Audition Bus. This can be RAW while
     /// the selected intent remains WARP and its source BPM is unresolved.
     pub audition_playback_mode: Option<AuditionMode>,
@@ -310,6 +331,12 @@ pub struct BrowserState {
     /// and WARP completions carry it so stale results never start
     /// playback after the user stopped or superseded the request.
     pub audition_generation: u64,
+    /// Where a preview stands that starts on the first seconds of its file
+    /// while the whole file is still being decoded.
+    pub audition_head: AuditionHead,
+    /// The file being decoded ahead, for the preview of the row the arrow
+    /// keys will reach next.
+    pub prefetching: Option<PathBuf>,
     /// The audio the Audition Bus plays, and the buffers its fading voices
     /// may still hold.
     pub audition_audio: super::EngineHeld<DecodedAudio, 4>,
@@ -342,6 +369,8 @@ pub struct BrowserState {
     pub new_track_group: Option<(u64, foniq_core::id::TrackId)>,
     /// Transient: the Clips each multi-row lane drop has placed so far.
     pub drop_batches: std::collections::HashMap<u64, std::collections::HashSet<ClipId>>,
+    /// Transient: where each ordered drop starts on its lane, in samples.
+    pub drop_origins: std::collections::HashMap<u64, u64>,
     /// Transient: the number the last such drop took.
     pub last_drop_batch: u64,
     pub drag_label: Option<String>,
@@ -471,8 +500,12 @@ impl Default for BrowserState {
             audition_playing: false,
             audition_queued: false,
             audition_position_frames: 0,
+            audition_start_at: None,
+            audition_continues: false,
             audition_playback_mode: None,
             audition_generation: 0,
+            audition_head: AuditionHead::None,
+            prefetching: None,
             audition_audio: super::EngineHeld::default(),
             midi_preview: None,
             audition_pattern: super::EngineHeld::default(),
@@ -489,6 +522,7 @@ impl Default for BrowserState {
             rack_hover: None,
             last_device_click: None,
             drop_batches: Default::default(),
+            drop_origins: Default::default(),
             last_drop_batch: 0,
             new_track_group: None,
             drag_label: None,
@@ -714,6 +748,10 @@ impl BrowserState {
         self.selected_source = Some(source);
         if changed {
             self.clear_waveform();
+            // The playhead dragged on the last sample means nothing on this one.
+            self.audition_start_at = None;
+            self.audition_continues = false;
+            self.audition_position_frames = 0;
         }
         changed
     }
@@ -818,7 +856,15 @@ impl BrowserState {
     /// Mint a fresh audition request token; any older in-flight decode
     /// or WARP preparation becomes stale.
     pub fn begin_audition_load(&mut self, source: &MediaSourceRef) -> u64 {
+        // Whatever way a sample other than the shown one is reached (a click,
+        // an arrow key, the sample map), it starts at its beginning.
+        if self.waveform_source.as_ref() != Some(source) {
+            self.audition_start_at = None;
+            self.audition_continues = false;
+            self.audition_position_frames = 0;
+        }
         self.begin_waveform_load(source);
+        self.audition_head = AuditionHead::None;
         if self.selected_source.as_ref() == Some(source) {
             self.audition_loading = true;
         }
@@ -872,6 +918,7 @@ impl BrowserState {
     }
 
     pub fn stop_audition_state(&mut self) {
+        self.audition_head = AuditionHead::None;
         self.audition_loading = false;
         self.audition_playing = false;
         self.audition_queued = false;

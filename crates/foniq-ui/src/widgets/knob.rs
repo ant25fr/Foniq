@@ -27,13 +27,24 @@ const SCROLL_STEP: f32 = 0.02;
 /// Double-click window in milliseconds.
 const DOUBLE_CLICK_MS: u64 = 300;
 
-/// Rotary knob widget for track pan control.
+/// What a [`KnobWidget`] sets on its track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrackKnob {
+    Pan,
+    /// Track Delay, `0..=MAX_TRACK_DELAY_MS` over the whole sweep.
+    Delay,
+}
+
+/// Rotary knob widget for a track's pan or delay.
 pub struct KnobWidget {
     pub track_id: TrackId,
-    /// Current pan value (0.0 = left, 0.5 = center, 1.0 = right).
+    /// Current value, 0..1 over the sweep (pan: 0.5 = center).
     pub value: f32,
     /// Arc color (track color).
     pub arc_color: Color,
+    pub target: TrackKnob,
+    /// Draws the value to the right of the dial, for a wide canvas.
+    pub readout: bool,
 }
 
 impl KnobWidget {
@@ -42,7 +53,62 @@ impl KnobWidget {
             track_id,
             value,
             arc_color,
+            target: TrackKnob::Pan,
+            readout: false,
         }
+    }
+
+    /// The Track Delay knob; `milliseconds` is the track's delay.
+    pub fn delay(track_id: TrackId, milliseconds: f32, arc_color: Color) -> Self {
+        Self {
+            track_id,
+            value: delay_to_value(milliseconds),
+            arc_color,
+            target: TrackKnob::Delay,
+            readout: false,
+        }
+    }
+
+    pub fn with_readout(mut self) -> Self {
+        self.readout = true;
+        self
+    }
+
+    /// The message that sets `value` (0..1 over the sweep) on the track.
+    fn set(&self, value: f32) -> Message {
+        match self.target {
+            TrackKnob::Pan => Message::set_track_pan(self.track_id, value),
+            TrackKnob::Delay => Message::set_track_delay(self.track_id, value_to_delay(value)),
+        }
+    }
+
+    /// The value a double-click puts back: centre for pan, no delay.
+    fn rest(&self) -> f32 {
+        match self.target {
+            TrackKnob::Pan => 0.5,
+            TrackKnob::Delay => 0.0,
+        }
+    }
+}
+
+fn delay_to_value(milliseconds: f32) -> f32 {
+    (foniq_core::track::clamp_track_delay_ms(milliseconds) / foniq_core::track::MAX_TRACK_DELAY_MS)
+        .clamp(0.0, 1.0)
+}
+
+fn value_to_delay(value: f32) -> f32 {
+    foniq_core::track::clamp_track_delay_ms(value * foniq_core::track::MAX_TRACK_DELAY_MS)
+}
+
+/// A Track Delay as the strips write it: "0 ms", "3.2 ms", "100 ms".
+pub fn format_delay_ms(milliseconds: f32) -> String {
+    let milliseconds = foniq_core::track::clamp_track_delay_ms(milliseconds);
+    if milliseconds < 0.05 {
+        "0 ms".to_string()
+    } else if milliseconds < 99.95 {
+        format!("{milliseconds:.1} ms")
+    } else {
+        "100 ms".to_string()
     }
 }
 
@@ -74,10 +140,19 @@ impl canvas::Program<Message> for KnobWidget {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let w = bounds.width;
+        // With a readout the dial is the square at the left.
         let h = bounds.height;
+        let w = if self.readout { h } else { bounds.width };
         let center = iced::Point::new(w / 2.0, h / 2.0);
-        let radius = (w.min(h) / 2.0 - 3.0).max(4.0);
+        let margin = if h < 20.0 { 1.0 } else { 3.0 };
+        let radius = (w.min(h) / 2.0 - margin).max(4.0);
+        let stroke = if radius < 8.0 {
+            1.5
+        } else if radius < 12.0 {
+            2.2
+        } else {
+            3.0
+        };
 
         // Background circle
         let bg_circle = canvas::Path::circle(center, radius);
@@ -91,7 +166,7 @@ impl canvas::Program<Message> for KnobWidget {
             &bg_arc,
             canvas::Stroke::default()
                 .with_color(theme::knob_track())
-                .with_width(3.0),
+                .with_width(stroke),
         );
 
         // Value arc (filled portion) using track color
@@ -102,7 +177,7 @@ impl canvas::Program<Message> for KnobWidget {
                 &value_arc,
                 canvas::Stroke::default()
                     .with_color(self.arc_color)
-                    .with_width(3.0),
+                    .with_width(stroke),
             );
         }
 
@@ -125,6 +200,22 @@ impl canvas::Program<Message> for KnobWidget {
                 .with_color(theme::text())
                 .with_width(2.0),
         );
+
+        if self.readout {
+            frame.fill_text(canvas::Text {
+                content: format_delay_ms(value_to_delay(self.value)),
+                position: iced::Point::new(h + 4.0, h / 2.0),
+                color: theme::text_dim(),
+                size: iced::Pixels((h * 0.6).clamp(9.5, 13.0)),
+                horizontal_alignment: iced::alignment::Horizontal::Left,
+                vertical_alignment: iced::alignment::Vertical::Center,
+                ..canvas::Text::default()
+            });
+        }
+
+        if self.target == TrackKnob::Delay {
+            return vec![frame.into_geometry()];
+        }
 
         // Center tick mark at bottom (270° / 3π/2)
         let tick_inner = radius - 1.0;
@@ -189,10 +280,7 @@ impl canvas::Program<Message> for KnobWidget {
                             None,
                         ) {
                             state.double_click.clear();
-                            return (
-                                canvas::event::Status::Captured,
-                                Some(Message::set_track_pan(self.track_id, 0.5)),
-                            );
+                            return (canvas::event::Status::Captured, Some(self.set(self.rest())));
                         }
                     }
 
@@ -222,7 +310,7 @@ impl canvas::Program<Message> for KnobWidget {
                 if let Some(pan) = state.drag.drag_to(cursor, 0.0, -sensitivity, 0.0..=1.0) {
                     return (
                         canvas::event::Status::Captured,
-                        Some(Message::set_track_pan(self.track_id, pan).in_undo_gesture(
+                        Some(self.set(pan).in_undo_gesture(
                             *state.undo_gesture.get_or_insert_with(UndoGestureId::new),
                         )),
                     );
@@ -254,7 +342,7 @@ impl canvas::Program<Message> for KnobWidget {
 
                 return (
                     canvas::event::Status::Captured,
-                    Some(Message::set_track_pan(self.track_id, new_pan).in_undo_gesture(gesture)),
+                    Some(self.set(new_pan).in_undo_gesture(gesture)),
                 );
             }
 
@@ -283,6 +371,42 @@ fn build_arc(center: iced::Point, radius: f32, start: f32, end: f32) -> canvas::
 mod tests {
     use super::*;
     use iced::widget::canvas::Program;
+
+    #[test]
+    fn the_delay_knob_spans_zero_to_the_longest_delay() {
+        assert_eq!(delay_to_value(0.0), 0.0);
+        assert_eq!(delay_to_value(foniq_core::track::MAX_TRACK_DELAY_MS), 1.0);
+        assert_eq!(delay_to_value(f32::NAN), 0.0);
+        assert_eq!(delay_to_value(1.0e9), 1.0);
+        assert!((value_to_delay(0.5) - 50.0).abs() < 1.0e-4);
+        assert_eq!(value_to_delay(-1.0), 0.0);
+    }
+
+    #[test]
+    fn delays_read_in_milliseconds() {
+        assert_eq!(format_delay_ms(0.0), "0 ms");
+        assert_eq!(format_delay_ms(0.01), "0 ms");
+        assert_eq!(format_delay_ms(3.24), "3.2 ms");
+        assert_eq!(format_delay_ms(99.99), "100 ms");
+        assert_eq!(format_delay_ms(f32::NAN), "0 ms");
+    }
+
+    #[test]
+    fn a_double_click_puts_the_delay_back_to_nothing_and_the_pan_to_centre() {
+        let id = TrackId::new();
+        let delay = KnobWidget::delay(id, 40.0, Color::WHITE);
+        assert!(matches!(
+            delay.set(delay.rest()),
+            Message::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackDelay(t, ms))
+                if t == id && ms == 0.0
+        ));
+        let pan = KnobWidget::new(id, 0.9, Color::WHITE);
+        assert!(matches!(
+            pan.set(pan.rest()),
+            Message::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackPan(t, p))
+                if t == id && p == 0.5
+        ));
+    }
 
     #[test]
     fn wheel_notches_share_one_undo_gesture_until_a_click_ends_it() {

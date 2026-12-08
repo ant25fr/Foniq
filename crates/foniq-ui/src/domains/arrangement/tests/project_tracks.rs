@@ -196,6 +196,56 @@ fn gain_and_pan_clamp() {
 }
 
 #[test]
+fn the_track_delay_is_kept_in_bounds_and_sent_to_the_engine() {
+    let mut a = arrangement_with_tracks(1);
+    let id = a.tracks[0].id;
+    let mut engine = RecordingEngine::default();
+    for (asked, kept) in [
+        (12.5, 12.5),
+        (1_000.0, foniq_core::track::MAX_TRACK_DELAY_MS),
+        (-3.0, 0.0),
+        (f32::NAN, 0.0),
+        (f32::INFINITY, 0.0),
+    ] {
+        engine.0.clear();
+        a.update(
+            ArrangementMsg::SetTrackDelay(id, asked),
+            &mut engine,
+            ArrangementCtx::default(),
+        );
+        assert_eq!(a.tracks[0].track_delay_ms, kept, "asked {asked}");
+        assert!(
+            matches!(engine.0.as_slice(), [EngineCommand::SetTrackDelay(sent, ms)] if *sent == id && *ms == kept),
+            "asked {asked}: {} commands",
+            engine.0.len()
+        );
+    }
+}
+
+#[test]
+fn swapping_controls_back_restores_the_engine_track_delay() {
+    let mut a = arrangement_with_tracks(1);
+    let before = a.tracks[0].clone();
+    let mut engine = RecordingEngine::default();
+    a.update(
+        ArrangementMsg::SetTrackDelay(before.id, 20.0),
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+    let after = a.tracks[0].clone();
+    engine.0.clear();
+    crate::domains::arrangement::swap_changed_controls(&mut engine, &after, &before, None);
+    assert!(
+        engine
+            .0
+            .iter()
+            .any(|command| matches!(command, EngineCommand::SetTrackDelay(id, ms) if *id == before.id && *ms == 0.0)),
+        "{} commands",
+        engine.0.len()
+    );
+}
+
+#[test]
 fn renames_audio_midi_and_bus_channels() {
     let mut a = arrangement_with_tracks(1);
     let audio_id = a.tracks[0].id;

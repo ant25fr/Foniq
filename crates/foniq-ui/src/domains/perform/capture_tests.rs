@@ -11,6 +11,8 @@ fn audio_section(name: &str, length_beats: f64, frames: u64) -> Section {
         .ensure(track_id)
         .clips
         .push(UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),
@@ -49,6 +51,7 @@ fn midi_section(name: &str, track_id: TrackId, pitch: u8) -> Section {
         .ensure(track_id)
         .note_clips
         .push(UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: format!("{name} Notes"),
             position_beats: 0.0,

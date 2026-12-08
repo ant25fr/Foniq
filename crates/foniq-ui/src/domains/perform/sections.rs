@@ -296,6 +296,8 @@ pub(super) fn prepare_track_source(
         .into_iter()
         .flat_map(|content| content.clips.iter())
         .map(|clip| EngineClip {
+            gain_envelope: clip.gain_envelope.clone(),
+            muted: false,
             tempo_rate: samples_per_beat.map_or(1.0, |spb| stale_stretch_rate(clip, spb)),
             follows_tempo: samples_per_beat.is_some() && clip.warped,
             audition: false,
@@ -353,6 +355,8 @@ mod tests {
             .ensure(track_id)
             .clips
             .push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: ClipId::new(),
@@ -398,6 +402,8 @@ mod tests {
             .ensure(track_id)
             .clips
             .push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: clip_id,
@@ -447,6 +453,7 @@ mod tests {
             track_id,
             TrackTimelineContent {
                 note_clips: vec![UiNoteClip {
+                    muted: false,
                     id: note_id,
                     name: "Pattern".into(),
                     position_beats: 0.0,
@@ -502,6 +509,7 @@ mod tests {
             .ensure(track_id)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: "Section Pattern".into(),
                 position_beats: 0.0,
@@ -533,6 +541,7 @@ mod tests {
             .ensure(track_id)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: "Arrange Pattern".into(),
                 position_beats: 8.0,
@@ -606,6 +615,7 @@ mod tests {
         let track_id = TrackId::new();
         let mut section = Section::new(0);
         let hidden_clip = UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Fill".into(),
             position_beats: 12.0,
@@ -649,6 +659,7 @@ mod tests {
             .ensure(populated_id)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: "Pattern".into(),
                 position_beats: 0.0,

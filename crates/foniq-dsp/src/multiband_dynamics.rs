@@ -10,8 +10,9 @@
 //! the shared attack (reducing) and release (recovering) coefficients so
 //! parameter changes never click.
 
-use foniq_core::effect::{DynamicsMeter, EffectType, ParamDescriptor};
+use foniq_core::effect::{BandSpectraMeter, DynamicsMeter, EffectType, ParamDescriptor};
 
+use crate::band_analysis::BandAnalysis;
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
 use crate::quiet::Quiet;
@@ -172,6 +173,8 @@ pub struct MultibandDynamicsEffect {
     release_coefficient: f32,
     output_gain: f32,
     meter: DynamicsMeter,
+    /// The spectrum of each band after its compression, for the scope.
+    analysis: BandAnalysis,
     quiet: Quiet,
 }
 
@@ -199,6 +202,7 @@ impl MultibandDynamicsEffect {
             release_coefficient: 0.0,
             output_gain: 1.0,
             meter: DynamicsMeter::default(),
+            analysis: BandAnalysis::new(sample_rate, BANDS),
         };
         effect.reconfigure();
         effect
@@ -275,6 +279,9 @@ impl AudioEffect for MultibandDynamicsEffect {
     fn supports_level_meter(&self) -> bool {
         true
     }
+    fn take_band_spectra(&mut self) -> Option<BandSpectraMeter> {
+        Some(self.analysis.meter())
+    }
     fn take_dynamics_meter(&mut self) -> Option<DynamicsMeter> {
         let meter = self.meter;
         self.meter.peak_reduction_db = [0.0; 2];
@@ -322,10 +329,12 @@ impl AudioEffect for MultibandDynamicsEffect {
             .quiet
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
+            self.analysis.clear();
             return;
         }
         let ch = channels.min(2);
         for frame in buffer.chunks_exact_mut(channels) {
+            let mut heard = [[0.0_f32; 2]; BANDS];
             for (channel, sample) in frame.iter_mut().take(ch).enumerate() {
                 let input = *sample;
                 let low = self.lp1.process(input, channel);
@@ -336,7 +345,17 @@ impl AudioEffect for MultibandDynamicsEffect {
                 let mid = self.compress(mid, BAND_MID, channel);
                 let high = self.compress(high, BAND_HIGH, channel);
                 *sample = (low + mid + high) * self.output_gain;
+                for (band, value) in [low, mid, high].into_iter().enumerate() {
+                    let value = value * self.output_gain;
+                    heard[band][channel] = if value.is_finite() { value } else { 0.0 };
+                }
             }
+            if ch == 1 {
+                for sides in &mut heard {
+                    sides[1] = sides[0];
+                }
+            }
+            self.analysis.push(&heard);
         }
         self.quiet.note(heard_nothing, buffer, channels);
     }
@@ -352,6 +371,7 @@ impl AudioEffect for MultibandDynamicsEffect {
             band.gain_db = [0.0; 2];
         }
         self.meter = DynamicsMeter::default();
+        self.analysis.clear();
     }
 }
 
@@ -452,5 +472,37 @@ mod tests {
         // Draining resets the peaks.
         let drained = AudioEffect::take_dynamics_meter(&mut fx).unwrap();
         assert_eq!(drained.band_reduction_db, [0.0; 3]);
+    }
+
+    #[test]
+    fn each_band_spectrum_holds_the_band_it_belongs_to() {
+        let rate = 48_000.0;
+        let mut fx = MultibandDynamicsEffect::new(rate);
+        // 100 Hz is low band; 1 kHz is mid; 8 kHz is high.
+        let mut buffer: Vec<f32> = (0..48_000)
+            .flat_map(|i| {
+                let t = i as f32 / rate;
+                let s = 0.2 * (std::f32::consts::TAU * 100.0 * t).sin()
+                    + 0.2 * (std::f32::consts::TAU * 1_000.0 * t).sin()
+                    + 0.2 * (std::f32::consts::TAU * 8_000.0 * t).sin();
+                [s, s]
+            })
+            .collect();
+        fx.process(&mut buffer, 2);
+        let meter = fx.take_band_spectra().unwrap();
+        let peak_hz = |band: usize| {
+            let bin = meter.levels[band]
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, level)| **level)
+                .map(|(bin, _)| bin)
+                .unwrap();
+            foniq_core::effect::band_spectrum_edge(bin)
+        };
+        assert!((70.0..140.0).contains(&peak_hz(0)), "{}", peak_hz(0));
+        assert!((700.0..1_400.0).contains(&peak_hz(1)), "{}", peak_hz(1));
+        assert!((5_500.0..11_000.0).contains(&peak_hz(2)), "{}", peak_hz(2));
+        // The fourth band does not exist here.
+        assert!(meter.levels[3].iter().all(|level| *level == 0));
     }
 }

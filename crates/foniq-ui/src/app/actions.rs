@@ -781,6 +781,7 @@ impl App {
             tempo_task,
             auto_save_task,
             self.poll_desktop_pointer(),
+            self.read_pitch_notes(),
         ])
     }
 }

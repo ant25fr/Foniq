@@ -57,14 +57,15 @@ const CHANNEL_ROW_HEIGHT: f32 = 26.0;
 
 /// The least height the Arrange workspace card keeps when the detail panel
 /// below it is dragged tall: the overview, the ruler, one minimum-height
-/// track lane, the master channel row and the time ruler, so one track
+/// track lane, the master channel row, the time ruler and the scrollbar, so one track
 /// stays visible however tall the rack grows.
 pub(super) const ARRANGE_ONE_TRACK_VISIBLE_HEIGHT: f32 = OVERVIEW_HEIGHT
     + ARRANGE_RULER_HEIGHT
     + MARKER_LANE_HEIGHT
     + foniq_project::TrackHeight::MIN.pixels()
     + CHANNEL_ROW_HEIGHT
-    + TIME_RULER_HEIGHT;
+    + TIME_RULER_HEIGHT
+    + crate::widgets::horizontal_bar::BAR_HEIGHT;
 
 impl App {
     /// A header fader's gain: what is heard at the playhead.
@@ -149,8 +150,8 @@ impl App {
                 CARD_ZONE_INSET,
             ))
             .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-                x: self.state.view.cursor_x,
-                y: self.state.view.cursor_y,
+                x: crate::domains::view::AT_POINTER,
+                y: crate::domains::view::AT_POINTER,
                 target: ContextMenuTarget::ArrangementEmpty,
             }));
             if browser_drag_active {
@@ -509,6 +510,8 @@ impl App {
                 };
                 clip_canvas_widget =
                     clip_canvas_widget.with_audio_recording_preview(TimelineClip {
+                        gain_envelope: Default::default(),
+                        muted: false,
                         stretch: Default::default(),
                         color: None,
                         clip_id: preview.clip_id,
@@ -537,6 +540,7 @@ impl App {
                 .filter(|take| take.track == track.id)
             {
                 let clip = UiNoteClip {
+                    muted: false,
                     id: self.state.midi_recording.preview_id,
                     name: "RECORDING MIDI".into(),
                     position_beats: take.position_beats,
@@ -603,8 +607,8 @@ impl App {
 
             let header = mouse_area(header_frame.around(header)).on_right_press(Message::View(
                 ViewMsg::ShowContextMenu {
-                    x: self.state.view.cursor_x,
-                    y: self.state.view.cursor_y,
+                    x: crate::domains::view::AT_POINTER,
+                    y: crate::domains::view::AT_POINTER,
                     target: ContextMenuTarget::TrackHeader { track_id: track.id },
                 },
             ));
@@ -619,8 +623,8 @@ impl App {
             track_rows = track_rows.push(
                 self.header_drag_row(block, track.id, span.height, track_row_target)
                     .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-                        x: self.state.view.cursor_x,
-                        y: self.state.view.cursor_y,
+                        x: crate::domains::view::AT_POINTER,
+                        y: crate::domains::view::AT_POINTER,
                         target: ContextMenuTarget::ArrangementLane { track_id: track.id },
                     })),
             );
@@ -812,6 +816,21 @@ impl App {
             time_ruler
         ];
 
+        // Under everything: the whole song's scrollbar, which keeps its
+        // height when there is nothing to scroll so the lanes do not move.
+        let scrollbar: Element<'_, Message> = canvas(crate::widgets::timeline::ArrangeScrollbar {
+            total_beats,
+            scroll_offset_beats: scroll_offset,
+            zoom_level,
+        })
+        .width(Length::Fill)
+        .height(Length::Fixed(crate::widgets::horizontal_bar::BAR_HEIGHT))
+        .into();
+        let scrollbar_row = row![
+            iced::widget::Space::with_width(Length::Fixed(TRACK_HEADER_TOTAL_WIDTH)),
+            scrollbar
+        ];
+
         let marker_row = self.view_marker_row(zoom_level, scroll_offset);
         let content = column![
             minimap_row,
@@ -819,7 +838,8 @@ impl App {
             marker_row,
             track_body,
             channel_footer,
-            time_row
+            time_row,
+            scrollbar_row
         ];
 
         // mouse_area only provides on_right_press (no cursor position),
@@ -835,8 +855,8 @@ impl App {
                 }),
         )
         .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-            x: self.state.view.cursor_x,
-            y: self.state.view.cursor_y,
+            x: crate::domains::view::AT_POINTER,
+            y: crate::domains::view::AT_POINTER,
             target: ContextMenuTarget::ArrangementEmpty,
         }))
         .into()
@@ -1231,8 +1251,8 @@ impl App {
             self.state.track_heights.resizing() == Some(group),
         );
         let menu = Message::View(ViewMsg::ShowContextMenu {
-            x: self.state.view.cursor_x,
-            y: self.state.view.cursor_y,
+            x: crate::domains::view::AT_POINTER,
+            y: crate::domains::view::AT_POINTER,
             target: ContextMenuTarget::TrackHeader { track_id: group },
         });
         let joining = self.header_drop_on(Some(group)) == Some(HeaderDropTarget::Into(group));

@@ -223,6 +223,7 @@ fn apply_recording_to_section(
             &mut content.note_clips[index]
         } else {
             content.note_clips.push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: name.into(),
                 position_beats: 0.0,
@@ -276,6 +277,7 @@ mod tests {
             track_id,
             TrackTimelineContent {
                 note_clips: vec![UiNoteClip {
+                    muted: false,
                     id: ClipId::new(),
                     name: "Authored".into(),
                     position_beats: 0.0,

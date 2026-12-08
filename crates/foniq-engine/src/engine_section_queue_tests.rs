@@ -48,6 +48,8 @@ fn source_with_looping(
             track_id,
             PreparedPlaybackSource::new(
                 vec![EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,

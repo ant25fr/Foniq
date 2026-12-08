@@ -31,6 +31,8 @@ fn offline_channel_prepares_matching_audio_storage_at_content_boundaries() {
             let mut markers = foniq_core::warp_marker::WarpMarkers::default();
             assert!(markers.add(2, 4, 0, 8, 8));
             request.audio_clips.push(ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,

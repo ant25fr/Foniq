@@ -28,6 +28,8 @@ pub mod note_output;
 pub mod note_play;
 pub mod onset;
 pub mod perform;
+pub mod pitch_correction;
+mod pitch_purity;
 pub mod rack;
 pub mod routing;
 pub mod saved_file;

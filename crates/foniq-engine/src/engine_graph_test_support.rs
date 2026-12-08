@@ -40,6 +40,8 @@ pub(super) fn routing_effect(id: EffectId) -> RoutingEffect {
 
 pub(super) fn constant_clip(frames: usize, value: f32) -> EngineClip {
     EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,

@@ -178,6 +178,11 @@ impl App {
             Message::ExportStems,
         );
         let export_midi_btn = make_menu_btn("Export MIDI...", icons::MUSIC, Message::ExportMidi);
+        let export_scene_midi_btn = make_menu_btn(
+            "Export Scenes as MIDI...",
+            icons::MUSIC,
+            Message::ExportSceneMidi,
+        );
 
         let export_daw_btn = make_menu_btn(
             "Export DAWproject...",
@@ -278,6 +283,7 @@ impl App {
             .push(export_btn)
             .push(export_stems_btn)
             .push(export_midi_btn)
+            .push(export_scene_midi_btn)
             .push(export_daw_btn)
             .push(settings_btn)
             .push_maybe(missing_btn)

@@ -526,7 +526,10 @@ impl TrackClipCanvas {
         let ppb = geometry.pixels_per_beat();
         let spb = self.sample_rate as f64 * 60.0 / self.bpm;
         let is_selected = !is_recording_preview && self.selected_clips.contains(&clip.clip_id);
-        let colors = self.clip_colors(is_selected, is_recording_preview, clip.color);
+        let mut colors = self.clip_colors(is_selected, is_recording_preview, clip.color);
+        if clip.muted && !is_recording_preview {
+            colors = colors.muted(theme::track_bg());
+        }
         let clip_start_beat = clip.position as f64 / spb;
         let clip_dur_beats = clip.duration as f64 / spb;
 
@@ -620,6 +623,10 @@ impl TrackClipCanvas {
             title_icon(is_recording_preview, looped),
             w,
         );
+        draw_gain_envelope(frame, clip, clip_x, clip_w, h);
+        if clip.muted {
+            draw_muted_veil(frame, body);
+        }
         if is_selected {
             draw_clip_handles(frame, clip, clip_x, clip_w, h);
         }
@@ -678,7 +685,10 @@ impl TrackClipCanvas {
     ) {
         let geometry = self.geometry();
         let is_selected = !is_recording_preview && self.selected_clips.contains(&note_clip.clip_id);
-        let colors = self.clip_colors(is_selected, is_recording_preview, note_clip.color);
+        let mut colors = self.clip_colors(is_selected, is_recording_preview, note_clip.color);
+        if note_clip.muted && !is_recording_preview {
+            colors = colors.muted(theme::track_bg());
+        }
         let clip_x = self.beat_to_x(note_clip.position_beats);
         let clip_w = geometry.width_for_beats(note_clip.duration_beats);
 
@@ -724,7 +734,58 @@ impl TrackClipCanvas {
             title_icon(is_recording_preview, looping),
             w,
         );
+        if note_clip.muted {
+            draw_muted_veil(frame, body);
+        }
     }
+}
+
+/// A muted clip is veiled with the lane's dark, so it reads as switched off.
+fn draw_muted_veil(frame: &mut canvas::Frame, body: iced::Rectangle) {
+    frame.fill_rectangle(
+        body.position(),
+        body.size(),
+        theme::with_alpha(theme::bg_dark(), 0.6),
+    );
+}
+
+/// The gain envelope drawn along the Clip: its line only. The points are
+/// edited in the rack's Clip Gain card.
+fn draw_gain_envelope(
+    frame: &mut canvas::Frame,
+    clip: &TimelineClip,
+    clip_x: f32,
+    clip_w: f32,
+    lane_height: f32,
+) {
+    use super::envelope_edit::{amplitude_y, SAMPLE_SCALE};
+    let points = clip.gain_envelope.points();
+    if points.is_empty() || clip_w < 2.0 {
+        return;
+    }
+    // One sample every two pixels is enough for any curve.
+    let steps = ((clip_w / 2.0).ceil() as usize).clamp(2, 2_000);
+    let line = canvas::Path::new(|builder| {
+        for step in 0..=steps {
+            let fraction = step as f32 / steps as f32;
+            let gain = clip.gain_envelope.gain_at(
+                (f64::from(fraction) * SAMPLE_SCALE as f64) as u64,
+                SAMPLE_SCALE,
+            );
+            let at = iced::Point::new(clip_x + fraction * clip_w, amplitude_y(gain, lane_height));
+            if step == 0 {
+                builder.move_to(at);
+            } else {
+                builder.line_to(at);
+            }
+        }
+    });
+    frame.stroke(
+        &line,
+        canvas::Stroke::default()
+            .with_color(theme::with_alpha(theme::accent(), 0.95))
+            .with_width(1.5),
+    );
 }
 
 /// The fade handles at both ends and the gain handle between them.

@@ -335,6 +335,8 @@ mod tests {
         UnresolvedTimelineClip {
             location: TimelineLocation::Arrange,
             info: ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,

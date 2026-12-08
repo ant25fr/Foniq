@@ -13,6 +13,7 @@ use crate::domains::transport::TransportMsg;
 use crate::domains::EngineHandle;
 use crate::message::Message;
 use crate::state::{ArrangementSelection, AudioStreamHealth, UiNoteClip, Workspace};
+use foniq_engine::live_midi::LiveNote;
 
 use super::*;
 
@@ -54,7 +55,8 @@ impl App {
             commands: Vec::new(),
             sample_rate: self.state.transport.sample_rate,
         };
-        play(&mut self.hardware_keys, &mut played);
+        let keys = self.direct_midi.clone();
+        play(&mut keys.keys(), &mut played);
         for command in played.commands {
             let key = match &command {
                 EngineCommand::ExternalNoteOn {
@@ -68,26 +70,44 @@ impl App {
                 _ => None,
             };
             self.send_command(command);
-            let Some((track, pitch, velocity)) = key else {
-                continue;
-            };
-            let audio = &self.state.audio_settings;
-            let seconds = lead(
-                received.elapsed(),
-                audio.buffer_size,
-                audio.output_periods,
-                self.state.transport.sample_rate,
-            )
-            .as_secs_f64();
-            let offset = f64::from(self.state.midi_timing_offset_ms) / 1_000.0;
-            let beats = (seconds + offset) * self.state.transport.bpm / 60.0;
-            if let Some(token) = self
-                .state
-                .midi_recording
-                .expect(track, pitch, velocity, beats)
-            {
-                self.send_command(EngineCommand::StampMidiInput { token });
+            if let Some((track, pitch, velocity)) = key {
+                self.place_played_key(track, pitch, velocity, received);
             }
+        }
+    }
+
+    /// Keys the driver's thread already played: they only join the take.
+    pub(super) fn take_keys_played_directly(&mut self, notes: &[LiveNote], received: Instant) {
+        for note in notes {
+            let velocity = (note.velocity > 0).then_some(note.velocity);
+            self.place_played_key(note.track_id, note.pitch, velocity, received);
+        }
+    }
+
+    /// Has a key of the track being recorded placed in the song.
+    fn place_played_key(
+        &mut self,
+        track: TrackId,
+        pitch: u8,
+        velocity: Option<u8>,
+        received: Instant,
+    ) {
+        let audio = &self.state.audio_settings;
+        let seconds = lead(
+            received.elapsed(),
+            audio.buffer_size,
+            audio.output_periods,
+            self.state.transport.sample_rate,
+        )
+        .as_secs_f64();
+        let offset = f64::from(self.state.midi_timing_offset_ms) / 1_000.0;
+        let beats = (seconds + offset) * self.state.transport.bpm / 60.0;
+        if let Some(token) = self
+            .state
+            .midi_recording
+            .expect(track, pitch, velocity, beats)
+        {
+            self.send_command(EngineCommand::StampMidiInput { token });
         }
     }
 
@@ -322,6 +342,7 @@ impl App {
             .map_or(0, |content| content.note_clips.len())
             + 1;
         let clip = UiNoteClip {
+            muted: false,
             id,
             name: name.unwrap_or_else(|| format!("Take {number}")),
             position_beats,

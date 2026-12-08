@@ -55,6 +55,7 @@ fn pulses(track_id: TrackId, amplitude: f32) -> EngineCommand {
         samples[onset] = amplitude;
     }
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
         track_id,
         clip_id: ClipId::new(),

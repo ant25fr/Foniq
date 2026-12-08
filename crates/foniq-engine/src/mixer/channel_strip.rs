@@ -40,6 +40,7 @@ impl EngineTrack {
             held_peaks: (0.0, 0.0),
             midi_effects: Default::default(),
             swing_offset: None,
+            track_delay: super::track_delay::TrackDelay::default(),
             automation_swing_offset: None,
             mix_buffer: Vec::with_capacity(crate::routing::MAX_BLOCK_FRAMES * 2),
             effects: Vec::with_capacity(super::DEVICE_CHAIN_CAPACITY),

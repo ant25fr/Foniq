@@ -18,6 +18,8 @@ use std::sync::Weak;
 
 fn clip(name: &str, value: f32) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),
@@ -49,6 +51,7 @@ fn clip(name: &str, value: f32) -> UiClip {
 
 fn note_clip(name: &str, position: f64) -> UiNoteClip {
     UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: name.into(),
         position_beats: position,

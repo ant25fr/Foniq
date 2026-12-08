@@ -526,6 +526,8 @@ mod tests {
     #[test]
     fn drag_math_is_reciprocal_with_drawn_handle_positions() {
         let clip = TimelineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color: None,
             clip_id: ClipId::new(),

@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use foniq_core::effect::{
-    AnalyzerMeter, DynamicsMeter, ScopeMeter, ANALYZER_BANDS, ANALYZER_FLOOR_DB,
+    AnalyzerMeter, BandSpectraMeter, DynamicsMeter, ScopeMeter, ANALYZER_BANDS, ANALYZER_FLOOR_DB,
 };
 use foniq_core::id::EffectId;
 use foniq_engine::metering::MeterValues;
@@ -61,6 +61,10 @@ pub struct CardPanelState {
     pub analysis: Option<AnalyzerMeter>,
     /// The input a shaping device has lately heard.
     pub scope: Option<ScopeMeter>,
+    /// An imager's spectrum of each band, after its effect.
+    pub band_spectra: Option<BandSpectraMeter>,
+    /// A key finder's latest reading.
+    pub key: Option<foniq_core::effect::KeyMeter>,
     /// Its spectra over the last seconds, for the views that show time.
     pub spectra: ReadingHistory<Spectrum>,
     pub last_meter_at: Option<Instant>,
@@ -83,6 +87,16 @@ impl CardPanelState {
         } else {
             self.spectra.push(now, meter.bands_db, SPECTRUM_HISTORY);
         }
+        self.last_meter_at = Some(now);
+    }
+
+    pub fn accept_band_spectra(&mut self, meter: BandSpectraMeter, now: Instant) {
+        self.band_spectra = Some(meter);
+        self.last_meter_at = Some(now);
+    }
+
+    pub fn accept_key(&mut self, meter: foniq_core::effect::KeyMeter, now: Instant) {
+        self.key = Some(meter);
         self.last_meter_at = Some(now);
     }
 
@@ -131,6 +145,9 @@ impl super::device_levels::MeteredPanel for CardPanelState {
         self.reduction_db = 0.0;
         self.dynamics.clear();
         self.analysis = None;
+        self.band_spectra = None;
+        self.scope = None;
+        self.key = None;
         self.spectra.clear();
         self.last_meter_at = None;
     }

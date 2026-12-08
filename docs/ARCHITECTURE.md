@@ -56,6 +56,12 @@ without waiting for that tick.
 | `foniq-project` | Project file format (JSON) |
 | `foniq-ui` | The app: iced GUI, domain modules, services |
 
+The layers are checked by `scripts/check_layers.py` (CI job `layers`). The
+real-time engine depends only on `foniq-core`, `foniq-dsp` and
+`foniq-instruments`: never on the UI, the plugin host or the project format.
+Session logic (undo history, commands from the UI) lives in `foniq-ui`; the
+engine only receives `EngineCommand`s through the lock-free ring.
+
 ## The UI: domains and one router
 
 The UI follows the Elm architecture (iced's native model) with one twist:
@@ -1001,7 +1007,7 @@ quantized launch, so the engine needs nothing new and Capture records it.
 - A folded device card is project state kept outside Undo
   (`Project::folded_devices`).
 - Settings and themes live in the `foniq` folder of the system's configuration
-  directory, first filled by a copy of the former `vibez` one (`app_folder`).
+  directory (`app_folder`).
 - Settings, themes, drum kits and JSON projects are written with
   `foniq_core::saved_file::replace_file` (a sibling file renamed over the old
   one). A settings file that cannot be read is first copied to `*.rejected`.
@@ -1054,7 +1060,10 @@ quantized launch, so the engine needs nothing new and Capture records it.
 - **In-app updates.** `update_install.rs` reads how FONIQ was installed
   (Windows installer or portable folder, AppImage, tarball, macOS bundle),
   downloads the matching release package, checks it against
-  `SHA256SUMS.txt` (required after 1.0.0), and replaces the files. With
+  `SHA256SUMS.txt` (required after 1.0.0), which must itself carry the
+  release key's Ed25519 signature `SHA256SUMS.txt.sig` (required after 1.1.1;
+  public key in `SIGNING_KEY`, private key in the `FONIQ_SIGNING_KEY` secret,
+  made by `scripts/make_signing_key.sh`), and replaces the files. With
   unsaved changes, Install saves first (`App::install_after_save`) and
   installs once that save is done. A
   running file cannot be overwritten on Windows: it is renamed to `.old`

@@ -275,6 +275,18 @@ impl App {
                     EngineEvent::MidiInputStamped { token, position } => {
                         self.place_recorded_key(token, position);
                     }
+                    EngineEvent::EffectBandSpectra {
+                        track_id,
+                        effect_id,
+                        generation,
+                        meter,
+                    } => self.accept_device_band_spectra(track_id, effect_id, generation, meter),
+                    EngineEvent::EffectKey {
+                        track_id,
+                        effect_id,
+                        generation,
+                        meter,
+                    } => self.accept_device_key(track_id, effect_id, generation, meter),
                     EngineEvent::EffectScope {
                         track_id,
                         effect_id,
@@ -336,6 +348,7 @@ impl App {
                     EngineEvent::RetiredAudioClip(clip) => drop(clip),
                     EngineEvent::RetiredNoteClip(clip) => drop(clip),
                     EngineEvent::RetiredWarpMarkers(markers) => drop(markers),
+                    EngineEvent::RetiredGainEnvelope(envelope) => drop(envelope),
                     EngineEvent::RetiredTrackOrder(order) => drop(order),
                     EngineEvent::RetiredInstrumentMedia(owners) => {
                         self.sample_retirement.retire(owners)
@@ -380,6 +393,11 @@ impl App {
                     }
                     EngineEvent::PerformancePosition(pos) => {
                         self.state.perform.performance_position_samples = pos;
+                        self.state.perform.performance_clock.observe(
+                            pos,
+                            self.state.transport.bpm,
+                            self.state.transport.sample_rate,
+                        );
                     }
                     EngineEvent::Loudness(loudness) => self.state.loudness = loudness,
                     EngineEvent::Metering(MeteringEvent { peak_l, peak_r, .. }) => {
@@ -848,6 +866,8 @@ mod tests {
                 track_id,
                 PreparedPlaybackSource::new(
                     vec![EngineClip {
+                        gain_envelope: Default::default(),
+                        muted: false,
                         tempo_rate: 1.0,
                         follows_tempo: false,
                         audition: false,

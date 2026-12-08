@@ -1,16 +1,17 @@
 # DSP : effets et graphes
 
-Vingt et un effets intégrés (`EffectType`), une anatomie commune et une grammaire de graphes.
+Trente-quatre effets intégrés et l'Effect Rack (`EffectType`), une anatomie commune et une grammaire de graphes.
 
 ## Familles
 
 | Famille | Effets |
 |---|---|
 | Niveau et correction | Gain, Filter, EQ |
-| Dynamique | Compressor, Limiter, Gate, Multiband Dynamics |
+| Dynamique | Compressor, Limiter, Gate, Multiband Dynamics, DeEsser, Transient Shaper |
 | Saturation et numérique | Drive, Saturator, Bitcrush |
-| Temps et espace | Delay, Echo, Reverb, Stereo Widener |
-| Modulation | Phaser, Auto-Pan, Chorus, Flanger |
+| Temps et espace | Delay, Echo, Reverb, Convolution Reverb, Stereo Widener, Imager |
+| Analyse | Spyglass, Key Finder |
+| Modulation | Phaser, Auto-Pan, Tremolo, Chorus, Flanger |
 | Hauteur et fréquence | Pitch Shifter, Ring Modulator, Frequency Shifter |
 
 Les familles servent à ce document ; elles ne changent pas la couleur : un effet prend toujours la couleur de sa piste.
@@ -54,6 +55,10 @@ Les familles servent à ce document ; elles ne changent pas la couleur : un effe
 | Delay | 420 | 420 | 760 | 1000 |
 | Echo | 420 | 640 | 900 | 1200 |
 | Reverb | 420 | 420 | 680 | 1000 |
+| Convolution Reverb | 644 | 644 | 644 | 1000 |
+| Imager (carte simple, sept potards) | 496 | 496 | 596 | 956 |
+| Key Finder (carte simple, quatre réglages) | 380 | 380 | 480 | 840 |
+| Tremolo, DeEsser, Transient Shaper (carte simple) | 380 à 400 | 380 à 400 | 480 à 500 | 840 à 860 |
 | Phaser | 420 | 420 | 680 | 1000 |
 | Auto-Pan | 420 | 420 | 496 | 1000 |
 | Stereo Widener | 240 | 240 | 300 | 460 |
@@ -123,12 +128,20 @@ Course de 270° (de 135° à 405°). Anneau `knob_track` de 2,5 ; arc de valeur 
 | Delay | répétitions à venir | 0 à −48 dB | glisser le premier retour = Feedback |
 | Echo | répétitions étalées, wow et flutter | 0 à −48 dB | — |
 | Reverb | réponse impulsionnelle, ligne −60 dB | 0 à −60 dB | glisser la fin de la ligne = Size, son début = Pre-delay (ms) |
+| Convolution Reverb | enveloppe de la RI rapportée à son pic après le pré-délai (zone grisée), droite de référence jusqu'au RT60, séparation ER/Tail en pointillés ; à côté, EQ du signal traité | 0 à −60 dB ; ±24 dB | glisser le début = Pre-Delay, le point pointillé = ER Tail Split, la fin de la droite = Time ; chaque bande d'EQ : fréquence et gain |
+| Tremolo | niveau gauche (accent) et droit (gris) sur une seconde | 0 à 100 % | fin du premier cycle = Rate, creux = Depth |
+| DeEsser | bande retirée à pleine Range | +3 à −24 dB | le creux : fréquence et Range |
+| Transient Shaper | un coup (gris), le coup traité (accent) et le gain appliqué | +24 à −48 dB | point d'attaque = Attack et Length, point de queue = Sustain |
+| Cabinet | baffle et micro | — | glisser le micro = Mic Position (horizontal) et Distance (vertical) |
+| Tape | dérive de hauteur sur 2 s | cents | crête de Wow au-dessus, de Flutter au-dessous |
 | Phaser | réponse aux deux extrêmes, LFO | +12 à −24 dB | — |
 | Auto-Pan | gain de chaque côté sur deux cycles, position stéréo | +6 à −24 dB | — |
 | Chorus, Flanger | délais sur deux cycles, filtre en peigne | ms ; +12 à −24 dB | — |
 | Pitch Shifter | transposition | −12 à +12 st | — |
 | Ring Modulator, Frequency Shifter | bandes latérales d'un sinus de 1 kHz | dB | — |
 | Stereo Widener | éventail (secteur de demi-cercle) qui s'ouvre avec Width | — | — |
+| Key Finder | cadran du cercle des quintes (tonalités majeures dehors, mineures dedans, cellule éclairée selon l'ajustement, tonalité trouvée au centre) et barres des 12 classes de hauteur | ajustement 0 à 1 ; poids relatif | — (pas de courbe) |
+| Imager | en haut, courbe en marches de la largeur de chaque bande ; en dessous, un scope par bande (spectre après l'effet, 96 barres de 20 Hz à 20 kHz) sous son palier | largeur 0 à 2 ; 0 à −90 dB | poignée de palier = Width de la bande, poignée de croisement = Xover |
 
 Les bandes du Multiband Dynamics et de l'EQ utilisent les couleurs `eq_*`, seule exception à l'accent unique.
 
@@ -505,4 +518,82 @@ Latence : 31 échantillons.
 | Paramètre | Plage ou choix | Défaut |
 |---|---|---|
 | Shift | -2000.00 Hz à 2.0 kHz | 0.00 Hz |
+| Mix | 0 % à 100 % | 100 % |
+
+### Convolution Reverb
+
+Latence : 0 échantillon. Inspirée de REVerence (Cubase) : huit espaces intégrés (Room, Studio, Chamber, Hall, Cathedral, Plate, Spring, Tunnel), calculés, de 5 s au plus.
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Space | Room / Studio / Chamber / Hall / Cathedral / Plate / Spring / Tunnel | Hall |
+| Time | 0.25 x à 4.00 x | 1.00 x |
+| Size | 0 % à 100 % | 50 % |
+| Pre-Delay | 0.0 ms à 250.0 ms | 10.0 ms |
+| ER Tail Split | 1.0 ms à 200.0 ms | 60.0 ms |
+| ER/Tail Mix | 0 % à 100 % | 50 % |
+| Reverse | interrupteur | désactivé |
+| Width | 0.00 x à 2.00 x | 1.00 x |
+| Low Freq | 20 Hz à 500 Hz | 200 Hz |
+| Low Gain | -24.0 dB à 24.0 dB | 0.0 dB |
+| Mid Freq | 100 Hz à 10.0 kHz | 1.0 kHz |
+| Mid Gain | -12.0 dB à 12.0 dB | 0.0 dB |
+| High Freq | 5.0 kHz à 20.0 kHz | 10.0 kHz |
+| High Gain | -24.0 dB à 24.0 dB | 0.0 dB |
+| Mix | 0 % à 100 % | 30 % |
+| Output | -24.0 dB à 12.0 dB | 0.0 dB |
+
+### Imager
+
+Latence : 0 échantillon. Quatre bandes séparées par des croisements Linkwitz-Riley (24 dB par octave) ; chaque bande a sa largeur (le côté du signal mid/side est multiplié par Width). À Width 1 partout, la somme des bandes garde le niveau de chaque fréquence (déphasage seul). Un signal mono passe tel quel.
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Xover 1 | 40 Hz à 1.0 kHz | 150 Hz |
+| Xover 2 | 150 Hz à 6.0 kHz | 1.2 kHz |
+| Xover 3 | 1.5 kHz à 16.0 kHz | 6.0 kHz |
+| Low Width | 0.00 à 2.00 | 1.00 |
+| Low-Mid Width | 0.00 à 2.00 | 1.00 |
+| High-Mid Width | 0.00 à 2.00 | 1.00 |
+| High Width | 0.00 à 2.00 | 1.00 |
+
+Les croisements restent à 1,2 fois l'un de l'autre au moins et sous 45 % de la fréquence d'échantillonnage.
+
+### Tremolo
+
+Latence : 0 échantillon.
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Rate | 0.10 Hz à 20 Hz | 4 Hz |
+| Depth | 0 % à 100 % | 50 % |
+| Shape | 0 % à 100 % (sinus vers carré) | 0 % |
+| Spread | 0 deg à 180 deg | 0 deg |
+| Output | -24.0 dB à 12.0 dB | 0.0 dB |
+| Sync | Free, 2 bars, 1 bar, 1/2, 1/4, 1/8, 1/16, 1/32 | Free |
+
+### DeEsser
+
+Latence : 0 échantillon.
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Frequency | 2.0 kHz à 12.0 kHz | 6.0 kHz |
+| Threshold | -60.0 dB à 0.0 dB | -30.0 dB |
+| Range | 0.0 dB à 24.0 dB | 8.0 dB |
+| Width | 0.50 Q à 4.00 Q | 1.40 Q |
+| Release | 5.0 ms à 250.0 ms | 60.0 ms |
+| Output | -24.0 dB à 12.0 dB | 0.0 dB |
+| Listen | off, on (la bande de détection seule) | off |
+
+### Transient Shaper
+
+Latence : 0 échantillon. Inspiré de l'EnvelopeShaper (Cubase).
+
+| Paramètre | Plage ou choix | Défaut |
+|---|---|---|
+| Attack | -24.0 dB à 24.0 dB | 0.0 dB |
+| Length | 5.0 ms à 200.0 ms | 30.0 ms |
+| Sustain | -24.0 dB à 24.0 dB | 0.0 dB |
+| Output | -24.0 dB à 12.0 dB | 0.0 dB |
 | Mix | 0 % à 100 % | 100 % |

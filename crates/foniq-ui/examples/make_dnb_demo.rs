@@ -640,6 +640,7 @@ fn demo() -> Project {
 
     Project {
         armed_midi_track: None,
+        pitch_view: Vec::new(),
         demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),

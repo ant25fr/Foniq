@@ -32,10 +32,21 @@ pub struct MultibandPanelState {
     /// Peak reduction per band in the latest reading.
     pub band_reduction_db: [f32; 3],
     pub bands: ReadingHistory<MultibandReading>,
+    /// The spectrum of each band after its compression.
+    pub band_spectra: Option<foniq_core::effect::BandSpectraMeter>,
     pub last_meter_at: Option<Instant>,
 }
 
 impl MultibandPanelState {
+    pub fn accept_band_spectra(
+        &mut self,
+        meter: foniq_core::effect::BandSpectraMeter,
+        now: Instant,
+    ) {
+        self.band_spectra = Some(meter);
+        self.last_meter_at = Some(now);
+    }
+
     pub fn accept_dynamics(&mut self, meter: DynamicsMeter, now: Instant) {
         let input = meter.detector_peak[0].max(meter.detector_peak[1]);
         self.band_reduction_db = meter.band_reduction_db;
@@ -72,6 +83,7 @@ impl super::device_levels::MeteredPanel for MultibandPanelState {
         self.output = MeterValues::SILENT;
         self.band_reduction_db = [0.0; 3];
         self.bands.clear();
+        self.band_spectra = None;
         self.last_meter_at = None;
     }
 }

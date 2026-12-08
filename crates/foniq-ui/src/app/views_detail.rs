@@ -1007,14 +1007,15 @@ mod tests {
     #[test]
     fn in_arrange_the_rack_grows_until_one_track_stays_visible() {
         // The Arrange workspace only needs its overview, ruler, one
-        // marker row, one minimum lane, the master row and the time ruler:
-        // 34 + 36 + 20 + 62 + 26 + 20 = 198 px. A 900 px window then leaves
-        // 900 - 94 - 198 = 608 px for the rack.
+        // marker row, one minimum lane, the master row, the time ruler and
+        // the scrollbar: 34 + 36 + 20 + 68 + 26 + 20 + 15 = 219 px (the lane
+        // grew from 62 to 68 for the Track Delay knob). A 900 px window then
+        // leaves 900 - 94 - 219 = 587 px for the rack.
         let one_track = super::super::views_arrangement::ARRANGE_ONE_TRACK_VISIBLE_HEIGHT;
-        assert_eq!(one_track, 198.0);
+        assert_eq!(one_track, 219.0);
         assert_eq!(
             effective_detail_panel_height(Some(800.0), 900.0, one_track, 180.0),
-            608.0
+            587.0
         );
         // The resting height still keeps the 35% composition: the 280 px
         // default fits under the 315 px cap.

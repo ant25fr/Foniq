@@ -25,6 +25,36 @@ pub(in crate::app) async fn decode_local_for_preview_async(
     .map_err(|error| format!("preview decode task failed: {error}"))?
 }
 
+/// The first `seconds` of a file for the browser preview, at the engine's
+/// rate: a few dozen milliseconds where the whole file takes a few hundred,
+/// so playback can start while the rest is decoded.
+pub(in crate::app) async fn decode_head_for_preview_async(
+    path: PathBuf,
+    seconds: f64,
+    sample_rate: u32,
+) -> Result<Arc<foniq_core::audio_buffer::DecodedAudio>, String> {
+    let head = tokio::task::spawn_blocking(move || {
+        file_io::decode_audio_file_head(&path, seconds).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("preview head task failed: {error}"))??;
+    super::at_engine_rate(head, sample_rate).await.map(Arc::new)
+}
+
+/// A whole preview at the engine's rate, for the audition that started on
+/// its head.
+pub(in crate::app) async fn whole_at_engine_rate_async(
+    audio: Arc<foniq_core::audio_buffer::DecodedAudio>,
+    sample_rate: u32,
+) -> Result<Arc<foniq_core::audio_buffer::DecodedAudio>, String> {
+    if audio.sample_rate == sample_rate {
+        return Ok(audio);
+    }
+    super::at_engine_rate(Arc::unwrap_or_clone(audio), sample_rate)
+        .await
+        .map(Arc::new)
+}
+
 /// Bounded loop-tempo analysis for the preview: onset detection runs on a
 /// 30 s window, so a long file's preview is not held up by it.
 pub(in crate::app) async fn analyse_preview_loop_fit_async(

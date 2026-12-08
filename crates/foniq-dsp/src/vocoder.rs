@@ -3,7 +3,7 @@
 //! those levels. The carrier is noise, a sawtooth, or the sidechain, as in
 //! Live's Vocoder.
 
-use foniq_core::effect::{EffectType, ParamDescriptor};
+use foniq_core::effect::{EffectType, ParamDescriptor, ScopeMeter, SCOPE_SLICES};
 use foniq_core::routing::{ExternalInputBlock, ExternalInputDescriptor, ExternalInputId};
 
 use crate::effect::AudioEffect;
@@ -32,6 +32,23 @@ pub mod carrier {
 }
 
 pub const MAX_BANDS: usize = 32;
+const _: () = assert!(MAX_BANDS <= SCOPE_SLICES);
+/// The level, in dB under full scale, that a band's reading of 0 stands for.
+pub const BAND_LEVEL_FLOOR_DB: f32 = -60.0;
+
+/// A band's envelope as a reading byte: 0 is [`BAND_LEVEL_FLOOR_DB`] or less,
+/// 255 full scale. The envelope is about half the peak of what the band
+/// passes, so it is doubled to read as that peak.
+pub fn band_level_byte(envelope: f32) -> u8 {
+    let level = envelope * 2.0;
+    if !(level.is_finite() && level > 0.0) {
+        return 0;
+    }
+    let db = 20.0 * level.log10();
+    ((db - BAND_LEVEL_FLOOR_DB) / -BAND_LEVEL_FLOOR_DB * 255.0)
+        .round()
+        .clamp(0.0, 255.0) as u8
+}
 const SIDECHAIN: ExternalInputId = ExternalInputId(0);
 /// Silence after which every band has died away.
 const REST_SECONDS: f32 = 1.5;
@@ -204,6 +221,21 @@ impl AudioEffect for VocoderEffect {
         &self.inputs
     }
 
+    /// The level each band of the modulator holds, for the bands drawn on its
+    /// card: `peaks[band]` is [`band_level_byte`] of its envelope (the bands
+    /// in use first, the rest 0) and `head` says how many bands are in use,
+    /// so a reading made under other settings is told from the current one.
+    fn take_scope(&mut self) -> Option<ScopeMeter> {
+        let mut scope = ScopeMeter {
+            peaks: [0; SCOPE_SLICES],
+            head: self.bands as u8,
+        };
+        for (peak, envelope) in scope.peaks.iter_mut().zip(&self.envelope).take(self.bands) {
+            *peak = band_level_byte(*envelope);
+        }
+        Some(scope)
+    }
+
     fn set_param(&mut self, index: usize, value: f32) -> bool {
         let Some(descriptor) = VOCODER_PARAMS.get(index) else {
             return false;
@@ -243,6 +275,9 @@ impl AudioEffect for VocoderEffect {
             .quiet
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
+            // What the bands still hold is all but gone: let the card read
+            // silence rather than a frozen level.
+            self.envelope = [0.0; MAX_BANDS];
             return;
         }
         if self.dirty {
@@ -350,6 +385,72 @@ mod tests {
         let near = crate::rbj::level_at(&mono, 300.0, RATE);
         let far = crate::rbj::level_at(&mono, 5_000.0, RATE);
         assert!(near > 10.0 * far, "{near} {far}");
+    }
+
+    fn tone(seconds: f32, hz: f32) -> Vec<f32> {
+        (0..(RATE * seconds) as usize)
+            .flat_map(|i| {
+                let s = (i as f32 * std::f32::consts::TAU * hz / RATE).sin() * 0.5;
+                [s, s]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_bands_report_the_level_of_the_modulator_they_hear() {
+        let mut vocoder = VocoderEffect::new(RATE);
+        let mut buffer = tone(0.5, 1_000.0);
+        vocoder.process(&mut buffer, 2);
+        let scope = vocoder.take_scope().expect("a reading");
+        assert_eq!(usize::from(scope.head), vocoder.bands);
+        let centres: Vec<f32> = vocoder.band_frequencies().collect();
+        let nearest = (0..centres.len())
+            .min_by(|a, b| {
+                (centres[*a] / 1_000.0)
+                    .ln()
+                    .abs()
+                    .total_cmp(&(centres[*b] / 1_000.0).ln().abs())
+            })
+            .unwrap();
+        let loudest = (0..centres.len())
+            .max_by_key(|band| scope.peaks[*band])
+            .unwrap();
+        assert!(
+            loudest.abs_diff(nearest) <= 1,
+            "{loudest} against {nearest}"
+        );
+        // A band far from the tone reads far under the one it fills.
+        let far = scope.peaks[0].max(scope.peaks[centres.len() - 1]);
+        assert!(scope.peaks[loudest] > far + 60, "{scope:?}");
+        // Bands past those in use read nothing.
+        assert!(scope.peaks[centres.len()..].iter().all(|p| *p == 0));
+    }
+
+    #[test]
+    fn the_reading_follows_the_number_of_bands_and_falls_silent_as_the_bands_die_away() {
+        let mut vocoder = VocoderEffect::new(RATE);
+        vocoder.set_param(param::BANDS, 8.0);
+        let mut buffer = tone(0.3, 500.0);
+        vocoder.process(&mut buffer, 2);
+        assert_eq!(vocoder.take_scope().unwrap().head, 8);
+        assert!(vocoder.take_scope().unwrap().peaks.iter().any(|p| *p > 0));
+        // Silence long enough for the bands to die away: every band reads 0.
+        vocoder.set_param(param::RELEASE, 5.0);
+        let mut quiet = vec![0.0f32; 2 * RATE as usize];
+        vocoder.process(&mut quiet, 2);
+        assert!(vocoder.take_scope().unwrap().peaks.iter().all(|p| *p == 0));
+    }
+
+    #[test]
+    fn a_band_reading_is_in_range_for_any_envelope() {
+        assert_eq!(band_level_byte(0.0), 0);
+        assert_eq!(band_level_byte(f32::NAN), 0);
+        assert_eq!(band_level_byte(-1.0), 0);
+        assert_eq!(band_level_byte(f32::INFINITY), 0);
+        assert_eq!(band_level_byte(0.5), 255);
+        assert_eq!(band_level_byte(1.0e6), 255);
+        // 6 dB under full scale sits 10% under the top.
+        assert!((i32::from(band_level_byte(0.25)) - 230).abs() <= 1);
     }
 
     #[test]

@@ -280,6 +280,7 @@ impl TimelineEditorState {
         let duration_beats = self.selection_end_beats - self.selection_start_beats;
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {
+            muted: false,
             id: clip_id,
             name: format!("Pattern {}", track.note_clips.len() + 1),
             position_beats,
@@ -335,6 +336,7 @@ impl TimelineEditorState {
         let duration_beats = foniq_core::time::BEATS_PER_BAR;
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {
+            muted: false,
             id: clip_id,
             name: format!("Pattern {}", track.note_clips.len() + 1),
             position_beats,

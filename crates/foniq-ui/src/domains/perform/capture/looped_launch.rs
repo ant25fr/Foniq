@@ -67,6 +67,7 @@ pub(super) fn looped_note_clip(
     let position_beats = on_tick(launch.played.destination_start_beats());
     let end_beats = on_tick(launch.played.destination_end_beats());
     Some(UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name,
         position_beats,

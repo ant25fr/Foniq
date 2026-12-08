@@ -2,6 +2,7 @@
 name = "foniq-ui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
@@ -14,6 +15,8 @@ foniq-plugin-host = { workspace = true }
 foniq-project = { workspace = true }
 open = "5"
 sha2 = "0.10"
+# Ed25519 check of the release sums; already linked by rustls.
+ring = "0.17"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 iced = { workspace = true }
 rtrb = { workspace = true }
@@ -150,4 +153,8 @@ required-features = ["dev-gallery"]
 
 [[example]]
 name = "drum_rack_device"
+required-features = ["dev-gallery"]
+
+[[example]]
+name = "convolution_device"
 required-features = ["dev-gallery"]

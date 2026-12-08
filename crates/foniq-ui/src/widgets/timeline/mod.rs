@@ -17,6 +17,8 @@ use source_peaks::source_peaks;
 #[derive(Clone)]
 pub struct TimelineClip {
     pub clip_id: ClipId,
+    /// Switched off: painted dimmed, plays nothing.
+    pub muted: bool,
     pub position: u64,
     pub duration: u64,
     pub name: String,
@@ -30,6 +32,8 @@ pub struct TimelineClip {
     pub loop_end: u64,
     /// Clip Gain in dB, which scales the drawn waveform.
     pub gain_db: f32,
+    /// The gain drawn along the Clip.
+    pub gain_envelope: foniq_core::track::GainEnvelope,
     pub fade_in_frames: u64,
     pub fade_out_frames: u64,
     pub fade_in_curve: FadeCurve,
@@ -60,6 +64,8 @@ pub struct TimelineCrossfade {
 /// Lightweight copy of a note clip for timeline rendering.
 pub struct TimelineNoteClip {
     pub clip_id: ClipId,
+    /// Switched off: painted dimmed, plays nothing.
+    pub muted: bool,
     /// Per-clip color override from the pattern's context menu; `None`
     /// falls back to the track color.
     pub color: Option<Color>,
@@ -245,6 +251,7 @@ pub(super) const CLIP_Y: f32 = 2.0;
 pub(super) const FADE_HANDLE_Y: f32 = CLIP_Y + CLIP_TITLE_HEIGHT + 6.0;
 pub(super) const FADE_HANDLE_HIT_RADIUS: f32 = 7.0;
 
+mod arrange_scrollbar;
 pub(crate) mod clip_colors;
 mod clip_drag;
 pub(crate) mod clip_frame;
@@ -255,6 +262,7 @@ mod clips_draw;
 mod clips_tests;
 mod drag_preview;
 mod drop_ghost;
+pub(crate) mod envelope_edit;
 mod fade_drag;
 mod lane_grid;
 mod lane_layers;
@@ -277,6 +285,7 @@ mod stretch_handle;
 mod take_lane;
 mod time_ruler;
 
+pub use arrange_scrollbar::ArrangeScrollbar;
 pub use clip_drag::ClipDragAction;
 pub use clips::*;
 pub use drop_ghost::{LaneGhost, NewTrackLane};
@@ -303,6 +312,8 @@ mod performance_tests {
             sample_rate: 44_100,
         });
         UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),
@@ -367,6 +378,8 @@ mod performance_tests {
             sample_rate: 100,
         });
         let mut clip = UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),

@@ -12,6 +12,7 @@ fn bounds() -> Rectangle {
 
 fn long_clip(loop_enabled: bool) -> UiNoteClip {
     UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Sixteen bars".into(),
         position_beats: 0.0,

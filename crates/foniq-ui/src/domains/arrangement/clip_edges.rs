@@ -40,6 +40,13 @@ pub(super) fn sync_audio_edges(
             warp_markers: new.warp_markers.clone(),
         });
     }
+    if new.gain_envelope != old.gain_envelope {
+        engine.send(EngineCommand::SetClipGainEnvelope {
+            track_id,
+            clip_id: new.id,
+            envelope: new.gain_envelope.clone(),
+        });
+    }
     if new.fades != old.fades {
         engine.send(EngineCommand::SetClipFades {
             track_id,

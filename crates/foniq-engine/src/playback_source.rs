@@ -13,7 +13,7 @@ use foniq_core::clip_timeline::{BeatClipTimeline, FrameClipTimeline};
 use foniq_core::id::{ClipId, SectionId, TrackId};
 use foniq_core::midi::MidiNote;
 use foniq_core::perform::GrooveGrid;
-use foniq_core::track::{ClipFades, ClipPlaybackDirection};
+use foniq_core::track::{ClipFades, ClipPlaybackDirection, GainEnvelope};
 use foniq_core::warp_marker::WarpMarkers;
 
 #[cfg(test)]
@@ -33,6 +33,8 @@ pub(crate) fn audio_thread_note_end_lookups() -> usize {
 
 /// A resident audio clip on a prepared timeline.
 pub struct EngineClip {
+    /// Switched off by the user: the clip stays on the timeline, silent.
+    pub muted: bool,
     /// A take being listened to: while the track holds any, it plays only
     /// those.
     pub audition: bool,
@@ -48,6 +50,8 @@ pub struct EngineClip {
     /// Pre-channel scalar resolved on the UI thread from the persisted dB value.
     pub linear_gain: f32,
     pub fades: ClipFades,
+    /// The gain drawn along the Clip, applied with its fades.
+    pub gain_envelope: GainEnvelope,
     pub playback_direction: ClipPlaybackDirection,
     pub warp_markers: WarpMarkers,
     /// Frames of its audio the Clip reads per sample played: 1, except for a
@@ -86,6 +90,7 @@ impl EngineClip {
             && self.loop_end == other.loop_end
             && self.linear_gain == other.linear_gain
             && self.fades == other.fades
+            && self.gain_envelope == other.gain_envelope
             && self.playback_direction == other.playback_direction
             && self.tempo_rate.to_bits() == other.tempo_rate.to_bits()
     }
@@ -179,6 +184,8 @@ impl EngineClip {
 
 /// A resident MIDI note clip on a prepared timeline.
 pub struct EngineNoteClip {
+    /// Switched off by the user: the clip stays on the timeline, silent.
+    pub muted: bool,
     pub id: ClipId,
     pub position_beats: f64,
     pub duration_beats: f64,
@@ -326,6 +333,7 @@ impl EngineNoteClip {
             &mut next_same_pitch_start_beats,
         );
         Self {
+            muted: false,
             id,
             position_beats,
             duration_beats,
@@ -732,6 +740,9 @@ impl PreparedPlaybackSource {
 
         let auditioning = self.clips.iter().any(|clip| clip.audition);
         for clip in &self.clips {
+            if clip.muted {
+                continue;
+            }
             let silent = match only {
                 Some(only) => only != clip.id,
                 None => clip.audition != auditioning,
@@ -761,7 +772,8 @@ impl PreparedPlaybackSource {
                 }
                 let (clip_frame, source_frame) =
                     clip.read_position(global_frame - clip.position, timeline, warp_timeline_end);
-                let fade_gain = clip.fades.gain_at(clip_frame, clip.duration);
+                let fade_gain = clip.fades.gain_at(clip_frame, clip.duration)
+                    * clip.gain_envelope.gain_at(clip_frame, clip.duration);
                 for ch in 0..channels {
                     let sample = if source_frame >= source_end as f64 {
                         0.0
@@ -954,6 +966,8 @@ mod tests {
             sample_rate: 48_000,
         });
         let clip = || EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -985,6 +999,92 @@ mod tests {
     }
 
     #[test]
+    fn a_muted_clip_plays_nothing_while_its_neighbour_does() {
+        let audio = Arc::new(DecodedAudio {
+            channels: vec![vec![0.5; 8]],
+            sample_rate: 48_000,
+        });
+        let clip = |muted: bool| EngineClip {
+            gain_envelope: Default::default(),
+            muted,
+            tempo_rate: 1.0,
+            follows_tempo: false,
+            audition: false,
+            id: ClipId::new(),
+            audio: Arc::clone(&audio),
+            position: 0,
+            source_offset: 0,
+            start_marker: 0,
+            duration: 8,
+            loop_enabled: false,
+            loop_start: 0,
+            loop_end: 8,
+            linear_gain: 1.0,
+            fades: Default::default(),
+            playback_direction: Default::default(),
+            warp_markers: Default::default(),
+        };
+        let mut output = vec![9.0; 8];
+
+        let muted = PreparedPlaybackSource::new(vec![clip(true)], Vec::new(), Vec::new());
+        assert!(!muted.render_audio(&mut output, 0, 8, 1, None));
+        assert!(output.iter().all(|sample| *sample == 0.0));
+
+        let both =
+            PreparedPlaybackSource::new(vec![clip(true), clip(false)], Vec::new(), Vec::new());
+        assert!(both.render_audio(&mut output, 0, 8, 1, None));
+        assert!(output.iter().all(|sample| (*sample - 0.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_gain_envelope_shapes_the_clip_and_composes_with_its_fades() {
+        use foniq_core::track::{EnvelopePoint, GainEnvelope};
+        let audio = Arc::new(DecodedAudio {
+            channels: vec![vec![1.0; 8]],
+            sample_rate: 48_000,
+        });
+        let clip = |envelope: GainEnvelope, fades: ClipFades| EngineClip {
+            gain_envelope: envelope,
+            muted: false,
+            tempo_rate: 1.0,
+            follows_tempo: false,
+            audition: false,
+            id: ClipId::new(),
+            audio: Arc::clone(&audio),
+            position: 0,
+            source_offset: 0,
+            start_marker: 0,
+            duration: 8,
+            loop_enabled: false,
+            loop_start: 0,
+            loop_end: 8,
+            linear_gain: 1.0,
+            fades,
+            playback_direction: Default::default(),
+            warp_markers: Default::default(),
+        };
+        // Silent at the start, full halfway, then held.
+        let envelope = GainEnvelope::new(vec![
+            EnvelopePoint::new(0.0, foniq_core::track::gain_envelope::MIN_DB, 0),
+            EnvelopePoint::new(0.5, 0.0, 0),
+        ]);
+        let render = |clip| {
+            let source = PreparedPlaybackSource::new(vec![clip], Vec::new(), Vec::new());
+            let mut output = vec![0.0; 8];
+            source.render_audio(&mut output, 0, 8, 1, None);
+            output
+        };
+        let shaped = render(clip(envelope.clone(), ClipFades::default()));
+        assert_eq!(shaped, vec![0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0]);
+        let both = render(clip(envelope, ClipFades::new(0, 4, 8)));
+        assert_eq!(both, vec![0.0, 0.25, 0.5, 0.75, 0.75, 0.5, 0.25, 0.0]);
+        assert_eq!(
+            render(clip(GainEnvelope::default(), ClipFades::default())),
+            vec![1.0; 8]
+        );
+    }
+
+    #[test]
     fn audio_clip_fades_are_applied_at_timeline_edges() {
         let audio = Arc::new(DecodedAudio {
             channels: vec![vec![1.0; 8]],
@@ -992,6 +1092,8 @@ mod tests {
         });
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1024,6 +1126,8 @@ mod tests {
         assert!(warp_markers.add(1, 2, 0, 4, 4));
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1061,6 +1165,8 @@ mod tests {
         });
         let source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1097,6 +1203,8 @@ mod tests {
         let original = Arc::clone(&audio);
         let mut source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1133,6 +1241,8 @@ mod tests {
         let clip_id = ClipId::new();
         let mut source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1170,6 +1280,8 @@ mod tests {
         let source = PreparedPlaybackSource::new(
             vec![
                 EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,
@@ -1191,6 +1303,8 @@ mod tests {
                     warp_markers: Default::default(),
                 },
                 EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,
@@ -1233,6 +1347,8 @@ mod tests {
         });
         let audio_source = PreparedPlaybackSource::new(
             vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 tempo_rate: 1.0,
                 follows_tempo: false,
                 audition: false,
@@ -1280,6 +1396,8 @@ mod tests {
     #[test]
     fn an_auditioned_clip_plays_alone() {
         let clip = |value: f32, audition| EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition,

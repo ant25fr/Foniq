@@ -122,11 +122,54 @@ impl ClipEditorView {
         viewport
     }
 
+    /// The scrollbar of this view across `width`: where its thumb sits as
+    /// fractions of the bar, or `None` while everything that can be reached
+    /// is already in view.
+    pub(crate) fn scrollbar(self, width: f32) -> Option<ScrollThumb> {
+        let viewport = self.viewport(width);
+        let visible = viewport.geometry().beats_for_width(width);
+        let reach = viewport.max_scroll(self.scroll_extent(viewport), width);
+        let length = reach + visible;
+        // Written so that a number that is not one shows no bar.
+        let scrolls = reach > 1e-6 && length > 0.0 && length.is_finite();
+        scrolls.then(|| ScrollThumb {
+            start: (viewport.scroll_offset_beats / length).clamp(0.0, 1.0) as f32,
+            end: ((viewport.scroll_offset_beats + visible) / length).clamp(0.0, 1.0) as f32,
+            length_beats: length,
+        })
+    }
+
+    /// The view after the thumb of a bar `width` wide moved `pixels` from
+    /// the view `from` it was grabbed at.
+    pub(crate) fn scrolled_by_thumb(
+        self,
+        from: TimelineViewport,
+        pixels: f32,
+        width: f32,
+    ) -> TimelineViewport {
+        let visible = from.geometry().beats_for_width(width);
+        let reach = from.max_scroll(self.scroll_extent(from), width);
+        let mut viewport = from;
+        let delta = f64::from(pixels) / f64::from(width.max(1.0)) * (reach + visible);
+        viewport.scroll_by(delta, self.scroll_extent(from), width);
+        viewport
+    }
+
     /// The framing margin stays reachable past the content end, so the
     /// first scroll from a loop framed at the end does not jump.
     fn scroll_extent(self, viewport: TimelineViewport) -> f64 {
         self.content_beats + viewport.geometry().beats_for_width(FRAME_MARGIN_PIXELS)
     }
+}
+
+/// Where the thumb of a clip editor's scrollbar sits: the part of the bar,
+/// as fractions of its width, that the view covers of what can be reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ScrollThumb {
+    pub start: f32,
+    pub end: f32,
+    /// What the whole bar stands for, in beats.
+    pub length_beats: f64,
 }
 
 /// A drag along a clip editor's ruler, zooming and panning as the Arrange
@@ -177,5 +220,96 @@ mod tests {
         let reached = zoom.drag_to(Point::new(340.0, 70.0), width);
 
         assert_eq!(reached, start.ruler_dragged(grabbed_beat, 340.0, 60.0));
+    }
+
+    /// A 64-beat clip, 600 pixels wide, zoomed to `zoom` from beat `scroll`.
+    fn zoomed_view(zoom: f32, scroll: f64) -> ClipEditorView {
+        ClipEditorView::new(
+            Some(StoredClipView::Viewport(TimelineViewport::new(
+                zoom, scroll,
+            ))),
+            (0.0, 64.0),
+            (0.0, 64.0),
+            64.0,
+        )
+    }
+
+    #[test]
+    fn there_is_no_scrollbar_while_everything_is_in_view() {
+        let framed = ClipEditorView::new(None, (0.0, 16.0), (0.0, 16.0), 16.0);
+        assert_eq!(framed.scrollbar(600.0), None);
+    }
+
+    #[test]
+    fn a_zoomed_view_has_a_thumb_that_follows_the_scroll() {
+        let width = 600.0;
+        let start = zoomed_view(4.0, 0.0).scrollbar(width).expect("a bar");
+        assert_eq!(start.start, 0.0);
+        assert!(start.end > 0.0 && start.end < 0.5, "{start:?}");
+
+        let middle = zoomed_view(4.0, 20.0).scrollbar(width).expect("a bar");
+        assert!(middle.start > start.start && middle.end > start.end);
+        // The thumb is as wide wherever it sits: the view is as wide.
+        assert!(((middle.end - middle.start) - (start.end - start.start)).abs() < 1e-4);
+
+        let last = zoomed_view(4.0, 10_000.0).scrollbar(width).expect("a bar");
+        assert!((last.end - 1.0).abs() < 1e-4, "{last:?}");
+    }
+
+    #[test]
+    fn the_more_it_is_zoomed_the_smaller_the_thumb() {
+        let wide = zoomed_view(2.0, 0.0).scrollbar(600.0).expect("a bar");
+        let narrow = zoomed_view(8.0, 0.0).scrollbar(600.0).expect("a bar");
+        assert!(narrow.end < wide.end);
+    }
+
+    #[test]
+    fn dragging_the_thumb_scrolls_in_proportion_and_stays_inside_the_content() {
+        let width = 600.0;
+        let view = zoomed_view(4.0, 8.0);
+        let from = view.viewport(width);
+        let thumb = view.scrollbar(width).expect("a bar");
+
+        let moved = view.scrolled_by_thumb(from, 60.0, width);
+        let beats = moved.scroll_offset_beats - from.scroll_offset_beats;
+        // A tenth of the bar is a tenth of what the bar stands for.
+        assert!((beats - thumb.length_beats / 10.0).abs() < 1e-6, "{beats}");
+        // The thumb moved by the pixels the pointer did.
+        let after = ClipEditorView::new(
+            Some(StoredClipView::Viewport(moved)),
+            (0.0, 64.0),
+            (0.0, 64.0),
+            64.0,
+        )
+        .scrollbar(width)
+        .expect("a bar");
+        assert!(((after.start - thumb.start) * width - 60.0).abs() < 0.5);
+
+        // Past either end it stops there.
+        assert_eq!(
+            view.scrolled_by_thumb(from, -10_000.0, width)
+                .scroll_offset_beats,
+            0.0
+        );
+        let end = view.scrolled_by_thumb(from, 10_000.0, width);
+        assert!(end.scroll_offset_beats > from.scroll_offset_beats);
+        assert!(
+            (end.scroll_offset_beats
+                - from.max_scroll(
+                    64.0 + from.geometry().beats_for_width(FRAME_MARGIN_PIXELS),
+                    width
+                ))
+            .abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn hostile_widths_give_no_bar_and_no_panic() {
+        for width in [0.0, -5.0, f32::NAN, f32::INFINITY, 1e-30] {
+            let view = zoomed_view(4.0, 3.0);
+            let _ = view.scrollbar(width);
+            let _ = view.scrolled_by_thumb(view.viewport(600.0), 50.0, width);
+        }
     }
 }

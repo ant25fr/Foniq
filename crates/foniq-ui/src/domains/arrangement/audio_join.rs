@@ -166,6 +166,7 @@ impl TimelineEditorState {
 
         let new_id = ClipId::new();
         engine.send(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id: new_id,
@@ -184,6 +185,8 @@ impl TimelineEditorState {
         });
         if let Some(track) = self.find_content_mut(track_id) {
             track.clips.push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: new_id,

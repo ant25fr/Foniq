@@ -22,6 +22,9 @@ fn starts_at_its_window(widget: &mut AudioClipDetailWidget) {
 fn widget() -> AudioClipDetailWidget {
     AudioClipDetailWidget {
         stretch: None,
+        pitch: crate::state::PitchShown::Off,
+        gain_envelope: Default::default(),
+        envelope_gesture: crate::shortcuts::envelope_gesture(&crate::shortcuts::Shortcuts::default()),
         wheel_zoom: Default::default(),
         location: foniq_project::TimelineLocation::Arrange,
         track_id: TrackId::new(),
@@ -80,7 +83,7 @@ fn right_clicking_waveform_opens_transient_context_at_source_frame() {
                 transient_marker: None,
                 warp_marker: None,
             },
-        })) if x == 420.0 && y == 120.0
+        })) if x.is_nan() && y.is_nan()
             && track_id == widget.track_id && clip_id == widget.clip_id
     ));
 }
@@ -1011,4 +1014,187 @@ fn without_timestretch_there_is_no_marker_to_grab() {
     let at = Point::new(widget.timeline_to_x(500, &bounds), 120.0);
 
     assert!(widget.grab_stretch_marker(at, &bounds).is_none());
+}
+
+/// A widget in the Pitch view, with one note of pitch 60 from frame 100 to
+/// 600, and where its bar is drawn in an 800 by 200 editor.
+fn pitch_widget() -> (AudioClipDetailWidget, Rectangle, Point, f32) {
+    let mut widget = widget();
+    widget.pitch =
+        crate::state::PitchShown::Notes(Arc::new(vec![foniq_core::pitch_correction::PitchNote {
+            start: 100,
+            end: 600,
+            hop: 10,
+            curve: vec![Some(60.0); 50],
+            center: 60.0,
+        }]));
+    let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(800.0, 200.0));
+    // The lane spans 54 to 66, from under the ruler to above the scrollbar.
+    let top = AUDIO_RULER_HEIGHT + 8.0;
+    let row = (200.0 - 8.0 - crate::widgets::horizontal_bar::BAR_HEIGHT - top) / 12.0;
+    let bottom = 200.0 - 8.0 - crate::widgets::horizontal_bar::BAR_HEIGHT;
+    let bar = Point::new(widget.source_to_x(300, &bounds), bottom - 6.0 * row);
+    (widget, bounds, bar, row)
+}
+
+fn mouse_event(
+    widget: &AudioClipDetailWidget,
+    state: &mut AudioClipDetailState,
+    event: mouse::Event,
+    bounds: Rectangle,
+    at: Point,
+) -> Option<Message> {
+    widget
+        .update(
+            state,
+            canvas::Event::Mouse(event),
+            bounds,
+            mouse::Cursor::Available(at),
+        )
+        .1
+}
+
+#[test]
+fn dragging_a_note_bar_up_asks_for_the_note_moved_by_semitones() {
+    let (widget, bounds, bar, row) = pitch_widget();
+    let mut state = AudioClipDetailState::default();
+    let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+    assert!(mouse_event(&widget, &mut state, press, bounds, bar).is_none());
+    let up = Point::new(bar.x + 30.0, bar.y - 2.0 * row);
+    mouse_event(
+        &widget,
+        &mut state,
+        mouse::Event::CursorMoved { position: up },
+        bounds,
+        up,
+    );
+    let message = mouse_event(
+        &widget,
+        &mut state,
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+        bounds,
+        up,
+    );
+    assert!(
+        matches!(
+            message,
+            Some(Message::EditPitchNote {
+                note: 0,
+                edit: crate::state::PitchEdit::MoveTo(target),
+                ..
+            }) if target == 62.0
+        ),
+        "{message:?}"
+    );
+}
+
+#[test]
+fn a_click_on_a_note_bar_without_a_move_changes_nothing() {
+    let (widget, bounds, bar, _) = pitch_widget();
+    let mut state = AudioClipDetailState::default();
+    mouse_event(
+        &widget,
+        &mut state,
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        bounds,
+        bar,
+    );
+    let message = mouse_event(
+        &widget,
+        &mut state,
+        mouse::Event::ButtonReleased(mouse::Button::Left),
+        bounds,
+        bar,
+    );
+    assert!(message.is_none(), "{message:?}");
+}
+
+#[test]
+fn shift_straightens_and_a_double_click_snaps() {
+    let (widget, bounds, bar, _) = pitch_widget();
+    let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+
+    let mut state = AudioClipDetailState::default();
+    let held = canvas::Event::Keyboard(Event::ModifiersChanged(Modifiers::SHIFT));
+    let _ = widget.update(&mut state, held, bounds, mouse::Cursor::Available(bar));
+    let message = mouse_event(&widget, &mut state, press, bounds, bar);
+    assert!(matches!(
+        message,
+        Some(Message::EditPitchNote {
+            edit: crate::state::PitchEdit::Straighten,
+            ..
+        })
+    ));
+
+    let mut state = AudioClipDetailState::default();
+    assert!(mouse_event(&widget, &mut state, press, bounds, bar).is_none());
+    let message = mouse_event(&widget, &mut state, press, bounds, bar);
+    assert!(matches!(
+        message,
+        Some(Message::EditPitchNote {
+            edit: crate::state::PitchEdit::Snap,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn without_the_pitch_view_a_click_in_the_lane_edits_no_note() {
+    let (mut widget, bounds, bar, _) = pitch_widget();
+    widget.pitch = crate::state::PitchShown::Off;
+    let mut state = AudioClipDetailState::default();
+    let message = mouse_event(
+        &widget,
+        &mut state,
+        mouse::Event::ButtonPressed(mouse::Button::Left),
+        bounds,
+        bar,
+    );
+    assert!(!matches!(message, Some(Message::EditPitchNote { .. })));
+}
+
+#[test]
+fn an_alt_click_on_the_waveform_adds_an_envelope_point_and_a_plain_click_does_not() {
+    let widget = AudioClipDetailWidget {
+        loop_enabled: false,
+        ..widget()
+    };
+    let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(800.0, 200.0));
+    let middle = widget.timeline_to_x(widget.start_marker + widget.duration_samples / 2, &bounds);
+    let at = Point::new(middle, 100.0);
+    let press = |alt: bool| {
+        let mut state = AudioClipDetailState::default();
+        let modifiers = if alt {
+            iced::keyboard::Modifiers::ALT
+        } else {
+            iced::keyboard::Modifiers::empty()
+        };
+        widget.update(
+            &mut state,
+            canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)),
+            bounds,
+            mouse::Cursor::Available(at),
+        );
+        widget
+            .update(
+                &mut state,
+                canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                bounds,
+                mouse::Cursor::Available(at),
+            )
+            .1
+    };
+    let envelope_of = |message: Option<Message>| match message {
+        Some(Message::UndoGesture { edit, .. }) => match *edit {
+            Message::Arrangement(ArrangementMsg::SetClipGainEnvelope { envelope, .. }) => {
+                Some(envelope)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let added = envelope_of(press(true)).expect("a point added");
+    assert_eq!(added.points().len(), 1);
+    assert!((added.points()[0].at - 0.5).abs() < 0.02);
+    assert!(envelope_of(press(false)).is_none());
 }

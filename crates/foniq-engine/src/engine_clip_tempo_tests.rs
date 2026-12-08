@@ -412,6 +412,8 @@ fn a_clip_playhead_heard_late_follows_a_tempo_and_its_return() {
 /// An audio Clip of a ramp, one value per frame, `frames` long.
 fn ramp_clip(frames: usize, follows_tempo: bool) -> crate::playback_source::EngineClip {
     crate::playback_source::EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo,
         audition: false,

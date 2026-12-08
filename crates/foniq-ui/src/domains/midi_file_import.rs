@@ -140,6 +140,7 @@ impl MidiFileImport {
             .0
             .max(((last_start / BEATS_PER_BAR).floor() + 1.0) * BEATS_PER_BAR);
         UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: name.to_string(),
             position_beats,

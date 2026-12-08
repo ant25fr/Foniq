@@ -289,7 +289,7 @@ mod tests {
                 .step_by(6)
                 .any(|(out, dry)| (out - dry).abs() > 1e-3);
             assert!(changed, "{kind:?} left the first channel as it was");
-            for frame in buffer.chunks_exact(6) {
+            for frame in buffer.as_chunks::<6>().0 {
                 assert_eq!(frame[0].to_bits(), frame[2].to_bits(), "{kind:?}");
                 assert_eq!(frame[1].to_bits(), frame[3].to_bits(), "{kind:?}");
                 assert!(frame[4].is_finite() && frame[5].is_finite(), "{kind:?}");

@@ -1,7 +1,6 @@
 //! A VST3 effect with nothing to do is left alone, and answers at once when
 //! there is something again.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;

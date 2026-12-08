@@ -119,6 +119,9 @@ impl App {
                 .map(|(_, _, source_frame)| source_frame),
             view: self.state.view.clip_editor_view(clip.id),
             stretch: self.state.view.timestretch.then(|| clip.shown_stretch()),
+            pitch: self.state.view.pitch.shown(clip.id, &clip.audio),
+            gain_envelope: clip.gain_envelope.clone(),
+            envelope_gesture: self.envelope_gesture(),
         };
 
         let waveform_canvas: Element<'_, Message> = canvas(waveform_widget)
@@ -613,6 +616,15 @@ impl App {
         .on_press(Message::View(ViewMsg::ToggleTimestretch))
         .padding([5, 10])
         .style(move |_theme: &Theme, _status| switch_style(timestretch));
+        let pitch_on = self.state.view.pitch.is_on(clip_id);
+        let pitch_button = button(text("PITCH").size(10).color(if pitch_on {
+            th::accent()
+        } else {
+            th::text_dim()
+        }))
+        .on_press(Message::TogglePitchView { track_id, clip_id })
+        .padding([5, 10])
+        .style(move |_theme: &Theme, _status| switch_style(pitch_on));
         let current = clip.stretch;
         let mode_list = pick_list(StretchMode::ALL, Some(current.mode()), move |mode| {
             Message::Arrangement(ArrangementMsg::SetClipStretch {
@@ -640,6 +652,10 @@ impl App {
                 crate::widgets::help::help(
                     timestretch_button,
                     "Timestretch: shows a marker on the waveform to drag longer or shorter",
+                ),
+                crate::widgets::help::help(
+                    pitch_button,
+                    "Pitch: shows the notes sung in the audio over the waveform, with how their pitch moves",
                 ),
                 horizontal_space(),
                 crate::widgets::help::help(mode_list, "How this clip's audio is stretched"),

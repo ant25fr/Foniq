@@ -10,6 +10,8 @@ const SPB: f64 = 100.0;
 /// from the start of a long enough sample.
 fn audio(position: u64, duration: u64) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),

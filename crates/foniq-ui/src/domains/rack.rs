@@ -2,7 +2,6 @@
 //! macros move.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use foniq_core::automation::AutomationTarget;
 use foniq_core::effect::{EffectInfo, EffectType, ParamDescriptor};
@@ -76,21 +75,8 @@ pub struct RackMsg {
 
 /// The parameters of a built-in effect a rack can hold.
 pub fn descriptors(effect_type: EffectType) -> &'static [ParamDescriptor] {
-    // The card asks on every frame, and building an effect allocates.
-    static TABLES: OnceLock<Vec<(EffectType, &'static [ParamDescriptor])>> = OnceLock::new();
-    TABLES
-        .get_or_init(|| {
-            EffectType::all()
-                .iter()
-                .map(|&kind| {
-                    let device = foniq_dsp::factory::create_effect(kind, 48_000.0);
-                    (kind, device.param_descriptors())
-                })
-                .collect()
-        })
-        .iter()
-        .find(|(kind, _)| *kind == effect_type)
-        .map_or(&[], |(_, table)| table)
+    // The card asks on every frame: the factory keeps them, built once.
+    foniq_dsp::factory::param_descriptors(effect_type)
 }
 
 /// Where `target` points once `removed` has left the rack `effect_id`: the

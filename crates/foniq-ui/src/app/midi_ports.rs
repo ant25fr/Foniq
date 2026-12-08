@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use foniq_audio_io::midi_input::{
-    list_midi_input_ports, open_midi_input, stable_port_name, MidiInputHandle,
+    list_midi_input_ports, open_midi_input_with, stable_port_name, MidiInputHandle,
 };
 
 use crate::domains::hardware_keys::PortId;
@@ -22,6 +22,8 @@ pub(crate) struct MidiPorts {
     /// Names of the inputs the user enabled, open or not.
     pub wanted: Vec<String>,
     next_id: PortId,
+    /// What plays the keys from the driver's thread, for each port opened.
+    direct: super::live_midi::DirectMidi,
     checked_at: Option<Instant>,
 }
 
@@ -80,8 +82,15 @@ pub(crate) fn port_changes(
 impl MidiPorts {
     /// Opens the saved inputs that are present. With nothing saved yet
     /// (`saved` empty and never chosen), opens `preferred`, else the first.
-    pub fn restore(saved: Option<&[String]>, preferred: Option<&str>) -> Self {
-        let mut ports = Self::default();
+    pub fn restore(
+        saved: Option<&[String]>,
+        preferred: Option<&str>,
+        direct: super::live_midi::DirectMidi,
+    ) -> Self {
+        let mut ports = Self {
+            direct,
+            ..Self::default()
+        };
         let wanted: Vec<String> = match saved {
             Some(saved) => saved.to_vec(),
             None => {
@@ -107,8 +116,10 @@ impl MidiPorts {
         if self.is_open(name) {
             return Ok(());
         }
-        let handle = open_midi_input(name)?;
-        self.next_id += 1;
+        self.direct.reset_order();
+        let id = self.next_id + 1;
+        let handle = open_midi_input_with(name, self.direct.hook(id))?;
+        self.next_id = id;
         if !self.wanted.contains(&handle.port_name) {
             self.wanted.push(handle.port_name.clone());
         }
@@ -145,6 +156,7 @@ impl MidiPorts {
     /// Closes and forgets `name`, returning its id if it was open.
     pub fn close(&mut self, name: &str) -> Option<PortId> {
         self.wanted.retain(|wanted| wanted != name);
+        self.direct.reset_order();
         let index = self
             .open
             .iter()
@@ -181,6 +193,7 @@ impl App {
                 .position(|port| port.handle.port_name == name)
             {
                 let port = self.midi_ports.open.remove(index);
+                self.direct_midi.reset_order();
                 self.release_midi_port(port.id, now);
                 self.state.status_text = format!("MIDI input unplugged: {name}");
             }

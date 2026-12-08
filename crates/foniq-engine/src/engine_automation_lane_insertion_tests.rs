@@ -63,6 +63,8 @@ fn appending_a_lane_at_full_capacity_preserves_audio_and_owners_without_callback
     assert_eq!((lanes.len(), lanes.capacity()), (2, 2));
     let source = PreparedPlaybackSource::new(
         vec![EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,

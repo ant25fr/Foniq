@@ -29,6 +29,7 @@ impl Fixture {
         commands.push(EngineCommand::add_track(track)).unwrap();
         commands
             .push(EngineCommand::AddClip {
+                gain_envelope: Default::default(),
                 insertion: crate::clip_insertion::PreparedClipInsertion::new(),
                 track_id: track,
                 clip_id: clip,

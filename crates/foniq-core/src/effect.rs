@@ -24,6 +24,8 @@ pub enum EffectType {
     Chorus,
     Flanger,
     StereoWidener,
+    /// A four-band stereo imager: the width of each band set apart.
+    Imager,
     PitchShifter,
     RingModulator,
     FrequencyShifter,
@@ -34,14 +36,27 @@ pub enum EffectType {
     Maximizer,
     /// A carrier played through the bands of the signal.
     Vocoder,
+    /// Listens to the signal and names the key it is in; leaves it as it is.
+    KeyFinder,
     /// A speaker cabinet and its microphone, by impulse response.
     Cabinet,
+    /// A space's impulse response, played by convolution.
+    Convolution,
+    /// The level rising and falling with an LFO.
+    Tremolo,
+    /// A voice's sibilants turned down while they are loud.
+    DeEsser,
+    /// A hit's attack and sustain made louder or quieter apart.
+    TransientShaper,
     /// A record's tracing, crackle, wow and age.
     Vinyl,
     /// An analyser: measures the signal and leaves it as it is.
     Spyglass,
     /// Parallel chains of other effects: see [`crate::rack`].
     Rack,
+    /// Up to 24 bands, each bell, shelf, cut or notch, on one channel or the
+    /// other, fixed or dynamic.
+    ParametricEq,
 }
 
 impl EffectType {
@@ -65,6 +80,7 @@ impl EffectType {
             EffectType::Chorus => "Chorus",
             EffectType::Flanger => "Flanger",
             EffectType::StereoWidener => "Stereo Widener",
+            EffectType::Imager => "Imager",
             EffectType::PitchShifter => "Pitch Shifter",
             EffectType::RingModulator => "Ring Modulator",
             EffectType::FrequencyShifter => "Frequency Shifter",
@@ -74,10 +90,16 @@ impl EffectType {
             EffectType::Duck => "Duck",
             EffectType::Maximizer => "Maximizer",
             EffectType::Vocoder => "Vocoder",
+            EffectType::KeyFinder => "Key Finder",
             EffectType::Cabinet => "Cabinet",
+            EffectType::Convolution => "Convolution Reverb",
+            EffectType::Tremolo => "Tremolo",
+            EffectType::DeEsser => "DeEsser",
+            EffectType::TransientShaper => "Transient Shaper",
             EffectType::Vinyl => "Vinyl",
             EffectType::Spyglass => "Spyglass",
             EffectType::Rack => "Effect Rack",
+            EffectType::ParametricEq => "Parametric EQ",
         }
     }
 
@@ -86,22 +108,28 @@ impl EffectType {
             EffectType::Gain,
             EffectType::Filter,
             EffectType::Eq,
+            EffectType::ParametricEq,
             EffectType::Compressor,
             EffectType::Limiter,
             EffectType::Maximizer,
             EffectType::Gate,
+            EffectType::DeEsser,
+            EffectType::TransientShaper,
             EffectType::Drive,
             EffectType::Saturator,
             EffectType::Bitcrush,
             EffectType::Delay,
             EffectType::Echo,
             EffectType::Reverb,
+            EffectType::Convolution,
             EffectType::Phaser,
             EffectType::AutoPan,
+            EffectType::Tremolo,
             EffectType::MultibandDynamics,
             EffectType::Chorus,
             EffectType::Flanger,
             EffectType::StereoWidener,
+            EffectType::Imager,
             EffectType::PitchShifter,
             EffectType::RingModulator,
             EffectType::FrequencyShifter,
@@ -113,6 +141,7 @@ impl EffectType {
             EffectType::Cabinet,
             EffectType::Vinyl,
             EffectType::Spyglass,
+            EffectType::KeyFinder,
             EffectType::Rack,
         ]
     }
@@ -186,6 +215,71 @@ pub struct ScopeMeter {
     pub peaks: [u8; SCOPE_SLICES],
     /// The slice being written.
     pub head: u8,
+}
+
+/// Bands an imager splits the signal into, each with its own spectrum.
+pub const BAND_SPECTRUM_BANDS: usize = 4;
+/// Log-spaced bins of a band's spectrum, from [`BAND_SPECTRUM_LOW_HZ`] to
+/// [`BAND_SPECTRUM_HIGH_HZ`].
+pub const BAND_SPECTRUM_BINS: usize = 96;
+pub const BAND_SPECTRUM_LOW_HZ: f32 = 20.0;
+pub const BAND_SPECTRUM_HIGH_HZ: f32 = 20_000.0;
+/// The level a bin of 0 reads, in dB; 255 is 0 dBFS.
+pub const BAND_SPECTRUM_FLOOR_DB: f32 = -90.0;
+
+/// The lower edge, in hertz, of bin `index` of a band spectrum; the edge of
+/// bin `BAND_SPECTRUM_BINS` is the upper end.
+pub fn band_spectrum_edge(index: usize) -> f32 {
+    let fraction = index.min(BAND_SPECTRUM_BINS) as f32 / BAND_SPECTRUM_BINS as f32;
+    BAND_SPECTRUM_LOW_HZ * (BAND_SPECTRUM_HIGH_HZ / BAND_SPECTRUM_LOW_HZ).powf(fraction)
+}
+
+/// The spectrum of each band of an imager after the effect, one byte a bin:
+/// 0 is [`BAND_SPECTRUM_FLOOR_DB`] or less, 255 is full scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BandSpectraMeter {
+    pub levels: [[u8; BAND_SPECTRUM_BINS]; BAND_SPECTRUM_BANDS],
+}
+
+impl BandSpectraMeter {
+    pub const SILENT: Self = Self {
+        levels: [[0; BAND_SPECTRUM_BINS]; BAND_SPECTRUM_BANDS],
+    };
+}
+
+/// What a key finder has heard: the weight of each pitch class (C first),
+/// how well each of the 24 keys fits it (the 12 majors, then the 12 minors,
+/// each from C), and the best fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyMeter {
+    /// 255 is the strongest pitch class heard.
+    pub chroma: [u8; 12],
+    /// 0 is no fit, 255 a perfect one.
+    pub scores: [u8; 24],
+    /// Index into `scores` of the key found, or [`KeyMeter::NO_KEY`].
+    pub key: u8,
+    /// How far the key found stands over the next best one: 0 to 255.
+    pub confidence: u8,
+    /// The tuning the key was read under, in cents from A = 440 Hz (found in
+    /// the sound under Auto Tune, otherwise the one set). 0 with no key.
+    pub tuning_cents: i8,
+}
+
+impl KeyMeter {
+    pub const NO_KEY: u8 = 255;
+    pub const SILENT: Self = Self {
+        chroma: [0; 12],
+        scores: [0; 24],
+        key: Self::NO_KEY,
+        confidence: 0,
+        tuning_cents: 0,
+    };
+
+    /// The tonic of the key found, 0 for C to 11 for B, and whether it is
+    /// minor.
+    pub fn tonic_and_mode(self) -> Option<(usize, bool)> {
+        (usize::from(self.key) < 24).then(|| (usize::from(self.key) % 12, self.key >= 12))
+    }
 }
 
 /// Attenuation is positive dB from the wet gain computer before makeup/mix.
@@ -312,7 +406,7 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 31);
+        assert_eq!(all.len(), 38);
     }
 
     #[test]

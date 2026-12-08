@@ -84,6 +84,8 @@ impl GhostMedia {
 pub fn audio_clip(name: String, source: MediaSourceRef, audio: Arc<DecodedAudio>) -> UiClip {
     let duration = audio.num_frames() as u64;
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),

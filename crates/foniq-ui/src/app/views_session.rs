@@ -241,8 +241,8 @@ impl App {
                 name,
             }))
             .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-                x: self.state.view.cursor_x,
-                y: self.state.view.cursor_y,
+                x: crate::domains::view::AT_POINTER,
+                y: crate::domains::view::AT_POINTER,
                 target: ContextMenuTarget::LauncherScene { row: row_index },
             }));
             // A scene dragged from another row lands here.
@@ -478,14 +478,31 @@ impl App {
             .align_x(iced::Alignment::Center);
             return desk(compact, height);
         }
+        let pan_knob = help(
+            canvas(KnobWidget::new(id, pan, color))
+                .width(PAN_SIZE)
+                .height(PAN_SIZE),
+            "Pan · drag, double-click to centre",
+        );
+        // Returns and groups have no Track Delay: only tracks sound later.
+        let knobs: Element<'a, Message> = if is_return {
+            pan_knob
+        } else {
+            row![
+                pan_knob,
+                help(
+                    canvas(KnobWidget::delay(id, channel.track_delay_ms, color))
+                        .width(PAN_SIZE)
+                        .height(PAN_SIZE),
+                    "Track delay · drag, double-click for 0 ms · the track sounds later, uncompensated"
+                ),
+            ]
+            .spacing(6)
+            .into()
+        };
         let strip = column![
             self.view_session_sends(channel),
-            help(
-                canvas(KnobWidget::new(id, pan, color))
-                    .width(PAN_SIZE)
-                    .height(PAN_SIZE),
-                "Pan · drag, double-click to centre"
-            ),
+            knobs,
             self.view_session_fader(id, gain, color),
             small(mixer_strip::format_gain_db(gain)),
             buttons,

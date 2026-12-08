@@ -27,6 +27,7 @@ fn track(name: &str, kind: InstrumentKind, color_index: u8) -> TrackInfo {
         audio_input_route: Default::default(),
         input_monitoring: Default::default(),
         swing_offset: None,
+        track_delay_ms: 0.0,
         effects: Vec::new(),
         kind: TrackKind::Midi,
         color_index,
@@ -54,6 +55,7 @@ fn clip(
     notes: Vec<MidiNote>,
 ) -> NoteClipInfo {
     NoteClipInfo {
+        muted: false,
         start_marker_beats: None,
         id: ClipId::new(),
         track_id,
@@ -170,6 +172,7 @@ fn main() {
 
     let project = Project {
         armed_midi_track: None,
+        pitch_view: Vec::new(),
         demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),

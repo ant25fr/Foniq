@@ -46,6 +46,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
     let track_id = track.id;
     let project = Project {
         armed_midi_track: None,
+        pitch_view: Vec::new(),
         demonstration: false,
         time_signatures: Default::default(),
         reduced_latency_monitoring: false,
@@ -61,6 +62,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
         tracks: vec![track],
         arrange: crate::TimelineInfo {
             note_clips: vec![NoteClipInfo {
+                muted: false,
                 id: ClipId::new(),
                 track_id,
                 name: "Proof pattern".into(),

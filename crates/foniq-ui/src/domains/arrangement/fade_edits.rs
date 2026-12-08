@@ -83,6 +83,35 @@ impl TimelineEditorState {
         }
     }
 
+    /// Replace the gain envelope drawn on an Audio Clip.
+    pub(super) fn set_clip_gain_envelope(
+        &mut self,
+        engine: &mut impl EngineHandle,
+        track_id: TrackId,
+        clip_id: ClipId,
+        envelope: foniq_core::track::GainEnvelope,
+    ) -> ArrangementAction {
+        let Some(clip) = self
+            .find_content_mut(track_id)
+            .and_then(|content| content.clips.iter_mut().find(|clip| clip.id == clip_id))
+        else {
+            return ArrangementAction::default();
+        };
+        if clip.gain_envelope == envelope {
+            return ArrangementAction::default();
+        }
+        clip.gain_envelope = envelope.clone();
+        engine.send(EngineCommand::SetClipGainEnvelope {
+            track_id,
+            clip_id,
+            envelope,
+        });
+        ArrangementAction {
+            mark_dirty: true,
+            ..ArrangementAction::default()
+        }
+    }
+
     pub(super) fn set_audio_clip_fade_curve(
         &mut self,
         engine: &mut impl EngineHandle,

@@ -424,6 +424,10 @@ impl App {
             track.id,
             track.swing_offset,
         ));
+        self.send_command(EngineCommand::SetTrackDelay(
+            track.id,
+            foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
+        ));
 
         if let Some(kind) = track.instrument_kind {
             self.set_built_in_instrument(track.id, kind);

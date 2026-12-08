@@ -56,6 +56,7 @@ fn shrinking_and_regrowing_a_looped_midi_clip_keeps_its_loop() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Break".to_string(),
         position_beats: 0.0,
@@ -111,6 +112,7 @@ fn looped_note_clip(
     let track = a.tracks.last_mut().unwrap();
     let clip_id = ClipId::new();
     track.note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Break".to_string(),
         position_beats: 0.0,

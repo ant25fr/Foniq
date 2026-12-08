@@ -29,7 +29,8 @@ impl UiClip {
     /// See [`UiNoteClip::add_command_beside`].
     pub fn add_command_beside(&self, track_id: TrackId, resident: usize) -> EngineCommand {
         EngineCommand::AddClip {
-            insertion: PreparedClipInsertion::with_capacity(resident + 1),
+            gain_envelope: self.gain_envelope.clone(),
+            insertion: PreparedClipInsertion::with_capacity(resident + 1).with_muted(self.muted),
             track_id,
             clip_id: self.id,
             audio: std::sync::Arc::clone(&self.audio),
@@ -84,7 +85,8 @@ impl UiNoteClip {
                 self.groove_grid,
                 resident + 1,
             )
-            .with_notes(self.notes.clone()),
+            .with_notes(self.notes.clone())
+            .with_muted(self.muted),
         }
     }
 }

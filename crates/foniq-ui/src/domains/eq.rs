@@ -27,6 +27,13 @@ pub fn is_native_eq(effect: &crate::state::UiEffect) -> bool {
         && effect.plugin_name.is_none()
 }
 
+/// A built-in Parametric EQ, whose card shows the same analyser.
+pub fn is_native_parametric_eq(effect: &crate::state::UiEffect) -> bool {
+    effect.effect_type == foniq_core::effect::EffectType::ParametricEq
+        && effect.plugin_ref.is_none()
+        && effect.plugin_name.is_none()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SpectrumSide {
     /// What reaches the EQ.

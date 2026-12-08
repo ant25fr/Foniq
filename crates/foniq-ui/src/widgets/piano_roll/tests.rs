@@ -85,6 +85,7 @@ fn overlapping_notes_hit_test_to_the_one_drawn_on_top() {
 fn loop_end_marker_drag_snaps_and_keeps_the_start_fixed() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),
         position_beats: 0.0,
@@ -160,6 +161,7 @@ fn loop_end_marker_drag_snaps_and_keeps_the_start_fixed() {
 fn loop_end_drags_past_the_clip_end_when_the_pointer_leaves_the_editor() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),
         position_beats: 0.0,
@@ -217,6 +219,7 @@ fn loop_end_drags_past_the_clip_end_when_the_pointer_leaves_the_editor() {
 fn start_marker_has_its_own_row_when_it_overlaps_loop_start() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
         position_beats: 0.0,
@@ -279,6 +282,7 @@ fn start_marker_has_its_own_row_when_it_overlaps_loop_start() {
 fn loop_drag_skips_moves_that_stay_in_the_same_grid_cell() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
         position_beats: 0.0,
@@ -332,6 +336,7 @@ fn loop_drag_skips_moves_that_stay_in_the_same_grid_cell() {
 fn loop_handle_keeps_its_resize_cursor_in_draw_mode() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
         position_beats: 0.0,
@@ -448,6 +453,7 @@ fn dragging_a_selection_moves_every_note_together_in_one_undo_step() {
         velocity: 100,
     };
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Chord".into(),
         position_beats: 0.0,
@@ -539,6 +545,7 @@ fn a_selection_dragged_past_the_clip_start_keeps_its_shape() {
         velocity: 100,
     };
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Chord".into(),
         position_beats: 0.0,
@@ -601,6 +608,7 @@ fn shift_with_up_or_down_moves_selected_notes_an_octave() {
     use iced::keyboard::key::{Named, Physical};
     use iced::keyboard::{Event, Key, Location, Modifiers};
     let clip = UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Riff".into(),
         position_beats: 0.0,
@@ -808,6 +816,7 @@ fn drag_with_alt(widget: &PianoRollWidget, from: Point, to: Point) -> Option<Pia
 
 fn looped_two_bars() -> UiNoteClip {
     UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),
         position_beats: 0.0,
@@ -891,4 +900,36 @@ fn every_key_of_the_piano_roll_is_named() {
         .max()
         .unwrap();
     assert!(longest as f32 * 5.5 <= KEY_WIDTH - 3.0, "{longest}");
+}
+
+#[test]
+fn a_black_keys_name_is_drawn_clearer_than_the_plain_one() {
+    use iced::Color;
+    let contrast = |a: Color, b: Color| {
+        let l = |c: Color| 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+        (l(a) - l(b)).abs()
+    };
+    let label = Color {
+        r: 0.5,
+        g: 0.5,
+        b: 0.5,
+        a: 0.5,
+    };
+    for background in [
+        Color::from_rgb(0.1, 0.1, 0.12),
+        Color::from_rgb(0.9, 0.9, 0.88),
+    ] {
+        let clearer = super::draw::black_key_label(label, background);
+        assert!(
+            contrast(clearer, background) > contrast(label, background),
+            "{background:?}"
+        );
+        assert!(clearer.a > label.a && clearer.a <= 1.0);
+        for channel in [clearer.r, clearer.g, clearer.b] {
+            assert!((0.0..=1.0).contains(&channel));
+        }
+    }
+    // Already opaque and extreme: stays as it is.
+    let white = Color::WHITE;
+    assert_eq!(super::draw::black_key_label(white, Color::BLACK), white);
 }

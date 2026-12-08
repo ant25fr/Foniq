@@ -88,6 +88,8 @@ fn stale_warp_markers_do_not_reach_the_engine_when_a_project_opens() {
         sample_rate: 48_000,
     });
     let mut info = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         id: ClipId::new(),
         track_id,

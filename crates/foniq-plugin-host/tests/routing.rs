@@ -13,6 +13,7 @@ use foniq_plugin_host::wrappers::effect::PluginEffectWrapper;
 
 fn clip(track_id: TrackId, left: f32, right: f32) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
         track_id,
         clip_id: ClipId::new(),
@@ -623,6 +624,8 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
                 }],
             });
             let clip = ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -649,6 +652,7 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
                 warped_to_bpm: None,
             };
             let notes = NoteClipInfo {
+                muted: false,
                 id: ClipId::new(),
                 track_id: ghost.id,
                 name: "Pulse".into(),

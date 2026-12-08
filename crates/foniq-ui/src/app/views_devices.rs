@@ -50,11 +50,18 @@ enum Flexible {
     Tape,
     Exciter,
     Microshift,
+    Tremolo,
+    DeEsser,
+    TransientShaper,
+    Imager,
+    KeyFinder,
     Duck,
     Maximizer,
     Spyglass,
     Rack,
-    /// The Vocoder, Cabinet and Vinyl: a picture above the knobs.
+    ParametricEq,
+    /// The Vocoder, Cabinet, Vinyl and Convolution Reverb: a picture above
+    /// the knobs.
     Picture(crate::widgets::picture_fx_device::Picture),
 }
 
@@ -137,6 +144,7 @@ impl Flexible {
             Self::Phaser => phaser_device::WIDTHS,
             Self::AutoPan => auto_pan_device::WIDTHS,
             Self::Duck => duck_device::WIDTHS,
+            Self::ParametricEq => parametric_eq_device::WIDTHS,
             Self::Picture(picture) => picture.widths(),
             Self::MultibandDynamics => multiband_dynamics_device::WIDTHS,
             Self::Chorus
@@ -146,7 +154,12 @@ impl Flexible {
             | Self::FrequencyShifter
             | Self::Tape
             | Self::Exciter
-            | Self::Microshift => {
+            | Self::Microshift
+            | Self::Tremolo
+            | Self::DeEsser
+            | Self::TransientShaper
+            | Self::Imager
+            | Self::KeyFinder => {
                 let count = self.simple_descriptors().map_or(0, <[_]>::len);
                 simple_fx_device::SimpleKind::widths(count)
             }
@@ -178,6 +191,11 @@ impl Flexible {
             Self::Tape => Some(tape::TAPE_PARAMS),
             Self::Exciter => Some(exciter::EXCITER_PARAMS),
             Self::Microshift => Some(microshift::MICROSHIFT_PARAMS),
+            Self::Tremolo => Some(foniq_dsp::tremolo::TREMOLO_PARAMS),
+            Self::DeEsser => Some(foniq_dsp::de_esser::DE_ESSER_PARAMS),
+            Self::TransientShaper => Some(foniq_dsp::transient_shaper::TRANSIENT_SHAPER_PARAMS),
+            Self::Imager => Some(foniq_dsp::imager::IMAGER_PARAMS),
+            Self::KeyFinder => Some(foniq_dsp::key_finder::KEY_FINDER_PARAMS),
             _ => None,
         }
     }
@@ -193,6 +211,11 @@ impl Flexible {
             Self::Tape => Some(SimpleKind::Tape),
             Self::Exciter => Some(SimpleKind::Exciter),
             Self::Microshift => Some(SimpleKind::Microshift),
+            Self::Tremolo => Some(SimpleKind::Tremolo),
+            Self::DeEsser => Some(SimpleKind::DeEsser),
+            Self::TransientShaper => Some(SimpleKind::TransientShaper),
+            Self::Imager => Some(SimpleKind::Imager),
+            Self::KeyFinder => Some(SimpleKind::KeyFinder),
             _ => None,
         }
     }
@@ -349,8 +372,8 @@ impl App {
         // Wrap in mouse_area for right-click context menu
         let panel = mouse_area(content).on_right_press(Message::Devices(
             crate::domains::devices::DevicesMsg::ShowContextMenu {
-                x: self.state.view.cursor_x,
-                y: self.state.view.cursor_y,
+                x: crate::domains::view::AT_POINTER,
+                y: crate::domains::view::AT_POINTER,
                 track_id,
             },
         ));
@@ -512,6 +535,16 @@ impl App {
                 Some(Flexible::Exciter)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Microshift) {
                 Some(Flexible::Microshift)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Tremolo) {
+                Some(Flexible::Tremolo)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::DeEsser) {
+                Some(Flexible::DeEsser)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::TransientShaper) {
+                Some(Flexible::TransientShaper)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Imager) {
+                Some(Flexible::Imager)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::KeyFinder) {
+                Some(Flexible::KeyFinder)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Duck) {
                 Some(Flexible::Duck)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Maximizer) {
@@ -520,6 +553,8 @@ impl App {
                 Some(Flexible::Spyglass)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Rack) {
                 Some(Flexible::Rack)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::ParametricEq) {
+                Some(Flexible::ParametricEq)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Vocoder) {
                 Some(Flexible::Picture(
                     crate::widgets::picture_fx_device::Picture::Vocoder,
@@ -531,6 +566,10 @@ impl App {
             } else if is_native_type(effect, foniq_core::effect::EffectType::Vinyl) {
                 Some(Flexible::Picture(
                     crate::widgets::picture_fx_device::Picture::Vinyl,
+                ))
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Convolution) {
+                Some(Flexible::Picture(
+                    crate::widgets::picture_fx_device::Picture::Convolution,
                 ))
             } else {
                 None
@@ -651,6 +690,9 @@ impl App {
                         self.phaser_device_body(track_id, effect, track_color, width)
                     }
                     Flexible::Duck => self.duck_device_body(track_id, effect, track_color, width),
+                    Flexible::ParametricEq => {
+                        self.parametric_eq_device_body(track_id, effect, track_color, width)
+                    }
                     Flexible::Spyglass => {
                         self.spyglass_device_body(track_id, effect, track_color, width)
                     }
@@ -785,9 +827,9 @@ impl App {
         use crate::widgets::quiet_scroll;
         let overflows = chain_bar_room(chain_width, available_width) > 0.0;
         let bar = if overflows {
-            quiet_scroll::scrollbar().spacing(CHAIN_BAR_GAP)
+            quiet_scroll::horizontal_scrollbar().spacing(CHAIN_BAR_GAP)
         } else {
-            quiet_scroll::scrollbar()
+            quiet_scroll::horizontal_scrollbar()
         };
         let chain = quiet_scroll::scroll(devices_row, scrollable::Direction::Horizontal(bar))
             .width(Length::Fill)
@@ -887,6 +929,7 @@ impl App {
             accent,
             entry: self.param_entry.as_ref(),
             seconds,
+            scope: self.card_panels.panel(effect.id).scope,
         };
         DeviceBody {
             content: iced::widget::responsive(move |size| view().view(size)).into(),
@@ -915,6 +958,10 @@ impl App {
             device,
             accent,
             entry: self.param_entry.as_ref(),
+            band_spectra: self.card_panels.panel(effect.id).band_spectra.as_ref(),
+            key: self.card_panels.panel(effect.id).key,
+            bpm: self.state.transport.bpm,
+            reduction_db: self.card_panels.panel(effect.id).reduction_db,
         };
         DeviceBody {
             content: iced::widget::responsive(move |size| view().view(size)).into(),
@@ -1077,6 +1124,40 @@ impl App {
             view().advanced_switch(),
             move |size| view().view(size),
         )
+    }
+
+    fn parametric_eq_device_body<'a>(
+        &'a self,
+        track_id: TrackId,
+        effect: &'a crate::state::UiEffect,
+        accent: Color,
+        width: f32,
+    ) -> DeviceBody<'a> {
+        let panel = self.card_panels.panel(effect.id);
+        let entry = self.param_entry.as_ref();
+        let spectrum = self.eq_devices.spectrum_for(effect.id);
+        let eq = self.eq_devices.panel(effect.id);
+        DeviceBody {
+            content: iced::widget::responsive(move |size| {
+                crate::widgets::parametric_eq_device::ParametricEqView {
+                    track_id,
+                    effect,
+                    accent,
+                    panel,
+                    entry,
+                    eq,
+                    spectrum,
+                }
+                .view(size)
+            })
+            .into(),
+            width,
+            padding: iced::Padding::ZERO,
+            preset: Some(Box::new(move |selector_w| {
+                self.view_device_preset_bar(track_id, effect, accent, selector_w)
+            })),
+            advanced: None,
+        }
     }
 
     fn duck_device_body<'a>(

@@ -79,6 +79,26 @@ impl AudioEngine {
                     });
                 }
             }
+            if let Some(meter) = slot.effect.take_band_spectra() {
+                if !slot.bypass {
+                    let _ = self.event_tx.push(EngineEvent::EffectBandSpectra {
+                        track_id,
+                        effect_id: slot.id,
+                        generation: self.effect_meter.generation,
+                        meter,
+                    });
+                }
+            }
+            if let Some(meter) = slot.effect.take_key_reading() {
+                if !slot.bypass {
+                    let _ = self.event_tx.push(EngineEvent::EffectKey {
+                        track_id,
+                        effect_id: slot.id,
+                        generation: self.effect_meter.generation,
+                        meter,
+                    });
+                }
+            }
             if let Some(meter) = slot.effect.take_dynamics_meter() {
                 let _ = self.event_tx.push(EngineEvent::EffectDynamics {
                     track_id,

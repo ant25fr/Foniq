@@ -146,3 +146,62 @@ fn a_bar_moves_its_clip_and_its_end_repeats_it() {
     };
     near(length_beats, 8.0);
 }
+
+#[test]
+fn a_right_click_on_a_bar_opens_its_menu_and_deletes_nothing() {
+    let clip = AutomationClip {
+        start_beat: 2.0,
+        cycle_beats: 2.0,
+        length_beats: 2.0,
+    };
+    let widget = widget(vec![clip]);
+    let on_bar = Point::new(widget.beat_to_x(3.0), 4.0);
+    let taken = widget
+        .clip_event(
+            &mut LaneInteraction::default(),
+            &canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            on_bar,
+        )
+        .and_then(|(_, message)| message);
+    match taken {
+        Some(Message::View(crate::domains::view::ViewMsg::ShowContextMenu {
+            target: crate::state::ContextMenuTarget::AutomationClip { index, .. },
+            ..
+        })) => assert_eq!(index, 0),
+        other => panic!("{other:?}"),
+    }
+    // Off the bar the right click is the points'.
+    let off = Point::new(widget.beat_to_x(3.0), BAR_H + 10.0);
+    assert!(widget
+        .clip_event(
+            &mut LaneInteraction::default(),
+            &canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+            off,
+        )
+        .is_none());
+}
+
+#[test]
+fn pressing_a_bar_picks_its_clip() {
+    let clip = AutomationClip {
+        start_beat: 2.0,
+        cycle_beats: 2.0,
+        length_beats: 2.0,
+    };
+    let widget = widget(vec![clip]);
+    let on_bar = Point::new(widget.beat_to_x(3.0), 4.0);
+    let taken = widget
+        .clip_event(
+            &mut LaneInteraction::default(),
+            &canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            on_bar,
+        )
+        .and_then(|(_, message)| message);
+    assert!(matches!(
+        taken,
+        Some(Message::Automation(AutomationMsg::PickClip {
+            index: 0,
+            ..
+        }))
+    ));
+}

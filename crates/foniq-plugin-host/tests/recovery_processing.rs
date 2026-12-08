@@ -1,6 +1,5 @@
 //! Transient recovery keeps the other branch's audible delay history intact.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;
@@ -40,6 +39,7 @@ fn channel(id: TrackId, effect: Option<EffectId>) -> RoutingChannel {
 
 fn clip(track: TrackId, value: f32) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
         track_id: track,
         clip_id: ClipId::new(),

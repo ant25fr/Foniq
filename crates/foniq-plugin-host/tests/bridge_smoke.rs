@@ -10,10 +10,13 @@ use std::time::Duration;
 
 use foniq_plugin_host::bridge::protocol::*;
 
+/// A frame the bridge sent: its kind, sequence number and payload.
+type Frame = (u8, u64, Vec<u8>);
+
 fn spawn_bridge() -> (
     std::process::Child,
     std::process::ChildStdin,
-    mpsc::Receiver<(u8, u64, Vec<u8>)>,
+    mpsc::Receiver<Frame>,
 ) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_foniq-plugin-bridge"))
         .stdin(Stdio::piped())
@@ -24,20 +27,17 @@ fn spawn_bridge() -> (
     let stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || loop {
-        match read_frame(&mut stdout) {
-            Ok(Some(f)) => {
-                if tx.send((f.kind(), f.seq(), f.payload().to_vec())).is_err() {
-                    break;
-                }
+    std::thread::spawn(move || {
+        while let Ok(Some(f)) = read_frame(&mut stdout) {
+            if tx.send((f.kind(), f.seq(), f.payload().to_vec())).is_err() {
+                break;
             }
-            _ => break,
         }
     });
     (child, stdin, rx)
 }
 
-fn recv_control(rx: &mpsc::Receiver<(u8, u64, Vec<u8>)>) -> ControlFrame {
+fn recv_control(rx: &mpsc::Receiver<Frame>) -> ControlFrame {
     let (kind, _seq, payload) = rx
         .recv_timeout(Duration::from_secs(15))
         .expect("bridge answers in time");

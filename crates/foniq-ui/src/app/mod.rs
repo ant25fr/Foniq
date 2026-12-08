@@ -115,6 +115,15 @@ struct App {
     /// cancellation and project reset so an in-flight WARP preparation
     /// cannot land a clip afterwards.
     browser_import_request: tracked_request::RequestBatch,
+    /// Prepared files of a multi-file drop that wait for the ones selected
+    /// before them, by drop number.
+    drop_gates: std::collections::HashMap<
+        u64,
+        drop_gate::DropGate<(
+            crate::message::BrowserImportTarget,
+            crate::message::PreparedBrowserImport,
+        )>,
+    >,
     /// Cancellable preparation for the next resident Section launch.
     section_residency_request: tracked_request::TrackedRequest,
 
@@ -133,7 +142,7 @@ struct App {
     /// The freeze or bounce in place being rendered.
     pending_track_render: Option<track_freeze::TrackRender>,
     midi_learn: midi_mapping::MidiLearn,
-    hardware_keys: crate::domains::hardware_keys::HardwareKeys,
+    direct_midi: live_midi::DirectMidi,
     /// Cached list of port names last seen by `list_midi_input_ports`.
     /// Populated when the user opens the MIDI picker; used so the UI
     /// can show a dropdown without re-scanning on every frame.
@@ -338,6 +347,7 @@ mod sample_retirement;
 
 mod desktop_drop;
 mod drop_batch_placement;
+mod drop_gate;
 
 mod desktop_pointer;
 pub(crate) use desktop_pointer::PointerWindow;
@@ -459,7 +469,9 @@ impl App {
         let transport = engine
             .take_transport_sender()
             .expect("a new engine still holds its transport sender");
+        let direct_midi = live_midi::DirectMidi::new(engine.take_live_note_sender());
         let eq_spectrum_rx = engine.take_effect_spectrum_consumer();
+        let parametric_spectrum_rx = engine.take_second_effect_spectrum_consumer();
         let side_spectrum_rx = engine.take_side_spectrum_consumer();
         let mid_spectrum_rx = engine.take_mid_spectrum_consumer();
         let (ui_settings, settings_report) = UiSettings::load_reporting();
@@ -690,6 +702,7 @@ impl App {
         let midi_ports = midi_ports::MidiPorts::restore(
             ui_settings.midi_inputs.as_deref(),
             ui_settings.preferred_midi_input.as_deref(),
+            direct_midi.clone(),
         );
 
         let mut app = Self {
@@ -715,7 +728,14 @@ impl App {
             instrument_panels: Default::default(),
             gain_devices: Default::default(),
             eq_devices: eq_devices::EqDevices {
-                spectrum_rx: eq_spectrum_rx,
+                native: eq_devices::Analyser {
+                    spectrum_rx: eq_spectrum_rx,
+                    ..Default::default()
+                },
+                parametric: eq_devices::Analyser {
+                    spectrum_rx: parametric_spectrum_rx,
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             widener_devices: widener_devices::WidenerDevices {
@@ -745,6 +765,7 @@ impl App {
             install_after_save: false,
             export_plugin_return_rx: None,
             browser_import_request: Default::default(),
+            drop_gates: Default::default(),
             section_residency_request: Default::default(),
             midi_ports,
             dragged_header: None,
@@ -752,7 +773,7 @@ impl App {
             device_title_clicks: Default::default(),
             pending_track_render: None,
             midi_learn: Default::default(),
-            hardware_keys: Default::default(),
+            direct_midi,
             midi_input_ports: Vec::new(),
             interface_scale,
             save_runtime: save_runtime::SaveRuntime::default(),
@@ -818,7 +839,7 @@ impl App {
 
         // `foniq <project.foniq>` opens a project straight from the
         // command line (also how file-manager associations launch
-        // us). Earlier `.fon`, `.vzp` and `.vibez` files load the same way.
+        // us). Earlier `.fon`, `.vzp` and `.json` files load the same way.
         // Release check. Off the UI thread via Task::perform, at most
         // once a day, and skipped entirely when the user opted out so
         // that "off" means no traffic rather than a discarded result.
@@ -1065,6 +1086,11 @@ impl App {
         crate::shortcuts::wheel_zoom(&self.shortcuts, self.state.view.held_modifiers)
     }
 
+    /// The rebindable envelope-point gesture of the audio editor's waveform.
+    pub(super) fn envelope_gesture(&self) -> crate::shortcuts::EnvelopeGesture {
+        crate::shortcuts::envelope_gesture(&self.shortcuts)
+    }
+
     /// The rebindable clip-copy gestures, handed to the timeline lanes.
     pub(super) fn copy_gestures(&self) -> crate::shortcuts::CopyGestures {
         crate::shortcuts::copy_gestures(&self.shortcuts)
@@ -1090,9 +1116,33 @@ impl App {
         self.state.status_text = format!("{} → {binding}", action.label());
     }
 
+    /// A message the moment a MIDI event arrives, while a port is open: the
+    /// keys are played then, not at the next tick (16 ms away at best).
+    fn midi_wake_subscription(&self) -> Subscription<Message> {
+        if self.midi_ports.open.is_empty() {
+            return Subscription::none();
+        }
+        let events = iced::stream::channel(8, |mut output| async move {
+            use iced::futures::SinkExt;
+            // One wake waits at most: a burst of events is read by one poll.
+            let (wake, mut woken) = tokio::sync::mpsc::channel::<()>(1);
+            foniq_audio_io::midi_input::set_midi_wake(Some(std::sync::Arc::new(move || {
+                let _ = wake.try_send(());
+            })));
+            while woken.recv().await.is_some() {
+                if output.send(Message::MidiArrived).await.is_err() {
+                    break;
+                }
+            }
+            foniq_audio_io::midi_input::set_midi_wake(None);
+        });
+        Subscription::run_with_id("midi-wake", events)
+    }
+
     fn subscription(&self) -> Subscription<Message> {
         Subscription::batch([
             iced::time::every(self.ui_tick_interval()).map(|_| Message::Tick),
+            self.midi_wake_subscription(),
             local_watcher::subscription(self.state.browser.roots.clone()),
             iced::event::listen_with(|event, _status, _id| match event {
                 iced::Event::Keyboard(event) => keyboard_input_message(event, _status),
@@ -1217,6 +1267,7 @@ mod undo_content_swap_tests;
 mod drag_cost_tests;
 
 mod area_help;
+mod audition_head;
 #[cfg(test)]
 mod automation_lane_resize_tests;
 mod convert_to_midi;
@@ -1224,6 +1275,7 @@ mod cue_marker_views;
 mod device_drag;
 mod frozen_guard;
 mod header_drag;
+mod live_midi;
 mod midi_effect_devices;
 mod midi_input;
 pub(crate) mod midi_mapping;
@@ -1231,8 +1283,11 @@ mod midi_ports;
 mod midi_recording;
 mod modulator_devices;
 mod perform_clips_adoption;
+mod pitch_edit;
+mod pitch_view;
 mod rack_chains;
 mod rack_drop;
+mod scene_midi;
 mod stem_export;
 mod step_input;
 mod track_freeze;

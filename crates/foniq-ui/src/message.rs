@@ -256,6 +256,8 @@ pub enum Message {
 
     // Engine events
     Tick,
+    /// A MIDI event reached the process: played now, not at the next tick.
+    MidiArrived,
     /// The app's window, where the pointer can be read against it, and its
     /// scale factor.
     DesktopPointerWindow {
@@ -395,6 +397,34 @@ pub enum Message {
         reading: foniq_core::audio_to_midi::Reading,
         source: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
         notes: Result<Vec<foniq_core::audio_to_midi::HeardNote>, String>,
+    },
+    /// The Pitch switch of an audio Clip's editor: shows or hides the notes
+    /// read from its audio over the waveform.
+    TogglePitchView {
+        track_id: TrackId,
+        clip_id: ClipId,
+    },
+    /// A note of the Pitch view was moved, straightened or snapped.
+    EditPitchNote {
+        location: foniq_project::TimelineLocation,
+        track_id: TrackId,
+        clip_id: ClipId,
+        /// Its place among the notes shown.
+        note: usize,
+        edit: crate::state::PitchEdit,
+    },
+    /// The audio of a Clip, rendered with a note edited.
+    PitchEdited {
+        location: foniq_project::TimelineLocation,
+        track_id: TrackId,
+        clip_id: ClipId,
+        result: Result<crate::domains::arrangement::PitchEditDone, String>,
+    },
+    /// The notes read from the audio `source` of a Clip.
+    PitchNotesRead {
+        clip_id: ClipId,
+        source: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
+        notes: Result<Vec<foniq_core::pitch_correction::PitchNote>, String>,
     },
     /// Separate an Arrange Audio Clip into drums, bass, vocals and other,
     /// each on a new audio track.
@@ -583,6 +613,24 @@ pub enum Message {
         play: bool,
         result: Result<crate::domains::midi_file_import::MidiFileImport, String>,
     },
+    /// The first seconds of a file being auditioned, at the engine's rate:
+    /// playback starts on them while the whole file is decoded.
+    BrowserAuditionHeadReady {
+        source: MediaSourceRef,
+        generation: u64,
+        result: Result<Arc<DecodedAudio>, String>,
+    },
+    /// A file decoded ahead of its preview, to be kept for it.
+    BrowserPreviewPrefetched {
+        path: std::path::PathBuf,
+        result: Result<Arc<DecodedAudio>, String>,
+    },
+    /// The whole file of an audition that started on its head, at the
+    /// engine's rate.
+    BrowserAuditionWholeReady {
+        generation: u64,
+        result: Result<Arc<DecodedAudio>, String>,
+    },
     BrowserAuditionReady {
         source: MediaSourceRef,
         generation: u64,
@@ -643,7 +691,9 @@ pub enum Message {
         generation: u64,
         payload: PreparedBrowserImport,
     },
-    BrowserSampleDecodeError(String),
+    /// A source failed to decode or prepare; the slot says where it was in a
+    /// drop of several, so the files after it are not held back.
+    BrowserSampleDecodeError(String, Option<(u64, usize)>),
 
     // About
     OpenAbout,
@@ -878,6 +928,9 @@ pub enum Message {
     /// Write the Arrangement's notes to a Standard MIDI File.
     ExportMidi,
     MidiExportPathSelected(Option<PathBuf>),
+    /// Write the Perform scenes, one after the other, to a MIDI File.
+    ExportSceneMidi,
+    SceneMidiExportPathSelected(Option<PathBuf>),
     DawProjectExportPathSelected(Option<PathBuf>),
     DawProjectExported(Result<(PathBuf, Vec<String>), String>),
     ExportPathSelected(Option<PathBuf>),

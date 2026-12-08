@@ -51,6 +51,8 @@ fn engine_playing_ramp_audio() -> AudioEngine {
     });
     let mut track = EngineTrack::new(TrackId::new());
     track.playback_source.clips.push(EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,
@@ -143,6 +145,8 @@ fn a_bounce_through_a_doubled_tempo_is_half_as_long_and_an_octave_up() {
     master.automation.push(tempo(&[(0.0, 240.0)]));
     let clip_id = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         id: clip_id,
         track_id: track.id,

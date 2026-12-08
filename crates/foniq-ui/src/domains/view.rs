@@ -12,6 +12,10 @@ use crate::timeline_geometry::TimelineViewport;
 use crate::widgets::clip_editor_view::StoredClipView;
 
 /// Messages the view domain handles.
+/// The place of a context menu that opens at the pointer: resolved when the
+/// click is handled (see `App::menu_at_the_pointer`).
+pub const AT_POINTER: f32 = f32::NAN;
+
 #[derive(Debug, Clone)]
 pub enum ViewMsg {
     SwitchWorkspace(Workspace),
@@ -73,6 +77,8 @@ pub enum ViewMsg {
     CursorMoved(f32, f32),
     WindowResized(f32, f32),
     MouseReleased,
+    /// `x` and `y` are [`AT_POINTER`] for a menu that opens where the pointer
+    /// is when the click is handled.
     ShowContextMenu {
         x: f32,
         y: f32,
@@ -262,6 +268,8 @@ impl ViewState {
             | ViewMsg::ZoomAround { .. }
             | ViewMsg::ScrollArrangement(_)
             | ViewMsg::SetViewport(_) => {
+                // The producer's own view is not framed over again.
+                self.frame_song_on_resize = false;
                 msg.navigate(&mut self.viewport, ctx.total_beats, ctx.lane_width);
             }
             ViewMsg::ZoomToFit => {
@@ -354,6 +362,7 @@ impl ViewState {
             ViewMsg::WindowResized(w, h) => {
                 self.window_width = w;
                 self.window_height = h;
+                self.window_size_reported = true;
             }
             ViewMsg::MouseReleased => {
                 self.dragged_scene = None;
@@ -373,6 +382,13 @@ impl ViewState {
                 {
                     action.select_clip = Some((*track_id, *clip_id, *is_note_clip));
                 }
+                // Asked "at the pointer" and not resolved on the way: where
+                // the pointer is now.
+                let (x, y) = if x.is_finite() && y.is_finite() {
+                    (x, y)
+                } else {
+                    (self.cursor_x, self.cursor_y)
+                };
                 self.context_menu = Some(crate::state::ContextMenu { x, y, target });
             }
             ViewMsg::ToggleTimestretch => {
@@ -629,6 +645,7 @@ mod tests {
 
     fn note_clip(position_beats: f64, duration_beats: f64) -> crate::state::UiNoteClip {
         crate::state::UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "MIDI".into(),
             position_beats,

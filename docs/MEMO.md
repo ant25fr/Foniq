@@ -1,5 +1,377 @@
 # Mémo du 03/12/2026
 
+## Demande : export DAWproject de l'enveloppe, édition sur la forme d'onde, spectre de l'EQ, couleurs du multibande (08/12/2026)
+
+- DAWproject : l'enveloppe d'un clip audio est écrite en JSON dans l'attribut `comment` du `<Clip>` qui porte le fichier (`foniq-gain=`, `GAIN_COMMENT`), relue à l'import ; un clip rendu (`media.rendered`) n'en écrit pas, son fichier la contient déjà. Test `a_gain_envelope_round_trips_in_the_clip_that_holds_the_file`.
+- La carte « Clip Gain » du rack est **supprimée** (`widgets/clip_envelope_device.rs`). L'enveloppe s'édite sur la forme d'onde de l'éditeur de clip audio (`widgets/audio_clip_envelope.rs`, état `AudioClipDetailState.envelope`) : Alt+clic ajoute un point sur la forme d'onde ou retire celui sous le pointeur, glisser un point le déplace, glisser un segment le courbe. Seulement pour un clip d'Arrange qui ne boucle pas (une boucle rejoue le contenu pendant que l'enveloppe suit le clip : deux axes différents) ; un clip lu à l'envers est dessiné retourné. La géométrie commune reste dans `widgets/timeline/envelope_edit.rs` (`hit`, `Plot`, `EnvelopeDrag`).
+- Parametric EQ : carte refaite en une seule couleur (l'accent) sur le modèle d'un EQ à courbe : tracé avec spectre rempli, courbe de somme, courbe pâle et nœud numéroté par bande (`parametric_eq::band_response_db`), tableau par bande, vumètres In/Out (`Metered::Eq`), Pre/Post et gel. L'analyseur (`app/eq_devices.rs`, `is_native_parametric_eq`) l'écoute. Rangée de 10 bandes plus une libre (`shown_bands`), jusqu'à 24.
+- Raccourci `ShortcutAction::EnvelopePoint` (Alt + bouton gauche par défaut, réassignable dans Réglages → Raccourcis) : ajoute ou retire un point d'enveloppe sur la forme d'onde de l'éditeur de clip audio ; `EnvelopeGesture` est passé à `AudioClipDetailWidget`.
+- Multiband Dynamics : les trois bandes n'ont plus trois teintes (`th::eq_lf/hmf/hf`) mais l'accent de l'appareil, de plus en plus pâle du grave à l'aigu (`band_color(accent, band)`) ; les étiquettes LOW, MID, HIGH les distinguent.
+
+## Demande : menu du clic droit d'Arrange trop loin du pointeur (08/12/2026)
+
+- Cause réelle (trouvée après un premier correctif insuffisant) : les clics droits des pistes (`widgets/timeline/clips.rs`) et de l'éditeur de clip audio donnaient `bounds.y + pos.y`, or `bounds` est dans le contenu défilant : le menu s'éloignait du pointeur du décalage de la molette. Ils passent maintenant `AT_POINTER`. Test `a_right_click_in_a_scrolled_lane_asks_for_the_menu_at_the_pointer`. En plus, `anchored_sliding` garde le haut du menu près du pointeur. Bug récurrent : skill `menus-contextuels` (cité dans CLAUDE.md).
+
+## Demande : options de lancement, points 55 et 56 de PRIORITES (08/12/2026)
+
+- DAWproject : les options de lancement d'un clip (`ClipLaunchOverrides`) sont écrites en JSON dans l'attribut `comment` du clip (`foniq-launch=`), relues à l'import.
+- Enveloppe de gain (55) : `GainEnvelope` (core, `Arc<[EnvelopePoint]>`, positions en fraction du clip, courbe en % comme les fondus) ; champ `gain_envelope` sur `ClipInfo`, `UiClip`, `EngineClip`, `AddClip` ; commande `SetClipGainEnvelope` + événement `RetiredGainEnvelope` (pas de libération sur le thread audio). **Édition dans le rack** : carte « Clip Gain » en tête de la chaîne d'appareils de la piste quand un seul clip audio est sélectionné (`widgets/clip_envelope_device.rs`, géométrie et gestes dans `widgets/timeline/envelope_edit.rs`) : clic = ajoute un point, glisser un point le déplace, glisser un segment le courbe, Alt+clic ou clic droit sur un point le retire. Le clip d'Arrange n'en montre que la ligne (plus aucun geste, Alt+clic y garde son rôle de placement exact).
+- Parametric EQ (56) : `EffectType::ParametricEq`, 289 paramètres (sortie + 24 × 11 + 24 interrupteurs Spectral placés après les bandes pour ne pas déplacer les réglages), noms générés une fois par `parametric_eq::params()`. La carte utilise `CardPanelState.plot` comme numéro de la bande choisie. 10 presets (`parametric_eq_factory_presets`, clés `b1_on`, `b1_frequency_hz`, `b1_spectral`…), sélecteur dans la carte.
+- Bandes spectrales : `parametric_eq_spectral.rs` (fenêtres de 2048 échantillons, racine de Hann, recouvrement 4, courbes |H| des bandes marquées Spectral, mid/side faits dans le spectre). Latence **exactement 2048 échantillons**, annoncée seulement quand l'étage existe : `reconfiguration_requested()` devient vrai quand une bande est passée en Spectral (ou la dernière retirée), le moteur reprend la chaîne existante de remplacement d'appareil (pause brève, `reconfigure_on_main_thread`, nouveau plan PDC). Avant la reconfiguration, la bande tourne en filtre ordinaire. Une bande Spectral n'est pas dynamique (gain fixe).
+- Reste : export DAWproject de l'enveloppe.
+
+## Demande : export MIDI des scènes Perform (08/12/2026)
+
+- Menu Fichier > « Export Scenes as MIDI... » : `app/scene_midi.rs` (`scene_midi`) pose les lignes bout à bout ; durée d'une ligne = son plus long clip arrondi aux mesures de la signature en vigueur ; tempo et signature d'une scène valent jusqu'à la scène suivante qui en fixe un.
+- `midi_file::write_marked` ajoute des repères (Marker) dans la piste de tempo ; `write_timed` l'appelle sans repère.
+- Les clips audio du lanceur ne sont pas écrits.
+
+## Demande : export DAWproject des scènes Perform (08/12/2026)
+
+- `dawproject.rs` : le dessin des clips d'une timeline est un closure `clips_of(timeline, piste)`, partagé par l'arrangement et les emplacements du lanceur.
+- Écrit `<Scenes><Scene name color comment><Lanes><ClipSlot track>` ; une ligne vide est écrite aussi, pour que les lignes gardent leur rang. Un emplacement = un clip (audio d'abord, sinon notes).
+- Tempo et signature d'une scène : dans `comment` (`foniq-tempo=…;foniq-signature=n/d`), relus à l'import ; au plus 512 scènes lues.
+- Non écrit : quantification, mode et action suivante des clips ; export MIDI des scènes.
+
+## Demande : clips d'automation (08/12/2026)
+
+- Menu au clic droit sur la barre (dupliquer, copier vers une piste, supprimer), Command+D sur le dernier clip pressé, copie vers une autre piste pour volume, pan, mute, swing et envois. Détails et limites : BUGS.md chapitres 3 et 5. Le clic droit ne supprime plus d'un coup.
+
+## Demande : retard de piste et échelle du Visual Mix (08/12/2026)
+
+- Retard de piste de 0 à 100 ms par potard dans chaque piste d'Arrange, de Mix et de
+  Perform (pas sur les retours, groupes ni master). Il est posé avant le fader, donc
+  envois compris, non compensé, et suit l'export. Détails, limites et tests : BUGS.md
+  chapitres 3 et 5. Piège : le rendu multicœur (`engine_chains.rs`) duplique le
+  traitement de nœud de `engine_graph.rs` ; tout changement du chemin audio d'une
+  piste se fait aux deux endroits.
+- Retouche : potard de retard plus gros (18 px en Arrange, piste minimale 68 px) ; Visual Mix lisible sans zoom (points et textes plus grands, plancher à -20 dB). « Performance Time » : mesures comptées par tronçon de tempo (`PerformanceClock`). Autres limites du chapitre 3 Perform examinées et non faites : un clip de la grille ne contient qu'un clip (agréger plusieurs clips audio demande un rendu), l'export DAWproject n'écrit aucun contenu de lanceur, les clips d'automation attendent une interface de sélection.
+- Visual Mix : l'échelle verticale sous -40 dB est réduite à 4 % de la scène.
+  Interprétation de « réduis l'échelle pour que la vue soit plus grosse » ; si vous
+  vouliez plutôt agrandir le panneau, dites-le.
+
+## Demande : remédier aux limites du chapitre 3 (08/12/2026)
+
+- Faites : Duck en Beat sans colonne de source, accord du Key Finder écrit sur le
+  cadran (`KeyMeter::tuning_cents`), note « No reading » sur les scopes vides de
+  l'Imager. Détails et tests : BUGS.md chapitre 5, 08/12/2026.
+- Peu de limites restantes se règlent en quelques lignes : la plupart sont des
+  choix ou demandent un chantier (anticipation du Transient Shaper et sa
+  compensation de latence, vrai fondu enchaîné des prises, mesure par bande du
+  Vocoder). Non faites, par prudence. Ensuite faite à la demande : anticipation
+  de 1 ms du Transient Shaper (latence compensée comme l'Exciter), puis mesure par bande du Vocoder
+  (dessin de la carte rempli selon l'enveloppe de chaque bande ; à regarder dans
+  l'application). Puis : fondu enchaîné des prises (`takes.rs`) et signature Ed25519
+  des sommes de version (clé privée à mettre dans le secret `FONIQ_SIGNING_KEY`
+  avant le prochain tag, sinon la CI de version échoue exprès).
+
+## Demande : comparer avec loopcraft et reprendre ses deux idées (07/12/2026)
+
+- Hook `compile-on-stop.sh` : il avait des fins de ligne CRLF dans la copie de
+  travail (`.gitattributes` imposait déjà LF) ; converti en LF, `bash -n` passe.
+- Isolation des plugins : déjà faite. Chaque instance tourne dans un process
+  `foniq-plugin-bridge` (mémoire partagée, plantage = instance coupée). Seul
+  repli : sans le binaire du pont, le plugin se charge dans le process
+  (`BridgeError::HelperMissing`), voir BUGS.md chapitre 3.
+- Découpage de `foniq-engine` : la prémisse était fausse. Sur 217 fichiers, 135
+  sont des tests ; le moteur ne contient ni annulation ni session (elles sont
+  dans `foniq-ui`) et ne dépend que de core, dsp et instruments. Pas de
+  découpage fait : extraire l'annulation de l'UI serait un gros chantier à
+  risque, à décider à part.
+- Ajouté `scripts/check_layers.py` (dépendances internes autorisées par crate,
+  lu dans `cargo metadata`) et le job CI `layers` ; section ajoutée à
+  ARCHITECTURE.md.
+- Non fait : la règle « remédier à 3 limites du chapitre 3 » de CLAUDE.md. Les
+  limites restantes demandent chacune un vrai chantier (par ex. les lignes
+  « Schema error » d'ONNX Runtime sont écrites par la bibliothèque avant tout
+  réglage du niveau de journal).
+- Suite (même jour) : une seule limite du chapitre 3 remédiée, Mute Clip (raccourci
+  « 0 » + test de copier-coller d'un clip muet audio et MIDI). Les deux autres
+  consignes de CLAUDE.md ne sont pas tenues : `COMB_LOWEST_HZ` (le Cutoff va de 20 Hz
+  à 20 kHz, donc le plancher de 15 Hz ne se touche que par l'enveloppe), l'ordre
+  des groupes vides (`placement`, `gather_groups`) et le dépôt de fichiers
+  (`drop_batch_placement.rs`) demandent un vrai chantier chacun.
+- Chantier « fichiers déposés ensemble » : ordre de sélection garanti par
+  `DropGate` (file par dépôt, libération dans l'ordre, échec = place libérée).
+  Les cibles `ArrangementClipAt` et `SectionClipAt` ont un champ `order` ;
+  `BrowserSampleDecodeError` porte la place du fichier. Tests : 4 de la porte,
+  4 au niveau de l'application. `foniq-ui` 2 502 tests, clippy propre.
+- Suite du chantier : trou supprimé (`drop_origins`, `run_on` : chaque fichier suit
+  la vraie fin du précédent, premier en échec compris) ; l'attente d'un fichier
+  rapide derrière un lent est gardée comme choix, avec un message dans la barre
+  d'état. `foniq-ui` 2 506 tests, clippy propre.
+- Chapitre 2 : rien de ce qui demande l'oreille, la souris dans la vraie fenêtre,
+  un autre système ou un vrai clavier n'a pu être vérifié ici. Vérifié par les
+  tests : `cargo test --workspace --lib` (hors plugin-host) 4354 réussis, 0 échec ;
+  `foniq-plugin-host` (pont, latence, compensation, sorties de notes) sans échec ;
+  clippy `-D warnings` sur `foniq-ui` propre. `cargo clean` non lancé (build complet
+  trop long) ; `compile-on-stop.sh` n'a pas pu tourner avant la correction du CRLF.
+
+## Demande : vérifier la fiabilité du Key Finder (07/12/2026)
+
+- Profils de Krumhansl et de Temperley, orientation des 24 tonalités, mémoire et
+  silence : vérifiés, justes. Défaut trouvé en mesurant : le chroma sommait les
+  bins de la FFT, donc le bruit (cymbales, distorsion) pesait selon la densité
+  de bins (≈ ∝ fréquence) et faisait pencher vers le haut de la plage.
+- Correction : `strongest[128]` (le bin le plus fort par demi-ton), moins
+  `floor_around` (25ᵉ centile des demi-tons voisins, limités à `range`, la plage
+  lue ; sans cette limite les zéros hors plage abaissaient le plancher aux
+  bords). Mesuré avant/après sur des textures synthétiques + bruit blanc :
+  0 dB 8/12 → 12/12, −6 dB 6/12 → 12/12.
+- Accord automatique : `follow_tuning` (avant le repliement du bloc) cherche les
+  pics tonals (3× le plancher local, 150 Hz à 4 kHz), place chacun au dixième de
+  bin par parabole sur le log, et fait la moyenne des écarts au demi-ton de 440
+  comme des angles, mémoire de Memory. L'accord ne bouge que si l'accord entre
+  pics dépasse 0,5 ET 3/√(nombre effectif de pics) : sans cette seconde règle
+  quelques pics de bruit « s'accordaient » par hasard (+16 centimes sur du bruit
+  blanc). Nouveau réglage `AUTO_TUNE` (indice 4, défaut 1) : les projets
+  enregistrés avec quatre valeurs prennent le défaut ; deux préréglages le
+  coupent. `KeyFinderEffect::tuning_in_use()` donne l'accord employé.
+- Défaut trouvé en chemin : `near` (poids d'un bin selon sa distance à la note)
+  était une cloche calée sur le centre du bin ; un pic grave entre deux bins
+  perdait jusqu'à 40 % selon la grille. Plateau de ±25 centimes.
+- Reste : un bruit seul est encore nommé (confiance moyenne 44 %) ; pas de seuil
+  sûr sans corpus annoté. Jamais essayé sur de la vraie musique, ni sur 44,1 ou
+  96 kHz (à 96 kHz les bins font 5,9 Hz : les notes graves se confondent).
+  Les tests de régression ont été vérifiés par les mesures avant/après ci-dessus,
+  pas en relançant les nouveaux tests sur l'ancien code.
+
+## Demande : la pré-écoute repart du début, gros WAV encore lents (07/12/2026)
+
+- Bug : `start_browser_audition` reprenait `audition_position_frames`, la dernière position de l'ancienne voix (un événement du moteur la remet à jour tant qu'elle joue), et le nouvel échantillon démarrait donc au milieu. Ajout de `audition_start_at`, posé seulement par un curseur glissé à l'arrêt (`on_seek_browser_preview`) et par le changement de traitement du même échantillon (`continue_playing_here`) ; `select_source` le remet à zéro.
+- Mesures sur vos WAV : tête de 3 s en 4 à 6 ms, mais 61 ms de rééchantillonnage quand le moteur n'est pas à la fréquence du fichier, et 4 à 5 s pour le fichier entier de 4 minutes. La tête de 3 s s'arrêtait donc avant l'arrivée du fichier converti. Étapes maintenant : 3 s, 30 s, fichier entier (`STAGE_SECONDS`), chacune glissée sous la précédente si elle est plus longue.
+
+## Demande : barre de défilement horizontale dans l'Arrange, barres plus hautes (07/12/2026)
+
+- `ArrangeScrollbar` (canvas, `widgets/timeline/arrange_scrollbar.rs`) est une ligne de plus sous la règle du temps de la vue Arrange ; le dessin et la poignée sont communs avec l'éditeur audio (`widgets/horizontal_bar.rs`). La hauteur minimale de l'Arrange (`ARRANGE_ONE_TRACK_VISIBLE_HEIGHT`) compte cette ligne.
+- Épaisseurs : barres des listes `quiet_scroll::HORIZONTAL_THICKNESS` = 7 px (+3), canvas 15 px et poignée 9 px (+3). `CHAIN_BAR_W` suit, le jeu sous les cartes de la chaîne passe de 8 à 5 px.
+
+## Demande : pré-écoute plus réactive (07/12/2026)
+
+- Cause : le fichier entier était décodé (tâche de fond, pas sur le thread de l'interface) avant le moindre son : 330 ms pour un MP3 de 233 s. Le moteur lit déjà depuis la mémoire sur le thread audio.
+- `decode_audio_file_head` (foniq-audio-io) s'arrête après N secondes (7 ms pour 3 s). `decode_for_audition` lance la tête et le fichier entier ensemble ; la tête démarre l'audition (`AuditionHead::Waiting` puis `Playing`), le fichier entier arrive par `LocalSamplePreviewReady` et `take_over_from_head` l'envoie par `EngineCommand::ReplaceAuditionAudio`, qui change l'audio de la voix en gardant la position. Le moteur renvoie l'ancien tampon par `RetiredAudioBuffer`.
+- Un fichier entier qui arrive avant la tête, un Stop, ou un autre fichier choisi entre-temps (numéro de requête) : la tête n'est pas jouée ou le remplacement est abandonné.
+- Pré-chargement : les flèches décodent la ligne suivante (`prefetch_preview`, un fichier à la fois) dans le cache existant (6 entrées).
+
+## Demande : limites de la vue Pitch et barre de défilement de l'éditeur audio (07/12/2026)
+
+- Barre de défilement horizontale : l'éditeur audio du rack n'en avait pas après un zoom. `ClipEditorView::scrollbar` et `scrolled_by_thumb` font le calcul (la barre représente tout ce qui se défile : longueur atteignable plus partie visible), `widgets/audio_clip_scrollbar.rs` la dessine en bas et prend le clic et le glissement.
+- Vue Pitch éditable : glisser une barre déplace la note (`PitchEdit::MoveTo`), double clic la ramène au demi-ton (`Snap`), Maj + clic retire sa dérive (`Straighten`). `app/pitch_edit.rs` refait l'audio avec `correct` hors de l'interface, l'écrit en WAV flottant dans `renders/`, `apply_pitch_edit` le pose sous le clip (`ReplaceClipBuffer`) après une étape d'annulation. Refusé sur un clip warpé, étiré ou transposé (leur rendu repart de la source).
+- Sauvegarde : `Project.pitch_view` (liste piste, clip), omise du fichier quand vide, relue à l'ouverture.
+- Sections : l'éditeur est le même ; testé sur la timeline de Perform.
+- Accords et bruit : `foniq-core/src/pitch_purity.rs` écarte une lecture dont le spectre n'est pas celui d'une voix (racine commune d'un accord, énergie entre les multiples). Une quinte ou une octave simultanées restent indiscernables d'une seule note.
+- Essais : voix synthétique avec formants, souffle, gigue, vibrato et attaque en glissando (`pitch_correction_voice_tests.rs`). Pas d'enregistrement réel dans le dépôt.
+
+## Demande : trois messages « skipping corrupt frame » à la console (07/12/2026)
+
+- Ils viennent du décodeur MP3 de symphonia (`mpa: invalid audio buffer signal
+  spec`, `invalid mpeg audio layer`, `huffman decode overrun`) : des trames
+  abîmées ou de faux départs de trame dans des octets qui ne sont pas de
+  l'audio (étiquettes, pochette, début de fichier). Ce n'est pas une erreur du
+  projet : le fichier se charge. Ils ne sortent ni des tests de
+  `foniq-audio-io` ni du test MP3 du projet (`stereo-44100.mp3` se décode
+  sans une trame sautée) : c'est un fichier à vous, que je n'ai pas.
+- Changé dans `decode_media_source` : une ligne par fichier (nom, nombre,
+  place de la première) et la trame perdue devient du silence de sa durée une
+  fois le son commencé, plafonné à 65 536 échantillons.
+- Non résolu : un lecteur de conteneur qui se resynchronise perd la trame sans
+  erreur de décodage, donc sans message ni silence (vu sur le MP3 de test avec
+  300 octets à zéro : 1152 échantillons en moins).
+
+## Demande : détection, séparation et correction de hauteur sur l'audio (07/12/2026)
+
+- Le dépôt GitHub « celemony-melodyne-6 » n'a pas été repris : Foniq est
+  clean-room et rien ne garantit l'origine ni la licence de ce code. Tout est
+  écrit ici à partir de méthodes publiques (YIN, PSOLA).
+- `foniq-core/src/pitch_correction.rs` : `analyze` lit la hauteur toutes les
+  10 ms (le YIN de `audio_to_midi.rs`, rendu `pub(crate)` avec `mono`) et coupe
+  en `PitchNote` avec leur courbe en MIDI fractionnaire (cents). Une note est
+  coupée par un silence, un saut stable de plus de 0,8 demi-ton ou une
+  attaque ; un vibrato qui bouge encore ne la coupe pas.
+- `correct` applique une `Correction { target, center_amount, drift_amount }`
+  par note, comme les outils Centre et Dérive de Melodyne, en PSOLA : la durée
+  est gardée, le reste du son n'est pas touché, une note invalide est ignorée.
+  `Correction::to_semitone` et `to_scale` donnent la cible.
+- Interface (remplace la première version, un menu « Correct Pitch » qui
+  rendait le son corrigé sur une nouvelle piste, retiré : ce n'était pas la
+  demande). La demande est l'affichage de Melodyne sur l'audio d'origine : bouton
+  PITCH à côté de TIMESTRETCH (`views_audio_clip.rs`), `Message::TogglePitchView`
+  / `PitchNotesRead`, état dans `state.view.pitch` (`PitchView`, interrupteur par
+  clip, résultat gardé avec une référence faible à l'audio lu pour ne pas le
+  retenir), lecture dans `app/pitch_view.rs` (tâche de fond au clic, puis au tick
+  quand l'audio du clip a changé), dessin dans `widgets/pitch_notes_overlay.rs`
+  (barres arrondies à la hauteur de la note, courbe en trait fin, lignes de
+  demi-tons et do nommés, forme d'onde atténuée dessous). Positions par
+  `source_to_x`, comme les marqueurs de transitoires.
+- Vérifié à l'image : `widgets/pitch_notes_render_tests.rs` dessine le vrai
+  widget sans fenêtre (moteur logiciel de `tiny-skia`) ; `FONIQ_PITCH_PNG=<dossier>`
+  garde les PNG. Ce rendu a montré un défaut de `analyze` : la 2ᵉ note était
+  coupée en deux, l'attaque d'une note étant signalée ~60 ms après son début.
+  Une ré-attaque ne coupe plus qu'après 120 ms de note (`REATTACK_AFTER`).
+- Pas encore fait : choix d'une gamme, éditeur de notes façon Melodyne,
+  annulation d'une analyse en cours, essai sur une vraie voix et à l'écran.
+  `cargo clippy` s'arrête sur trois erreurs de `foniq-dsp` (`band_analysis.rs`,
+  `rack.rs`), qui ne viennent pas de cette demande.
+
+## Demande : Mute/trim de clip, scope Multiband, Key Finder (06/12/2026)
+
+- Le mute vit dans le moteur (`muted` sur `EngineClip`/`EngineNoteClip`, filtré
+  au rendu et dans `groove.rs`) et dans `PreparedClipInsertion`, pour que
+  chaque chemin d'`AddClip` le respecte sans le répéter. Persisté par
+  `ClipInfo.muted` / `NoteClipInfo.muted` (défaut faux). Ajouter un champ à
+  `UiClip` ou à `TimelineClip` casse ~250 littéraux de tests : un script lisant
+  les erreurs E0063 de `cargo check --tests` les corrige.
+- Trim au playhead : `ArrangementMsg::TrimSelectedToPlayhead { end }` ; la fin
+  passe par `op_resize_audio_clip` / `NoteClip::resize`, le début par
+  `audio_start_trimmed` / `note_start_trimmed` + `replace_*_clip`.
+- Key Finder : DSP sans allocation dans `process` (FFT 16 384, tables
+  bin → classe de hauteur refaites sur place quand Tuning ou Low Cut change).
+  Le cadran est un canevas sans état, la logique (ordre des quintes, cellule
+  d'une tonalité) est testée à part.
+- Le scope du Multiband réutilise `BandAnalysis` (partagé avec l'Imager).
+- Non lancé : aucune de ces interfaces n'a été vue à l'écran.
+
+## Demande : DSP Imager 4 bandes avec un scope par bande (06/12/2026)
+
+- Effet `EffectType::Imager` (`foniq-dsp/src/imager.rs`) : trois croisements
+  Linkwitz-Riley, une largeur mid/side par bande. Le spectre de chaque bande
+  est mesuré dans le DSP (FFT 2048, une mesure par 1024 échantillons, 96 barres
+  log) et envoyé au moteur par `take_band_spectra` → `EffectBandSpectra` →
+  `CardPanelState::band_spectra`. Un seul canevas (`widgets/imager_display.rs`)
+  dessine la courbe de largeurs et les quatre scopes alignés sur le même axe
+  log, donc déplacer un croisement redimensionne les scopes.
+- Les points de la courbe se déplacent à la souris (`plot_points`) : palier
+  = Width, poignée de croisement = Xover (gardé entre ses voisins).
+- Ajouter un paramètre à un effet existant (Tremolo Sync, DeEsser Listen) ne
+  casse pas les anciens projets : les valeurs manquantes prennent le défaut.
+- Trois limites du chapitre 3 levées : Tremolo Sync, DeEsser Listen, DeEsser
+  vumètre de réduction.
+
+## Demande : séparation IA sur les processeurs sans AVX2 (06/12/2026)
+
+- `foniq-stem-worker` : `system-ort` devient la fonction par défaut,
+  `bundled-ort` (bibliothèque téléchargée par `ort`, AVX2 requis) reste en
+  option. Le worker cherche ONNX Runtime dans `ORT_DYLIB_PATH`, puis
+  `../lib/foniq` (disposition du `.deb`), le dossier du worker, puis les
+  dossiers système ; `libonnxruntime_providers_*` est écartée.
+- `scripts/fetch_onnxruntime.py` (bibliothèque standard seule) tire la roue
+  officielle de Microsoft 1.21.0 sur PyPI, vérifie sa somme SHA-256 et en
+  extrait la bibliothèque et les licences (`ONNXRUNTIME-*.txt`). Utilisée par
+  la CI (tests : `ORT_DYLIB_PATH` écrit dans `GITHUB_ENV`) et par `release.yml`
+  (dossier `target/onnxruntime`). Un `cargo deb` local demande de lancer le
+  script d'abord.
+- Vérifié : la disposition du `.deb` (`usr/bin` + `usr/lib/foniq`) charge bien
+  la bibliothèque livrée (lue dans `/proc/PID/maps`) et sépare 30 s ; le
+  dépôt `microsoft/onnxruntime` répondait 404 depuis ce poste, d'où PyPI.
+- Non vérifié : Windows, macOS, `cargo deb`, la CI, signature macOS de la
+  bibliothèque.
+
+## Demande : améliorer les stems IA par le calcul (05/12/2026)
+
+- Cause du mauvais résultat : le modèle ne tournait pas. L'ONNX Runtime
+  précompilé que `ort` télécharge exige AVX2 ; ce poste (Xeon E3-1245) n'en
+  a pas, le worker mourait en SIGILL et FONIQ repassait sur la séparation
+  intégrée en ne le disant que dans la barre d'état.
+- `foniq-stem-worker` : fonction par défaut `bundled-ort` (comme avant, plus
+  un test AVX2 qui renvoie une erreur claire) ; fonction `system-ort`
+  (`load-dynamic`, API 21) qui charge `libonnxruntime.so*` du système ou
+  `ORT_DYLIB_PATH`. Construire :
+  `cargo build --release -p foniq-stem-worker --no-default-features --features system-ort`
+  (un `cargo build --workspace` en mode release réécrit ce worker avec la
+  version par défaut).
+- Banc de mesure (temporaire, retiré) : 30 s de Meridian, Rainy Window,
+  Fractal Bloom et Anthem rendues avec leurs stems vrais (batterie, basse,
+  autres ; pas de voix). SDR moyen batterie / basse / autres :
+  intégrée 0,1 / 4,4 / 4,1 (2,9) ; HT-Demucs 14,4 / 11,6 / 6,4 (10,8) ;
+  HT-Demucs + Wiener multicanal 10,4 / 10,3 / 5,9 (8,9) ; + masques de la
+  séparation intégrée 8,3 à 8,7. L'affinage hybride a donc été retiré :
+  il rend des stems qui s'additionnent au mélange mais moins séparés.
+- Fractal Bloom reste mal séparé par les deux (basse 1,3 dB) : l'acid et la
+  basse roulante se partagent le même registre.
+
+## Demande : démos Lofi, Psytrance et Minimal (05/12/2026)
+
+- Trois générateurs dans `crates/foniq-ui/examples/` (`make_lofi_demo`,
+  `make_psytrance_demo`, `make_minimal_demo`), sur le modèle de Meridian et
+  avec `demo_kit`. Chaque générateur doit utiliser tout `demo_kit`, sinon
+  Clippy signale du code mort.
+- **Rainy Window** (Lofi, 80 BPM, la mineur, 64 mesures) : swing écrit à la
+  main (doubles croches impaires +0,045 temps), piano FM, Tremolo et Chorus,
+  vibraphone Mallets, pluie en bruit filtré, Bitcrush et Tape sur la
+  batterie, Vinyl sur le master, salle par la Convolution (Studio).
+- **Fractal Bloom** (Psytrance, 145 BPM, mi phrygien, 128 mesures) : basse
+  roulante sur les trois doubles croches après chaque kick, acid Hybrid
+  (ladder résonant, glissé) dont la coupure est automatisée, arpège en
+  croches pointées, pad Wavetable, Convolution Hall.
+- **Quiet Machinery** (Minimal, 124 BPM, la mineur, 96 mesures) : rims et
+  blips placés par un brouillage fixe (`chance`), accord dub envoyé dans un
+  écho dont le départ est automatisé, basse courte en contretemps.
+- Mixage vérifié par mesure (rendu complet, crête et RMS par 8 mesures et
+  par piste), pas à l'oreille : crêtes à −1 dB (Maximizer), sections calmes
+  plus basses de 7 à 13 dB. Premier passage : basse du Lofi trop forte de
+  6 dB, charleys et claps trop bas partout, crashs décalés des sections.
+- Livrées dans les paquets (`.deb`, macOS, archives, Windows), le README, et
+  couvertes par `every_track_of_the_demo_projects_is_heard`.
+
+## Demande : Clippy sans aucun avertissement, ancien nom retiré (05/12/2026)
+
+- `cargo clippy --workspace --all-targets --all-features` : zéro
+  avertissement sous Linux (le code propre à Windows et macOS n'est vérifié
+  que par l'intégration continue). Corrigés : boucles indexées
+  (`hybrid_voice.rs`, `vocoder.rs`, `engine_chains.rs`, `convolution.rs`),
+  `is_multiple_of`, `as_deref_mut` inutile (`render_execute.rs`), `matches!`
+  sur `None` (`clip_slot.rs`), comparaison niée (`modulator_display.rs`,
+  NaN toujours écarté), attributs `allow(dead_code)` en double, emprunts
+  inutiles et type complexe dans les tests de `foniq-plugin-host`.
+- Ancien nom : choix de l'utilisateur, **tout retirer** sauf un crédit à
+  l'auteur d'origine dans la section Licence du README (exigé en esprit par
+  la GPL v3, section 5a). Ne s'ouvrent plus : les projets `.vibez`. Ne sont
+  plus repris : les réglages de l'ancien dossier. Le paquet `.deb` ne
+  remplace plus l'ancien, l'installateur Windows ne retire plus ses
+  fichiers. `.vzp` et `.fon` s'ouvrent toujours. Les tests qui prenaient
+  `.vibez` comme projet JSON prennent `.json`.
+- `effect_type_all` attendait 31 effets : 35 depuis la Convolution, le
+  Tremolo, le DeEsser et le Transient Shaper.
+- `silent_stopped_chains_stay_on_the_audio_thread_until_one_sounds`
+  échouait sous charge (le thread audio faisait seul l'unique travail
+  lent) : les trois chaînes sonnent, 1 ms chacune.
+
+## Demande : tout le projet visible en Arrange à l'ouverture (05/12/2026)
+
+- `App::frame_whole_song` (`app/update_view.rs`) cadre de 0 à la fin du
+  dernier clip (`song_beats`) dans la largeur des pistes, appelé par
+  `route_project_loaded`. Un projet vide garde sa vue.
+- Un projet ouvert avant que la fenêtre ait donné sa taille (ouverture au
+  lancement) est recadré au premier `WindowResized`
+  (`frame_song_on_resize`, effacé par tout zoom ou défilement du
+  producteur). Les redimensionnements suivants ne touchent plus la vue.
+- Seul l'axe du temps est cadré : les hauteurs de pistes enregistrées sont
+  gardées. Test : `an_opened_project_shows_whole_in_arrange`.
+
+## Demande : reverb à convolution et effets de Cubase manquants (05/12/2026)
+
+- Source : référence des plug-ins de Cubase Pro 15 sur steinberg.help
+  (REVerence : Pre-Delay, Time Scaling, Size, ER Tail Split, ER/Tail Mix,
+  Reverse, Auto Gain, EQ Low/Mid/Hi). L'ancienne adresse
+  `/r/cubase-pro/14.0/en/plug_in_reference/...` répond 404 ; la bonne est
+  `/r/cubase-pro/cubaseplugref/15.0/en/...`.
+- Convolution : `convolution.rs` (moteur), `convolution_space.rs` (espaces).
+  Tête directe de 64, partitions de 64 jusqu'à 2048, puis de 1024 dont la
+  somme est étalée sur les 16 blocs de 64 qui précèdent leur écoute (les
+  entrées nécessaires sont connues un bloc long à l'avance). Deux noyaux :
+  `Swap::Armed` calcule le nouveau à côté de l'ancien pendant un bloc long,
+  `Swap::Fading` les fond pendant le suivant. Le test d'exactitude compare à
+  `tap()` passé dans l'EQ.
+- Un effet coûteux à construire ne doit jamais l'être dans une vue : lire
+  les paramètres par `foniq_dsp::factory::param_descriptors`.
+- Galerie : `cargo run -p foniq-ui --features dev-gallery --example
+  convolution_device` (Convolution, Tremolo, DeEsser, Transient Shaper),
+  capture par `import -window root -crop ...`.
+- Effets de Cubase encore absents, par intérêt : Shimmer, Octaver, Rotary,
+  MultiTap Delay, GEQ (égaliseur graphique), Tuner (priorité 32), WahWah,
+  Tube Compressor ; instruments : Padshop (granulaire). Import de RI par
+  fichier pour la Convolution et le Cabinet.
+
 ## Demande : release 1.1 et captures du site (05/12/2026)
 
 - Captures : FONIQ lancé avec `XDG_CONFIG_HOME` isolé, fenêtre démaximisée
@@ -587,9 +959,9 @@ replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.
 ## Demandes : état du travail en attente, ménage, limites et vérifications
 
 - Le travail du 30/11 au soir était entier : formatage, Clippy et 4056 tests réussis, 4 ignorés, avant tout changement.
-- Ménage `vibez` fait (détail dans [BUGS.md](BUGS.md)). Hors dépôt, non touchés :
-  `%APPDATA%\vibez` (anciens réglages, déjà copiés) et des dossiers `vibez*` du
-  dossier temporaire.
+- Ménage de l'ancien nom fait (détail dans [BUGS.md](BUGS.md)). Hors dépôt, non
+  touchés : l'ancien dossier de réglages de `%APPDATA%` (déjà copié) et des
+  dossiers à l'ancien nom du dossier temporaire.
 - Limites : cinq défauts ou limites corrigés. **Les autres limites du chapitre 3
   restent** : choix de conception, limites de format ou fonctions entières.
 - Vérifications du chapitre 2 : celles possibles sans interface ni écoute.
@@ -622,13 +994,13 @@ replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.
 - Contrôles du chapitre 2 faits en partie, à l'écran : liste dans
   [BUGS.md](BUGS.md). Rien n'a été écouté ; Windows, macOS, matériel MIDI et
   boîtes de fichiers restent.
-- Les deux anciens fichiers `vibez-plugin-*.rs` de `src/bin` ont été supprimés :
+- Les deux anciens fichiers de plugin à l'ancien nom de `src/bin` ont été supprimés :
   `cargo build --workspace` réussit de nouveau.
 - Dernière vérification : 4057 tests réussis, 4 ignorés, aucun échec sur tout le
   workspace ; Clippy et formatage réussis, après nettoyage de `target`.
 - Restent d'avant le renommage, non suivis par git et sans effet sur la
-  compilation : `crates/vibez-*`, `assets/icon/vibez*`,
-  `assets/linux/vibez.desktop`, `packaging/windows/vibez.iss`.
+  compilation : les anciens dossiers de crates, icônes, fichier `.desktop` et
+  script d'installation Windows.
 - Non validé dans git.
 
 ## Demandes : place des nouvelles pistes et déplacement à la souris
@@ -664,7 +1036,7 @@ replient au double-clic sur leur titre. **Ni écoutés ni essayés à la souris.
   [version 0.9.0](https://github.com/ant25fr/Foniq/actions/runs/46414708279)
   (troisième essai) sont en échec, les tâches macOS arm64 annulées faute
   d'exécuteur ; les autres tâches ont réussi. Le site n'est donc pas publié et
-  affiche encore « vibez ».
+  affiche encore l'ancien nom.
 
 ## À faire
 
@@ -694,8 +1066,8 @@ Plugins).
 - Projets en `.fon` ; les anciens s'ouvrent toujours. Windows réserve aussi
   `.fon` à ses anciennes polices : un double-clic peut proposer le mauvais
   programme.
-- `vibez` renommé en `foniq` dans le code ; réglages copiés, l'ancien dossier
-  reste.
+- L'ancien nom remplacé par `foniq` dans le code ; réglages copiés, l'ancien
+  dossier reste.
 - Kickstart : la charge mesurée venait de l'attente entre l'application et le
   processus isolé, pas du plugin. Corrigé sous Windows ; mesures dans
   [BUGS.md](BUGS.md).
@@ -742,9 +1114,9 @@ Plugins).
   bloquée après un débranchement, quelques autres.
 - Restent : contrôleurs non enregistrés, plugins sans molette, pas de décompte,
   une seule piste armée.
-- `vibez` ne subsiste que pour lire les anciens projets et réglages, remplacer
-  les anciennes installations et dans l'historique. Le dépôt GitHub s'appelle
-  toujours « Vybe ».
+- L'ancien nom ne subsistait que pour lire les anciens projets et réglages,
+  remplacer les anciennes installations et dans l'historique. Retiré le
+  05/12/2026 (voir le haut de ce mémo).
 
 ## Plantage à l'étirement
 
@@ -784,10 +1156,10 @@ ce nom s'ouvrent toujours.
 - Repos de Filter, Microshift, Pitch Shifter, Bitcrush, Duck, des effets VST3,
   et du souffle de l'Echo à l'arrêt.
 - Intégration continue sous Rust 1.100 : Clippy corrigé (vérifié avec 1.100.1)
-  et tests du pont réparés (module `vibez-plugin-host` retesté avec 1.100.1).
+  et tests du pont réparés (module `foniq-plugin-host` retesté avec 1.100.1).
 - Entrée dessinée sur la carte Duck ; vu-mètre de sortie à zones et crête
   tenue ; démos ouvertes comme de nouveaux projets (la démo réécrite a été
-  remise d'aplomb, copie dans `target/demo-dnb.avant-correctif.vibez`).
+  remise d'aplomb, copie dans `target/demo-dnb.avant-correctif.foniq`).
 - Exports : débit MP3, titre et artiste ; crête vraie et LRA ; Density du
   Maximizer avec anticipation ; repos VST3 affiné ; option d'un tampon de plus
   pour les plugins isolés.
@@ -807,6 +1179,18 @@ ce nom s'ouvrent toujours.
   Windows échoue encore (journal à lire).
 - Site : instruments, effets et nouvelles captures prêts en local, à envoyer ; ce
   envoi relancera aussi la publication.
+
+### 07/12/2026 : pré-écoute des gros WAV, retour au début, barres verticales
+
+- Un WAV de 234 s s'arrêtait après la tête de 3 s : le fichier entier arrivait avant l'étape de 30 s et vidait l'état de la tête. L'état dure maintenant jusqu'au fichier converti ; étapes 3, 30, 120 s puis le tout ; repli sur le fichier depuis son début si la tête a fini avant lui.
+- Un nouvel échantillon repart du début par tous les chemins (`begin_audition_load` remet `audition_start_at`, `audition_start_fraction` et la position à zéro). La bascule Raw/Warp garde la proportion jouée, pas un nombre d'images.
+- Barres verticales de 4 à 7 px (`quiet_scroll::THICKNESS`) ; curseurs des barres dessinées de 9 à 7 px.
+- Warp : un tempo du nom de fichier (« 86BPM ») est lu à l'octave la plus proche du projet comme les autres, et vaut pour un fichier qui n'est pas une boucle. Mesure sur la bibliothèque : le détecteur de tempo double 49 boucles sur 145 (61 à 99 BPM) ; ne pas s'y fier pour l'octave.
+- Menus contextuels : ne jamais lire `cursor_x/cursor_y` dans une vue pour placer un menu (position périmée au clic) ; envoyer `AT_POINTER` et laisser `menu_at_the_pointer` la remplir à la mise à jour.
+- MIDI en direct : `midir` réveille l'interface (`set_midi_wake`) au lieu d'attendre le tick ; pour mesurer, lancer avec `FONIQ_MIDI_LATENCY=1`. Fait ensuite : notes et pédale partent au moteur depuis le fil du pilote (`app/live_midi.rs`, `foniq-engine/src/live_midi.rs`) ; l'état des touches est partagé (`DirectMidi::keys()`), toute lecture de `held_pitches` passe par lui. Reste : horodatage à l'échantillon.
+- Règle d'ordre du MIDI direct (`DirectMidi::unhandled`) : une touche ou la pédale laissée à l'interface (verrou des touches occupé, ou pédale assignée à autre chose / apprentissage MIDI) bloque le jeu direct jusqu'à ce que l'interface l'ait traitée, pour qu'une levée ne double pas un appui qu'elle n'a pas encore joué (note coincée). Impact : normalement nul ; au pire une ou deux notes avec la latence d'avant (réveil de l'interface, moins d'une milliseconde), plus longtemps si l'interface est occupée. Jamais pire qu'avant, jamais de note perdue ou coincée. Non mesuré avec un vrai clavier : lancer avec `FONIQ_MIDI_LATENCY=1` (n'affiche que ce qui passe par l'interface) ; beaucoup de lignes en jeu normal = revoir la règle.
+- La préparation Warp augmente le jeton de la demande : les étapes de la tête se règlent donc sur `AuditionHead::Playing(génération)`, pas sur le jeton.
+- Test sur le disque : `a_long_wav_on_disk_is_decoded_to_its_last_frame` (ignoré si le fichier est absent ; il vérifie 10 334 688 images).
 
 ## Fonctions ajoutées
 
@@ -834,7 +1218,7 @@ ce nom s'ouvrent toujours.
   sans instance inotify libre.
 - Petits écrans, renommage, follow actions.
 - Distribution : liens vers `ant25fr/Foniq`, erreurs de compilation macOS,
-  publication du site, identifiant macOS `io.github.ant25fr.vybe`.
+  publication du site, identifiant macOS `io.github.ant25fr.foniq`.
 
 ## Organisation
 
@@ -883,9 +1267,9 @@ ce nom s'ouvrent toujours.
 - Effet **Spyglass** : analyseur qui laisse le son intact et affiche loudness,
   crête, balance, équilibre gauche/droite, corrélation et spectre en cinq vues
   (tiers d'octave, octaves, courbe, crêtes maintenues, spectrogramme).
-- Démo **Drum and Bass** « Event Horizon » (`assets/demo-dnb.vibez`, 172 BPM,
+- Démo **Drum and Bass** « Event Horizon » (`assets/demo-dnb.foniq`, 172 BPM,
   fa phrygien, 2 min 25), avec les instruments et effets intégrés ; générateur
-  `crates/vibez-ui/examples/make_dnb_demo.rs`. Ajoutée aux paquets.
+  `crates/foniq-ui/examples/make_dnb_demo.rs`. Ajoutée aux paquets.
 - Témoins d'écrêtage sur le mixeur, les en-têtes de piste et de groupe, la barre
   de contrôle et les vumètres des appareils.
 - Molette dans Arrange : elle fait défiler les pistes aussi sur les voies ;
@@ -940,9 +1324,9 @@ techniques dans [ARCHITECTURE.md](ARCHITECTURE.md).
   ceux réellement modifiés : les fins de ligne en expliquent la différence.
   `git diff --ignore-space-at-eol` montre les vrais changements.
 - Trois avertissements de compilation subsistent hors des tests : un `mut`
-  inutile dans `vibez-project/src/dawproject.rs`, une méthode inutilisée
-  (`wheel_action_for`) dans `vibez-ui/src/shortcuts.rs`, et la collision de noms
-  des binaires `vibez-plugin-bridge` et `vibez-plugin-scan`.
+  inutile dans `foniq-project/src/dawproject.rs`, une méthode inutilisée
+  (`wheel_action_for`) dans `foniq-ui/src/shortcuts.rs`, et la collision de noms
+  des binaires `foniq-plugin-bridge` et `foniq-plugin-scan`.
 - Rien n'a été écouté. L'application n'a été vue que sur un affichage séparé.
 
 ## Fonctions ajoutées
@@ -1033,9 +1417,9 @@ techniques dans [ARCHITECTURE.md](ARCHITECTURE.md).
   quand `ant25fr/Foniq` publiera ses versions.
 - Essais à faire à l'oreille et à la souris : liste « À vérifier dans
   l'application » de BUGS.md.
-- Proposé sans réponse : définir `vibez` comme binaire par défaut, pour que
+- Proposé sans réponse : définir `foniq` comme binaire par défaut, pour que
   `cargo run` suffise. En attendant :
 
 ```bash
-cargo run --bin vibez
+cargo run --bin foniq
 ```

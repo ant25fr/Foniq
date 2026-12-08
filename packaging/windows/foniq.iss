@@ -33,6 +33,8 @@ Source: "..\..\target\release\foniq.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-scan.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-plugin-bridge.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\foniq-stem-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\onnxruntime\onnxruntime.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\target\onnxruntime\ONNXRUNTIME-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-dnb.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-liquid.foniq"; DestDir: "{app}"; Flags: ignoreversion
@@ -40,17 +42,10 @@ Source: "..\..\assets\demo-jumpup.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-perform.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-anthem.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-meridian.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-lofi.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-psytrance.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-minimal.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
-
-[InstallDelete]
-; Programs and shortcuts left by versions installed under the former name.
-Type: files; Name: "{app}\vibez.exe"
-Type: files; Name: "{app}\vibez-plugin-scan.exe"
-Type: files; Name: "{app}\vibez-plugin-bridge.exe"
-Type: files; Name: "{app}\demo.vibez"
-Type: files; Name: "{app}\demo-dnb.vibez"
-Type: files; Name: "{group}\vibez.lnk"
-Type: files; Name: "{autodesktop}\vibez.lnk"
 
 [Icons]
 Name: "{group}\FONIQ"; Filename: "{app}\foniq.exe"

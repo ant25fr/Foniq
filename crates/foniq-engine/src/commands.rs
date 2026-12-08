@@ -185,6 +185,7 @@ pub enum EngineCommand {
         loop_end: u64,
         linear_gain: f32,
         fades: foniq_core::track::ClipFades,
+        gain_envelope: foniq_core::track::GainEnvelope,
         playback_direction: foniq_core::track::ClipPlaybackDirection,
         warp_markers: foniq_core::warp_marker::WarpMarkers,
     },
@@ -232,6 +233,20 @@ pub enum EngineCommand {
         track_id: TrackId,
         clip_id: ClipId,
         linear_gain: f32,
+    },
+    /// Switch one resident clip, audio or notes, off or on. A switched-off
+    /// clip stays on the timeline and plays nothing.
+    SetClipMuted {
+        track_id: TrackId,
+        clip_id: ClipId,
+        muted: bool,
+    },
+    /// Replace one resident Audio Clip's gain envelope. The old one comes
+    /// back as `RetiredGainEnvelope`.
+    SetClipGainEnvelope {
+        track_id: TrackId,
+        clip_id: ClipId,
+        envelope: foniq_core::track::GainEnvelope,
     },
     /// Update one resident Audio Clip's edge fades.
     SetClipFades {
@@ -312,6 +327,9 @@ pub enum EngineCommand {
     /// Set the optional Project Track Swing adjustment used by generated
     /// events and opted-in MIDI clips on this channel.
     SetTrackSwingOffset(TrackId, Option<SwingOffset>),
+    /// Track Delay in milliseconds (`0..=MAX_TRACK_DELAY_MS`): the track, its
+    /// sends included, sounds this much later. Not compensated.
+    SetTrackDelay(TrackId, f32),
 
     // -- Busses (return channels) --
     /// Add a bus: a mixer-only channel fed by per-track sends.
@@ -342,6 +360,9 @@ pub enum EngineCommand {
     SetSpectrumTap(Option<TrackId>),
     /// Selection generations distinguish queued samples after an insert or source changes.
     SetEffectSpectrumTap(Option<crate::effect_spectrum::EffectSpectrumTarget>),
+    /// The second effect analyser, with its own ring: it watches another
+    /// insert of the same track at the same time as `SetEffectSpectrumTap`.
+    SetSecondEffectSpectrumTap(Option<crate::effect_spectrum::EffectSpectrumTarget>),
     /// Stream the side signal of one effect's output to its own ring.
     SetSideSpectrumTap(Option<crate::effect_spectrum::EffectSpectrumTarget>),
     /// The generation prevents queued readings from a previous panel selection
@@ -505,6 +526,14 @@ pub enum EngineCommand {
         audio: Arc<DecodedAudio>,
         start: AuditionStart,
         looped: bool,
+    },
+    /// Swap the audio of the audition playing or waiting to start for
+    /// `audio`, the same sound in full, keeping the place it has reached.
+    /// A Browser preview starts on the first seconds of a file, decoded
+    /// at once, and takes the whole file when that is ready. Nothing
+    /// is playing or waiting: `audio` is dropped.
+    ReplaceAuditionAudio {
+        audio: Arc<DecodedAudio>,
     },
     /// Stop the Audition Bus with a short click-safe fade.
     StopAudition,
@@ -720,6 +749,7 @@ mod tests {
         let _add_track = EngineCommand::add_track(tid);
         let _remove_track = EngineCommand::RemoveTrack(tid);
         let _add_clip = EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,

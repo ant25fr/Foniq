@@ -48,8 +48,8 @@ impl App {
                 .height(Length::Fill),
         )
         .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-            x: self.state.view.cursor_x,
-            y: self.state.view.cursor_y,
+            x: crate::domains::view::AT_POINTER,
+            y: crate::domains::view::AT_POINTER,
             target: ContextMenuTarget::ArrangementEmpty,
         }))
         .into()
@@ -187,8 +187,8 @@ impl App {
                 click: self.channel_click(id),
                 menu: (role != StripRole::Master).then_some(Message::View(
                     crate::domains::view::ViewMsg::ShowContextMenu {
-                        x: self.state.view.cursor_x,
-                        y: self.state.view.cursor_y,
+                        x: crate::domains::view::AT_POINTER,
+                        y: crate::domains::view::AT_POINTER,
                         target: crate::state::ContextMenuTarget::TrackHeader { track_id: id },
                     },
                 )),

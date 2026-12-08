@@ -44,6 +44,7 @@ pub(super) fn timeline_info_from_ui(timeline: &ArrangementTimeline) -> TimelineI
                     .note_clips
                     .iter()
                     .map(|clip| foniq_core::midi::NoteClipInfo {
+                        muted: clip.muted,
                         id: clip.id,
                         track_id,
                         name: clip.name.clone(),
@@ -71,6 +72,8 @@ pub(super) fn timeline_info_from_ui(timeline: &ArrangementTimeline) -> TimelineI
 
 fn clip_info_from_ui(track_id: TrackId, clip: &UiClip, take_lane: Option<u32>) -> ClipInfo {
     ClipInfo {
+        gain_envelope: clip.gain_envelope.clone(),
+        muted: clip.muted,
         id: clip.id,
         track_id,
         name: clip.name.clone(),
@@ -162,6 +165,7 @@ pub(super) fn timeline_without_audio(info: &TimelineInfo) -> ArrangementTimeline
     }
     for clip in &info.note_clips {
         timeline.ensure(clip.track_id).note_clips.push(UiNoteClip {
+            muted: false,
             id: clip.id,
             name: clip.name.clone(),
             position_beats: clip.position_beats,
@@ -225,6 +229,8 @@ pub(super) fn install_loaded_clip(
         None => &mut content.clips,
     };
     clips.push(UiClip {
+        gain_envelope: loaded.info.gain_envelope.clone(),
+        muted: loaded.info.muted,
         id: loaded.info.id,
         name: loaded.info.name,
         audio: loaded.audio,
@@ -386,6 +392,8 @@ mod tests {
             clip: crate::message::LoadedClipData {
                 source: crate::state::UiClip::test_source(),
                 info: ClipInfo {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     stretch: Default::default(),
                     id: clip_id,
                     track_id,
@@ -498,6 +506,7 @@ mod tests {
             .ensure(track_id)
             .note_clips
             .push(UiNoteClip {
+                muted: false,
                 id: ClipId::new(),
                 name: "Kick Pattern".into(),
                 position_beats: 0.0,

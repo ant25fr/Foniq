@@ -125,8 +125,56 @@ impl canvas::Program<Message> for TapeCurvePlot<'_> {
 
 /// How far the transport bends the pitch, in cents, over two seconds.
 pub struct DriftPlot<'a> {
+    /// The device a drag of the plot's points edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub params: &'a [f32],
     pub accent: Color,
+}
+
+impl DriftPlot<'_> {
+    /// The cents scale's top: both wobbles at their fullest.
+    fn top() -> f32 {
+        tape::WOW_CENTS + tape::FLUTTER_CENTS
+    }
+
+    fn y(plot: Rectangle, cents: f32) -> f32 {
+        plot.y + plot.height * (0.5 - 0.5 * cents / Self::top())
+    }
+}
+
+/// Wow's swing at the crest of its slow cycle, above the line; Flutter's at
+/// the first crest of its fast one, below: up and down set each depth.
+impl PlotPoints for DriftPlot<'_> {
+    fn edit(&self) -> Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        let (plot, _) = area(size);
+        let wow = value(self.params, tape::TAPE_PARAMS, tape::param::WOW);
+        let flutter = value(self.params, tape::TAPE_PARAMS, tape::param::FLUTTER);
+        let x = |seconds: f32| plot.x + plot.width * seconds / DRIFT_SECONDS;
+        vec![
+            Point::new(x(0.5 / tape::WOW_HZ), Self::y(plot, wow * tape::WOW_CENTS)),
+            Point::new(
+                x(1.0 / tape::FLUTTER_HZ),
+                Self::y(plot, -flutter * tape::FLUTTER_CENTS),
+            ),
+        ]
+    }
+
+    fn dragged(&self, size: Size, index: usize, at: Point) -> Vec<(usize, f32)> {
+        let (plot, _) = area(size);
+        let cents = (0.5 - fraction_y(plot, at.y)) * 2.0 * Self::top();
+        if index == 0 {
+            vec![(tape::param::WOW, (cents / tape::WOW_CENTS).clamp(0.0, 1.0))]
+        } else {
+            vec![(
+                tape::param::FLUTTER,
+                (-cents / tape::FLUTTER_CENTS).clamp(0.0, 1.0),
+            )]
+        }
+    }
 }
 
 /// The pitch deviation in cents, `seconds` after both wobbles start.
@@ -138,23 +186,42 @@ fn drift_cents(wow: f32, flutter: f32, seconds: f32) -> f32 {
 }
 
 impl canvas::Program<Message> for DriftPlot<'_> {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         panel(&mut frame, bounds.size());
         let (plot, labels) = area(bounds.size());
         let wow = value(self.params, tape::TAPE_PARAMS, tape::param::WOW);
         let flutter = value(self.params, tape::TAPE_PARAMS, tape::param::FLUTTER);
-        let top = tape::WOW_CENTS + tape::FLUTTER_CENTS;
-        let y = |cents: f32| plot.y + plot.height * (0.5 - 0.5 * cents / top);
+        let top = Self::top();
+        let y = |cents: f32| Self::y(plot, cents);
         for cents in [-top, 0.0, top] {
             horizontal_line(&mut frame, plot, y(cents));
             if labels {
@@ -183,6 +250,7 @@ impl canvas::Program<Message> for DriftPlot<'_> {
             }),
             stroke(self.accent, 1.5),
         );
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }

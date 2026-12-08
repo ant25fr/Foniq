@@ -1,6 +1,13 @@
 //! Take lanes and comping, as in Ableton Live: every recording keeps its
 //! take on a lane under the track, and the track itself plays the comp,
 //! made of the parts chosen from those lanes.
+//!
+//! A part joins the comp by a crossfade: where Clips of the comp already play
+//! under either end of the part, they go on for one fade length beneath it,
+//! linked to it as a crossfade (the two fades cross over the same frames), so
+//! the join is heard as one sound changing to the other, not as a dip. A join
+//! with nothing under it, or with the same recording at the same place, keeps
+//! the short fade on the part's edge.
 
 use std::sync::Arc;
 
@@ -8,11 +15,13 @@ use foniq_core::id::{ClipId, TrackId};
 use foniq_core::track::ClipFades;
 use foniq_engine::commands::EngineCommand;
 
+use super::clip_trims::audio_start_trimmed;
 use super::fragment_geometry::audio_fragment;
 use super::{ArrangementAction, ArrangementCtx, EngineHandle};
 use crate::state::{ArrangementSelection, TakeAudition, TakeLane, TimelineEditorState, UiClip};
 
-/// Fade put on each edge of a comped part, so a join does not click.
+/// Fade put on each edge of a comped part, and the length of the crossfade
+/// where it joins other Clips of the comp.
 const COMP_FADE_SECONDS: f64 = 0.004;
 
 /// The stretches of the timeline one recording of `frames` covered: one per
@@ -47,6 +56,36 @@ fn plays_from(clip: &UiClip, take: &UiClip) -> bool {
     Arc::ptr_eq(&clip.audio, &take.audio)
         && clip.position as i128 - clip.source_offset as i128
             == take.position as i128 - take.source_offset as i128
+}
+
+/// Whether `part` and `clip` play the same audio at the same place, so that
+/// joining them changes nothing to crossfade.
+fn same_sound(clip: &UiClip, part: &UiClip) -> bool {
+    plays_from(clip, part)
+}
+
+/// Which ends of `part` have a Clip of `clips` to cross over with: `(start,
+/// end)`. One must reach the part's start from before it, or begin at its end
+/// and go on past it (a Clip that was cut at the join, or lies next to it).
+/// How far its audio then goes on under the part is for the cut Clip to say.
+fn crossfade_ends(clips: &[UiClip], part: &UiClip, fade: u64) -> (bool, bool) {
+    let end = part.position.saturating_add(part.duration);
+    // Two fades and something between them.
+    if fade == 0 || part.duration <= fade.saturating_mul(2) {
+        return (false, false);
+    }
+    let others = || {
+        clips
+            .iter()
+            .filter(|clip| clip.id != part.id && !same_sound(clip, part))
+    };
+    let start = others().any(|clip| {
+        clip.position < part.position
+            && clip.position.saturating_add(clip.duration) >= part.position
+    });
+    let tail = others()
+        .any(|clip| clip.position <= end && clip.position.saturating_add(clip.duration) > end);
+    (start, tail)
 }
 
 fn overlap(clip: &UiClip, start: u64, end: u64) -> Option<(u64, u64)> {
@@ -181,10 +220,19 @@ impl TimelineEditorState {
         let mut placed = Vec::with_capacity(parts.len());
         for part in parts {
             let beats = |samples: u64| samples as f64 / samples_per_beat;
-            let range = (beats(part.position), beats(part.position + part.duration));
+            let end = part.position + part.duration;
+            let (fade_in, fade_out) = self
+                .find_content(track_id)
+                .map_or((false, false), |content| {
+                    crossfade_ends(&content.clips, &part, fade)
+                });
             self.overwrite_ranges(
                 engine,
-                vec![(track_id, range, Default::default())],
+                vec![(
+                    track_id,
+                    (beats(part.position), beats(end)),
+                    Default::default(),
+                )],
                 samples_per_beat,
             );
             engine.send(add_clip_command(
@@ -193,12 +241,64 @@ impl TimelineEditorState {
                 foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             ));
             placed.push(part.id);
+            let part_id = part.id;
+            let (from, to) = (part.position, end);
             Arc::make_mut(&mut self.timeline)
                 .ensure(track_id)
                 .clips
                 .push(part);
+            // The Clips cut at the part's ends play on for a fade beneath it,
+            // as far as their audio goes, and cross over with it.
+            if fade_in {
+                if let Some(outgoing) =
+                    self.extend_cut_clip(engine, track_id, part_id, from, fade, true)
+                {
+                    self.link_crossfade_pair(engine, track_id, outgoing, part_id, fade);
+                }
+            }
+            if fade_out {
+                if let Some(incoming) =
+                    self.extend_cut_clip(engine, track_id, part_id, to, fade, false)
+                {
+                    self.link_crossfade_pair(engine, track_id, part_id, incoming, fade);
+                }
+            }
         }
         placed
+    }
+
+    /// Lengthens the Clip the part cut at `edge` by `fade` frames under it: the
+    /// one that ends at `edge` (`before`) or starts there, whichever is not
+    /// `part`. Returns its id, or `None` when its audio does not go that far.
+    fn extend_cut_clip(
+        &mut self,
+        engine: &mut impl EngineHandle,
+        track_id: TrackId,
+        part: ClipId,
+        edge: u64,
+        fade: u64,
+        before: bool,
+    ) -> Option<ClipId> {
+        let cut = self.find_content(track_id)?.clips.iter().find(|clip| {
+            clip.id != part
+                && if before {
+                    clip.position < edge && clip.position.saturating_add(clip.duration) == edge
+                } else {
+                    clip.position == edge
+                }
+        })?;
+        let extended = if before {
+            let mut longer = cut.clone();
+            longer.resize(cut.duration + fade);
+            (longer.duration == cut.duration + fade).then_some(longer)?
+        } else {
+            let longer = audio_start_trimmed(cut, -(fade as i64), 0)?;
+            (longer.position + fade == cut.position && longer.duration == cut.duration + fade)
+                .then_some(longer)?
+        };
+        let id = cut.id;
+        self.replace_audio_clip(engine, track_id, id, vec![extended]);
+        Some(id)
     }
 
     fn select_comp(&mut self, track_id: TrackId, clips: &[ClipId]) {
@@ -478,7 +578,8 @@ fn add_clip_command(
     insertion: Box<foniq_engine::clip_insertion::PreparedClipInsertion>,
 ) -> EngineCommand {
     EngineCommand::AddClip {
-        insertion,
+        gain_envelope: clip.gain_envelope.clone(),
+        insertion: insertion.with_muted(clip.muted),
         track_id,
         clip_id: clip.id,
         audio: Arc::clone(&clip.audio),
@@ -511,6 +612,9 @@ mod tests {
 
     /// One beat is 1 000 samples in these tests.
     const SPB: f64 = 1_000.0;
+    /// The crossfade at the engine's rate: where a part joins the Clips of
+    /// the comp, those run this many frames beneath it.
+    const F: u64 = 176;
 
     fn comp(editor: &TimelineEditorState, track: TrackId) -> Vec<(u64, u64, u64)> {
         let mut parts: Vec<_> = editor
@@ -557,7 +661,7 @@ mod tests {
         assert_eq!(editor.timeline.get(track).unwrap().take_lanes.len(), 3);
         assert_eq!(
             comp(&editor, track),
-            [(0, 16_000, 4_000), (4_000, 12_000, 4_000)]
+            [(0, 16_000, 4_000), (4_000 - F, 12_000 - F, 4_000 + F)]
         );
         assert!(editor.open_take_lanes.contains(&track));
 
@@ -569,9 +673,9 @@ mod tests {
         assert_eq!(
             comp(&editor, track),
             [
-                (0, 16_000, 2_000),
+                (0, 16_000, 2_000 + F),
                 (2_000, 2_000, 4_000),
-                (6_000, 14_000, 2_000)
+                (6_000 - F, 14_000 - F, 2_000 + F)
             ]
         );
 
@@ -644,7 +748,181 @@ mod tests {
         assert_eq!(content.take_lanes[0].clips[0].duration, 8_000);
         assert_eq!(
             comp(&editor, track),
-            [(0, 0, 2_000), (2_000, 0, 2_000), (4_000, 4_000, 4_000)]
+            [
+                (0, 0, 2_000 + F),
+                (2_000, 0, 2_000),
+                (4_000 - F, 4_000 - F, 4_000 + F)
+            ]
         );
+    }
+
+    /// The comp's Clips by position, with their fades.
+    fn clips_by_position(editor: &TimelineEditorState, track: TrackId) -> Vec<UiClip> {
+        let mut clips = editor.timeline.get(track).unwrap().clips.clone();
+        clips.sort_by_key(|clip| clip.position);
+        clips
+    }
+
+    /// A comp of two takes' audio over 0..8 000: take 1 (its own recording)
+    /// everywhere, then 2 000..6 000 comped from take 2.
+    fn comped_middle() -> (TimelineEditorState, TrackId, RecordingEngineLog) {
+        let track = TrackId::new();
+        let mut editor = TimelineEditorState::default();
+        let mut engine = RecordingEngine::default();
+        let first = UiClip::test_clip(0, 8_000);
+        let mut second = UiClip::test_clip(0, 8_000);
+        second.audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.5; 8_000]; 2],
+            sample_rate: 44_100,
+        });
+        Arc::make_mut(&mut editor.timeline)
+            .ensure(track)
+            .clips
+            .push(first.clone());
+        editor.add_take_lane(track, vec![take_copy(&first)]);
+        let lane = editor.add_take_lane(track, vec![take_copy(&second)]);
+        let ctx = ArrangementCtx {
+            samples_per_beat: SPB,
+            ..Default::default()
+        };
+        editor.op_comp_from_take(&mut engine, ctx, track, lane, 2_000, 6_000);
+        (editor, track, engine)
+    }
+    type RecordingEngineLog = RecordingEngine;
+
+    #[test]
+    fn a_part_joins_the_comp_by_a_crossfade_that_crosses_the_same_frames() {
+        let (editor, track, _) = comped_middle();
+        let clips = clips_by_position(&editor, track);
+        assert_eq!(clips.len(), 3, "{clips:?}");
+        let (before, part, after) = (&clips[0], &clips[1], &clips[2]);
+        // The old Clips go on a fade length beneath the part.
+        assert_eq!((before.position, before.duration), (0, 2_000 + F));
+        assert_eq!((part.position, part.duration), (2_000, 4_000));
+        assert_eq!(after.position, 6_000 - F);
+        assert_eq!(after.position + after.duration, 8_000);
+        // Each pair is linked, with the overlap as the fade on both sides.
+        assert_eq!(before.fades.crossfade_out_to(), Some(part.id));
+        assert_eq!(part.fades.crossfade_in_from(), Some(before.id));
+        assert_eq!(before.fades.fade_out_frames(), F);
+        assert_eq!(part.fades.fade_in_frames(), F);
+        assert_eq!(part.fades.crossfade_out_to(), Some(after.id));
+        assert_eq!(after.fades.crossfade_in_from(), Some(part.id));
+        assert_eq!(part.fades.fade_out_frames(), F);
+        assert_eq!(after.fades.fade_in_frames(), F);
+        // And they overlap by exactly that, no more.
+        assert_eq!(before.position + before.duration - part.position, F);
+        assert_eq!(part.position + part.duration - after.position, F);
+    }
+
+    #[test]
+    fn comping_the_same_stretch_again_leaves_no_scrap_of_the_old_part() {
+        let (mut editor, track, mut engine) = comped_middle();
+        let ctx = ArrangementCtx {
+            samples_per_beat: SPB,
+            ..Default::default()
+        };
+        // Take 1 again (the same sound as its neighbours: a plain join), then
+        // take 2 (crossfaded at both ends), then take 1 once more.
+        for (lane, covered_by_all) in [(1, 8_000), (2, 8_000 + 2 * F), (1, 8_000)] {
+            editor.op_comp_from_take(&mut engine, ctx, track, lane, 2_000, 6_000);
+            let clips = clips_by_position(&editor, track);
+            let covered: u64 = clips.iter().map(|clip| clip.duration).sum();
+            // Nothing but the crossfades is covered twice.
+            assert_eq!(
+                covered,
+                covered_by_all,
+                "lane {lane}: {:?}",
+                comp(&editor, track)
+            );
+            // No link points at a Clip that is gone.
+            let ids: Vec<_> = clips.iter().map(|clip| clip.id).collect();
+            for clip in &clips {
+                for peer in [
+                    clip.fades.crossfade_in_from(),
+                    clip.fades.crossfade_out_to(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    assert!(
+                        ids.contains(&peer),
+                        "lane {lane}: a link to a Clip that is gone"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_with_nothing_beneath_keeps_its_short_fades_and_links_nothing() {
+        let track = TrackId::new();
+        let mut editor = TimelineEditorState::default();
+        let mut engine = RecordingEngine::default();
+        let lane = editor.add_take_lane(track, vec![UiClip::test_clip(0, 8_000)]);
+        let ctx = ArrangementCtx {
+            samples_per_beat: SPB,
+            ..Default::default()
+        };
+        editor.op_comp_from_take(&mut engine, ctx, track, lane, 2_000, 6_000);
+        let clips = clips_by_position(&editor, track);
+        assert_eq!(comp(&editor, track), [(2_000, 2_000, 4_000)]);
+        assert_eq!(clips[0].fades.crossfade_in_from(), None);
+        assert_eq!(clips[0].fades.crossfade_out_to(), None);
+        assert_eq!(clips[0].fades.fade_in_frames(), F);
+        assert_eq!(clips[0].fades.fade_out_frames(), F);
+    }
+
+    #[test]
+    fn the_same_sound_joined_to_itself_is_not_crossfaded() {
+        // The comp plays take 1; comping take 1 over a stretch of it changes
+        // nothing to blend.
+        let track = TrackId::new();
+        let mut editor = TimelineEditorState::default();
+        let mut engine = RecordingEngine::default();
+        let recording = UiClip::test_clip(0, 8_000);
+        Arc::make_mut(&mut editor.timeline)
+            .ensure(track)
+            .clips
+            .push(recording.clone());
+        let lane = editor.add_take_lane(track, vec![take_copy(&recording)]);
+        let ctx = ArrangementCtx {
+            samples_per_beat: SPB,
+            ..Default::default()
+        };
+        editor.op_comp_from_take(&mut engine, ctx, track, lane, 2_000, 6_000);
+        assert_eq!(
+            comp(&editor, track),
+            [(0, 0, 2_000), (2_000, 2_000, 4_000), (6_000, 6_000, 2_000)]
+        );
+        assert!(clips_by_position(&editor, track).iter().all(|clip| clip
+            .fades
+            .crossfade_in_from()
+            .is_none()
+            && clip.fades.crossfade_out_to().is_none()));
+    }
+
+    #[test]
+    fn an_old_clip_that_ends_under_the_part_crosses_over_at_its_start_only() {
+        let track = TrackId::new();
+        let mut editor = TimelineEditorState::default();
+        let mut engine = RecordingEngine::default();
+        Arc::make_mut(&mut editor.timeline)
+            .ensure(track)
+            .clips
+            .push(UiClip::test_clip(0, 2_000));
+        let lane = editor.add_take_lane(track, vec![UiClip::test_clip(0, 8_000)]);
+        let ctx = ArrangementCtx {
+            samples_per_beat: SPB,
+            ..Default::default()
+        };
+        editor.op_comp_from_take(&mut engine, ctx, track, lane, 1_000, 3_000);
+        let clips = clips_by_position(&editor, track);
+        assert_eq!(clips.len(), 2, "{clips:?}");
+        assert_eq!((clips[0].position, clips[0].duration), (0, 1_000 + F));
+        assert_eq!(clips[0].fades.crossfade_out_to(), Some(clips[1].id));
+        // Nothing follows the part: its end keeps the short fade.
+        assert_eq!(clips[1].fades.crossfade_out_to(), None);
+        assert_eq!(clips[1].fades.fade_out_frames(), F);
     }
 }

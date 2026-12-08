@@ -12,6 +12,8 @@ const LONG_CLIP_NOTES: usize = 512;
 
 fn audio_clip(position: u64, duration: u64) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),

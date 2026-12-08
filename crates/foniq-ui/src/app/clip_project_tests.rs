@@ -29,6 +29,8 @@ async fn clip_project_reopens_audio_midi_and_independent_arrange_content() {
     });
     let audio_id = ClipId::new();
     let audio = foniq_core::track::ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -123,7 +125,7 @@ fn legacy_documents_keep_sections_and_discover_launcher_ids() {
 #[tokio::test]
 async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_media() {
     let directory = tempfile::tempdir().unwrap();
-    for extension in ["foniq", "fon", "vzp", "vibez"] {
+    for extension in ["foniq", "fon", "vzp", "json"] {
         let track = foniq_core::track::TrackInfo::new("Recorded hats");
         let id = ClipId::new();
         let outcome = super::audio_take_finalization::finalize_audio_take(
@@ -142,6 +144,8 @@ async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_m
         .await
         .unwrap();
         let info = foniq_core::track::ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,
@@ -187,7 +191,7 @@ async fn recorded_audio_cells_require_container_saves_and_reopen_with_embedded_m
             ..Default::default()
         };
         let path = directory.path().join(format!("recording.{extension}"));
-        if extension == "vibez" {
+        if extension == "json" {
             std::fs::write(&path, "existing project").unwrap();
             assert!(save_project_async(path.clone(), None, project)
                 .await

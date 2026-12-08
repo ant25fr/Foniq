@@ -400,6 +400,7 @@ impl App {
                     preview.target_id == section_id && preview.track_id == track.id
                 }) {
                     clip_canvas = clip_canvas.with_recording_preview(TimelineNoteClip {
+                        muted: false,
                         clip_id: preview.clip_id,
                         position_beats: preview.position_beats,
                         duration_beats: preview.length_beats,

@@ -63,6 +63,8 @@ impl App {
         let duration = audio.num_frames() as u64;
         let warped = treatment.mode == AuditionMode::Warp;
         let clip = UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id,

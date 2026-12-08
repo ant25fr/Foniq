@@ -36,6 +36,7 @@ fn pulse_clip(track_id: TrackId, amplitude: f32) -> EngineCommand {
         samples[onset] = amplitude;
     }
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: crate::clip_insertion::PreparedClipInsertion::new(),
         track_id,
         clip_id: ClipId::new(),
@@ -844,6 +845,8 @@ fn short_one_shot_section_drains_last_content_before_its_heard_stop_notification
         ))
         .unwrap();
     let clip = EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,

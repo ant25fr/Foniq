@@ -290,14 +290,18 @@ impl AudioEffect for RackEffect {
             let frames = block.len() / channels;
             let worked = &mut pair[..frames * CHANNELS];
             for (two, frame) in worked
-                .chunks_exact_mut(CHANNELS)
+                .as_chunks_mut::<CHANNELS>()
+                .0
+                .iter_mut()
                 .zip(block.chunks_exact(channels))
             {
                 two.copy_from_slice(&frame[..CHANNELS]);
             }
             self.process_block(worked, CHANNELS);
             for (two, frame) in worked
-                .chunks_exact(CHANNELS)
+                .as_chunks::<CHANNELS>()
+                .0
+                .iter()
                 .zip(block.chunks_exact_mut(channels))
             {
                 frame[..CHANNELS].copy_from_slice(two);

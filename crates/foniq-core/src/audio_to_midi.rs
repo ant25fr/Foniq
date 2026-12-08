@@ -46,7 +46,7 @@ pub fn notes_of(audio: &DecodedAudio, reading: Reading) -> Vec<HeardNote> {
     }
 }
 
-fn mono(audio: &DecodedAudio) -> Vec<f32> {
+pub(crate) fn mono(audio: &DecodedAudio) -> Vec<f32> {
     let channels = audio.channels.len().max(1) as f32;
     (0..audio.num_frames())
         .map(|frame| {
@@ -150,7 +150,7 @@ fn drum_hits(audio: &DecodedAudio, mono: &[f32], peak: f32) -> Vec<HeardNote> {
 }
 
 /// The pitch of `window` in hertz by the YIN method, if it has a clear one.
-fn pitch_of(window: &[f32], sample_rate: f32) -> Option<f32> {
+pub(crate) fn pitch_of(window: &[f32], sample_rate: f32) -> Option<f32> {
     const THRESHOLD: f32 = 0.15;
     let longest = ((sample_rate / 50.0) as usize).min(window.len() / 2);
     let shortest = ((sample_rate / 1_500.0) as usize).max(2);

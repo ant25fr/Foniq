@@ -166,6 +166,7 @@ pub fn empty_midi_clip(
 ) -> LauncherClip {
     let mut timeline = ArrangementTimeline::default();
     timeline.ensure(track_id).note_clips.push(UiNoteClip {
+        muted: false,
         id,
         name,
         position_beats: 0.0,

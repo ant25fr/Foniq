@@ -730,6 +730,13 @@ impl PianoRollWidget {
                     ..theme::piano_key_label()
                 }
             };
+            // The name of a black key sits on the row behind it, which hides
+            // it more than a white key's does: it is drawn clearer.
+            let color = if is_black_key(pitch) {
+                black_key_label(color, theme::piano_white_row())
+            } else {
+                color
+            };
             frame.fill_text(canvas::Text {
                 content: name,
                 position: iced::Point::new(KEY_WIDTH - 3.0, y + KEY_HEIGHT / 2.0),
@@ -768,6 +775,25 @@ impl PianoRollWidget {
                 .with_color(theme::border())
                 .with_width(1.0),
         );
+    }
+}
+
+/// How much a black key's name is pushed toward the extreme that stands out
+/// from its background, and how much of its transparency is taken away.
+const BLACK_KEY_LABEL_LIFT: f32 = 0.3;
+
+/// `label` made easier to read over `background`: its colour moves toward
+/// white over a dark background and toward black over a light one, and it
+/// becomes less transparent.
+pub(super) fn black_key_label(label: Color, background: Color) -> Color {
+    let luminance = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+    let extreme = if luminance < 0.5 { 1.0 } else { 0.0 };
+    let toward = |channel: f32| channel + (extreme - channel) * BLACK_KEY_LABEL_LIFT;
+    Color {
+        r: toward(label.r),
+        g: toward(label.g),
+        b: toward(label.b),
+        a: label.a + (1.0 - label.a) * 0.5,
     }
 }
 

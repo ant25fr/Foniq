@@ -20,6 +20,16 @@ fn first_free(wanted: u64, length: u64, mut taken: Vec<(u64, u64)>) -> u64 {
     })
 }
 
+/// Where the next file of an ordered drop starts: the end of the last one
+/// landed, or `origin` for the first.
+fn run_on(origin: u64, taken: &[(u64, u64)]) -> u64 {
+    taken
+        .iter()
+        .map(|(start, length)| start.saturating_add(*length))
+        .max()
+        .unwrap_or(origin)
+}
+
 impl App {
     /// `wanted`, moved past the Clips the same drop already landed on this
     /// lane.
@@ -31,9 +41,12 @@ impl App {
         wanted: u64,
         length: u64,
     ) -> u64 {
+        // A drop whose files land in order starts at its origin and runs on
+        // from where the last one really ended, whatever lengths were guessed.
+        let origin = batch.and_then(|batch| self.state.browser.drop_origins.get(&batch).copied());
         let Some(landed) = batch.and_then(|batch| self.state.browser.drop_batches.get(&batch))
         else {
-            return wanted;
+            return origin.unwrap_or(wanted);
         };
         let content = match location {
             TimelineLocation::Section(id) if self.state.perform.selected_section == Some(id) => {
@@ -60,7 +73,10 @@ impl App {
                 .map(|clip| (clip.position, clip.duration))
                 .collect()
         });
-        first_free(wanted, length, taken)
+        match origin {
+            Some(origin) => run_on(origin, &taken),
+            None => first_free(wanted, length, taken),
+        }
     }
 }
 
@@ -78,5 +94,13 @@ mod tests {
         // A gap wide enough is taken, as is room before a later Clip.
         assert_eq!(first_free(100, 100, vec![(0, 100), (200, 50)]), 100);
         assert_eq!(first_free(0, 100, vec![(100, 50)]), 0);
+    }
+
+    #[test]
+    fn an_ordered_drop_runs_on_from_the_real_end_of_the_last_file() {
+        assert_eq!(run_on(500, &[]), 500);
+        assert_eq!(run_on(500, &[(500, 300)]), 800);
+        // The end of the last one, not the first free gap.
+        assert_eq!(run_on(500, &[(500, 300), (800, 40)]), 840);
     }
 }

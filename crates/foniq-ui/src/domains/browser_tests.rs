@@ -1340,10 +1340,23 @@ fn warp_reads_an_ambiguous_loop_at_the_octave_of_the_project() {
         source_bpm: 174.0,
     };
     assert_eq!(doubled.nearest_reading("amen.wav", 87.0), heard_half);
-    // A tempo in the name decides.
+    // A tempo in the name does not pin the reading: 87 BPM in a 174 BPM
+    // project is read at 174, so Warp does not play it twice as fast as Raw.
     assert_eq!(
         heard_half.nearest_reading("break_87bpm.wav", 174.0),
-        heard_half
+        LoopGridFit {
+            bars: 2,
+            source_bpm: 174.0
+        }
+    );
+    // A phrase fitted by its name alone has no bars to keep on the grid.
+    let phrase = LoopGridFit {
+        bars: 30,
+        source_bpm: 86.0,
+    };
+    assert_eq!(
+        phrase.nearest_reading("a_86bpm.wav", 174.0).source_bpm,
+        172.0
     );
     // A 1-bar loop has no reading at half its tempo, and 240 is no tempo.
     let one_bar = LoopGridFit {

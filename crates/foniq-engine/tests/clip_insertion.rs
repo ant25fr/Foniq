@@ -24,6 +24,7 @@ fn add(
     let id = insertion.id();
     (
         EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion,
             track_id: track,
             clip_id: clip,

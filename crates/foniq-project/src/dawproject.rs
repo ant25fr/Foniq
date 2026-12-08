@@ -3,8 +3,9 @@
 //! A DAWproject is a zip holding `metadata.xml`, `project.xml` and the audio
 //! it references under `audio/`. This module maps the parts of a FONIQ
 //! project that other DAWs can use: tempo, tracks (name, colour, volume, pan,
-//! mute, solo, kind), MIDI note clips and audio clips. Devices, automation
-//! and launcher content are FONIQ specific and are not exported.
+//! mute, solo, kind), MIDI note clips, audio clips and the Perform launcher
+//! (scenes with their name, colour, tempo and signature, and the Clip in each
+//! slot). Devices and automation are FONIQ specific and are not exported.
 //!
 //! Time in the file is in beats (`timeUnit="beats"`); audio clips carry their
 //! source window in seconds.
@@ -21,7 +22,16 @@ use foniq_core::track::{ClipInfo, MediaSourceRef, TrackInfo};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-use crate::Project;
+use crate::{ClipLaunchOverrides, LauncherClipInfo, LauncherSceneInfo, Project};
+
+/// What a launcher Clip's comment starts with when it holds launch options.
+const LAUNCH_COMMENT: &str = "foniq-launch=";
+/// What the comment of the Clip holding an audio file starts with when the
+/// Clip has a gain envelope, which the format has no place for.
+const GAIN_COMMENT: &str = "foniq-gain=";
+
+/// The most scenes read from a file, so a hostile one cannot fill memory.
+const MAX_SCENES: usize = 512;
 
 #[derive(Debug)]
 pub enum DawProjectError {
@@ -323,14 +333,13 @@ pub fn export_with(
         );
     }
 
-    let mut arrangement = String::new();
-    for track in &project.tracks {
+    // The Clips one timeline holds for a track, as the format writes them.
+    let mut clips_of = |timeline: &crate::TimelineInfo, track_id: TrackId| -> String {
         let mut clips = String::new();
-        for clip in project
-            .arrange
+        for clip in timeline
             .note_clips
             .iter()
-            .filter(|c| c.track_id == track.id)
+            .filter(|c| c.track_id == track_id)
         {
             // A loop cannot say which pass a chance note sounds in: such a
             // Clip is written pass by pass, as it plays.
@@ -381,11 +390,10 @@ pub fn export_with(
             clips.push_str("</Notes></Clip>");
         }
         // Takes stay in the project: only the comp is exported.
-        for clip in project
-            .arrange
+        for clip in timeline
             .clips
             .iter()
-            .filter(|c| c.track_id == track.id && c.take_lane.is_none())
+            .filter(|c| c.track_id == track_id && c.take_lane.is_none())
         {
             let seconds = |samples: u64| samples as f64 / f64::from(project.sample_rate.max(1));
             // The file's path, rate, channels and frames, then where the
@@ -443,6 +451,15 @@ pub fn export_with(
                     String::new()
                 };
                 let play_start = seconds(clip.start_marker.unwrap_or(clip.source_offset));
+                // A rendered file already carries the envelope; the others
+                // keep it in the comment of the Clip that holds them.
+                let loop_attributes = match serde_json::to_string(&clip.gain_envelope) {
+                    Ok(json) if !clip.gain_envelope.points().is_empty() => format!(
+                        "{loop_attributes} comment=\"{GAIN_COMMENT}{}\"",
+                        escape(&json)
+                    ),
+                    _ => loop_attributes,
+                };
                 (path, rate, channels, frames, play_start, loop_attributes)
             };
             let _ = write!(
@@ -461,6 +478,12 @@ pub fn export_with(
                 escape(&path),
             );
         }
+        clips
+    };
+
+    let mut arrangement = String::new();
+    for track in &project.tracks {
+        let clips = clips_of(&project.arrange, track.id);
         if !clips.is_empty() {
             let _ = write!(
                 arrangement,
@@ -469,6 +492,107 @@ pub fn export_with(
             );
         }
     }
+
+    // The launcher: a Scene per row, holding a slot per track whose Clip
+    // sits in that row. A slot holds one Clip, as the launcher does.
+    let mut scenes = String::new();
+    // Every row up to the last in use is written, empty ones included, so
+    // the others keep their place.
+    let last_row = project
+        .launcher_clips
+        .iter()
+        .map(|clip| clip.row)
+        .chain(project.launcher_scenes.iter().map(|scene| scene.row))
+        .max();
+    let rows = last_row.map_or(0..0, |last| 0..(last + 1).min(MAX_SCENES as u32));
+    for row in rows {
+        let settings = project
+            .launcher_scenes
+            .iter()
+            .find(|scene| scene.row == row);
+        let name = settings
+            .filter(|scene| !scene.name.is_empty())
+            .map_or_else(|| format!("Scene {}", row + 1), |scene| scene.name.clone());
+        let _ = write!(
+            scenes,
+            "<Scene id=\"{}\" name=\"{}\"",
+            ids.next(),
+            escape(&name)
+        );
+        if let Some(index) = settings.and_then(|scene| scene.color_index) {
+            let _ = write!(
+                scenes,
+                " color=\"{}\"",
+                PALETTE[usize::from(index) % PALETTE.len()]
+            );
+        }
+        // The format has no tempo or signature for a scene: they travel in
+        // its comment, which FONIQ reads back.
+        if let Some(settings) = settings {
+            let mut comment = Vec::new();
+            if let Some(tempo) = settings.tempo {
+                comment.push(format!("foniq-tempo={tempo}"));
+            }
+            if let Some(signature) = settings.signature {
+                comment.push(format!(
+                    "foniq-signature={}/{}",
+                    signature.numerator(),
+                    signature.denominator()
+                ));
+            }
+            if !comment.is_empty() {
+                let _ = write!(scenes, " comment=\"{}\"", comment.join(";"));
+            }
+        }
+        scenes.push_str("><Lanes>");
+        for track in &project.tracks {
+            let Some(launched) = project
+                .launcher_clips
+                .iter()
+                .find(|clip| clip.row == row && clip.track_id == track.id)
+            else {
+                continue;
+            };
+            // One part per slot: the audio Clip if any, else the notes.
+            let mut one = launched.timeline.clone();
+            one.clips.retain(|c| c.track_id == track.id);
+            one.note_clips.retain(|c| c.track_id == track.id);
+            if !one.clips.is_empty() {
+                one.clips.truncate(1);
+                one.note_clips.clear();
+            } else {
+                one.note_clips.truncate(1);
+            }
+            let clips = clips_of(&one, track.id);
+            if clips.is_empty() {
+                continue;
+            }
+            // The format has no launch options for a Clip: they travel in
+            // its comment, which FONIQ reads back.
+            let clips = if launched.launch == ClipLaunchOverrides::default() {
+                clips
+            } else {
+                serde_json::to_string(&launched.launch).map_or(clips.clone(), |json| {
+                    clips.replacen(
+                        "<Clip ",
+                        &format!("<Clip comment=\"{}{}\" ", LAUNCH_COMMENT, escape(&json)),
+                        1,
+                    )
+                })
+            };
+            let _ = write!(
+                scenes,
+                "<ClipSlot track=\"{}\" hasStop=\"true\">{clips}</ClipSlot>",
+                track_ids[&track.id]
+            );
+        }
+        scenes.push_str("</Lanes></Scene>");
+    }
+    let scenes = if scenes.is_empty() {
+        String::new()
+    } else {
+        format!("<Scenes>{scenes}</Scenes>")
+    };
 
     let tempo_id = ids.next();
     let signature_id = ids.next();
@@ -530,7 +654,7 @@ pub fn export_with(
          <Transport><Tempo max=\"999\" min=\"20\" unit=\"bpm\" value=\"{}\" id=\"{tempo_id}\"/>\
          <TimeSignature denominator=\"{}\" numerator=\"{}\" id=\"{signature_id}\"/></Transport>\
          <Structure>{structure}</Structure>\
-         <Arrangement><Lanes timeUnit=\"beats\">{arrangement}</Lanes>{song}</Arrangement></Project>",
+         <Arrangement><Lanes timeUnit=\"beats\">{arrangement}</Lanes>{song}</Arrangement>{scenes}</Project>",
         env!("CARGO_PKG_VERSION"),
         project.bpm,
         // The transport holds the first signature; changes follow below.
@@ -922,6 +1046,9 @@ fn import_with(
         lanes(arrangement, false, &mut track_lanes);
     }
     let beats_per_second = project.bpm / 60.0;
+    // What to read: the Clips of each arrangement lane, then the Clip of
+    // each launcher slot with the row of its scene.
+    let mut sources: Vec<(Option<u32>, TrackId, bool, Vec<&XmlNode>)> = Vec::new();
     for (lane, lane_seconds) in track_lanes {
         let Some(&track_id) = lane.attr("track").and_then(|id| by_id.get(id)) else {
             continue;
@@ -932,8 +1059,76 @@ fn import_with(
         let in_seconds = clips
             .attr("timeUnit")
             .map_or(lane_seconds, |unit| unit == "seconds");
+        sources.push((None, track_id, in_seconds, clips.all("Clip").collect()));
+    }
+    let mut scene_settings: Vec<LauncherSceneInfo> = Vec::new();
+    let scenes: Vec<&XmlNode> = root
+        .child("Scenes")
+        .map(|scenes| scenes.all("Scene").collect())
+        .unwrap_or_default();
+    for (row, scene) in scenes.into_iter().enumerate().take(MAX_SCENES) {
+        let row = row as u32;
+        let mut settings = LauncherSceneInfo {
+            row,
+            name: scene.attr("name").unwrap_or_default().to_string(),
+            color_index: scene.attr("color").map(parse_color),
+            tempo: None,
+            signature: None,
+        };
+        for part in scene.attr("comment").unwrap_or_default().split(';') {
+            if let Some(tempo) = part.strip_prefix("foniq-tempo=") {
+                settings.tempo = tempo.parse().ok().filter(|b| (20.0..=999.0).contains(b));
+            } else if let Some(signature) = part.strip_prefix("foniq-signature=") {
+                settings.signature = signature.split_once('/').and_then(|(n, d)| {
+                    foniq_core::meter::TimeSignature::new(n.parse().ok()?, d.parse().ok()?)
+                });
+            }
+        }
+        // A scene named after its row, without anything else, sets nothing.
+        if settings.name == format!("Scene {}", row + 1) {
+            settings.name.clear();
+        }
+        if scene.attr("color").is_none() {
+            settings.color_index = None;
+        }
+        if !settings.name.is_empty()
+            || settings.color_index.is_some()
+            || settings.tempo.is_some()
+            || settings.signature.is_some()
+        {
+            scene_settings.push(settings);
+        }
+        let mut slots = Vec::new();
+        if let Some(lane) = scene.child("Lanes") {
+            slots.extend(lane.all("ClipSlot"));
+        }
+        for slot in slots {
+            let Some(&track_id) = slot.attr("track").and_then(|id| by_id.get(id)) else {
+                continue;
+            };
+            sources.push((
+                Some(row),
+                track_id,
+                false,
+                slot.all("Clip").take(1).collect(),
+            ));
+        }
+    }
+    project.launcher_scenes = scene_settings;
+    for (row, track_id, in_seconds, clip_nodes) in sources {
+        let mut launched = crate::TimelineInfo::default();
+        let target = match row {
+            None => &mut project.arrange,
+            Some(_) => &mut launched,
+        };
         let to_beats = if in_seconds { beats_per_second } else { 1.0 };
-        for clip in clips.all("Clip") {
+        let launch_options: ClipLaunchOverrides = clip_nodes
+            .first()
+            .filter(|_| row.is_some())
+            .and_then(|clip| clip.attr("comment")?.strip_prefix(LAUNCH_COMMENT))
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+        for clip in clip_nodes {
             let time = clip.num("time").unwrap_or(0.0) * to_beats;
             let duration = clip.num("duration").unwrap_or(0.0) * to_beats;
             let name = clip.attr("name").unwrap_or("Clip").to_string();
@@ -952,7 +1147,8 @@ fn import_with(
                         })
                     })
                     .collect();
-                project.arrange.note_clips.push(NoteClipInfo {
+                target.note_clips.push(NoteClipInfo {
+                    muted: false,
                     id: ClipId::new(),
                     track_id,
                     name,
@@ -1041,7 +1237,13 @@ fn import_with(
             } else {
                 start
             };
+            let gain_envelope = window
+                .attr("comment")
+                .and_then(|comment| comment.strip_prefix(GAIN_COMMENT))
+                .and_then(|json| serde_json::from_str::<foniq_core::track::GainEnvelope>(json).ok())
+                .unwrap_or_default();
             let value = serde_json::json!({
+                "gain_envelope": gain_envelope,
                 "id": ClipId::new(),
                 "track_id": track_id,
                 "name": name,
@@ -1055,7 +1257,18 @@ fn import_with(
                 "source": source,
             });
             if let Ok(info) = serde_json::from_value::<ClipInfo>(value) {
-                project.arrange.clips.push(info);
+                target.clips.push(info);
+            }
+        }
+        if let Some(row) = row {
+            if !launched.clips.is_empty() || !launched.note_clips.is_empty() {
+                project.launcher_clips.push(LauncherClipInfo {
+                    id: ClipId::new(),
+                    track_id,
+                    row,
+                    timeline: launched,
+                    launch: launch_options,
+                });
             }
         }
     }
@@ -1124,6 +1337,7 @@ mod tests {
         midi.mute = true;
         let audio = TrackInfo::new("Drums");
         project.arrange.note_clips.push(NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: midi.id,
             name: "Riff".into(),
@@ -1286,6 +1500,61 @@ mod tests {
     }
 
     #[test]
+    fn a_gain_envelope_round_trips_in_the_clip_that_holds_the_file() {
+        use foniq_core::track::{EnvelopePoint, GainEnvelope};
+        let dir = tempfile::tempdir().unwrap();
+        let sample = dir.path().join("loop.wav");
+        std::fs::write(&sample, wav(48_000)).unwrap();
+        let track = TrackInfo::new("Loop");
+        let mut project = Project {
+            sample_rate: 48_000,
+            ..Project::default()
+        };
+        let envelope = GainEnvelope::new(vec![
+            EnvelopePoint::new(0.0, -12.0, 0),
+            EnvelopePoint::new(0.5, 0.0, 40),
+            EnvelopePoint::new(1.0, -6.0, -30),
+        ]);
+        let mut clip = serde_json::from_value::<ClipInfo>(serde_json::json!({
+            "id": ClipId::new(),
+            "track_id": track.id,
+            "name": "Swell",
+            "source_offset": 0,
+            "position": 0,
+            "duration": 24_000,
+            "source": MediaSourceRef::LocalFile { path: sample.clone() },
+        }))
+        .unwrap();
+        clip.gain_envelope = envelope.clone();
+        project.arrange.clips.push(clip);
+        project.arrange.clips.push(
+            serde_json::from_value::<ClipInfo>(serde_json::json!({
+                "id": ClipId::new(),
+                "track_id": track.id,
+                "name": "Plain",
+                "source_offset": 0,
+                "position": 24_000,
+                "duration": 24_000,
+                "source": MediaSourceRef::LocalFile { path: sample.clone() },
+            }))
+            .unwrap(),
+        );
+        project.tracks = vec![track];
+        let out = dir.path().join("envelope.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, _| {
+            Some(MediaSourceRef::LocalFile {
+                path: sample.clone(),
+            })
+        })
+        .unwrap()
+        .project;
+        let find = |name: &str| back.arrange.clips.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(find("Swell").gain_envelope, envelope);
+        assert!(find("Plain").gain_envelope.points().is_empty());
+    }
+
+    #[test]
     fn returns_sends_master_pan_and_audio_loops_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let sample = dir.path().join("loop.wav");
@@ -1395,6 +1664,7 @@ mod tests {
             play: foniq_core::note_play::NotePlay::new(50, 1),
         };
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: id,
             name: "Dice".into(),
@@ -1518,6 +1788,7 @@ mod tests {
         let track = TrackInfo::new("Keys");
         let mut project = Project::default();
         project.arrange.note_clips.push(NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: track.id,
             name: "Late".into(),
@@ -1539,5 +1810,151 @@ mod tests {
 
         let back = import(&out, 48_000, |_, _| None).unwrap().project;
         assert_eq!(back.arrange.note_clips[0].start_marker_beats, Some(1.5));
+    }
+
+    fn launcher_note_clip(track: TrackId, name: &str) -> NoteClipInfo {
+        NoteClipInfo {
+            muted: false,
+            id: ClipId::new(),
+            track_id: track,
+            name: name.into(),
+            position_beats: 0.0,
+            duration_beats: 4.0,
+            notes: vec![MidiNote {
+                pitch: 64,
+                velocity: 90,
+                start_beat: 1.0,
+                duration_beats: 0.5,
+                play: Default::default(),
+            }],
+            start_marker_beats: None,
+            loop_enabled: true,
+            loop_start_beats: 0.0,
+            loop_end_beats: 4.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        }
+    }
+
+    #[test]
+    fn the_launcher_scenes_and_slots_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project {
+            sample_rate: 48_000,
+            ..Project::default()
+        };
+        let mut lead = TrackInfo::new("Lead");
+        lead.kind = TrackKind::Midi;
+        let mut bass = TrackInfo::new("Bass");
+        bass.kind = TrackKind::Midi;
+        for (track, row, name) in [
+            (lead.id, 0, "Verse"),
+            (bass.id, 0, "Verse bass"),
+            (lead.id, 2, "Drop"),
+        ] {
+            let timeline = crate::TimelineInfo {
+                note_clips: vec![launcher_note_clip(track, name)],
+                ..Default::default()
+            };
+            project.launcher_clips.push(LauncherClipInfo {
+                id: ClipId::new(),
+                track_id: track,
+                row,
+                timeline,
+                launch: Default::default(),
+            });
+        }
+        project.launcher_clips[2].launch = ClipLaunchOverrides {
+            quantization: Some(foniq_core::perform::MusicalBoundary::OneBar),
+            mode: Some(foniq_core::perform::ClipLaunchMode::Legato),
+            follow: Some(foniq_core::follow_action::FollowAction {
+                a: foniq_core::follow_action::FollowKind::Next,
+                ..Default::default()
+            }),
+        };
+        project.launcher_scenes = vec![
+            LauncherSceneInfo {
+                row: 0,
+                name: "Intro & <go>".into(),
+                color_index: Some(3),
+                tempo: Some(140.0),
+                signature: foniq_core::meter::TimeSignature::new(7, 8),
+            },
+            LauncherSceneInfo {
+                row: 2,
+                name: String::new(),
+                color_index: None,
+                tempo: None,
+                signature: None,
+            },
+        ];
+        project.tracks = vec![lead.clone(), bass.clone()];
+
+        let out = dir.path().join("live.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, _| None).unwrap().project;
+
+        // Row 1 holds nothing: it is written as an empty scene, so the rows
+        // of the others stay where they were.
+        let mut rows: Vec<_> = back
+            .launcher_clips
+            .iter()
+            .map(|c| (c.row, c.timeline.note_clips[0].name.clone()))
+            .collect();
+        rows.sort();
+        assert_eq!(
+            rows,
+            [
+                (0, "Verse".to_string()),
+                (0, "Verse bass".to_string()),
+                (2, "Drop".to_string())
+            ]
+        );
+        let tracks: Vec<_> = back
+            .launcher_clips
+            .iter()
+            .filter(|c| c.row == 0)
+            .map(|c| c.track_id)
+            .collect();
+        assert!(tracks.contains(&back.tracks[0].id) && tracks.contains(&back.tracks[1].id));
+        assert_eq!(back.launcher_scenes.len(), 1);
+        let scene = &back.launcher_scenes[0];
+        assert_eq!(scene.name, "Intro & <go>");
+        assert_eq!(scene.tempo, Some(140.0));
+        assert_eq!(scene.signature, foniq_core::meter::TimeSignature::new(7, 8));
+        assert!(scene.color_index.is_some());
+        let clip = &back.launcher_clips[0].timeline.note_clips[0];
+        assert_eq!((clip.notes[0].pitch, clip.notes[0].start_beat), (64, 1.0));
+        assert!(clip.loop_enabled);
+        let options = back
+            .launcher_clips
+            .iter()
+            .find(|c| c.row == 2)
+            .unwrap()
+            .launch;
+        assert_eq!(
+            options.quantization,
+            Some(foniq_core::perform::MusicalBoundary::OneBar)
+        );
+        assert_eq!(
+            options.mode,
+            Some(foniq_core::perform::ClipLaunchMode::Legato)
+        );
+        assert!(options
+            .follow
+            .is_some_and(|f| f.a == foniq_core::follow_action::FollowKind::Next));
+        let plain = back.launcher_clips.iter().find(|c| c.row == 0).unwrap();
+        assert_eq!(plain.launch, ClipLaunchOverrides::default());
+        // The arrangement stays empty.
+        assert!(back.arrange.note_clips.is_empty());
+    }
+
+    #[test]
+    fn a_project_without_a_launcher_writes_no_scenes() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("plain.dawproject");
+        export(&Project::default(), None, &out).unwrap();
+        assert!(!project_xml(&out).contains("<Scenes>"));
     }
 }

@@ -73,6 +73,7 @@ fn trim_track_mutes_materializes_midi_notes_across_unmuted_fragments() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Held note".to_string(),
         position_beats: 0.0,
@@ -213,6 +214,7 @@ fn split_looped_midi_materializes_both_looped_halves() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Pattern".to_string(),
         position_beats: 0.0,
@@ -294,6 +296,7 @@ fn join_looped_midi_expands_repetitions_and_remains_looped() {
     for position_beats in [0.0, 8.0] {
         let clip_id = ClipId::new();
         a.tracks[1].note_clips.push(UiNoteClip {
+            muted: false,
             id: clip_id,
             name: "Pattern".to_string(),
             position_beats,

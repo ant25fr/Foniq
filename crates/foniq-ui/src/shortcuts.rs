@@ -254,9 +254,11 @@ pub enum ShortcutAction {
     JoinClips,
     ToggleArrangementLoop,
     ToggleClipLoop,
+    ToggleClipMute,
     CreateClipFromSelection,
     CopyClipDrag,
     CopyClipDuplicate,
+    EnvelopePoint,
     ZoomToFit,
     ZoomToSelection,
     ZoomBack,
@@ -308,9 +310,11 @@ impl ShortcutAction {
         ShortcutAction::JoinClips,
         ShortcutAction::ToggleArrangementLoop,
         ShortcutAction::ToggleClipLoop,
+        ShortcutAction::ToggleClipMute,
         ShortcutAction::CreateClipFromSelection,
         ShortcutAction::CopyClipDrag,
         ShortcutAction::CopyClipDuplicate,
+        ShortcutAction::EnvelopePoint,
         ShortcutAction::ZoomToFit,
         ShortcutAction::ZoomToSelection,
         ShortcutAction::ZoomBack,
@@ -361,9 +365,11 @@ impl ShortcutAction {
             ShortcutAction::JoinClips => "join-clips",
             ShortcutAction::ToggleArrangementLoop => "toggle-arrangement-loop",
             ShortcutAction::ToggleClipLoop => "toggle-clip-loop",
+            ShortcutAction::ToggleClipMute => "toggle-clip-mute",
             ShortcutAction::CreateClipFromSelection => "create-clip-from-selection",
             ShortcutAction::CopyClipDrag => "copy-clip-drag",
             ShortcutAction::CopyClipDuplicate => "copy-clip-duplicate",
+            ShortcutAction::EnvelopePoint => "envelope-point",
             ShortcutAction::ZoomToFit => "zoom-to-fit",
             ShortcutAction::ZoomToSelection => "zoom-to-selection",
             ShortcutAction::ZoomBack => "zoom-back",
@@ -415,9 +421,11 @@ impl ShortcutAction {
             ShortcutAction::JoinClips => "Join clips",
             ShortcutAction::ToggleArrangementLoop => "Toggle arrangement loop",
             ShortcutAction::ToggleClipLoop => "Toggle clip loop",
+            ShortcutAction::ToggleClipMute => "Mute or unmute clip",
             ShortcutAction::CreateClipFromSelection => "Create clip from selection",
             ShortcutAction::CopyClipDrag => "Copy clip by dragging (mouse)",
             ShortcutAction::CopyClipDuplicate => "Copy clip, click duplicates (mouse)",
+            ShortcutAction::EnvelopePoint => "Add or remove a gain envelope point on the waveform (mouse)",
             ShortcutAction::ZoomToFit => "Zoom to fit",
             ShortcutAction::ZoomToSelection => "Zoom to selection",
             ShortcutAction::ZoomBack => "Zoom back",
@@ -469,9 +477,11 @@ impl ShortcutAction {
             | ShortcutAction::JoinClips
             | ShortcutAction::ToggleArrangementLoop
             | ShortcutAction::ToggleClipLoop
+            | ShortcutAction::ToggleClipMute
             | ShortcutAction::CreateClipFromSelection
             | ShortcutAction::CopyClipDrag
-            | ShortcutAction::CopyClipDuplicate => "Clips",
+            | ShortcutAction::CopyClipDuplicate
+            | ShortcutAction::EnvelopePoint => "Clips",
             ShortcutAction::ZoomToFit
             | ShortcutAction::ZoomToSelection
             | ShortcutAction::ZoomBack
@@ -518,6 +528,7 @@ impl ShortcutAction {
             self,
             ShortcutAction::CopyClipDrag
                 | ShortcutAction::CopyClipDuplicate
+                | ShortcutAction::EnvelopePoint
                 | ShortcutAction::VisualMixPan
         )
     }
@@ -549,9 +560,12 @@ impl ShortcutAction {
             ShortcutAction::JoinClips => vec![c("j")],
             ShortcutAction::ToggleArrangementLoop => vec![c("l")],
             ShortcutAction::ToggleClipLoop => vec![cs("l")],
+            // Live's "0" deactivates the selected clips.
+            ShortcutAction::ToggleClipMute => vec![KeyCombo::new("0", false, false, false)],
             ShortcutAction::CreateClipFromSelection => vec![c("m")],
             ShortcutAction::CopyClipDrag => vec![c(MOUSE_LEFT)],
             ShortcutAction::CopyClipDuplicate => vec![c(MOUSE_RIGHT)],
+            ShortcutAction::EnvelopePoint => vec![KeyCombo::new(MOUSE_LEFT, false, false, true)],
             ShortcutAction::VisualMixPan => vec![KeyCombo::new(MOUSE_MIDDLE, false, false, false)],
             ShortcutAction::ZoomToFit => vec![c("0")],
             ShortcutAction::ZoomToSelection => vec![KeyCombo::new("z", false, false, false)],
@@ -622,6 +636,9 @@ impl ShortcutAction {
             ShortcutAction::ToggleClipLoop => {
                 Message::Arrangement(ArrangementMsg::ToggleSelectedClipLoop)
             }
+            ShortcutAction::ToggleClipMute => {
+                Message::Arrangement(ArrangementMsg::ToggleSelectedClipMute)
+            }
             ShortcutAction::CreateClipFromSelection => Message::create_clip_from_selection(),
             // Mouse gestures are matched from the lanes' own events (see
             // CopyGestures); no key ever reaches these.
@@ -629,7 +646,7 @@ impl ShortcutAction {
                 Message::DuplicatePressed
             }
             // Matched by the Visual Mix from its own events; nothing to send.
-            ShortcutAction::VisualMixPan => Message::Tick,
+            ShortcutAction::VisualMixPan | ShortcutAction::EnvelopePoint => Message::Tick,
             ShortcutAction::ZoomToFit => Message::View(ViewMsg::ZoomToFit),
             ShortcutAction::ZoomToSelection => Message::View(ViewMsg::ZoomToSelection),
             ShortcutAction::ZoomBack => Message::View(ViewMsg::ZoomBack),
@@ -818,6 +835,31 @@ pub fn copy_gestures(shortcuts: &Shortcuts) -> CopyGestures {
     }
 }
 
+/// The mouse gesture that adds a gain envelope point on the audio editor's
+/// waveform, or removes the one under the pointer (Alt+click by default,
+/// rebindable in Settings → Shortcuts).
+#[derive(Debug, Clone, Default)]
+pub struct EnvelopeGesture {
+    pub combos: Vec<KeyCombo>,
+}
+
+impl EnvelopeGesture {
+    /// Whether a press of `button` with `modifiers` held is the gesture.
+    pub fn matching(&self, button: mouse::Button, modifiers: Modifiers, on_macos: bool) -> bool {
+        mouse_key(button).is_some_and(|key| {
+            self.combos
+                .iter()
+                .any(|combo| combo.matches_mouse(key, modifiers, on_macos))
+        })
+    }
+}
+
+pub fn envelope_gesture(shortcuts: &Shortcuts) -> EnvelopeGesture {
+    EnvelopeGesture {
+        combos: shortcuts.combos_for(ShortcutAction::EnvelopePoint),
+    }
+}
+
 /// The wheel-zoom bindings plus the modifiers currently held, handed to
 /// timeline widgets (overview, ruler, lanes, clip editors) so one wheel
 /// gesture — Ctrl+WheelUp/Down by default, rebindable in Settings →
@@ -853,6 +895,24 @@ mod tests {
 
     fn ctrl() -> Modifiers {
         Modifiers::CTRL
+    }
+
+    #[test]
+    fn zero_mutes_the_selected_clips_and_command_zero_still_zooms() {
+        let shortcuts = Shortcuts::default();
+        let zero = Key::Character("0".into());
+        assert_eq!(
+            shortcuts.action_for(&zero, Modifiers::empty(), false),
+            Some(ShortcutAction::ToggleClipMute)
+        );
+        assert_eq!(
+            shortcuts.action_for(&zero, ctrl(), false),
+            Some(ShortcutAction::ZoomToFit)
+        );
+        assert!(matches!(
+            ShortcutAction::ToggleClipMute.message(),
+            Message::Arrangement(ArrangementMsg::ToggleSelectedClipMute)
+        ));
     }
 
     #[test]

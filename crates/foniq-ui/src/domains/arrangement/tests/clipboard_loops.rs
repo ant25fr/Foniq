@@ -49,6 +49,7 @@ fn partial_time_selection_copies_audio_and_trimmed_midi() {
     let midi_tid = a.tracks[1].id;
     let note_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: note_id,
         name: "Notes".to_string(),
         position_beats: 1.0,
@@ -168,6 +169,7 @@ fn selected_midi_loop_activation_without_a_loop_region_loops_the_clip_length() {
     let track_id = arrangement.tracks[1].id;
     let clip_id = ClipId::new();
     arrangement.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Two bars".to_string(),
         position_beats: 0.0,
@@ -230,6 +232,7 @@ fn enabling_a_mixed_loop_selection_preserves_existing_regions() {
         (disabled_id, false, 0.0, 0.0),
     ] {
         arrangement.tracks[1].note_clips.push(UiNoteClip {
+            muted: false,
             id,
             name: "Pattern".to_string(),
             position_beats: 0.0,
@@ -328,6 +331,7 @@ fn duplicate_preserves_audio_and_midi_loop_settings() {
     let midi_tid = a.tracks[1].id;
     let midi_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: midi_id,
         name: "Loop".to_string(),
         position_beats: 0.0,
@@ -469,6 +473,7 @@ fn midi_duplicate_keeps_the_source_clip_name_readable() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        muted: false,
         id: clip_id,
         name: "Pattern 1".to_string(),
         position_beats: 0.0,

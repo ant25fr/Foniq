@@ -109,6 +109,7 @@ impl App {
                         track_id,
                         position_samples,
                         batch: None,
+                        order: 0,
                     },
                     None => BrowserImportTarget::ArrangementNewTrackAt {
                         position_samples,

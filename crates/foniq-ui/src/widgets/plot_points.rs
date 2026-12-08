@@ -55,6 +55,11 @@ pub fn nearest(points: &[Point], at: Point) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// Where the points sit, none when the plot edits nothing.
+pub fn points_for<P: PlotPoints>(plot: &P, size: Size) -> Vec<Point> {
+    points_of(plot, size)
+}
+
 fn points_of<P: PlotPoints>(plot: &P, size: Size) -> Vec<Point> {
     if plot.slot().is_some() {
         plot.points(size)

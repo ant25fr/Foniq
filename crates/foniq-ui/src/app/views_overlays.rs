@@ -50,6 +50,7 @@ fn context_menu_width(target: &ContextMenuTarget) -> f32 {
         ContextMenuTarget::AudioClipDetail { .. }
         | ContextMenuTarget::TrackHeader { .. }
         | ContextMenuTarget::LauncherScene { .. }
+        | ContextMenuTarget::AutomationClip { .. }
         | ContextMenuTarget::Metronome => 200.0 + CONTEXT_MENU_CARD_PADDING,
         ContextMenuTarget::BrowserEntry { .. }
         | ContextMenuTarget::BrowserTag { .. }
@@ -1152,6 +1153,40 @@ impl App {
                     "Toggle Loop".into(),
                     Message::Arrangement(ArrangementMsg::ToggleSelectedClipLoop),
                 ));
+                let muted = self
+                    .state
+                    .arrangement
+                    .timeline
+                    .get(track_id)
+                    .is_some_and(|content| {
+                        if is_note_clip {
+                            content
+                                .note_clips
+                                .iter()
+                                .any(|c| c.id == clip_id && c.muted)
+                        } else {
+                            content.clips.iter().any(|c| c.id == clip_id && c.muted)
+                        }
+                    });
+                col = col.push(menu_btn(
+                    icons::BAN,
+                    if muted {
+                        "Unmute Clip".into()
+                    } else {
+                        "Mute Clip".into()
+                    },
+                    Message::Arrangement(ArrangementMsg::ToggleSelectedClipMute),
+                ));
+                col = col.push(menu_btn(
+                    icons::SCISSORS,
+                    "Trim Start to Playhead".into(),
+                    Message::Arrangement(ArrangementMsg::TrimSelectedToPlayhead { end: false }),
+                ));
+                col = col.push(menu_btn(
+                    icons::SCISSORS,
+                    "Trim End to Playhead".into(),
+                    Message::Arrangement(ArrangementMsg::TrimSelectedToPlayhead { end: true }),
+                ));
                 if !is_note_clip {
                     let reversed = self
                         .state
@@ -1508,6 +1543,60 @@ impl App {
                 }
                 col.into()
             }
+            ContextMenuTarget::AutomationClip {
+                track_id,
+                lane_id,
+                index,
+            } => {
+                let (track_id, lane_id, index) = (*track_id, *lane_id, *index);
+                let automation = Message::Automation;
+                let mut col = column![].spacing(0).width(Length::Fixed(200.0));
+                col = col.push(menu_btn(
+                    icons::COPY,
+                    "Duplicate".into(),
+                    automation(AutomationMsg::Clip {
+                        track_id,
+                        lane_id,
+                        edit: crate::domains::automation::ClipEdit::Duplicate { index },
+                    }),
+                ));
+                let target = self
+                    .state
+                    .active_timeline_content(track_id)
+                    .and_then(|content| content.automation.iter().find(|lane| lane.id == lane_id))
+                    .map(|lane| lane.target);
+                if target.is_some_and(crate::domains::automation::copies_between_tracks) {
+                    for other in self
+                        .state
+                        .project_tracks
+                        .tracks
+                        .iter()
+                        .filter(|other| other.id != track_id)
+                        .take(16)
+                    {
+                        col = col.push(menu_btn(
+                            icons::COPY,
+                            format!("Copy to {}", other.name),
+                            automation(AutomationMsg::CopyClipToTrack {
+                                track_id,
+                                lane_id,
+                                index,
+                                to_track: other.id,
+                            }),
+                        ));
+                    }
+                }
+                col = col.push(menu_btn(
+                    icons::TRASH_2,
+                    "Delete".into(),
+                    automation(AutomationMsg::Clip {
+                        track_id,
+                        lane_id,
+                        edit: crate::domains::automation::ClipEdit::Delete { index },
+                    }),
+                ));
+                col.into()
+            }
             ContextMenuTarget::LauncherScene { row } => {
                 let row = *row;
                 let scene = self.state.perform.clips.scene(row);
@@ -1777,12 +1866,19 @@ impl App {
             })
             .padding(4);
 
-        // Below the pointer, or above it when there is no room below.
-        let positioned = crate::widgets::anchored::anchored(
-            menu_container,
-            iced::Point::new(menu.x, menu.y),
-            context_menu_width(&menu.target),
-        );
+        // Below the pointer, or above it when there is no room below. The
+        // menus of Arrange's free space lead with their add-track rows, which
+        // stay at the pointer: they slide up instead of opening above it.
+        let at = iced::Point::new(menu.x, menu.y);
+        let width = context_menu_width(&menu.target);
+        let positioned: Element<'_, Message> = if matches!(
+            menu.target,
+            ContextMenuTarget::ArrangementEmpty | ContextMenuTarget::ArrangementLane { .. }
+        ) {
+            crate::widgets::anchored::anchored_sliding(menu_container, at, width).into()
+        } else {
+            crate::widgets::anchored::anchored(menu_container, at, width).into()
+        };
 
         // Full-screen click-eating backdrop
         mouse_area(

@@ -50,6 +50,7 @@ fn add_unity_clip(
         .unwrap();
     commands
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id: ClipId::new(),
@@ -531,6 +532,7 @@ fn add_clip_and_play() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -582,6 +584,7 @@ fn clip_gain_is_applied_before_the_track_channel_strip() {
     cmd_tx.push(EngineCommand::add_track(track_id)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id,
@@ -627,6 +630,7 @@ fn mute_silences_track() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -672,6 +676,7 @@ fn solo_isolates_track() {
     cmd_tx.push(EngineCommand::add_track(tid2)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid1,
             clip_id: cid1,
@@ -691,6 +696,7 @@ fn solo_isolates_track() {
         .unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid2,
             clip_id: cid2,
@@ -741,6 +747,7 @@ fn gain_scaling() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -779,6 +786,7 @@ fn pan_hard_left() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -826,6 +834,7 @@ fn multi_track_summing() {
     cmd_tx.push(EngineCommand::add_track(tid2)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid1,
             clip_id: cid1,
@@ -845,6 +854,7 @@ fn multi_track_summing() {
         .unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid2,
             clip_id: cid2,
@@ -900,6 +910,7 @@ fn per_track_metering_events() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -951,6 +962,7 @@ fn transport_auto_stop_multitrack() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -989,6 +1001,7 @@ fn move_clip_changes_position() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -1032,6 +1045,7 @@ fn add_clip_with_loop_plays_looped_audio() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -1077,6 +1091,7 @@ fn resize_clip_preserves_loop_state() {
     // Add clip without loop
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -1112,6 +1127,7 @@ fn resize_clip_preserves_loop_state() {
     cmd_tx.push(EngineCommand::RemoveClip(tid, cid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -1823,6 +1839,7 @@ fn constant_clip_track(
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -1890,6 +1907,7 @@ fn track_output_capture_stays_aligned_across_arrangement_loop_wrap() {
     cmd_tx.push(EngineCommand::add_track(source)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: source,
             clip_id: ClipId::new(),
@@ -1963,6 +1981,7 @@ fn track_output_capture_excludes_sends_returns_master_and_inaudible_sources() {
     cmd_tx.push(EngineCommand::add_track(solo)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: solo,
             clip_id: ClipId::new(),
@@ -2287,6 +2306,7 @@ fn master_gain_scales_the_summed_mix() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -2330,6 +2350,7 @@ fn master_effect_chain_processes_the_summed_mix() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -2425,6 +2446,7 @@ fn spectrum_tap_streams_track_samples() {
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: cid,
@@ -2494,6 +2516,7 @@ fn engine_with_send(send: f32) -> (AudioEngine, rtrb::Producer<EngineCommand>, T
     cmd_tx.push(EngineCommand::add_track(tid)).unwrap();
     cmd_tx
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: tid,
             clip_id: ClipId::new(),
@@ -2869,4 +2892,49 @@ fn faders_pans_sends_and_solo_move_without_a_step() {
             largest_step(&buf)
         );
     }
+}
+
+/// A ramp that says which frame is heard: frame `n` has the value `n / 20000`.
+fn make_ramp_audio(frames: usize) -> Arc<DecodedAudio> {
+    let ramp: Vec<f32> = (0..frames).map(|n| n as f32 / 20_000.0).collect();
+    Arc::new(DecodedAudio {
+        channels: vec![ramp.clone(), ramp],
+        sample_rate: 44_100,
+    })
+}
+
+#[test]
+fn an_audition_started_on_the_head_of_a_file_goes_on_into_the_whole_file() {
+    let (mut engine, mut cmd_tx, _event_rx) = graph_engine(&[routing_channel(TrackId::MASTER)]);
+    cmd_tx.push(start_audition(make_ramp_audio(1_024))).unwrap();
+    let mut block = vec![0.0f32; 1_024];
+    // Frames 0 to 511 of the head are heard.
+    engine.process(&mut block, 2);
+
+    cmd_tx
+        .push(EngineCommand::ReplaceAuditionAudio {
+            audio: make_ramp_audio(8_192),
+        })
+        .unwrap();
+    engine.process(&mut block, 2);
+    // It goes on from where it was, with no restart.
+    assert!((block[0] - 512.0 / 20_000.0).abs() < 1e-4, "{}", block[0]);
+    // And past the end the head had.
+    engine.process(&mut block, 2);
+    assert!((block[0] - 1_024.0 / 20_000.0).abs() < 1e-4, "{}", block[0]);
+    engine.process(&mut block, 2);
+    assert!((block[0] - 1_536.0 / 20_000.0).abs() < 1e-4, "{}", block[0]);
+}
+
+#[test]
+fn a_whole_file_that_arrives_after_the_audition_ended_plays_nothing() {
+    let (mut engine, mut cmd_tx, _event_rx) = graph_engine(&[routing_channel(TrackId::MASTER)]);
+    cmd_tx
+        .push(EngineCommand::ReplaceAuditionAudio {
+            audio: make_ramp_audio(8_192),
+        })
+        .unwrap();
+    let mut block = vec![0.0f32; 1_024];
+    engine.process(&mut block, 2);
+    assert!(block.iter().all(|sample| sample.abs() < f32::EPSILON));
 }

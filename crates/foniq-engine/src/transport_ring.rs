@@ -42,7 +42,9 @@ impl EngineCommand {
                 | Self::ReplaceClipBuffer { .. }
                 | Self::MoveClip { .. }
                 | Self::SetClipGain { .. }
+                | Self::SetClipMuted { .. }
                 | Self::SetClipFades { .. }
+                | Self::SetClipGainEnvelope { .. }
                 | Self::SetClipPlaybackDirection { .. }
                 | Self::SetClipWarpMarkers { .. }
                 | Self::SetClipTempoRate { .. }
@@ -82,6 +84,7 @@ impl EngineCommand {
                 | Self::SetTrackFrozen(..)
                 | Self::SetMidiEffects(..)
                 | Self::SetTrackSwingOffset(..)
+                | Self::SetTrackDelay(..)
                 | Self::SetAutomationOverride { .. }
                 | Self::SetSend { .. }
                 | Self::SetSendPreFader { .. }

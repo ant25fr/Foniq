@@ -10,8 +10,7 @@ pub const PROJECT_EXTENSION: &str = "foniq";
 const CONTAINER_EXTENSIONS: [&str; 3] = [PROJECT_EXTENSION, "fon", "vzp"];
 
 /// Every extension the Open dialog offers, older JSON projects included.
-pub const OPENABLE_PROJECT_EXTENSIONS: [&str; 5] =
-    [PROJECT_EXTENSION, "fon", "vzp", "vibez", "json"];
+pub const OPENABLE_PROJECT_EXTENSIONS: [&str; 4] = [PROJECT_EXTENSION, "fon", "vzp", "json"];
 
 /// Whether saving to `path` writes a self-contained container rather than the
 /// older JSON.
@@ -32,7 +31,7 @@ mod tests {
         for name in ["a.foniq", "a.FONIQ", "a.fon", "a.vzp"] {
             assert!(is_container_path(Path::new(name)), "{name}");
         }
-        for name in ["a.vibez", "a.json", "a"] {
+        for name in ["a.json", "a"] {
             assert!(!is_container_path(Path::new(name)), "{name}");
         }
     }

@@ -57,6 +57,7 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         input_monitoring,
         midi_from: _,
         swing_offset: _,
+        track_delay_ms: _,
         peak_l: _,
         peak_r: _,
         effects,

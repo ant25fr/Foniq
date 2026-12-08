@@ -58,6 +58,8 @@ resolver = "2"
 [workspace.package]
 version = "1.1.1"
 edition = "2021"
+# ort (the stem separator) needs 1.92; as_chunks, used in foniq-dsp, 1.88.
+rust-version = "1.92"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/ant25fr/Foniq"
 
@@ -105,6 +107,7 @@ name = "foniq"
 version.workspace = true
 description = "A small open-source DAW for electronic music"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -124,10 +127,7 @@ winresource = { version = "0.1.31", default-features = false }
 libloading = "0.8"
 
 [package.metadata.deb]
-# The package took the application's name; it replaces the former one.
 name = "foniq"
-conflicts = "vibez"
-replaces = "vibez"
 maintainer = "Alex Wanyoike"
 copyright = "2026 Alex Wanyoike"
 license-file = ["LICENSE", "0"]
@@ -159,6 +159,9 @@ assets = [
     ["assets/demo-perform.foniq", "usr/share/foniq/demo-perform.foniq", "644"],
     ["assets/demo-anthem.foniq", "usr/share/foniq/demo-anthem.foniq", "644"],
     ["assets/demo-meridian.foniq", "usr/share/foniq/demo-meridian.foniq", "644"],
+    ["assets/demo-lofi.foniq", "usr/share/foniq/demo-lofi.foniq", "644"],
+    ["assets/demo-psytrance.foniq", "usr/share/foniq/demo-psytrance.foniq", "644"],
+    ["assets/demo-minimal.foniq", "usr/share/foniq/demo-minimal.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.

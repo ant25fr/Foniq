@@ -130,6 +130,7 @@ fn clip_resize_does_not_hide_the_preceding_automation_undo_step() {
             track_id,
             TrackTimelineContent {
                 note_clips: vec![UiNoteClip {
+                    muted: false,
                     id: clip_id,
                     name: "Pattern".into(),
                     position_beats: 0.0,
@@ -477,6 +478,8 @@ fn undo_snapshot_restores_complete_audio_clip_inspector_state() {
         .ensure(track_id)
         .clips
         .push(UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),
@@ -537,6 +540,8 @@ fn reverse_fades_and_crossfade_curve_restore_as_individual_undo_steps() {
         sample_rate: 48_000,
     });
     let make_clip = |id, position| UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id,
@@ -667,6 +672,8 @@ fn cut_and_each_paste_are_separate_undo_steps_while_clipboard_survives_undo() {
         .ensure(track_id)
         .clips
         .push(UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: source_id,

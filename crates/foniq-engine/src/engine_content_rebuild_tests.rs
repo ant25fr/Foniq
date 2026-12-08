@@ -46,6 +46,7 @@ impl Rebuild {
         let clip = constant_clip(frames, 0.25);
         let clip_id = clip.id;
         self.send(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: PreparedClipInsertion::new(),
             track_id: self.track_id,
             clip_id,

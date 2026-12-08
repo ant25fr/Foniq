@@ -195,6 +195,7 @@ fn the_vocoder_s_edges_and_formant_hold_still() {
         low: p[param::LOW],
         high: p[param::HIGH],
         formant: p[param::FORMANT],
+        scope: None,
         accent: iced::Color::WHITE,
     };
     holds_still(&plot, &p, VOCODER_PARAMS, 0.02);

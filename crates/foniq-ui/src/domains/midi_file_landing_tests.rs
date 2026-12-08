@@ -60,6 +60,7 @@ fn a_midi_lane_takes_the_drop_at_its_beat_and_an_audio_lane_refuses_it() {
             track_id: project.midi,
             position_samples: 8_000,
             batch: None,
+            order: 0,
         }),
         Ok(MidiLanding::Arrange {
             onto: Some(project.midi),
@@ -71,6 +72,7 @@ fn a_midi_lane_takes_the_drop_at_its_beat_and_an_audio_lane_refuses_it() {
             track_id: project.audio,
             position_samples: 0,
             batch: None,
+            order: 0,
         }),
         Err(MIDI_FILE_TARGETS.into())
     );
@@ -106,6 +108,7 @@ fn a_section_target_must_still_exist() {
         track_id: project.midi,
         position_samples: 2_000,
         batch: None,
+        order: 0,
     };
 
     assert_eq!(

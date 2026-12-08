@@ -13,7 +13,9 @@ use crate::transient::TransientMarkers;
 use crate::warp_marker::WarpMarkers;
 
 mod fades;
+pub mod gain_envelope;
 pub use fades::{ClipFades, FadeCurve};
+pub use gain_envelope::{EnvelopePoint, GainEnvelope};
 
 /// Persisted hardware-input channel selection for an Audio Project Track.
 /// Channel indexes are zero-based internally and presented as one-based labels.
@@ -364,6 +366,23 @@ pub enum InstrumentStateInfo {
     },
 }
 
+/// The longest Track Delay, in milliseconds.
+pub const MAX_TRACK_DELAY_MS: f32 = 100.0;
+
+/// A Track Delay as the engine and the files may hold it: finite and within
+/// `0..=MAX_TRACK_DELAY_MS`.
+pub fn clamp_track_delay_ms(milliseconds: f32) -> f32 {
+    if milliseconds.is_finite() {
+        milliseconds.clamp(0.0, MAX_TRACK_DELAY_MS)
+    } else {
+        0.0
+    }
+}
+
+fn is_no_delay(milliseconds: &f32) -> bool {
+    *milliseconds == 0.0
+}
+
 /// Serializable track metadata shared between engine and UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackInfo {
@@ -383,6 +402,10 @@ pub struct TrackInfo {
     /// generated events on this Project Track.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swing_offset: Option<SwingOffset>,
+    /// Track Delay in milliseconds: the whole track sounds this much later,
+    /// sends included, and the delay is not compensated. 0 = off.
+    #[serde(default, skip_serializing_if = "is_no_delay")]
+    pub track_delay_ms: f32,
     #[serde(default)]
     pub effects: Vec<EffectInfo>,
     #[serde(default)]
@@ -443,6 +466,7 @@ impl TrackInfo {
             audio_input_route: AudioInputRoute::default(),
             input_monitoring: InputMonitoring::default(),
             swing_offset: None,
+            track_delay_ms: 0.0,
             effects: Vec::new(),
             kind: TrackKind::default(),
             color_index: 0,
@@ -526,6 +550,9 @@ pub struct ClipInfo {
     /// Fade lengths at the visible Clip edges.
     #[serde(default, skip_serializing_if = "ClipFades::is_neutral")]
     pub fades: ClipFades,
+    /// A gain envelope drawn along the Clip, with curved segments.
+    #[serde(default, skip_serializing_if = "GainEnvelope::is_neutral")]
+    pub gain_envelope: GainEnvelope,
     /// Nondestructive traversal direction over the resolved Clip playback.
     #[serde(default, skip_serializing_if = "ClipPlaybackDirection::is_forward")]
     pub playback_direction: ClipPlaybackDirection,
@@ -561,6 +588,10 @@ pub struct ClipInfo {
     /// The take lane holding this Clip. A take is kept, not played.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_lane: Option<u32>,
+    /// Switched off by the user: the clip stays in the project and plays
+    /// nothing.
+    #[serde(default, skip_serializing_if = "skip_if_false")]
+    pub muted: bool,
 }
 
 fn skip_if_false(b: &bool) -> bool {
@@ -739,6 +770,8 @@ mod tests {
 
     fn test_clip(position: u64, duration: u64) -> ClipInfo {
         ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,

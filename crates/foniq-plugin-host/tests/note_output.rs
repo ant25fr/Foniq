@@ -1,6 +1,5 @@
 //! Hosted plugins report the notes they output, timed inside the block that played them.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;

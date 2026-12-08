@@ -336,3 +336,40 @@ un usage commercial.
 
 Pour un développeur : `FONIQ_STEM_WORKER` donne le chemin du worker quand il
 n'est pas à côté de FONIQ (les exécutables de test sont rangés ailleurs).
+
+## Mesure et processeurs sans AVX2 (05/12/2026)
+
+L'ONNX Runtime que la crate `ort` télécharge par défaut est compilé pour
+AVX2. Sur un processeur qui ne l'a pas, le worker s'arrêtait sur une
+instruction illégale et FONIQ retombait sur la séparation intégrée. Le
+worker vérifie maintenant AVX2 et dit quoi faire ; construit avec
+`--no-default-features --features system-ort`, il charge l'ONNX Runtime du
+système (`ORT_DYLIB_PATH`, sinon `libonnxruntime.so*` dans les dossiers de
+bibliothèques usuels ; sous Debian, paquet `libonnxruntime1.21`).
+
+Mesure sur 4 × 30 s de démos FONIQ dont les stems sont connus (batterie,
+basse, autres ; pas de voix), SDR en dB :
+
+| Méthode | Batterie | Basse | Autres | Moyenne | Temps pour 30 s |
+|---|---|---|---|---|---|
+| Séparation intégrée | 0,1 | 4,4 | 4,1 | 2,9 | 3,8 s |
+| HT-Demucs (ONNX) | 14,4 | 11,6 | 6,4 | **10,8** | 35 s (CPU, 4 cœurs) |
+| HT-Demucs + Wiener multicanal | 10,4 | 10,3 | 5,9 | 8,9 | + 1,9 s |
+| idem + masques de la séparation intégrée | | | | 8,3 à 8,7 | |
+| HT-Demucs + inversion stéréo moyennée | 14,4 | 11,6 | 6,4 | 10,8 | × 2 |
+
+Conclusion : se servir du modèle pour « corriger » le calcul, ou du calcul
+pour affiner le modèle, n'apporte rien ici : le modèle seul est meilleur de
+8 dB, et tout mélange avec la séparation intégrée le dégrade. L'affinage a
+été écrit, testé et retiré. Limites de la mesure : musique synthétique des
+démos, pas de voix, pas d'écoute.
+
+### Livraison (06/12/2026)
+
+Les paquets contiennent l'ONNX Runtime de Microsoft, qui n'exige pas AVX2 :
+à côté du worker (archives, AppImage, macOS, Windows) ou dans
+`/usr/lib/foniq` (`.deb`). Le worker la cherche dans cet ordre :
+`ORT_DYLIB_PATH`, `../lib/foniq`, son dossier, les dossiers système.
+`scripts/fetch_onnxruntime.py` la récupère (roue PyPI de Microsoft, somme
+SHA-256 fixée) avec sa licence MIT et ses mentions. Pour développer :
+lancer ce script, ou installer `libonnxruntime` du système.

@@ -88,6 +88,8 @@ pub enum ArrangementMsg {
     MoveSelectedTrackDown,
     SetTrackGain(TrackId, f32),
     SetTrackPan(TrackId, f32),
+    /// Track Delay in milliseconds (0 = off); tracks only.
+    SetTrackDelay(TrackId, f32),
     SetTrackMute(TrackId),
     SetTrackSolo(TrackId),
     /// Add a return bus (mixer-only channel).
@@ -143,6 +145,11 @@ pub enum ArrangementMsg {
         clip_id: ClipId,
         edge: crate::state::AudioClipFadeEdge,
         frames: u64,
+    },
+    SetClipGainEnvelope {
+        track_id: TrackId,
+        clip_id: ClipId,
+        envelope: foniq_core::track::GainEnvelope,
     },
     SetAudioClipFadeCurve {
         track_id: TrackId,
@@ -266,6 +273,13 @@ pub enum ArrangementMsg {
     CutSelectedClips,
     PasteClips,
     ToggleSelectedClipLoop,
+    /// Switch the selected clips off, or back on when they all are off.
+    ToggleSelectedClipMute,
+    /// Cut the selected clips' start, or end, back to the playhead; a clip
+    /// the playhead is not inside keeps its length.
+    TrimSelectedToPlayhead {
+        end: bool,
+    },
     ResizeSelectedClips {
         anchor: ArrangementSelection,
         new_duration_beats: f64,
@@ -446,6 +460,7 @@ impl ArrangementMsg {
                 | Self::ResizeAudioClip { .. }
                 | Self::SetAudioClipFade { .. }
                 | Self::SetAudioClipFadeCurve { .. }
+                | Self::SetClipGainEnvelope { .. }
                 | Self::SetAudioClipCrossfadeCurve { .. }
                 | Self::MoveSelectedClips { .. }
                 | Self::DragClips { .. }
@@ -482,6 +497,8 @@ impl ArrangementMsg {
                 | Self::CutSelectedClips
                 | Self::PasteClips
                 | Self::ToggleSelectedClipLoop
+                | Self::ToggleSelectedClipMute
+                | Self::TrimSelectedToPlayhead { .. }
                 | Self::ResizeSelectedClips { .. }
                 | Self::TrimSelectedClipsStart { .. }
                 | Self::DuplicateNoteClip(..)
@@ -569,6 +586,8 @@ impl ArrangementMsg {
                     | Self::DropClips { .. }
                     | Self::ResizeSelectedClips { .. }
                     | Self::TrimSelectedClipsStart { .. }
+                    | Self::ToggleSelectedClipMute
+                    | Self::TrimSelectedToPlayhead { .. }
                     | Self::SplitSelectedAtPlayhead
                     | Self::JoinSelectedClips
                     | Self::SubmitAudioClipInspectorField { .. }
@@ -576,6 +595,7 @@ impl ArrangementMsg {
                     | Self::SetAudioClipFade { .. }
                     | Self::SetAudioClipRotaryValue { .. }
                     | Self::SetAudioClipFadeCurve { .. }
+                    | Self::SetClipGainEnvelope { .. }
                     | Self::SetAudioClipCrossfadeCurve { .. }
                     | Self::AddTransientMarker { .. }
                     | Self::MoveTransientMarker { .. }

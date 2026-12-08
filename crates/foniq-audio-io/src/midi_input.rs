@@ -19,9 +19,47 @@
 //! `ExternalNoteOff`.
 
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, RwLock};
 use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
+
+/// What is called, from the thread of the MIDI driver, as soon as an event
+/// has been queued: the interface learns of it at once instead of at its next
+/// tick, which is up to a frame away.
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+static WAKE: RwLock<Option<Wake>> = RwLock::new(None);
+
+/// Sets, or with `None` removes, what is called when an event arrives. It
+/// must not block: it runs on the driver's thread.
+pub fn set_midi_wake(wake: Option<Wake>) {
+    if let Ok(mut slot) = WAKE.write() {
+        *slot = wake;
+    }
+}
+
+fn wake_listener() {
+    // A lock held by a writer, or poisoned, only delays the wake to the tick.
+    if let Ok(slot) = WAKE.try_read() {
+        if let Some(wake) = slot.as_ref() {
+            wake();
+        }
+    }
+}
+
+/// What the interface hands over to play an event on the spot, from the
+/// thread of the MIDI driver: the notes it sent straight to the engine, or
+/// `None` when it left the event to the interface.
+pub type DirectHook =
+    Arc<dyn Fn(Instant, MidiEvent) -> Option<Vec<foniq_engine::live_midi::LiveNote>> + Send + Sync>;
+
+/// An event as it reached this process, and what was done with it already.
+pub type Heard = (
+    Instant,
+    MidiEvent,
+    Option<Vec<foniq_engine::live_midi::LiveNote>>,
+);
 
 /// A parsed, high-level MIDI event the DAW acts on.
 #[derive(Debug, Clone, Copy)]
@@ -58,8 +96,9 @@ pub struct MidiInputHandle {
     // down the listener thread on drop.
     _conn: MidiInputConnection<()>,
     pub port_name: String,
-    /// Each event with the moment it reached this process.
-    pub rx: Receiver<(Instant, MidiEvent)>,
+    /// Each event with the moment it reached this process, and the notes
+    /// already played from the driver's thread for it, if any.
+    pub rx: Receiver<Heard>,
 }
 
 /// Enumerate MIDI input ports visible to the OS right now. The names
@@ -101,6 +140,16 @@ pub fn stable_port_name(name: &str) -> &str {
 /// them over the returned channel. The caller keeps the handle alive
 /// for as long as it wants to receive events.
 pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
+    open_midi_input_with(target_name, None)
+}
+
+/// [`open_midi_input`], offering each event to `direct` first, on the
+/// driver's thread: what it plays reaches the engine without waiting for the
+/// interface, which is told of it all the same.
+pub fn open_midi_input_with(
+    target_name: &str,
+    direct: Option<DirectHook>,
+) -> Result<MidiInputHandle, String> {
     let mut input = MidiInput::new("foniq-midi-in").map_err(|e| e.to_string())?;
     // Ignore SysEx, time, and active-sensing clutter: keeps the
     // parser focused on playing notes.
@@ -120,7 +169,7 @@ pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
     let resolved_name = input
         .port_name(&port)
         .unwrap_or_else(|_| target_name.to_string());
-    let (tx, rx) = mpsc::channel::<(Instant, MidiEvent)>();
+    let (tx, rx) = mpsc::channel::<Heard>();
 
     let conn = input
         .connect(
@@ -128,9 +177,12 @@ pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
             "foniq-midi-listener",
             move |_timestamp, message, _user_data| {
                 if let Some(event) = parse_midi_message(message) {
+                    let arrived = Instant::now();
+                    let played = direct.as_ref().and_then(|direct| direct(arrived, event));
                     // If the receiver is gone the send silently fails;
                     // the listener thread exits on next drop.
-                    let _ = tx.send((Instant::now(), event));
+                    let _ = tx.send((arrived, event, played));
+                    wake_listener();
                 }
             },
             (),
@@ -204,6 +256,22 @@ mod tests {
         for plain in ["IAC Driver Bus 1", "MPK mini 3", "a 1:b", "x :0", ""] {
             assert_eq!(stable_port_name(plain), plain);
         }
+    }
+
+    #[test]
+    fn a_wake_is_called_when_set_and_not_once_removed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        set_midi_wake(Some(Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        })));
+        wake_listener();
+        wake_listener();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        set_midi_wake(None);
+        wake_listener();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]

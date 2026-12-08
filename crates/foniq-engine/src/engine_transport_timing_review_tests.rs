@@ -95,6 +95,7 @@ fn stop_then_seek_preserves_a_musical_tail_with_zero_processing_latency() {
 
 fn source(track: TrackId) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: crate::clip_insertion::PreparedClipInsertion::new(),
         track_id: track,
         clip_id: ClipId::new(),
@@ -242,6 +243,8 @@ fn arrange_stop_then_seek_retains_the_processing_tail() {
 
 fn section(tracks: &[TrackId], frames: u64, looping: bool) -> Box<PreparedSectionPlaybackSource> {
     let clip = || EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,

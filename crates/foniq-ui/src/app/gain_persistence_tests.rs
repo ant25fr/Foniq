@@ -13,7 +13,7 @@ async fn legacy_gain_project_keeps_its_level_and_accepts_new_stereo_controls() {
         .prefix(".gain-project-test-")
         .tempdir_in(std::env::current_dir().unwrap())
         .unwrap();
-    for extension in ["vibez", "vzp", "fon", "foniq"] {
+    for extension in ["json", "vzp", "fon", "foniq"] {
         let mut project = foniq_project::Project::default();
         let mut track = TrackInfo::new("Legacy Gain");
         let track_id = track.id;

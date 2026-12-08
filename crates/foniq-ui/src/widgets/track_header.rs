@@ -42,7 +42,9 @@ const HEADER_PADDING: iced::Padding = iced::Padding {
 };
 const NAME_ROW_HEIGHT: f32 = 17.0;
 const CONTROLS_ROW_HEIGHT: f32 = 21.0;
-const FADER_HEIGHT: f32 = 12.0;
+const FADER_HEIGHT: f32 = 18.0;
+/// The Track Delay knob and its readout, beside the volume fader.
+const DELAY_KNOB_WIDTH: f32 = 80.0;
 const ROW_SPACING: f32 = 2.0;
 
 /// How an Arrange track header is shown.
@@ -474,6 +476,19 @@ pub fn view_track_header<'a>(
             .height(Length::Fixed(FADER_HEIGHT)),
         "Track volume · drag, double-click for 0 dB",
     );
+    let delay_knob = crate::widgets::help::help(
+        canvas(
+            crate::widgets::knob::KnobWidget::delay(track.id, track.track_delay_ms, track_color)
+                .with_readout(),
+        )
+        .width(Length::Fixed(DELAY_KNOB_WIDTH))
+        .height(Length::Fixed(FADER_HEIGHT)),
+        "Track delay · drag, double-click for 0 ms · the track sounds later, uncompensated",
+    );
+    let fader_canvas = row![fader_canvas, delay_knob]
+        .spacing(6)
+        .height(Length::Fixed(FADER_HEIGHT))
+        .align_y(iced::Alignment::Center);
 
     // Row 4: Horizontal VU meter (spans width)
     let (meter_l, meter_r) = input_peaks.unwrap_or(output_peaks);

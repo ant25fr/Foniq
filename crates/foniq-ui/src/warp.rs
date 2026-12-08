@@ -64,31 +64,30 @@ impl LoopGridFit {
     /// tempo heard in it is often half: read at 87, a loop played at 174
     /// went twice as fast in Warp as in Raw. The nearest reading keeps Warp's
     /// speed nearest Raw's, as doubling or halving the tempo in Live's clip
-    /// does. A tempo in the file name is kept as it is.
-    pub fn nearest_reading(self, source_name: &str, project_bpm: f64) -> Self {
+    /// does. A tempo in the file name does not pin the reading either: an
+    /// acapella named 86 BPM in a 174 BPM project is read at 172, not played
+    /// twice as fast as it sounds in Raw.
+    pub fn nearest_reading(self, _source_name: &str, project_bpm: f64) -> Self {
         if !(project_bpm.is_finite() && project_bpm > 0.0) {
             return self;
         }
-        let named = bpm_hint_from_name(source_name).is_some_and(|hint| {
-            (self.source_bpm / hint).ln().abs() <= FILENAME_TEMPO_TOLERANCE.ln()
-        });
-        if named {
-            return self;
-        }
+        // A sound fitted by its name alone (a phrase, not a loop) has no bar
+        // count to keep on the grid.
+        let on_grid = LOOP_GRID_BARS.contains(&self.bars);
         let distance = |fit: &Self| (fit.source_bpm / project_bpm).ln().abs();
-        let halved = self.bars.is_multiple_of(2).then(|| Self {
-            bars: self.bars / 2,
+        let halved = (self.bars.is_multiple_of(2) || !on_grid).then(|| Self {
+            bars: (self.bars / 2).max(1),
             source_bpm: self.source_bpm / 2.0,
         });
         let doubled = Some(Self {
-            bars: self.bars * 2,
+            bars: self.bars.saturating_mul(2),
             source_bpm: self.source_bpm * 2.0,
         });
         [halved, doubled]
             .into_iter()
             .flatten()
             .filter(|fit| {
-                LOOP_GRID_BARS.contains(&fit.bars)
+                (!on_grid || LOOP_GRID_BARS.contains(&fit.bars))
                     && (PLAUSIBLE_LOOP_BPM_MIN..=PLAUSIBLE_LOOP_BPM_MAX).contains(&fit.source_bpm)
             })
             .fold(self, |best, fit| {
@@ -164,6 +163,15 @@ pub fn bpm_hint_from_name(name: &str) -> Option<f64> {
         .find(|value| plausible(*value))
 }
 
+/// The tempo a name states with the word BPM (`86BPM`, `bpm 128`), as opposed
+/// to a bare number that may be anything.
+fn stated_bpm_from_name(name: &str) -> Option<f64> {
+    name.to_ascii_lowercase()
+        .contains("bpm")
+        .then(|| bpm_hint_from_name(name))
+        .flatten()
+}
+
 /// Fit a complete source loop to a conventional 1/2/4/8/16 bar span.
 /// Filename and audio-analysis evidence resolve half/double-time ambiguity.
 /// The stable 120 BPM preference is only a final fallback, so the result can
@@ -189,6 +197,25 @@ fn fit_loop_tempo_decision(
     }
 
     let source_seconds = source_frames as f64 / sample_rate;
+    // A tempo the name states outright ("86BPM") is the tempo of the sound
+    // even when its length is no whole number of bars: a phrase or an
+    // acapella is not a loop, but it was recorded to that tempo.
+    if let Some(stated) = stated_bpm_from_name(source_name) {
+        let agrees = LOOP_GRID_BARS.iter().any(|bars| {
+            let bpm = f64::from(*bars) * 4.0 * 60.0 / source_seconds;
+            (bpm / stated).ln().abs() <= FILENAME_TEMPO_TOLERANCE.ln()
+        });
+        if !agrees {
+            let bars = (source_seconds * stated / 240.0).round().max(1.0) as u32;
+            return Some(LoopTempoDecision {
+                fit: LoopGridFit {
+                    bars,
+                    source_bpm: stated,
+                },
+                filename_hint_decided: true,
+            });
+        }
+    }
     let candidates = LOOP_GRID_BARS.map(|bars| {
         let fit = LoopGridFit {
             bars,
@@ -529,6 +556,27 @@ mod tests {
     fn grid_fit_rejects_a_one_shot_with_no_plausible_loop_tempo() {
         assert_eq!(
             fit_loop_tempo(SR as usize / 20, SR as f64, "hit.wav", None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_tempo_stated_in_the_name_fits_a_phrase_that_is_no_whole_number_of_bars() {
+        // The 234 s acapella of "86BPM": no bar count of 1 to 16 gives 86.
+        let fit = fit_loop_tempo(
+            234 * SR as usize,
+            SR as f64,
+            "Big Up The Massive _ Booyaka Fire (Acapella) 86BPM-F min-4A-4m.wav",
+            None,
+        )
+        .unwrap();
+        assert_eq!(fit.source_bpm, 86.0);
+        // Warp reads it at the octave nearest the project, not at twice its speed.
+        let read = fit.nearest_reading("x 86BPM.wav", 174.0);
+        assert_eq!(read.source_bpm, 172.0);
+        // A bare number is no such statement: this 2 s sound is no loop.
+        assert_eq!(
+            fit_loop_tempo(SR as usize / 20, SR as f64, "hit 90.wav", None),
             None
         );
     }

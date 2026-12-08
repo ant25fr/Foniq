@@ -15,6 +15,7 @@ impl AudioEngine {
     /// Drain all pending commands from the ring buffer without blocking.
     pub(super) fn drain_commands(&mut self) {
         self.rendered_callback_frames = 0;
+        self.drain_live_notes();
         self.flush_presentation();
         self.flush_section_record_stop();
         self.flush_returning_section();
@@ -119,6 +120,50 @@ impl AudioEngine {
             drop(allowance);
             if bus_cleanup {
                 self.clean_removed_bus_automation();
+            }
+        }
+    }
+
+    /// The notes the MIDI driver sent straight here: played now, before any
+    /// command of the interface, at the start of the block. One that finds no
+    /// room to be retired stays for the next block.
+    fn drain_live_notes(&mut self) {
+        while let Ok(note) = self.live_note_rx.peek().copied() {
+            if self.capture_replay.is_some() {
+                // A replayed capture owns the live input: the key is dropped.
+                let _ = self.live_note_rx.pop();
+                continue;
+            }
+            // The room a command needs to be presented, as for any command.
+            if self.scheduled_presentation.capacity() - self.scheduled_presentation.len()
+                < presentation_queue::COMMAND_PRESENTATION_RESERVE
+                || self
+                    .section_capture_timing
+                    .capacity()
+                    .saturating_sub(self.section_capture_timing.len())
+                    < 2
+            {
+                break;
+            }
+            let reserve = EngineCommand::ExternalNoteOn {
+                track_id: note.track_id,
+                pitch: note.pitch,
+                velocity: 1,
+            }
+            .retirement_reserve();
+            let Some(mut allowance) = self.pending_retirements.reserve(reserve) else {
+                break;
+            };
+            let _ = self.live_note_rx.pop();
+            if note.velocity == 0 {
+                self.command_external_note_off(note.track_id, note.pitch, &mut allowance);
+            } else {
+                self.command_external_note_on(
+                    note.track_id,
+                    note.pitch,
+                    note.velocity,
+                    &mut allowance,
+                );
             }
         }
     }
@@ -495,15 +540,18 @@ impl AudioEngine {
                 loop_end,
                 linear_gain,
                 fades,
+                gain_envelope,
                 playback_direction,
                 warp_markers,
             } => {
                 self.command_add_clip(
                     track_id,
                     EngineClip {
+                        gain_envelope,
                         tempo_rate: 1.0,
                         follows_tempo: false,
                         audition: insertion.audition,
+                        muted: insertion.muted,
                         id: clip_id,
                         audio,
                         position,
@@ -613,6 +661,27 @@ impl AudioEngine {
                     clip.linear_gain = linear_gain;
                 }
             }
+            EngineCommand::SetClipMuted {
+                track_id,
+                clip_id,
+                muted,
+            } => {
+                if let Some(track) = self.tracks.iter_mut().find(|track| track.id == track_id) {
+                    let source = &mut track.playback_source;
+                    for clip in source.clips.iter_mut().filter(|clip| clip.id == clip_id) {
+                        clip.muted = muted;
+                    }
+                    for clip in source
+                        .note_clips
+                        .iter_mut()
+                        .filter(|clip| clip.id == clip_id)
+                    {
+                        clip.muted = muted;
+                    }
+                    // A note held by the clip must not hang when it falls silent.
+                    track.flush_notes();
+                }
+            }
             EngineCommand::SetClipFades {
                 track_id,
                 clip_id,
@@ -632,6 +701,27 @@ impl AudioEngine {
                 {
                     clip.fades = fades.clamped_to(clip.duration);
                 }
+            }
+            EngineCommand::SetClipGainEnvelope {
+                track_id,
+                clip_id,
+                mut envelope,
+            } => {
+                if let Some(clip) = self
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.id == track_id)
+                    .and_then(|track| {
+                        track
+                            .playback_source
+                            .clips
+                            .iter_mut()
+                            .find(|clip| clip.id == clip_id)
+                    })
+                {
+                    std::mem::swap(&mut clip.gain_envelope, &mut envelope);
+                }
+                self.retire_event(EngineEvent::RetiredGainEnvelope(envelope), allowance);
             }
             EngineCommand::SetClipPlaybackDirection {
                 track_id,
@@ -798,6 +888,11 @@ impl AudioEngine {
             EngineCommand::SetTrackSwingOffset(id, offset) => {
                 self.set_track_swing_offset(id, offset);
             }
+            EngineCommand::SetTrackDelay(id, milliseconds) => {
+                if let Some(track) = self.tracks.iter_mut().find(|track| track.id == id) {
+                    track.track_delay.set_milliseconds(milliseconds);
+                }
+            }
 
             // -- Infrastructure --
             EngineCommand::SetMulticore(on) => self.multicore = on,
@@ -812,6 +907,9 @@ impl AudioEngine {
             }
             EngineCommand::SetEffectSpectrumTap(target) => {
                 self.effect_spectrum.select(target);
+            }
+            EngineCommand::SetSecondEffectSpectrumTap(target) => {
+                self.effect_spectrum.select_listener(1, target);
             }
             EngineCommand::SetSideSpectrumTap(target) => {
                 self.side_spectrum.select(target);
@@ -1064,6 +1162,10 @@ impl AudioEngine {
                     );
                     self.present_event(EngineEvent::AuditionStarted, allowance);
                 }
+            }
+            EngineCommand::ReplaceAuditionAudio { audio } => {
+                let retired = self.audition.replace_audio(audio);
+                self.retire_event(EngineEvent::RetiredAudioBuffer(retired), allowance);
             }
             EngineCommand::StopAudition => {
                 // A queued-only audition has no voice to fade, so

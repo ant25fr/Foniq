@@ -1,5 +1,6 @@
 //! Body of the simple built-in effects (Chorus, Flanger, Pitch Shifter,
-//! Ring Modulator, Frequency Shifter, Tape, Exciter, Microshift): the plots of what the effect does
+//! Ring Modulator, Frequency Shifter, Tape, Exciter, Microshift, Tremolo,
+//! DeEsser, Transient Shaper, Imager, Key Finder): the plots of what the effect does
 //! above one row of knobs, like the Phaser and Auto-Pan. Short cards drop
 //! the plots, then put the controls on a line.
 
@@ -37,6 +38,11 @@ pub enum SimpleKind {
     Tape,
     Exciter,
     Microshift,
+    Tremolo,
+    DeEsser,
+    TransientShaper,
+    Imager,
+    KeyFinder,
 }
 
 impl SimpleKind {
@@ -64,6 +70,14 @@ pub struct SimpleFxView<'a> {
     pub device: DeviceParams<'a>,
     pub accent: Color,
     pub entry: Option<&'a ValueEntry>,
+    /// The spectrum of each band an imager's scopes show.
+    pub band_spectra: Option<&'a foniq_core::effect::BandSpectraMeter>,
+    /// What a key finder has heard.
+    pub key: Option<foniq_core::effect::KeyMeter>,
+    /// The song's tempo, for the effects that lock to it.
+    pub bpm: f64,
+    /// What a de-esser takes off now, in dB.
+    pub reduction_db: f32,
 }
 
 impl<'a> SimpleFxView<'a> {
@@ -178,7 +192,14 @@ impl<'a> SimpleFxView<'a> {
                     }
                 ),
                 vertical_rule(),
-                self.scope("Pitch drift (ct)", DriftPlot { params, accent }),
+                self.scope(
+                    "Pitch drift (ct)",
+                    DriftPlot {
+                        edit,
+                        params,
+                        accent,
+                    }
+                ),
             ]
             .spacing(8)
             .into(),
@@ -189,6 +210,58 @@ impl<'a> SimpleFxView<'a> {
                         edit,
                         params,
                         accent,
+                    },
+                )
+                .into(),
+            SimpleKind::Tremolo => self
+                .scope(
+                    "Level over one second (%)",
+                    crate::widgets::shaping_display::TremoloPlot {
+                        edit,
+                        params,
+                        accent,
+                        bpm: self.bpm,
+                    },
+                )
+                .into(),
+            SimpleKind::DeEsser => self
+                .scope(
+                    "Most taken off the sibilants (dB)",
+                    crate::widgets::shaping_display::DeEsserPlot {
+                        edit,
+                        params,
+                        accent,
+                        reduction_db: self.reduction_db,
+                    },
+                )
+                .into(),
+            SimpleKind::TransientShaper => self
+                .scope(
+                    "A hit and the gain it is given (dB)",
+                    crate::widgets::shaping_display::TransientPlot {
+                        edit,
+                        params,
+                        accent,
+                    },
+                )
+                .into(),
+            SimpleKind::Imager => self
+                .scope(
+                    "Width of each band, and its spectrum after the effect",
+                    crate::widgets::imager_display::ImagerPlot {
+                        edit,
+                        params,
+                        accent,
+                        spectra: self.band_spectra,
+                    },
+                )
+                .into(),
+            SimpleKind::KeyFinder => self
+                .scope(
+                    "Key heard: pitch classes and the fit of each key",
+                    crate::widgets::key_finder_display::KeyDial {
+                        accent,
+                        key: self.key,
                     },
                 )
                 .into(),
@@ -204,6 +277,31 @@ impl<'a> SimpleFxView<'a> {
                 .into(),
         };
         plot_band(content, height, PAD)
+    }
+
+    /// The control of parameter `index` in a full knob row: a knob, but for
+    /// the choices the plot cannot show.
+    fn control(&self, index: usize) -> Element<'a, Message> {
+        let param = self.param(index);
+        match (self.kind, index) {
+            (SimpleKind::Tremolo, foniq_dsp::tremolo::param::SYNC) => column![
+                heading("Sync"),
+                param.choices(&crate::domains::auto_pan::SYNC_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
+            (SimpleKind::KeyFinder, foniq_dsp::key_finder::param::PROFILE) => column![
+                heading("Profile"),
+                param.choices(&foniq_dsp::key_finder::PROFILE_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
+            (SimpleKind::KeyFinder, foniq_dsp::key_finder::param::AUTO_TUNE) => {
+                param.switch("Auto Tune")
+            }
+            (SimpleKind::DeEsser, foniq_dsp::de_esser::param::LISTEN) => param.switch("Listen"),
+            _ => param.column(KNOB),
+        }
     }
 
     fn knob_row(&self, height: f32, width: f32) -> Element<'a, Message> {
@@ -228,7 +326,7 @@ impl<'a> SimpleFxView<'a> {
         let mut knobs = row![].spacing(0).align_y(Alignment::Center);
         for index in 0..count {
             knobs = knobs.push(
-                container(self.param(index).column(KNOB))
+                container(self.control(index))
                     .width(Length::Fill)
                     .max_width(KNOB_COL_W * 1.6)
                     .align_x(Alignment::Center),

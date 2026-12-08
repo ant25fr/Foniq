@@ -19,6 +19,17 @@ pub trait AudioEffect: Send {
         None
     }
 
+    /// The spectrum of each band after the effect, for a multi-band device's
+    /// scopes.
+    fn take_band_spectra(&mut self) -> Option<foniq_core::effect::BandSpectraMeter> {
+        None
+    }
+
+    /// The key a key finder has lately heard.
+    fn take_key_reading(&mut self) -> Option<foniq_core::effect::KeyMeter> {
+        None
+    }
+
     /// Native devices opt in so hosted adapters cannot be mistaken for a
     /// built-in merely because they share its fallback effect type.
     fn supports_level_meter(&self) -> bool {

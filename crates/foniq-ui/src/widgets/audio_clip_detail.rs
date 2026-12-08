@@ -19,6 +19,7 @@ use crate::message::Message;
 use crate::state::{ContextMenuTarget, GridConfig, UndoGestureId};
 use crate::theme;
 use crate::timeline_geometry::{TimelineGeometry, TimelineViewport};
+use crate::widgets::audio_clip_scrollbar::ScrollbarDrag;
 use crate::widgets::audio_stretch_marker::{MarkerDrag, ROOM_AFTER_AUDIO};
 use crate::widgets::clip_editor_view::{
     wheel_intent, ClipEditorView, RulerZoom, StoredClipView, WheelIntent,
@@ -26,6 +27,7 @@ use crate::widgets::clip_editor_view::{
 use crate::widgets::clip_loop_markers::{self, LoopDrag, LoopMarker};
 use crate::widgets::double_click::DoubleClick;
 use crate::widgets::local_drag::LocalDrag;
+use crate::widgets::pitch_notes_overlay::{PitchDrag, PitchGrab};
 
 /// Canvas widget for showing a detailed waveform of an audio clip in the detail panel.
 ///
@@ -61,6 +63,12 @@ pub struct AudioClipDetailWidget {
     pub selected_warp_marker: Option<u64>,
     /// The Clip's stretch while Timestretch is on, which shows its marker.
     pub stretch: Option<ClipStretch>,
+    /// The notes of the audio shown over the waveform while Pitch is on.
+    pub pitch: crate::state::PitchShown,
+    /// The Clip's gain envelope, drawn and edited on the waveform.
+    pub gain_envelope: foniq_core::track::GainEnvelope,
+    /// The press that adds or removes one of its points.
+    pub envelope_gesture: crate::shortcuts::EnvelopeGesture,
     /// The producer's zoom and scroll for this clip; `None` frames the whole
     /// source.
     pub view: Option<StoredClipView>,
@@ -76,6 +84,8 @@ pub struct AudioClipDetailState {
     double_click: DoubleClick,
     shift_held: bool,
     alt_held: bool,
+    modifiers: iced::keyboard::Modifiers,
+    envelope: super::audio_clip_envelope::EnvelopeEdit,
 }
 
 pub(super) const AUDIO_RULER_HEIGHT: f32 = 30.0;
@@ -87,6 +97,8 @@ enum AudioMarkerDrag {
     Loop(LoopDrag),
     Ruler(RulerZoom),
     Stretch(MarkerDrag),
+    Scrollbar(ScrollbarDrag),
+    Pitch(PitchDrag),
     Transient {
         current_source_frame: u64,
         undo_gesture: UndoGestureId,
@@ -166,7 +178,7 @@ impl AudioClipDetailWidget {
         self.editor_frames.0
     }
 
-    fn clip_view(&self) -> ClipEditorView {
+    pub(super) fn clip_view(&self) -> ClipEditorView {
         let (first, end) = self.editor_frames;
         // Room to drag the stretch marker later than the audio.
         let room = match self.stretch {
@@ -183,7 +195,7 @@ impl AudioClipDetailWidget {
 
     /// Stores `viewport`, measured from the editor's first frame, the way
     /// [`audio_clip_editor_view`] reads it back.
-    fn store_view(&self, viewport: TimelineViewport) -> Message {
+    pub(super) fn store_view(&self, viewport: TimelineViewport) -> Message {
         let first_beat = self.first_frame() as f64 / self.samples_per_beat();
         Message::set_clip_editor_view(
             self.clip_id,
@@ -223,6 +235,18 @@ impl AudioClipDetailWidget {
     #[cfg(test)]
     fn x_to_timeline_frame(&self, x: f32, bounds: &Rectangle) -> f64 {
         self.first_frame() as f64 + self.geometry(bounds).x_to_beat(x) * self.samples_per_beat()
+    }
+
+    pub(super) fn is_looping(&self) -> bool {
+        self.timeline().is_looping()
+    }
+
+    pub(super) fn mirrored_frame(&self, frame: u64) -> u64 {
+        self.mirrored(frame as f64).round() as u64
+    }
+
+    pub(super) fn played_end_frame(&self) -> u64 {
+        self.played_end()
     }
 
     fn timeline(&self) -> FrameClipTimeline {
@@ -309,7 +333,7 @@ impl AudioClipDetailWidget {
         self.warp_markers.timeline_end(self.loop_range_frames())
     }
 
-    fn source_to_x(&self, source_frame: u64, bounds: &Rectangle) -> f32 {
+    pub(super) fn source_to_x(&self, source_frame: u64, bounds: &Rectangle) -> f32 {
         let local = self
             .warp_markers
             .timeline_at_source(source_frame as f64, self.source_offset, self.source_end())
@@ -502,7 +526,15 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
         let (first_frame, end_frame) = (self.first_frame() as f64, self.editor_frames.1 as f64);
         let half_h = (waveform_height / 2.0 - 2.0).max(1.0);
         let channels = self.audio.num_channels();
-        let waveform_color = theme::with_alpha(self.track_color, 0.7);
+        // Quieter under the notes of the Pitch view, which are what is read.
+        let waveform_color = theme::with_alpha(
+            self.track_color,
+            if matches!(self.pitch, crate::state::PitchShown::Notes(_)) {
+                0.32
+            } else {
+                0.7
+            },
+        );
         let peak_for_range = |src_start: usize, src_end: usize| -> (f32, f32) {
             let mut mn = 0.0f32;
             let mut mx = 0.0f32;
@@ -546,6 +578,12 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                 waveform_color,
             );
         }
+
+        let held = match state.drag {
+            Some(AudioMarkerDrag::Pitch(drag)) => Some(drag),
+            _ => None,
+        };
+        self.draw_pitch_notes(&mut frame, &bounds, held);
 
         // Ruler rail overlays the waveform. The brace is painted before
         // labels so measure numbers remain readable where they overlap.
@@ -714,6 +752,12 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
             );
         }
 
+        self.draw_envelope(&mut frame, &bounds);
+        self.draw_scrollbar(
+            &mut frame,
+            &bounds,
+            matches!(state.drag, Some(AudioMarkerDrag::Scrollbar(_))),
+        );
         self.draw_stretch_marker(&mut frame, stretching, &bounds);
 
         vec![frame.into_geometry()]
@@ -770,6 +814,7 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
             canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
                 state.shift_held = modifiers.shift();
                 state.alt_held = modifiers.alt();
+                state.modifiers = modifiers;
                 (canvas::event::Status::Ignored, None)
             }
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta })
@@ -803,8 +848,8 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                 (
                     canvas::event::Status::Captured,
                     Some(Message::View(ViewMsg::ShowContextMenu {
-                        x: bounds.x + position.x,
-                        y: bounds.y + position.y,
+                        x: crate::domains::view::AT_POINTER,
+                        y: crate::domains::view::AT_POINTER,
                         target: ContextMenuTarget::AudioClipDetail {
                             location: self.location,
                             track_id: self.track_id,
@@ -821,6 +866,25 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                 let Some(position) = cursor.position_in(bounds) else {
                     return (canvas::event::Status::Ignored, None);
                 };
+                if let Some((drag, message)) = self.grab_scrollbar(position, &bounds) {
+                    state.double_click.clear();
+                    state.drag = Some(AudioMarkerDrag::Scrollbar(drag));
+                    return (canvas::event::Status::Captured, message);
+                }
+                let envelope_gesture = self.envelope_gesture.matching(
+                    mouse::Button::Left,
+                    state.modifiers,
+                    cfg!(target_os = "macos"),
+                );
+                if let Some(message) = self.press_envelope(
+                    &mut state.envelope,
+                    position,
+                    &bounds,
+                    envelope_gesture,
+                ) {
+                    state.double_click.clear();
+                    return (canvas::event::Status::Captured, message);
+                }
                 if let Some(drag) = self.grab_stretch_marker(position, &bounds) {
                     state.double_click.clear();
                     state.drag = Some(AudioMarkerDrag::Stretch(drag));
@@ -893,6 +957,36 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                         )),
                     );
                 }
+                if position.y >= AUDIO_RULER_HEIGHT && self.pitch_shows_notes() {
+                    let double = state.double_click.press(
+                        Instant::now(),
+                        position,
+                        DOUBLE_CLICK_WINDOW,
+                        Some(8.0),
+                    );
+                    match self.grab_pitch_note(position, &bounds, state.shift_held, double) {
+                        Some(PitchGrab::Hold(drag)) => {
+                            state.drag = Some(AudioMarkerDrag::Pitch(drag));
+                            return (canvas::event::Status::Captured, None);
+                        }
+                        Some(PitchGrab::Straighten(note)) => {
+                            state.double_click.clear();
+                            return (
+                                canvas::event::Status::Captured,
+                                Some(self.pitch_edit(note, crate::state::PitchEdit::Straighten)),
+                            );
+                        }
+                        Some(PitchGrab::Snap(note)) => {
+                            state.double_click.clear();
+                            state.drag = None;
+                            return (
+                                canvas::event::Status::Captured,
+                                Some(self.pitch_edit(note, crate::state::PitchEdit::Snap)),
+                            );
+                        }
+                        None => {}
+                    }
+                }
                 if position.y >= AUDIO_RULER_HEIGHT {
                     let double = state.double_click.press(
                         Instant::now(),
@@ -945,6 +1039,20 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                     .map(|viewport| self.store_view(viewport));
                 (canvas::event::Status::Captured, pin)
             }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) if state.envelope.dragging() => {
+                let message =
+                    LocalDrag::unclamped()
+                        .position(cursor, bounds)
+                        .and_then(|position| {
+                            self.drag_envelope(&mut state.envelope, position, &bounds)
+                        });
+                (canvas::event::Status::Captured, message)
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.envelope.take_drag() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let Some(drag) = state.drag else {
                     return (canvas::event::Status::Ignored, None);
@@ -965,6 +1073,15 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                     AudioMarkerDrag::Ruler(zoom) => {
                         let viewport = zoom.drag_to(position, bounds.width.max(1.0));
                         Some(self.store_view(viewport))
+                    }
+                    AudioMarkerDrag::Scrollbar(drag) => {
+                        Some(self.drag_scrollbar(drag, position.x, &bounds))
+                    }
+                    AudioMarkerDrag::Pitch(drag) => {
+                        state.drag = Some(AudioMarkerDrag::Pitch(
+                            self.drag_pitch_note(drag, position.y),
+                        ));
+                        None
                     }
                     AudioMarkerDrag::Start(undo_gesture) => {
                         let start_marker =
@@ -1098,6 +1215,7 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
             {
                 let message = match state.drag.take() {
                     Some(AudioMarkerDrag::Stretch(drag)) => self.stretch_marker_message(drag),
+                    Some(AudioMarkerDrag::Pitch(drag)) => self.drop_pitch_note(drag),
                     _ => None,
                 };
                 (canvas::event::Status::Captured, message)

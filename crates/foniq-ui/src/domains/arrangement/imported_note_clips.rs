@@ -38,6 +38,7 @@ mod tests {
 
     fn clip() -> UiNoteClip {
         UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Rebeater P3".into(),
             position_beats: 0.0,

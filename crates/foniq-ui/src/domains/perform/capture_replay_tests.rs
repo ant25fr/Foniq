@@ -46,6 +46,8 @@ fn source(early: TrackId, full: TrackId, second: bool) -> CapturedTimelineSource
             .ensure(track)
             .clips
             .push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: ClipId::new(),
@@ -131,6 +133,8 @@ fn fully_compensated_bounce_replays_heard_section_and_live_note_relationship_wit
         for clip in &content.clips {
             clip_audio.insert(clip.id, Arc::clone(&clip.audio));
             audio_clips.push(ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -159,6 +163,7 @@ fn fully_compensated_bounce_replays_heard_section_and_live_note_relationship_wit
         }
         for clip in &content.note_clips {
             note_clips.push(NoteClipInfo {
+                muted: false,
                 id: clip.id,
                 track_id: id,
                 name: clip.name.clone(),

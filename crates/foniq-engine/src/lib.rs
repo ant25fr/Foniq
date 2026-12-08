@@ -13,6 +13,7 @@ mod engine_audition_queue;
 mod engine_midi_audition;
 mod engine_preview_voice;
 pub mod events;
+pub mod live_midi;
 pub mod metering;
 pub mod midi_audition;
 pub mod mixer;

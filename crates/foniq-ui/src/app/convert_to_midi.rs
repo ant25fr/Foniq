@@ -26,7 +26,7 @@ fn label(reading: Reading) -> &'static str {
 }
 
 impl App {
-    fn arrange_audio_clip(&self, track_id: TrackId, clip_id: ClipId) -> Option<&UiClip> {
+    pub(super) fn arrange_audio_clip(&self, track_id: TrackId, clip_id: ClipId) -> Option<&UiClip> {
         self.state
             .arrange_content(track_id)?
             .clips
@@ -151,6 +151,7 @@ impl App {
         let count = written.len();
         let id = ClipId::new();
         let made = UiNoteClip {
+            muted: false,
             id,
             name: format!("{name} {}", label(reading)),
             position_beats: position as f64 / per_beat,

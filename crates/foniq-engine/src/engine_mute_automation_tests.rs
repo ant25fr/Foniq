@@ -24,6 +24,7 @@ fn add_constant_track(commands: &mut rtrb::Producer<EngineCommand>, track_id: Tr
     commands.push(EngineCommand::add_track(track_id)).unwrap();
     commands
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id: ClipId::new(),
@@ -216,6 +217,8 @@ fn perform_gesture_uses_the_active_section_lane_not_arrange_automation() {
                     track_id,
                     PreparedPlaybackSource::new(
                         vec![EngineClip {
+                            gain_envelope: Default::default(),
+                            muted: false,
                             tempo_rate: 1.0,
                             follows_tempo: false,
                             audition: false,

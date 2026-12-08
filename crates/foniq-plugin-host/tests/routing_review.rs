@@ -1,6 +1,5 @@
 //! Review regressions through the loadable CLAP and VST3 fixtures.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;

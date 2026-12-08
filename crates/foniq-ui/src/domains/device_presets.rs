@@ -425,6 +425,28 @@ const CABINET_KEYS: [(usize, &str, bool); 5] = {
     ]
 };
 
+const CONVOLUTION_KEYS: [(usize, &str, bool); 16] = {
+    use foniq_dsp::convolution::param::*;
+    [
+        (SPACE, "space", true),
+        (TIME, "time", false),
+        (SIZE, "size", false),
+        (PRE_DELAY, "pre_delay", false),
+        (ER_TAIL_SPLIT, "er_tail_split", false),
+        (ER_TAIL_MIX, "er_tail_mix", false),
+        (REVERSE, "reverse", true),
+        (WIDTH, "width", false),
+        (LOW_FREQ, "low_freq", false),
+        (LOW_GAIN, "low_gain", false),
+        (MID_FREQ, "mid_freq", false),
+        (MID_GAIN, "mid_gain", false),
+        (HIGH_FREQ, "high_freq", false),
+        (HIGH_GAIN, "high_gain", false),
+        (MIX, "mix", false),
+        (OUTPUT, "output", false),
+    ]
+};
+
 const VINYL_KEYS: [(usize, &str, bool); 8] = {
     use foniq_dsp::vinyl::param::*;
     [
@@ -445,6 +467,66 @@ const MICROSHIFT_KEYS: [(usize, &str, bool); 3] = {
         (DETUNE_CENTS, "detune", false),
         (DELAY_MS, "delay", false),
         (MIX, "mix", false),
+    ]
+};
+
+const TREMOLO_KEYS: [(usize, &str, bool); 6] = {
+    use foniq_dsp::tremolo::param::*;
+    [
+        (RATE, "rate", false),
+        (DEPTH, "depth", false),
+        (SHAPE, "shape", false),
+        (SPREAD, "spread", false),
+        (OUTPUT, "output", false),
+        (SYNC, "sync", true),
+    ]
+};
+
+const DE_ESSER_KEYS: [(usize, &str, bool); 7] = {
+    use foniq_dsp::de_esser::param::*;
+    [
+        (FREQUENCY, "frequency", false),
+        (THRESHOLD, "threshold", false),
+        (RANGE, "range", false),
+        (WIDTH, "width", false),
+        (RELEASE, "release", false),
+        (OUTPUT, "output", false),
+        (LISTEN, "listen", true),
+    ]
+};
+
+const TRANSIENT_SHAPER_KEYS: [(usize, &str, bool); 5] = {
+    use foniq_dsp::transient_shaper::param::*;
+    [
+        (ATTACK, "attack", false),
+        (LENGTH, "length", false),
+        (SUSTAIN, "sustain", false),
+        (OUTPUT, "output", false),
+        (MIX, "mix", false),
+    ]
+};
+
+const IMAGER_KEYS: [(usize, &str, bool); 7] = {
+    use foniq_dsp::imager::param::*;
+    [
+        (XOVER_1, "xover_1", false),
+        (XOVER_2, "xover_2", false),
+        (XOVER_3, "xover_3", false),
+        (WIDTH_LOW, "width_low", false),
+        (WIDTH_LOW_MID, "width_low_mid", false),
+        (WIDTH_HIGH_MID, "width_high_mid", false),
+        (WIDTH_HIGH, "width_high", false),
+    ]
+};
+
+const KEY_FINDER_KEYS: [(usize, &str, bool); 5] = {
+    use foniq_dsp::key_finder::param::*;
+    [
+        (MEMORY, "memory", false),
+        (TUNING, "tuning", false),
+        (LOW_CUT, "low_cut", false),
+        (PROFILE, "profile", false),
+        (AUTO_TUNE, "auto_tune", false),
     ]
 };
 
@@ -837,19 +919,26 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         EffectType::Chorus => Ok(CHORUS_KEYS.to_vec()),
         EffectType::Flanger => Ok(FLANGER_KEYS.to_vec()),
         EffectType::StereoWidener => Ok(STEREO_WIDENER_KEYS.to_vec()),
+        EffectType::Imager => Ok(IMAGER_KEYS.to_vec()),
+        EffectType::KeyFinder => Ok(KEY_FINDER_KEYS.to_vec()),
         EffectType::PitchShifter => Ok(PITCH_SHIFTER_KEYS.to_vec()),
         EffectType::RingModulator => Ok(RING_MODULATOR_KEYS.to_vec()),
         EffectType::FrequencyShifter => Ok(FREQUENCY_SHIFTER_KEYS.to_vec()),
         EffectType::Tape => Ok(TAPE_KEYS.to_vec()),
         EffectType::Exciter => Ok(EXCITER_KEYS.to_vec()),
         EffectType::Microshift => Ok(MICROSHIFT_KEYS.to_vec()),
+        EffectType::Tremolo => Ok(TREMOLO_KEYS.to_vec()),
+        EffectType::DeEsser => Ok(DE_ESSER_KEYS.to_vec()),
+        EffectType::TransientShaper => Ok(TRANSIENT_SHAPER_KEYS.to_vec()),
         EffectType::Duck => Ok(DUCK_KEYS.to_vec()),
         EffectType::Maximizer => Ok(MAXIMIZER_KEYS.to_vec()),
         EffectType::Vocoder => Ok(VOCODER_KEYS.to_vec()),
         EffectType::Cabinet => Ok(CABINET_KEYS.to_vec()),
+        EffectType::Convolution => Ok(CONVOLUTION_KEYS.to_vec()),
         EffectType::Vinyl => Ok(VINYL_KEYS.to_vec()),
         EffectType::Spyglass => Ok(SPYGLASS_KEYS.to_vec()),
         EffectType::Rack => Err("Racks have no presets yet".into()),
+        EffectType::ParametricEq => Ok(parametric_eq_keys().to_vec()),
     }
 }
 
@@ -1884,9 +1973,7 @@ fn with_extras(kind: DevicePresetKind, mut presets: Vec<DevicePreset>) -> Vec<De
         return presets;
     }
     let descriptors = match kind {
-        DevicePresetKind::Effect(effect_type) => {
-            foniq_dsp::factory::create_effect(effect_type, 44_100.0).param_descriptors()
-        }
+        DevicePresetKind::Effect(effect_type) => foniq_dsp::factory::param_descriptors(effect_type),
         DevicePresetKind::Instrument(instrument) => foniq_instruments::descriptors_for(instrument),
     };
     let defaults: Vec<f32> = descriptors
@@ -1931,18 +2018,25 @@ fn first_factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
         EffectType::Chorus => chorus_factory_presets(),
         EffectType::Flanger => flanger_factory_presets(),
         EffectType::StereoWidener => stereo_widener_factory_presets(),
+        EffectType::Imager => imager_factory_presets(),
+        EffectType::KeyFinder => key_finder_factory_presets(),
         EffectType::PitchShifter => pitch_shifter_factory_presets(),
         EffectType::RingModulator => ring_modulator_factory_presets(),
         EffectType::FrequencyShifter => frequency_shifter_factory_presets(),
         EffectType::Tape => tape_factory_presets(),
         EffectType::Exciter => exciter_factory_presets(),
         EffectType::Microshift => microshift_factory_presets(),
+        EffectType::Tremolo => tremolo_factory_presets(),
+        EffectType::DeEsser => de_esser_factory_presets(),
+        EffectType::TransientShaper => transient_shaper_factory_presets(),
         EffectType::Duck => duck_factory_presets(),
         EffectType::Maximizer => maximizer_factory_presets(),
         EffectType::Vocoder => vocoder_factory_presets(),
         EffectType::Cabinet => cabinet_factory_presets(),
+        EffectType::Convolution => convolution_factory_presets(),
         EffectType::Vinyl => vinyl_factory_presets(),
         EffectType::Spyglass => spyglass_factory_presets(),
+        EffectType::ParametricEq => parametric_eq_factory_presets(),
         EffectType::Rack => Vec::new(),
     }
 }
@@ -2095,6 +2189,82 @@ fn cabinet_factory_presets() -> Vec<DevicePreset> {
     )
 }
 
+fn convolution_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 9] = [
+        ("Init", &[]),
+        (
+            "Vocal Plate",
+            &[
+                ("space", 5.0),
+                ("pre_delay", 25.0),
+                ("time", 0.8),
+                ("low_gain", -6.0),
+                ("mix", 0.25),
+            ],
+        ),
+        (
+            "Drum Room",
+            &[
+                ("space", 0.0),
+                ("size", 0.35),
+                ("er_tail_mix", 0.35),
+                ("mix", 0.2),
+            ],
+        ),
+        (
+            "Studio Ambience",
+            &[("space", 1.0), ("pre_delay", 5.0), ("mix", 0.18)],
+        ),
+        (
+            "String Chamber",
+            &[
+                ("space", 2.0),
+                ("size", 0.7),
+                ("pre_delay", 20.0),
+                ("mix", 0.3),
+            ],
+        ),
+        (
+            "Big Hall",
+            &[
+                ("space", 3.0),
+                ("time", 1.4),
+                ("pre_delay", 30.0),
+                ("width", 1.3),
+            ],
+        ),
+        (
+            "Cathedral Pad",
+            &[
+                ("space", 4.0),
+                ("time", 1.2),
+                ("pre_delay", 60.0),
+                ("high_gain", -6.0),
+                ("mix", 0.45),
+            ],
+        ),
+        (
+            "Spring Guitar",
+            &[("space", 6.0), ("low_gain", -9.0), ("mix", 0.3)],
+        ),
+        (
+            "Reverse Swell",
+            &[
+                ("space", 3.0),
+                ("reverse", 1.0),
+                ("time", 0.7),
+                ("mix", 0.4),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Convolution),
+        &CONVOLUTION_KEYS,
+        foniq_dsp::convolution::CONVOLUTION_PARAMS,
+        &presets,
+    )
+}
+
 fn vinyl_factory_presets() -> Vec<DevicePreset> {
     let presets: [(&str, &[(&str, f32)]); 9] = [
         ("Init", &[]),
@@ -2222,6 +2392,135 @@ fn microshift_factory_presets() -> Vec<DevicePreset> {
         DevicePresetKind::Effect(EffectType::Microshift),
         &MICROSHIFT_KEYS,
         foniq_dsp::microshift::MICROSHIFT_PARAMS,
+        &presets,
+    )
+}
+
+fn tremolo_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        ("Surf Amp", &[("rate", 6.5), ("depth", 0.7)]),
+        ("Slow Pulse", &[("rate", 1.5), ("depth", 0.4)]),
+        (
+            "Helicopter",
+            &[("rate", 11.0), ("depth", 1.0), ("shape", 0.9)],
+        ),
+        (
+            "Stereo Sway",
+            &[("rate", 2.0), ("depth", 0.6), ("spread", 180.0)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Tremolo),
+        &TREMOLO_KEYS,
+        foniq_dsp::tremolo::TREMOLO_PARAMS,
+        &presets,
+    )
+}
+
+fn de_esser_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        (
+            "Male Vocal",
+            &[("frequency", 4_500.0), ("threshold", -28.0), ("range", 8.0)],
+        ),
+        (
+            "Female Vocal",
+            &[("frequency", 7_500.0), ("threshold", -30.0), ("range", 9.0)],
+        ),
+        (
+            "Podcast Voice",
+            &[
+                ("frequency", 5_500.0),
+                ("threshold", -34.0),
+                ("range", 6.0),
+                ("release", 80.0),
+            ],
+        ),
+        (
+            "Harsh Cymbals",
+            &[
+                ("frequency", 9_000.0),
+                ("width", 0.8),
+                ("threshold", -24.0),
+                ("range", 6.0),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::DeEsser),
+        &DE_ESSER_KEYS,
+        foniq_dsp::de_esser::DE_ESSER_PARAMS,
+        &presets,
+    )
+}
+
+fn imager_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        (
+            "Mono Bass",
+            &[
+                ("width_low", 0.0),
+                ("width_high_mid", 1.2),
+                ("width_high", 1.4),
+            ],
+        ),
+        ("Open Top", &[("width_high_mid", 1.3), ("width_high", 1.7)]),
+        (
+            "Focused Mids",
+            &[("width_low_mid", 0.6), ("width_high_mid", 0.7)],
+        ),
+        (
+            "Wide Wash",
+            &[
+                ("width_low", 0.0),
+                ("width_low_mid", 1.3),
+                ("width_high_mid", 1.6),
+                ("width_high", 1.9),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Imager),
+        &IMAGER_KEYS,
+        foniq_dsp::imager::IMAGER_PARAMS,
+        &presets,
+    )
+}
+
+fn key_finder_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        ("Quick Read", &[("memory", 6.0)]),
+        ("Whole Song", &[("memory", 60.0)]),
+        ("Baroque Pitch", &[("tuning", 415.0), ("auto_tune", 0.0)]),
+        ("Bass Line", &[("low_cut", 40.0), ("memory", 30.0)]),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::KeyFinder),
+        &KEY_FINDER_KEYS,
+        foniq_dsp::key_finder::KEY_FINDER_PARAMS,
+        &presets,
+    )
+}
+
+fn transient_shaper_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        ("Punchy Kick", &[("attack", 8.0), ("length", 20.0)]),
+        ("Tight Snare", &[("attack", 4.0), ("sustain", -8.0)]),
+        ("Room Bloom", &[("sustain", 9.0), ("length", 60.0)]),
+        (
+            "Soft Attack",
+            &[("attack", -10.0), ("length", 40.0), ("output", 2.0)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::TransientShaper),
+        &TRANSIENT_SHAPER_KEYS,
+        foniq_dsp::transient_shaper::TRANSIENT_SHAPER_PARAMS,
         &presets,
     )
 }
@@ -2664,6 +2963,214 @@ fn eq_factory_presets() -> Vec<DevicePreset> {
         DevicePresetKind::Effect(EffectType::Eq),
         &EQ_KEYS,
         foniq_dsp::eq::EQ_PARAMS,
+        &presets,
+    )
+}
+
+/// The stored name of each of the Parametric EQ's parameters: the output, then
+/// `b1_on`, `b1_type`, `b1_frequency_hz` and so on for each band.
+fn parametric_eq_keys() -> &'static [PresetParam] {
+    use foniq_dsp::parametric_eq::{band_param, field, BANDS, PER_BAND};
+    static KEYS: std::sync::OnceLock<Vec<PresetParam>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        let names = [
+            (field::ENABLED, "on", true),
+            (field::KIND, "type", true),
+            (field::FREQUENCY, "frequency_hz", false),
+            (field::GAIN, "gain_db", false),
+            (field::Q, "q", false),
+            (field::CHANNEL, "channel", true),
+            (field::MODE, "mode", true),
+            (field::THRESHOLD, "threshold_db", false),
+            (field::RANGE, "range_db", false),
+            (field::ATTACK, "attack_ms", false),
+            (field::RELEASE, "release_ms", false),
+        ];
+        debug_assert_eq!(names.len(), PER_BAND);
+        let mut keys: Vec<PresetParam> = vec![(0, "output_db", false)];
+        for band in 0..BANDS {
+            for (offset, name, whole) in names {
+                let key: &'static str = Box::leak(format!("b{}_{name}", band + 1).into());
+                keys.push((band_param(band, offset), key, whole));
+            }
+        }
+        for band in 0..BANDS {
+            let key: &'static str = Box::leak(format!("b{}_spectral", band + 1).into());
+            keys.push((foniq_dsp::parametric_eq::spectral_param(band), key, true));
+        }
+        keys
+    })
+}
+
+/// What one band of a Parametric EQ preset does.
+struct EqBand {
+    kind: f32,
+    hz: f32,
+    gain_db: f32,
+    q: f32,
+    channel: f32,
+    /// A dynamic band's threshold and range.
+    dynamic: Option<(f32, f32)>,
+    /// Applied to the spectrum, with no phase shift and some latency.
+    spectral: bool,
+}
+
+const fn eq_band(kind: f32, hz: f32, gain_db: f32, q: f32) -> EqBand {
+    EqBand {
+        kind,
+        hz,
+        gain_db,
+        q,
+        channel: 0.0,
+        dynamic: None,
+        spectral: false,
+    }
+}
+
+impl EqBand {
+    const fn on(self, channel: f32) -> Self {
+        Self { channel, ..self }
+    }
+
+    const fn spectral(self) -> Self {
+        Self {
+            spectral: true,
+            ..self
+        }
+    }
+
+    const fn dynamic(self, threshold_db: f32, range_db: f32) -> Self {
+        Self {
+            dynamic: Some((threshold_db, range_db)),
+            ..self
+        }
+    }
+}
+
+/// Bell, low shelf, high shelf, low cut, high cut, notch: the band types.
+const BELL: f32 = 0.0;
+const LOW_SHELF: f32 = 1.0;
+const HIGH_SHELF: f32 = 2.0;
+const LOW_CUT: f32 = 3.0;
+const HIGH_CUT: f32 = 4.0;
+const NOTCH: f32 = 5.0;
+const MID: f32 = 3.0;
+const SIDE: f32 = 4.0;
+
+fn parametric_eq_factory_presets() -> Vec<DevicePreset> {
+    let sets: [(&str, Vec<EqBand>); 10] = [
+        ("Init", vec![]),
+        (
+            "Vocal Clean",
+            vec![
+                eq_band(LOW_CUT, 90.0, 0.0, 0.7),
+                eq_band(BELL, 300.0, -2.5, 1.0),
+                eq_band(BELL, 3_500.0, 2.5, 0.9),
+                eq_band(HIGH_SHELF, 10_000.0, 2.0, 0.7),
+            ],
+        ),
+        (
+            "Kick Punch",
+            vec![
+                eq_band(BELL, 60.0, 3.5, 1.0),
+                eq_band(BELL, 350.0, -4.0, 1.4),
+                eq_band(BELL, 3_000.0, 2.0, 1.2),
+            ],
+        ),
+        (
+            "Tight Bass",
+            vec![
+                eq_band(LOW_CUT, 35.0, 0.0, 0.7),
+                eq_band(BELL, 80.0, 2.0, 1.0),
+                eq_band(BELL, 250.0, -3.0, 1.1),
+            ],
+        ),
+        (
+            "Wide Sides",
+            vec![
+                eq_band(HIGH_SHELF, 8_000.0, 3.0, 0.7).on(SIDE),
+                eq_band(LOW_CUT, 150.0, 0.0, 0.7).on(SIDE),
+                eq_band(LOW_SHELF, 120.0, 1.5, 0.7).on(MID),
+            ],
+        ),
+        (
+            "Mud Tamer",
+            vec![eq_band(BELL, 250.0, 0.0, 1.5).dynamic(-24.0, -6.0)],
+        ),
+        (
+            "De-Harsh",
+            vec![
+                eq_band(BELL, 3_200.0, 0.0, 2.0).dynamic(-26.0, -5.0),
+                eq_band(BELL, 6_500.0, 0.0, 2.5).dynamic(-28.0, -4.0),
+            ],
+        ),
+        (
+            "Hum Notch",
+            vec![
+                eq_band(NOTCH, 50.0, 0.0, 12.0),
+                eq_band(NOTCH, 100.0, 0.0, 12.0),
+                eq_band(NOTCH, 150.0, 0.0, 12.0),
+            ],
+        ),
+        (
+            "Linear Air",
+            vec![
+                eq_band(HIGH_SHELF, 12_000.0, 2.5, 0.7).spectral(),
+                eq_band(BELL, 250.0, -2.0, 1.0).spectral(),
+                eq_band(LOW_SHELF, 60.0, 1.5, 0.7).spectral(),
+            ],
+        ),
+        (
+            "Telephone",
+            vec![
+                eq_band(LOW_CUT, 400.0, 0.0, 0.8),
+                eq_band(HIGH_CUT, 3_500.0, 0.0, 0.8),
+                eq_band(BELL, 1_500.0, 4.0, 1.0),
+            ],
+        ),
+    ];
+    let named: Vec<(&str, Vec<(String, f32)>)> = sets
+        .iter()
+        .map(|(name, bands)| {
+            let mut changes = Vec::new();
+            for (index, band) in bands.iter().enumerate() {
+                let key = |suffix: &str| format!("b{}_{suffix}", index + 1);
+                changes.push((key("on"), 1.0));
+                changes.push((key("type"), band.kind));
+                changes.push((key("frequency_hz"), band.hz));
+                changes.push((key("gain_db"), band.gain_db));
+                changes.push((key("q"), band.q));
+                changes.push((key("channel"), band.channel));
+                if band.spectral {
+                    changes.push((key("spectral"), 1.0));
+                }
+                if let Some((threshold, range)) = band.dynamic {
+                    changes.push((key("mode"), 1.0));
+                    changes.push((key("threshold_db"), threshold));
+                    changes.push((key("range_db"), range));
+                }
+            }
+            (*name, changes)
+        })
+        .collect();
+    let borrowed: Vec<Vec<(&str, f32)>> = named
+        .iter()
+        .map(|(_, changes)| {
+            changes
+                .iter()
+                .map(|(key, value)| (key.as_str(), *value))
+                .collect()
+        })
+        .collect();
+    let presets: Vec<(&str, &[(&str, f32)])> = named
+        .iter()
+        .zip(&borrowed)
+        .map(|((name, _), changes)| (*name, changes.as_slice()))
+        .collect();
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::ParametricEq),
+        parametric_eq_keys(),
+        foniq_dsp::parametric_eq::params(),
         &presets,
     )
 }

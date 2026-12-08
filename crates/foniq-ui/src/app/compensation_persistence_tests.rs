@@ -125,7 +125,7 @@ fn failed_restart_invalidates_cached_latency_without_removing_the_insert() {
 #[tokio::test]
 async fn project_save_and_hydration_services_preserve_monitoring_and_bypass() {
     let directory = tempfile::tempdir().unwrap();
-    for extension in ["vibez", "vzp", "fon", "foniq"] {
+    for extension in ["json", "vzp", "fon", "foniq"] {
         let mut project = foniq_project::Project {
             reduced_latency_monitoring: true,
             ..Default::default()
@@ -156,7 +156,7 @@ async fn project_save_and_hydration_services_preserve_monitoring_and_bypass() {
         assert!(loaded.project.tracks[0].effects[0].bypass);
         assert!(loaded.unresolved_clips.is_empty());
     }
-    let legacy = directory.path().join("legacy.vibez");
+    let legacy = directory.path().join("legacy.json");
     std::fs::write(
         &legacy,
         r#"{"name":"Legacy","bpm":120,"sample_rate":48000,"tracks":[],"clips":[],"note_clips":[]}"#,

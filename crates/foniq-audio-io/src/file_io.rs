@@ -114,7 +114,20 @@ impl From<rubato::ResampleError> for FileIoError {
 pub fn decode_audio_file(path: &Path) -> Result<DecodedAudio, FileIoError> {
     let file = File::open(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
-    decode_media_source(mss, extension_hint(path))
+    decode_media_source(mss, extension_hint(path), &path.display().to_string())
+}
+
+/// The first `seconds` of the audio file at `path` (a little more, to the end
+/// of the packet it falls in), or all of it when it is shorter.
+pub fn decode_audio_file_head(path: &Path, seconds: f64) -> Result<DecodedAudio, FileIoError> {
+    let file = File::open(path)?;
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    decode_media_source_for(
+        mss,
+        extension_hint(path),
+        &path.display().to_string(),
+        Some(seconds.max(0.0)),
+    )
 }
 
 /// How long the audio file at `path` lasts, in seconds, from its header
@@ -150,11 +163,60 @@ pub fn decode_audio_cursor(
     if let Some(ext) = extension {
         hint.with_extension(ext);
     }
-    decode_media_source(mss, hint)
+    decode_media_source(mss, hint, "memory")
 }
 
-/// Core decode logic shared between file and cursor paths.
-fn decode_media_source(mss: MediaSourceStream, hint: Hint) -> Result<DecodedAudio, FileIoError> {
+/// The longest silence put in for one frame that could not be decoded, in
+/// frames of audio: a frame of any codec is far shorter, so a hostile file
+/// cannot ask for more.
+const LONGEST_REPLACED_FRAME: u64 = 65_536;
+
+/// What was said of the frames that could not be decoded.
+#[derive(Default)]
+struct SkippedFrames {
+    count: usize,
+    /// Where the first was, in seconds, and what the decoder said of it.
+    first: Option<(f64, String)>,
+}
+
+impl SkippedFrames {
+    fn note(&mut self, seconds: f64, message: String) {
+        self.count += 1;
+        self.first.get_or_insert((seconds, message));
+    }
+
+    /// One line for the whole file, instead of one per frame.
+    fn report(&self, label: &str) {
+        if let Some((seconds, message)) = &self.first {
+            eprintln!(
+                "foniq: {label}: {} undecodable audio frame{} skipped, the first at {seconds:.2} s ({message})",
+                self.count,
+                if self.count == 1 { "" } else { "s" },
+            );
+        }
+    }
+}
+
+/// Core decode logic shared between file and cursor paths. `label` names the
+/// source in what is said of frames that could not be decoded.
+fn decode_media_source(
+    mss: MediaSourceStream,
+    hint: Hint,
+    label: &str,
+) -> Result<DecodedAudio, FileIoError> {
+    decode_media_source_for(mss, hint, label, None)
+}
+
+/// The same, stopping once `seconds` of audio are decoded when it is given:
+/// the first part of a file is there in a fraction of the time the whole of
+/// it takes. What is said of frames that could not be decoded is left to the
+/// whole decode.
+fn decode_media_source_for(
+    mss: MediaSourceStream,
+    hint: Hint,
+    label: &str,
+    seconds: Option<f64>,
+) -> Result<DecodedAudio, FileIoError> {
     // Probe the format.
     let probe = symphonia::default::get_probe();
     let format_opts = FormatOptions::default();
@@ -187,8 +249,17 @@ fn decode_media_source(mss: MediaSourceStream, hint: Hint) -> Result<DecodedAudi
         .map(|channels| vec![Vec::new(); channels.count()])
         .unwrap_or_default();
     let mut decoded_sample_rate = None;
+    let mut skipped = SkippedFrames::default();
 
     loop {
+        if let (Some(seconds), Some(rate)) =
+            (seconds, codec_params.sample_rate.or(decoded_sample_rate))
+        {
+            let heard = channel_data.first().map_or(0, Vec::len);
+            if heard as f64 >= seconds * f64::from(rate) {
+                break;
+            }
+        }
         let packet = match format_reader.next_packet() {
             Ok(p) => p,
             Err(symphonia::core::errors::Error::IoError(ref e))
@@ -208,8 +279,23 @@ fn decode_media_source(mss: MediaSourceStream, hint: Hint) -> Result<DecodedAudi
         let decoded = match decoder.decode(&packet) {
             Ok(buf) => buf,
             Err(symphonia::core::errors::Error::DecodeError(msg)) => {
-                // Non-fatal decode error (corrupt frame); skip it.
-                eprintln!("foniq: skipping corrupt frame: {msg}");
+                // Non-fatal decode error (corrupt frame): the frame is lost,
+                // but what follows must stay where it was. Once the audio
+                // has begun, silence of the frame's length takes its place;
+                // before, the frame was junk ahead of the audio (a tag, a
+                // damaged start) and there is nothing to keep in time.
+                let heard = channel_data.first().map_or(0, Vec::len);
+                let rate = codec_params.sample_rate.or(decoded_sample_rate);
+                skipped.note(
+                    rate.map_or(0.0, |rate| heard as f64 / f64::from(rate.max(1))),
+                    msg.to_string(),
+                );
+                if heard > 0 {
+                    let lost = packet.dur.min(LONGEST_REPLACED_FRAME) as usize;
+                    for channel in &mut channel_data {
+                        channel.resize(channel.len() + lost, 0.0);
+                    }
+                }
                 continue;
             }
             Err(e) => return Err(FileIoError::Decode(e)),
@@ -254,6 +340,9 @@ fn decode_media_source(mss: MediaSourceStream, hint: Hint) -> Result<DecodedAudi
         }
     }
 
+    if seconds.is_none() {
+        skipped.report(label);
+    }
     if channel_data.iter().all(|ch| ch.is_empty()) {
         return Err(FileIoError::EmptyAudio);
     }
@@ -789,5 +878,108 @@ mod tests {
         assert!((ch[0] - 1.0).abs() < 1e-3);
         assert!((ch[1] - (-1.0)).abs() < 1e-3);
         assert!((ch[2] - 0.5).abs() < 1e-3);
+    }
+
+    /// The test MP3 with 200 bytes of one of its frames overwritten.
+    fn damaged_mp3() -> (DecodedAudio, DecodedAudio) {
+        let clean = std::fs::read("tests/fixtures/stereo-44100.mp3").unwrap();
+        let good = decode_audio_cursor(std::io::Cursor::new(clean.clone()), Some("mp3")).unwrap();
+        let mut bad = clean;
+        bad[3_000..3_200].fill(0x5A);
+        let hurt = decode_audio_cursor(std::io::Cursor::new(bad), Some("mp3")).unwrap();
+        (good, hurt)
+    }
+
+    #[test]
+    fn a_frame_that_cannot_be_decoded_leaves_the_rest_in_place() {
+        let (good, hurt) = damaged_mp3();
+        // The lost frame is silence, not a gap: all that follows is as late
+        // as it was, so it stays with the rest of the song.
+        assert_eq!(hurt.num_frames(), good.num_frames());
+        assert_eq!(hurt.channels.len(), good.channels.len());
+        let silent_run = hurt.channels[0]
+            .windows(1_000)
+            .any(|window| window.iter().all(|s| *s == 0.0));
+        assert!(silent_run, "the lost frame should be silence");
+        // What came before the damage is untouched.
+        assert_eq!(hurt.channels[0][..1_000], good.channels[0][..1_000]);
+        assert!(hurt.channels.iter().flatten().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn skipped_frames_are_said_once_with_their_source_and_place() {
+        let mut skipped = SkippedFrames::default();
+        assert_eq!(skipped.count, 0);
+        skipped.note(1.5, "mpa: invalid mpeg audio layer".into());
+        skipped.note(9.0, "mpa: huffman decode overrun".into());
+        assert_eq!(skipped.count, 2);
+        // Only the first is kept: a file of thousands says one line.
+        let (seconds, message) = skipped.first.clone().unwrap();
+        assert_eq!(seconds, 1.5);
+        assert!(message.contains("layer"));
+    }
+
+    /// A mono ramp of `seconds` at 8 kHz, written as a WAV file.
+    fn ramp_file(dir: &std::path::Path, seconds: usize) -> (std::path::PathBuf, DecodedAudio) {
+        let frames = seconds * 8_000;
+        let audio = DecodedAudio {
+            channels: vec![(0..frames)
+                .map(|n| (n as f32 / frames as f32) - 0.5)
+                .collect()],
+            sample_rate: 8_000,
+        };
+        let path = dir.join("ramp.wav");
+        crate::wav_encode::write_wav_file_as(
+            &path,
+            &audio,
+            foniq_core::wav_depth::WavBitDepth::Float32,
+        )
+        .unwrap();
+        (path, audio)
+    }
+
+    #[test]
+    fn the_head_of_a_file_is_its_first_seconds_and_matches_the_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = ramp_file(dir.path(), 4);
+        let head = decode_audio_file_head(&path, 1.0).unwrap();
+        let whole = decode_audio_file(&path).unwrap();
+        assert_eq!(head.sample_rate, 8_000);
+        assert!(head.num_frames() >= 8_000, "{}", head.num_frames());
+        // Stops soon after: well short of the four seconds.
+        assert!(head.num_frames() < 16_000, "{}", head.num_frames());
+        assert_eq!(head.channels[0][..], whole.channels[0][..head.num_frames()]);
+    }
+
+    #[test]
+    fn a_head_longer_than_the_file_is_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, _) = ramp_file(dir.path(), 1);
+        let head = decode_audio_file_head(&path, 30.0).unwrap();
+        assert_eq!(
+            head.num_frames(),
+            decode_audio_file(&path).unwrap().num_frames()
+        );
+        // No time at all still gives a first packet, never an empty error.
+        assert!(decode_audio_file_head(&path, 0.0).map_or(true, |a| a.num_frames() > 0));
+    }
+
+    #[test]
+    fn a_long_wav_on_disk_is_decoded_to_its_last_frame() {
+        let path = std::path::Path::new(
+            "C:/Users/Antonin/Music/Acapella/Big Up The Massive _ Booyaka Fire (Acapella) 86BPM-F min-4A-4m.wav",
+        );
+        if !path.exists() {
+            return;
+        }
+        let whole = decode_audio_file(path).unwrap();
+        eprintln!(
+            "REAL whole frames {} rate {}",
+            whole.num_frames(),
+            whole.sample_rate
+        );
+        let head = decode_audio_file_head(path, 30.0).unwrap();
+        eprintln!("REAL head frames {}", head.num_frames());
+        assert_eq!(whole.num_frames(), 41_338_752 / 4);
     }
 }

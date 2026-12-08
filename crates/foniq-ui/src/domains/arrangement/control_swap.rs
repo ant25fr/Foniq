@@ -25,6 +25,7 @@ pub fn swap_changed_controls(
         mute,
         solo,
         swing_offset,
+        track_delay_ms,
         sends,
         pre_fader_sends,
         output: _,
@@ -71,6 +72,9 @@ pub fn swap_changed_controls(
     }
     if current.swing_offset != *swing_offset {
         engine.send(EngineCommand::SetTrackSwingOffset(track_id, *swing_offset));
+    }
+    if current.track_delay_ms != *track_delay_ms {
+        engine.send(EngineCommand::SetTrackDelay(track_id, *track_delay_ms));
     }
     for (&(bus_id, amount), &(_, current_amount)) in sends.iter().zip(&current.sends) {
         if amount != current_amount {

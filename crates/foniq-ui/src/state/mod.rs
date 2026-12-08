@@ -8,6 +8,7 @@ mod browser_tags;
 mod clip_drag;
 mod cpu_load;
 mod engine_held;
+mod pitch_view;
 mod project_tracks;
 mod same_channels;
 mod sample_map;
@@ -15,6 +16,7 @@ mod snapshot;
 pub use project_tracks::{send_would_loop, LauncherColumn, ProjectTracksState, TrackPlace};
 mod transport_state;
 mod ui_types;
+pub use pitch_view::{PitchEdit, PitchShown, PitchView};
 pub use transport_state::{PlaybackPhase, TransportState};
 
 use crate::widgets::clip_editor_view::StoredClipView;
@@ -202,6 +204,8 @@ pub struct ViewState {
     pub stored_clip_editor_view: Option<(ClipId, StoredClipView)>,
     /// Whether the audio editor shows its stretch marker.
     pub timestretch: bool,
+    /// The notes shown over the waveform of the Clips whose Pitch switch is on.
+    pub pitch: PitchView,
     /// The clip editor view a frame of the loop replaced, for zoom back.
     pub clip_view_before_loop: Option<(ClipId, Option<StoredClipView>)>,
     /// Arrange and Section timelines. The transport bar always edits it; the
@@ -224,6 +228,12 @@ pub struct ViewState {
     pub cursor_y: f32,
     pub window_width: f32, // last known size for responsive view clamping
     pub window_height: f32,
+    /// Whether the window has reported its size yet: until it has, the
+    /// widths above are guesses.
+    pub window_size_reported: bool,
+    /// A project opened before the window reported its size is framed
+    /// again once it does, so the whole song shows in Arrange.
+    pub frame_song_on_resize: bool,
     pub editing_track_name: Option<TrackId>,
     /// The last press on a channel name, which a quick second one completes.
     pub name_press: Option<(TrackId, std::time::Instant)>,
@@ -277,6 +287,7 @@ impl Default for ViewState {
             zoom_before_selection: None,
             stored_clip_editor_view: None,
             timestretch: false,
+            pitch: PitchView::default(),
             clip_view_before_loop: None,
             arrange_grid: GridConfig::default(),
             clip_grid: GridConfig::default(),
@@ -291,6 +302,8 @@ impl Default for ViewState {
             cursor_y: 0.0,
             window_width: 1400.0,
             window_height: 900.0,
+            window_size_reported: false,
+            frame_song_on_resize: false,
             editing_track_name: None,
             name_press: None,
             editing_clip_name: None,
@@ -514,6 +527,12 @@ pub enum ContextMenuTarget {
     },
     TrackHeader {
         track_id: TrackId,
+    },
+    /// The bar of an automation Clip on a lane.
+    AutomationClip {
+        track_id: TrackId,
+        lane_id: foniq_core::id::LaneId,
+        index: usize,
     },
     /// A scene of Perform's launcher.
     LauncherScene {

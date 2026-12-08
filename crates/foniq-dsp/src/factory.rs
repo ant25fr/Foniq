@@ -16,6 +16,7 @@ use crate::flanger::FlangerEffect;
 use crate::frequency_shifter::FrequencyShifterEffect;
 use crate::gain::GainEffect;
 use crate::gate::GateEffect;
+use crate::imager::ImagerEffect;
 use crate::limiter::LimiterEffect;
 use crate::maximizer::MaximizerEffect;
 use crate::microshift::MicroshiftEffect;
@@ -43,6 +44,9 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Gate => Box::new(GateEffect::new(sample_rate)),
         EffectType::Phaser => Box::new(PhaserEffect::new(sample_rate)),
         EffectType::Eq => Box::new(EqEffect::new(sample_rate)),
+        EffectType::ParametricEq => {
+            Box::new(crate::parametric_eq::ParametricEqEffect::new(sample_rate))
+        }
         EffectType::Echo => Box::new(EchoEffect::new(sample_rate)),
         EffectType::Limiter => Box::new(LimiterEffect::new(sample_rate)),
         EffectType::Maximizer => Box::new(MaximizerEffect::new(sample_rate)),
@@ -52,6 +56,8 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Chorus => Box::new(ChorusEffect::new(sample_rate)),
         EffectType::Flanger => Box::new(FlangerEffect::new(sample_rate)),
         EffectType::StereoWidener => Box::new(StereoWidenerEffect::new(sample_rate)),
+        EffectType::Imager => Box::new(ImagerEffect::new(sample_rate)),
+        EffectType::KeyFinder => Box::new(crate::key_finder::KeyFinderEffect::new(sample_rate)),
         EffectType::PitchShifter => Box::new(PitchShifterEffect::new(sample_rate)),
         EffectType::RingModulator => Box::new(RingModulatorEffect::new(sample_rate)),
         EffectType::FrequencyShifter => Box::new(FrequencyShifterEffect::new(sample_rate)),
@@ -61,6 +67,14 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Duck => Box::new(DuckEffect::new(sample_rate)),
         EffectType::Vocoder => Box::new(crate::vocoder::VocoderEffect::new(sample_rate)),
         EffectType::Cabinet => Box::new(crate::cabinet::CabinetEffect::new(sample_rate)),
+        EffectType::Tremolo => Box::new(crate::tremolo::TremoloEffect::new(sample_rate)),
+        EffectType::DeEsser => Box::new(crate::de_esser::DeEsserEffect::new(sample_rate)),
+        EffectType::TransientShaper => Box::new(
+            crate::transient_shaper::TransientShaperEffect::new(sample_rate),
+        ),
+        EffectType::Convolution => {
+            Box::new(crate::convolution::ConvolutionEffect::new(sample_rate))
+        }
         EffectType::Vinyl => Box::new(crate::vinyl::VinylEffect::new(sample_rate)),
         EffectType::Rack => Box::new(crate::rack::RackEffect::new(
             &Default::default(),
@@ -68,6 +82,27 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
             &[],
         )),
     }
+}
+
+/// A built-in effect's parameter descriptors, without building one: each
+/// type is made once, the first time any is asked for. Views read them every
+/// frame, and some effects (the Convolution Reverb) cost to make.
+pub fn param_descriptors(
+    effect_type: EffectType,
+) -> &'static [foniq_core::effect::ParamDescriptor] {
+    use foniq_core::effect::ParamDescriptor;
+    static TABLES: std::sync::OnceLock<Vec<(EffectType, &'static [ParamDescriptor])>> =
+        std::sync::OnceLock::new();
+    TABLES
+        .get_or_init(|| {
+            EffectType::all()
+                .iter()
+                .map(|&kind| (kind, create_effect(kind, 48_000.0).param_descriptors()))
+                .collect()
+        })
+        .iter()
+        .find(|(kind, _)| *kind == effect_type)
+        .map_or(&[], |(_, descriptors)| descriptors)
 }
 
 /// The effect a saved built-in slot describes, with a rack's chains.
@@ -93,6 +128,13 @@ pub fn create_effect_with_params(
     for (i, &val) in params.iter().enumerate() {
         fx.set_param(i, val);
     }
+    // A device whose settings need a stage of its own (the Parametric EQ's
+    // Spectral bands) gets it here, on this thread, so it starts consistent
+    // and reports its latency from the first block, and so an export can use
+    // it.
+    if fx.reconfiguration_requested() {
+        let _ = fx.reconfigure_on_main_thread();
+    }
     fx
 }
 
@@ -109,9 +151,32 @@ mod tests {
     }
 
     #[test]
+    fn cached_descriptors_are_the_effects_own() {
+        for &t in EffectType::all() {
+            let fx = create_effect(t, 44_100.0);
+            assert!(
+                std::ptr::eq(param_descriptors(t), fx.param_descriptors()),
+                "{t:?}"
+            );
+        }
+    }
+
+    #[test]
     fn factory_with_params() {
         let fx = create_effect_with_params(EffectType::Gain, 44100.0, &[0.75]);
         assert!((fx.get_param(0) - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_saved_spectral_band_comes_back_with_its_stage_and_latency() {
+        use crate::parametric_eq::{band_param, field, spectral_param};
+        let mut saved = vec![0.0; crate::parametric_eq::COUNT];
+        saved[band_param(0, field::ENABLED)] = 1.0;
+        saved[band_param(0, field::FREQUENCY)] = 1_000.0;
+        saved[spectral_param(0)] = 1.0;
+        let fx = create_effect_with_params(EffectType::ParametricEq, 48_000.0, &saved);
+        assert!(!fx.reconfiguration_requested());
+        assert_eq!(fx.latency_samples(), crate::parametric_eq_spectral::LATENCY);
     }
 
     #[test]

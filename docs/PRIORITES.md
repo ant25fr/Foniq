@@ -53,11 +53,20 @@
 | 47 | Ajout | Enregistrer la molette, la pédale et les contrôleurs ; modulation et aftertouch vers les instruments | Moyen | À faire |
 | 48 | Ajout | Clavier d'ordinateur comme clavier MIDI dans Arrange | Faible | Fait : Ctrl+Alt+K (non essayé sur un vrai AZERTY) |
 | 49 | Ajout | Décompte à l'enregistrement et notes visibles pendant la prise | Faible à moyen | Fait : décompte de 1, 2 ou 4 mesures (Settings > MIDI) pour l'audio et le MIDI d'Arrange, notes dessinées pendant la prise (décompte non écouté) |
-| 50 | Ajout | Possibilité de replier les cartes d'instrument et d'effet | Faible à moyen | Fait : double-clic sur le titre, état gardé avec le projet (non essayé à la souris) |
+| 50 | Ajout | Possibilité de replier les cartes d'instrument et d'effet | Faible à moyen | Fait : double-clic sur le titre, état gardé avec le projet (non essayé à la souris) | Ok le 08/12/26
+| 51 | Cubase | Reverb à convolution (REVerence) | Moyen à élevé | Fait : huit espaces calculés, sans latence (voir BUGS.md) ; import de RI par fichier à faire |
+| 52 | Cubase | Tremolo, DeEsser, EnvelopeShaper (Transient Shaper) | Faible à moyen | Fait |
+| 53 | Cubase | Effets encore absents : Shimmer, Octaver, Rotary, MultiTap Delay, GEQ, WahWah, Tube Compressor | Moyen | À faire |
+| 54 | Cubase | Synthé granulaire (Padshop) | Élevé | À faire |
+| 55 | Ajout | A gain envelope drawn on an audio clip, with curved segments | Moyen | Fait : l'enveloppe s'édite sur la forme d'onde de l'éditeur de clip audio (Alt+clic ajoute ou retire un point, glisser un point le déplace, glisser un segment le courbe) et le clip d'Arrange n'en montre que la ligne ; jouée en lecture et au rendu, gardée avec le projet et dans l'export DAWproject, elle suit les coupes, rognages et changements de longueur (non essayé à la souris ni à l'oreille) |
+| 56 | Ajout | EQ dsp up to 24 bands, each stereo, left, right, mid or side. Dynamic and spectral bands. | Élevé | Fait : « Parametric EQ » de 24 bandes (cloche, plateaux, coupe-bas et coupe-haut, notch), chacune sur stéréo, gauche, droite, mid ou side, fixe ou dynamique (seuil, plage, attaque, relâchement) ; carte avec courbe de réponse, points glissables et bandes en rangée. 10 presets ; bandes spectrales (phase linéaire, FFT de 2048 échantillons, latence annoncée et compensée, une bande Spectral n'est pas dynamique), non essayées à l'oreille ni à la souris |
 
 ## Notes
 
 - **43 à 49** : issus des demandes du 29/11/2026.
+- **51 à 54** : relevés le 05/12/2026 dans la référence des plug-ins de
+  Cubase Pro 15 (steinberg.help). Reprendre les fonctions, jamais les textes,
+  presets, réponses impulsionnelles ni visuels.
 - **21 à 31** : issus de la comparaison avec Bitwig Studio 6, détaillée dans
   `COMPARAISON_BITWIG.md`. Les 21, 22, 24 et 25 sont faites.
 - **19, séparateur de stems** : une séparation spectrale sans modèle est
@@ -73,4 +82,3 @@
   fonctions, jamais les textes, presets, sons ni visuels. L'encodeur MP3 est
   LAME, sous LGPL, compatible avec la GPL du projet. Les effets Tape, Exciter,
   Microshift et l'instrument Analog Drums, inspirés de la même liste, sont faits.
-

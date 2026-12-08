@@ -94,9 +94,9 @@ fn audio_clip_context_menu_recolors_the_clip() {
         },
     });
 
-    // The menu opens at (100, 100); the swatch rows sit below the five
+    // The menu opens at (100, 100); the swatch rows sit below the eight
     // text items and the "Color" caption.
-    let found = menu_has_item(&app, 100.0, 320.0, 250.0, 320.0, |m| {
+    let found = menu_has_item(&app, 100.0, 320.0, 250.0, 480.0, |m| {
         carries(m, |a| matches!(a, ArrangementMsg::SetAudioClipColor { .. }))
     });
     assert!(found, "the audio clip menu must offer color swatches");
@@ -167,11 +167,15 @@ fn full_chain_right_click_lane_swatch_recolors_clip() {
             _ => None,
         })
         .expect("right-click opens a context menu");
-    let (mx, my, target) = show;
+    let (asked_x, asked_y, target) = show;
+    // The click asks for the menu at the pointer, which the app resolves.
+    assert!(asked_x.is_nan() && asked_y.is_nan());
+    let (mx, my) = (cx, cy);
     eprintln!("menu at ({mx},{my}) target {target:?}");
+    let _ = app.update(Message::View(ViewMsg::CursorMoved(cx, cy)));
     let _ = app.update(Message::View(ViewMsg::ShowContextMenu {
-        x: mx,
-        y: my,
+        x: asked_x,
+        y: asked_y,
         target,
     }));
     assert!(app.state.view.context_menu.is_some());
@@ -235,17 +239,22 @@ fn full_chain_right_click_header_swatch_recolors_track() {
             _ => None,
         })
         .expect("right-click on the header opens a context menu");
-    let (mx, my, target) = show;
+    let (_, _, target) = show;
     eprintln!("menu target: {target:?}");
     assert!(
         matches!(target, ContextMenuTarget::TrackHeader { .. }),
         "header right-click must open the TrackHeader menu, got {target:?}"
     );
+    // The pointer is where the click was when the menu is asked for.
+    let _ = app.update(Message::View(ViewMsg::CursorMoved(hx, hy)));
     let _ = app.update(Message::View(ViewMsg::ShowContextMenu {
-        x: mx,
-        y: my,
+        x: crate::domains::view::AT_POINTER,
+        y: crate::domains::view::AT_POINTER,
         target,
     }));
+    let opened = app.state.view.context_menu.as_ref().expect("a menu");
+    assert_eq!((opened.x, opened.y), (hx, hy), "next to the pointer");
+    let (mx, my) = (opened.x, opened.y);
 
     // Pick a swatch whose index differs from the current track color (0).
     let mut picked = None;

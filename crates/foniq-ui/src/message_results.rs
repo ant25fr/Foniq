@@ -246,6 +246,9 @@ pub enum BrowserImportTarget {
         /// Shared by the sources of one multi-row drop on a lane, whose
         /// Clips do not overwrite one another.
         batch: Option<u64>,
+        /// The source's rank among the audio files of its drop, which land
+        /// in that order (see `app::drop_gate`). Unused without a batch.
+        order: usize,
     },
     SectionClipAt {
         section_id: SectionId,
@@ -253,6 +256,8 @@ pub enum BrowserImportTarget {
         position_samples: u64,
         /// See [`Self::ArrangementClipAt`].
         batch: Option<u64>,
+        /// See [`Self::ArrangementClipAt`].
+        order: usize,
     },
     ArrangementNewTrackAt {
         position_samples: u64,
@@ -277,6 +282,26 @@ pub enum BrowserImportTarget {
         track_id: TrackId,
         pad_index: usize,
     },
+}
+
+impl BrowserImportTarget {
+    /// The drop and the rank in it, for a source dropped with others on a
+    /// lane.
+    pub fn drop_slot(&self) -> Option<(u64, usize)> {
+        match self {
+            Self::ArrangementClipAt {
+                batch: Some(batch),
+                order,
+                ..
+            }
+            | Self::SectionClipAt {
+                batch: Some(batch),
+                order,
+                ..
+            } => Some((*batch, *order)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

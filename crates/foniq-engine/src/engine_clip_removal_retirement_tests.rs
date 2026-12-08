@@ -19,6 +19,7 @@ fn add_clip(track: TrackId, id: ClipId, audio: Arc<DecodedAudio>, duration: u64)
     let mut warp_markers = WarpMarkers::default();
     assert!(warp_markers.add(32, 32, 0, 512, 512));
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: PreparedClipInsertion::new(),
         track_id: track,
         clip_id: id,

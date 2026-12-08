@@ -1765,6 +1765,7 @@ dependencies = [
  "proptest",
  "reqwest",
  "rfd",
+ "ring",
  "rtrb",
  "serde",
  "serde_json",

@@ -113,6 +113,8 @@ fn resident_section_switches_immediately_and_returns_the_displaced_source() {
                     track_id,
                     PreparedPlaybackSource::new(
                         vec![EngineClip {
+                            gain_envelope: Default::default(),
+                            muted: false,
                             tempo_rate: 1.0,
                             follows_tempo: false,
                             audition: false,
@@ -177,6 +179,8 @@ fn refreshing_the_active_section_changes_content_without_restarting_its_playhead
                 track_id,
                 PreparedPlaybackSource::new(
                     vec![EngineClip {
+                        gain_envelope: Default::default(),
+                        muted: false,
                         tempo_rate: 1.0,
                         follows_tempo: false,
                         audition: false,
@@ -253,6 +257,8 @@ fn section_wraps_at_its_shortened_boundary_inside_one_callback() {
                     track_id,
                     PreparedPlaybackSource::new(
                         vec![EngineClip {
+                            gain_envelope: Default::default(),
+                            muted: false,
                             tempo_rate: 1.0,
                             follows_tempo: false,
                             audition: false,
@@ -339,6 +345,8 @@ fn non_looping_section_returns_to_arrangement_source_after_ending() {
     engine.process(&mut [], 1);
     *engine.tracks[0].playback_source = PreparedPlaybackSource::new(
         vec![EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -369,6 +377,8 @@ fn non_looping_section_returns_to_arrangement_source_after_ending() {
                     track_id,
                     PreparedPlaybackSource::new(
                         vec![EngineClip {
+                            gain_envelope: Default::default(),
+                            muted: false,
                             tempo_rate: 1.0,
                             follows_tempo: false,
                             audition: false,
@@ -562,6 +572,8 @@ fn absent_track_stops_source_content_without_resetting_effect_tail() {
                     track_id,
                     PreparedPlaybackSource::new(
                         vec![EngineClip {
+                            gain_envelope: Default::default(),
+                            muted: false,
                             tempo_rate: 1.0,
                             follows_tempo: false,
                             audition: false,
@@ -630,6 +642,8 @@ fn section_refresh_source(
             track_id,
             PreparedPlaybackSource::new(
                 vec![EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,

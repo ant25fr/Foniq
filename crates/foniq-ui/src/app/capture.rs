@@ -538,6 +538,8 @@ mod tests {
 
     fn audio_clip(position: u64, duration: u64) -> crate::state::UiClip {
         crate::state::UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),
@@ -643,6 +645,7 @@ mod tests {
         let track_id = TrackId::new();
         let mut arrange = ArrangementTimeline::default();
         arrange.ensure(track_id).note_clips.push(UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Occupied interval".into(),
             position_beats: 4.0,
@@ -678,6 +681,7 @@ mod tests {
         let original_audio_id = straddling_audio.id;
         content.clips.push(straddling_audio);
         content.note_clips.push(UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Existing notes".into(),
             position_beats: 2.0,
@@ -860,6 +864,7 @@ mod tests {
     fn a_capture_leaves_the_engine_clips_outside_its_interval_alone() {
         let track_id = TrackId::new();
         let pattern = |position_beats: f64| UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Pattern".into(),
             position_beats,
@@ -921,6 +926,7 @@ mod tests {
         let samples_per_beat: f64 = 44_100.0 * 60.0 / 124.0;
         let track_id = TrackId::new();
         let existing = UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Existing".into(),
             position_beats: 0.0,
@@ -981,6 +987,7 @@ mod tests {
 
         let mut incoming = crate::state::TrackTimelineContent::default();
         incoming.note_clips.push(UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Capture · Groove A · Hats".into(),
             position_beats: 4.0,
@@ -1070,6 +1077,7 @@ mod tests {
         audio_engine.process_block(AudioProcessBlock::new(&mut [0.0; 2], 2));
 
         let note_clip = |pitch, note_count| UiNoteClip {
+            muted: false,
             id: ClipId::new(),
             name: "Captured notes".into(),
             position_beats: 0.0,

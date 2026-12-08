@@ -623,6 +623,15 @@ impl App {
                 play,
                 result,
             } => self.on_midi_preview_ready(source, generation, play, result),
+            Message::BrowserAuditionHeadReady {
+                generation, result, ..
+            } => return self.on_audition_head_ready(generation, result),
+            Message::BrowserPreviewPrefetched { path, result } => {
+                self.on_preview_prefetched(path, result);
+            }
+            Message::BrowserAuditionWholeReady { generation, result } => {
+                return self.on_audition_whole_ready(generation, result)
+            }
             Message::BrowserAuditionReady {
                 source,
                 generation,
@@ -663,8 +672,8 @@ impl App {
                 clip_id,
                 outcome,
             } => return self.on_clip_auto_warp_ready(track_id, clip_id, outcome),
-            Message::BrowserSampleDecodeError(err) => {
-                return self.on_browser_sample_decode_error(err)
+            Message::BrowserSampleDecodeError(err, slot) => {
+                return self.on_browser_sample_decode_error(err, slot)
             }
             Message::OpenQuickAdd => {
                 if self.state.view.quick_add.is_some() {

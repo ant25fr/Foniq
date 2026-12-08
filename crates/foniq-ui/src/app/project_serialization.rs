@@ -122,6 +122,7 @@ impl App {
             audio_input_route: track.audio_input_route,
             input_monitoring: track.input_monitoring,
             swing_offset: track.swing_offset,
+            track_delay_ms: foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
             effects,
             kind: track.kind,
             color_index: track.color_index,

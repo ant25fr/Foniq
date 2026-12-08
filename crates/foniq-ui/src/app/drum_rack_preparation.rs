@@ -101,6 +101,8 @@ mod tests {
             sample_rate: 48_000,
         });
         let clip = crate::state::UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: foniq_core::id::ClipId::new(),
@@ -148,6 +150,8 @@ mod tests {
         let source_path = directory.path().join("warped.wav");
         let project_path = directory.path().join("warped-slices.foniq");
         let mut clip = crate::state::UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: foniq_core::id::ClipId::new(),

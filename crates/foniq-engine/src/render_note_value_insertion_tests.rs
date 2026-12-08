@@ -18,6 +18,7 @@ fn offline_channel_note_values_cross_full_notes_and_cache_at_seven_boundaries() 
             audio_input_route: Default::default(),
             input_monitoring: Default::default(),
             swing_offset: None,
+            track_delay_ms: 0.0,
             effects: Vec::new(),
             kind: TrackKind::Audio,
             color_index: 0,
@@ -48,6 +49,7 @@ fn offline_channel_note_values_cross_full_notes_and_cache_at_seven_boundaries() 
         let note_clips = [target, other]
             .into_iter()
             .map(|clip| NoteClipInfo {
+                muted: false,
                 id: clip.id,
                 track_id,
                 name: "Offline complete note data".into(),

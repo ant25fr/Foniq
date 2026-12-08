@@ -83,7 +83,7 @@ pub(super) fn collect_timed_note_events(
     let first_beat = pos as f64 / samples_per_beat;
     let last_beat = last_sample as f64 / samples_per_beat;
 
-    for clip in clips {
+    for clip in clips.iter().filter(|clip| !clip.muted) {
         let clip_start = clip.position_beats;
         let clip_end = clip.position_beats + clip.duration_beats;
         if clip_end <= previous_beat || clip_start > last_beat {
@@ -174,7 +174,7 @@ pub(super) fn collect_sounding_note_ons(
     }
     let previous_beat = (pos - 1) as f64 / samples_per_beat;
     let first_beat = pos as f64 / samples_per_beat;
-    for clip in clips {
+    for clip in clips.iter().filter(|clip| !clip.muted) {
         let clip_start = clip.position_beats;
         if previous_beat < clip_start || first_beat >= clip_start + clip.duration_beats {
             continue;

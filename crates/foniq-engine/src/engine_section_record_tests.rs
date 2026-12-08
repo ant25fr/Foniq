@@ -65,6 +65,8 @@ fn source(
             track_id,
             PreparedPlaybackSource::new(
                 vec![EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,
@@ -204,6 +206,7 @@ fn stopped_count_in_does_not_play_arrangement_content() {
     commands.push(EngineCommand::add_track(track_id)).unwrap();
     commands
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id: ClipId::new(),

@@ -1,6 +1,5 @@
 //! Hosted instruments return unsupported native media without callback destruction.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;

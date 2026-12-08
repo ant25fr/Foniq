@@ -61,6 +61,7 @@ fn hostile_project() -> foniq_project::Project {
 
     let clip =
         |track_id: TrackId, notes: Vec<MidiNote>, position: f64, duration: f64| NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id,
             name: String::new(),
@@ -103,7 +104,7 @@ fn hostile_project() -> foniq_project::Project {
 #[tokio::test]
 async fn a_damaged_project_opens_shows_and_plays_without_a_panic() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("damaged.vibez");
+    let path = directory.path().join("damaged.json");
     save_project_async(path.clone(), None, hostile_project())
         .await
         .unwrap();

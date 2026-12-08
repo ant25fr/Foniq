@@ -1,6 +1,5 @@
 //! Strict offline rendering rejects actual native processing failures.
 
-#[allow(dead_code)]
 mod support;
 
 #[test]

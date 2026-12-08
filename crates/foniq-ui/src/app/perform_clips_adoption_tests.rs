@@ -12,6 +12,7 @@ use crate::state::{ProjectTrack, UiNoteClip};
 
 fn note_clip(position: f64, pitch: u8) -> UiNoteClip {
     UiNoteClip {
+        muted: false,
         id: ClipId::new(),
         name: "Part".into(),
         position_beats: position,

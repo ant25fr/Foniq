@@ -2,7 +2,7 @@
 //! track's colour over a see-through body, a tick where each pass repeats.
 //! Shift-drag along the top of the lane makes one, dragging a bar moves it (with Ctrl, or Cmd
 //! on macOS, a copy), dragging its right end repeats it, and a right-click
-//! on it deletes it.
+//! on it opens its menu (duplicate, copy to a track, delete).
 
 use iced::widget::canvas;
 use iced::{mouse, Color, Point, Size};
@@ -91,13 +91,32 @@ impl AutomationLaneWidget {
                     return None;
                 }
                 state.double_click.clear();
-                Some((captured, None))
+                // The Clip taken is the one Command+D duplicates.
+                let picked = self.clip_bar_at(pos).map(|(index, _)| {
+                    Message::Automation(AutomationMsg::PickClip {
+                        track_id: self.track_id,
+                        lane_id: self.lane_id,
+                        index,
+                    })
+                });
+                Some((captured, picked))
             }
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
                 let (index, _) = self.clip_bar_at(pos)?;
+                // The menu offers what a right-click used to do alone.
                 Some((
                     captured,
-                    Some(self.clip_message(ClipEdit::Delete { index })),
+                    Some(Message::View(
+                        crate::domains::view::ViewMsg::ShowContextMenu {
+                            x: crate::domains::view::AT_POINTER,
+                            y: crate::domains::view::AT_POINTER,
+                            target: crate::state::ContextMenuTarget::AutomationClip {
+                                track_id: self.track_id,
+                                lane_id: self.lane_id,
+                                index,
+                            },
+                        },
+                    )),
                 ))
             }
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {

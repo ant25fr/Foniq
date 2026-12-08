@@ -46,6 +46,8 @@ fn canvas_with_clip() -> (TrackClipCanvas, ClipId) {
     );
     let clip_id = ClipId::new();
     canvas.clips.push(TimelineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color: None,
         clip_id,

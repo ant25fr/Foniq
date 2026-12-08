@@ -55,7 +55,11 @@ pub(super) fn position_readout(state: &AppState) -> PositionReadout {
             state.perform.performance_position_samples as f64
                 / f64::from(state.transport.sample_rate)
         };
-        let beats = seconds * state.transport.bpm / 60.0;
+        let beats = state.perform.performance_clock.beats_at(
+            state.perform.performance_position_samples,
+            state.transport.bpm,
+            state.transport.sample_rate,
+        );
         return PositionReadout {
             position: perform_position(state, beats),
             time: AppState::format_time(seconds),
@@ -181,8 +185,8 @@ impl App {
                     Message::Transport(TransportMsg::ToggleMetronome),
                 ))
                 .on_right_press(Message::View(ViewMsg::ShowContextMenu {
-                    x: self.state.view.cursor_x,
-                    y: self.state.view.cursor_y,
+                    x: crate::domains::view::AT_POINTER,
+                    y: crate::domains::view::AT_POINTER,
                     target: crate::state::ContextMenuTarget::Metronome,
                 })),
                 "Metronome on or off · right-click for the count-in",
@@ -476,7 +480,11 @@ fn perform_position(state: &AppState, beats: f64) -> String {
     let meter = state.perform.clip_editor.meter;
     let signature = meter.signature;
     // A hair under a line counts as on it.
-    let anchor = meter.anchor as f64 / state.transport.samples_per_beat();
+    let anchor = state.perform.performance_clock.beats_at(
+        meter.anchor,
+        state.transport.bpm,
+        state.transport.sample_rate,
+    );
     let since = (beats - anchor + 1e-6).max(0.0);
     let bar = (since / signature.bar_length()).floor();
     let within = since - bar * signature.bar_length();
@@ -512,6 +520,26 @@ mod tests {
                 time_label: "PERFORMANCE TIME",
             }
         );
+    }
+
+    #[test]
+    fn a_tempo_change_does_not_move_the_bars_perform_already_played() {
+        let mut state = AppState::default();
+        state.view.workspace = Workspace::Perform;
+        state.transport.sample_rate = 48_000;
+        state.transport.bpm = 120.0;
+        let clock = &mut state.perform.performance_clock;
+        clock.observe(96_000, 120.0, 48_000);
+        // Two seconds at 120 bpm are four beats; one more second at 60.
+        clock.observe(96_001, 60.0, 48_000);
+        clock.observe(144_000, 60.0, 48_000);
+        state.transport.bpm = 60.0;
+        state.perform.performance_position_samples = 144_000;
+
+        // Five beats in 4/4: the second beat of bar 2. Counted all at 60 bpm
+        // it would read 3 beats, the end of bar 1.
+        assert_eq!(position_readout(&state).position, "2.2.1");
+        assert_eq!(position_readout(&state).time, "00:03.00");
     }
 
     #[test]

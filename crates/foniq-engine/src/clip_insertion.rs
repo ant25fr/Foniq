@@ -133,6 +133,8 @@ pub struct PreparedClipInsertion {
     pub(crate) target: Option<(TrackId, ClipInsertionTarget)>,
     /// The Audio Clip inserted is a take to listen to.
     pub(crate) audition: bool,
+    /// The Audio Clip inserted starts switched off.
+    pub(crate) muted: bool,
 }
 
 impl PreparedClipInsertion {
@@ -159,6 +161,7 @@ impl PreparedClipInsertion {
             clip,
             target: None,
             audition: false,
+            muted: false,
         })
     }
 
@@ -166,6 +169,12 @@ impl PreparedClipInsertion {
     /// plays its auditioned Clips alone until they are removed.
     pub fn for_audition(mut self: Box<Self>) -> Box<Self> {
         self.audition = true;
+        self
+    }
+
+    /// Inserts the Audio Clip switched off.
+    pub fn with_muted(mut self: Box<Self>, muted: bool) -> Box<Self> {
+        self.muted = muted;
         self
     }
 
@@ -390,6 +399,15 @@ impl PreparedNoteClipInsertion {
             unreachable!("the opaque wrapper owns one note clip");
         };
         clip.replace_notes(notes);
+        self
+    }
+
+    /// Inserts the note clip switched off.
+    pub fn with_muted(mut self, muted: bool) -> Self {
+        let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() else {
+            unreachable!("the opaque wrapper owns one note clip");
+        };
+        clip.muted = muted;
         self
     }
 

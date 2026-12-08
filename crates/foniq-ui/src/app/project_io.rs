@@ -59,6 +59,7 @@ impl App {
         // Invalidate any Browser import still preparing (e.g. in its
         // WARP stage) so it cannot add a clip to the reset project.
         self.browser_import_request.cancel();
+        self.drop_gates.clear();
         self.state.view.midi_file_layout_choice = None;
         self.section_residency_request.cancel();
         self.stop_browser_audition();
@@ -316,6 +317,7 @@ impl App {
             .midi_mappings
             .clear();
         self.state.folded_devices.clear();
+        self.state.view.pitch.restore(&[]);
         Arc::make_mut(&mut self.state.project_tracks).cue_markers = Default::default();
         Arc::make_mut(&mut self.state.project_tracks).key = None;
         self.state.cue_marker_selected = None;
@@ -484,6 +486,7 @@ impl App {
         Project {
             demonstration: false,
             armed_midi_track: self.state.midi_recording.armed,
+            pitch_view: self.state.view.pitch.to_save(),
             reduced_latency_monitoring: self.state.project_tracks.reduced_latency_monitoring,
             midi_mappings: self.state.project_tracks.midi_mappings.clone(),
             folded_devices: self.folded_devices_to_save(),
@@ -656,6 +659,7 @@ impl App {
         Arc::make_mut(&mut self.state.project_tracks).midi_mappings =
             loaded.project.midi_mappings.clone();
         self.state.folded_devices = loaded.project.folded_devices.iter().copied().collect();
+        self.state.view.pitch.restore(&loaded.project.pitch_view);
         Arc::make_mut(&mut self.state.project_tracks).cue_markers =
             loaded.project.cue_markers.clone();
         Arc::make_mut(&mut self.state.project_tracks).key = loaded.project.key;
@@ -686,6 +690,8 @@ impl App {
             track.input_monitoring = track_info.input_monitoring;
             track.midi_from = track_info.midi_from;
             track.swing_offset = track_info.swing_offset;
+            track.track_delay_ms =
+                foniq_core::track::clamp_track_delay_ms(track_info.track_delay_ms);
             let automation = super::project_sections::legacy_automation_for_track(
                 &loaded.project,
                 track_info.id,
@@ -713,6 +719,10 @@ impl App {
             self.send_command(EngineCommand::SetTrackSwingOffset(
                 track_info.id,
                 track_info.swing_offset,
+            ));
+            self.send_command(EngineCommand::SetTrackDelay(
+                track_info.id,
+                foniq_core::track::clamp_track_delay_ms(track_info.track_delay_ms),
             ));
 
             if let Some(kind) = track_info.instrument {
@@ -1005,7 +1015,8 @@ impl App {
                     identity_timeline_end,
                 );
                 self.send_command(EngineCommand::AddClip {
-                    insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
+                    insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new()
+                        .with_muted(clip.info.muted),
                     track_id: clip.info.track_id,
                     clip_id: clip.info.id,
                     audio: Arc::clone(&clip.audio),
@@ -1013,6 +1024,7 @@ impl App {
                     source_offset: clip.info.source_offset,
                     start_marker,
                     duration: clip.info.duration,
+                    gain_envelope: clip.info.gain_envelope.clone(),
                     loop_enabled: clip.info.loop_enabled,
                     loop_start: clip.info.loop_start,
                     loop_end: clip.info.loop_end,
@@ -1038,6 +1050,7 @@ impl App {
 
         for note_clip in &loaded.project.arrange.note_clips {
             let clip = UiNoteClip {
+                muted: note_clip.muted,
                 id: note_clip.id,
                 name: note_clip.name.clone(),
                 position_beats: note_clip.position_beats,

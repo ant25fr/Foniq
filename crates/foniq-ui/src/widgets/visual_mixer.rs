@@ -18,10 +18,10 @@ use crate::widgets::fader::{fader_gain, fader_position};
 use foniq_core::id::TrackId;
 
 /// The room kept round the stage for labels.
-const MARGIN: f32 = 18.0;
-const DOT_RADIUS: f32 = 7.0;
+const MARGIN: f32 = 24.0;
+const DOT_RADIUS: f32 = 11.0;
 /// How far a dot's glow reaches at full scale.
-const GLOW: f32 = 12.0;
+const GLOW: f32 = 18.0;
 /// How far a dot sharing its place with earlier ones is drawn from it, and
 /// how many fit round one ring before the next, wider ring.
 const FAN_RADIUS: f32 = 2.0 * DOT_RADIUS + 2.0;
@@ -29,6 +29,12 @@ const FAN_STEPS: f32 = 6.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(300);
 /// The levels marked across the stage, in dB.
 const MARKS: [f32; 9] = [6.0, 3.0, 0.0, -3.0, -6.0, -10.0, -20.0, -30.0, -40.0];
+/// The fader's travel at -20 dB: under it a mix has little to place.
+const FLOOR_POSITION: f32 = 0.35;
+/// The share of the stage's height that the travel under -20 dB, down to
+/// silence, is squeezed into. The levels where mixes live get the rest, so
+/// the stage reads bigger than the fader's own law would draw it.
+const SILENCE_ZONE: f32 = 0.06;
 /// The closest view, and each wheel notch's step towards it.
 pub const MAX_ZOOM: f32 = 8.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -149,11 +155,33 @@ fn stage(size: Size) -> Rectangle {
     )
 }
 
+/// Where a point of the fader's travel (0 at the bottom, 1 at the top) sits
+/// on the stage's height, with the silent end squeezed.
+fn stage_position(travel: f32) -> f32 {
+    let travel = travel.clamp(0.0, 1.0);
+    if travel < FLOOR_POSITION {
+        SILENCE_ZONE * travel / FLOOR_POSITION
+    } else {
+        SILENCE_ZONE + (travel - FLOOR_POSITION) / (1.0 - FLOOR_POSITION) * (1.0 - SILENCE_ZONE)
+    }
+}
+
+/// The point of the fader's travel at `position` of the stage's height; the
+/// inverse of [`stage_position`].
+fn travel_position(position: f32) -> f32 {
+    let position = position.clamp(0.0, 1.0);
+    if position < SILENCE_ZONE {
+        FLOOR_POSITION * position / SILENCE_ZONE
+    } else {
+        FLOOR_POSITION + (position - SILENCE_ZONE) / (1.0 - SILENCE_ZONE) * (1.0 - FLOOR_POSITION)
+    }
+}
+
 /// Where a channel of `gain` and `pan` sits on the whole stage `whole`.
 pub fn place(whole: Rectangle, gain: f32, pan: f32) -> Point {
     Point::new(
         whole.x + pan.clamp(0.0, 1.0) * whole.width,
-        whole.y + (1.0 - fader_position(gain)) * whole.height,
+        whole.y + (1.0 - stage_position(fader_position(gain))) * whole.height,
     )
 }
 
@@ -161,7 +189,7 @@ pub fn place(whole: Rectangle, gain: f32, pan: f32) -> Point {
 pub fn read(whole: Rectangle, point: Point) -> (f32, f32) {
     let pan = ((point.x - whole.x) / whole.width).clamp(0.0, 1.0);
     let position = 1.0 - ((point.y - whole.y) / whole.height).clamp(0.0, 1.0);
-    (fader_gain(position), pan)
+    (fader_gain(travel_position(position)), pan)
 }
 
 impl VisualMixer {
@@ -239,7 +267,7 @@ impl canvas::Program<Message> for VisualMixer {
                 content,
                 position: at,
                 color: theme::text_dim(),
-                size: iced::Pixels(9.0),
+                size: iced::Pixels(12.0),
                 horizontal_alignment: align,
                 vertical_alignment: iced::alignment::Vertical::Center,
                 ..Default::default()
@@ -256,7 +284,7 @@ impl canvas::Program<Message> for VisualMixer {
             })
             .filter(|(db, y)| {
                 (stage.y..=stage.y + stage.height).contains(y)
-                    && (self.view(state).zoom > 1.5 || [6.0, 0.0, -10.0, -20.0, -40.0].contains(db))
+                    && (self.view(state).zoom > 1.5 || [6.0, 0.0, -10.0, -20.0].contains(db))
             })
             .collect();
         for &(db, y) in &marks {
@@ -284,7 +312,7 @@ impl canvas::Program<Message> for VisualMixer {
                 content: format!("{:.0} %", self.view(state).zoom * 100.0),
                 position: Point::new(stage.x + stage.width - 4.0, stage.y + 8.0),
                 color: theme::text_dim(),
-                size: iced::Pixels(9.0),
+                size: iced::Pixels(12.0),
                 horizontal_alignment: iced::alignment::Horizontal::Right,
                 vertical_alignment: iced::alignment::Vertical::Center,
                 ..Default::default()
@@ -399,7 +427,7 @@ impl canvas::Program<Message> for VisualMixer {
                         content,
                         position,
                         color: channel.color,
-                        size: iced::Pixels(10.0),
+                        size: iced::Pixels(13.0),
                         font: crate::typography::PERFORM_TECH,
                         horizontal_alignment: align,
                         vertical_alignment: iced::alignment::Vertical::Center,
@@ -435,7 +463,7 @@ impl canvas::Program<Message> for VisualMixer {
                 content: channel.name.clone(),
                 position: Point::new(dot.x + DOT_RADIUS + 4.0, dot.y),
                 color: theme::text(),
-                size: iced::Pixels(10.0),
+                size: iced::Pixels(13.0),
                 vertical_alignment: iced::alignment::Vertical::Center,
                 shaping: iced::widget::text::Shaping::Advanced,
                 ..Default::default()
@@ -624,8 +652,50 @@ mod tests {
             assert!((read_gain - gain).abs() < 1e-3, "{gain} {read_gain}");
             assert!((read_pan - pan).abs() < 1e-5);
         }
-        // Unity sits three quarters up, as on the faders.
-        assert!((place(whole, 1.0, 0.5).y - (5.0 + 50.0)).abs() < 1e-3);
+        // Unity keeps its place on the faders' law (0.75 of the travel), but
+        // the travel under -20 dB is squeezed, so it sits a little lower on
+        // the stage than three quarters up: the levels in use spread wider.
+        let unity = (1.0 - stage_position(0.75)) * 200.0;
+        assert!((place(whole, 1.0, 0.5).y - (5.0 + unity)).abs() < 1e-3);
+        assert!(
+            stage_position(0.75) < 0.75,
+            "unity reads lower on the stage"
+        );
+    }
+
+    #[test]
+    fn the_stage_gives_the_levels_in_use_more_room_and_silence_stays_reachable() {
+        // The marked floor is the fader's -20 dB.
+        let floor = fader_position(foniq_core::level::db_to_amplitude(-20.0));
+        assert!((floor - FLOOR_POSITION).abs() < 1e-3, "{floor}");
+        // The same 6 dB step takes more of the stage's height than on the
+        // fader's own law.
+        let step = |from: f32, to: f32| {
+            fader_position(foniq_core::level::db_to_amplitude(from))
+                - fader_position(foniq_core::level::db_to_amplitude(to))
+        };
+        let shown = |from: f32, to: f32| {
+            stage_position(fader_position(foniq_core::level::db_to_amplitude(from)))
+                - stage_position(fader_position(foniq_core::level::db_to_amplitude(to)))
+        };
+        assert!(shown(0.0, -6.0) > step(0.0, -6.0));
+        // The ends and the join are kept, and every position reads back.
+        assert_eq!(stage_position(0.0), 0.0);
+        assert_eq!(stage_position(1.0), 1.0);
+        assert!((stage_position(FLOOR_POSITION) - SILENCE_ZONE).abs() < 1e-6);
+        for travel in [0.0, 0.01, 0.1, 0.15, 0.4, 0.75, 1.0] {
+            assert!((travel_position(stage_position(travel)) - travel).abs() < 1e-5);
+        }
+        // The bottom of the stage is still silence, the top still +6 dB.
+        let whole = View::default().whole(stage());
+        assert_eq!(
+            read(whole, Point::new(whole.x, whole.y + whole.height)).0,
+            0.0
+        );
+        let top = read(whole, Point::new(whole.x, whole.y)).0;
+        assert!((top - 2.0).abs() < 1e-3, "{top}");
+        // And a silent channel sits on the bottom edge.
+        assert!((place(whole, 0.0, 0.5).y - (whole.y + whole.height)).abs() < 1e-3);
     }
 
     #[test]

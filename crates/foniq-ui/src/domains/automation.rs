@@ -96,6 +96,22 @@ pub enum AutomationMsg {
         lane_id: LaneId,
         height: f32,
     },
+    /// The Clip last pressed on a lane's bar: what Command+D duplicates.
+    PickClip {
+        track_id: TrackId,
+        lane_id: LaneId,
+        index: usize,
+    },
+    /// Duplicates the Clip last pressed (Command+D).
+    DuplicatePickedClip,
+    /// A copy of a lane's Clip, at the same place on the lane of the same
+    /// target of another track (made when it has none).
+    CopyClipToTrack {
+        track_id: TrackId,
+        lane_id: LaneId,
+        index: usize,
+        to_track: TrackId,
+    },
     /// An edit of a lane's automation Clips.
     Clip {
         track_id: TrackId,
@@ -139,6 +155,10 @@ pub enum ClipEdit {
     Delete {
         index: usize,
     },
+    /// A copy right after the Clip.
+    Duplicate {
+        index: usize,
+    },
 }
 
 impl AutomationMsg {
@@ -148,6 +168,8 @@ impl AutomationMsg {
             self,
             AutomationMsg::ToggleTrackLanes(_)
                 | AutomationMsg::SelectPoint { .. }
+                | AutomationMsg::PickClip { .. }
+                | AutomationMsg::DuplicatePickedClip
                 | AutomationMsg::OpenLanePicker(_)
                 | AutomationMsg::LanePickerQuery(_)
                 | AutomationMsg::CloseLanePicker
@@ -225,6 +247,8 @@ pub struct AutomationState {
     pub expanded: HashSet<TrackId>,
     /// The selected point: (track, lane, point index).
     pub selected: Option<(TrackId, LaneId, usize)>,
+    /// The Clip last pressed on a bar: (track, lane, Clip index).
+    pub picked_clip: Option<(TrackId, LaneId, usize)>,
     /// The open add-lane picker, with its search query.
     pub picker: Option<(TrackId, String)>,
     /// Runtime parameters whose manual control currently wins over a lane.
@@ -236,6 +260,18 @@ pub struct AutomationState {
     /// The lane being resized by its header, with where the pointer and the
     /// height were when it was taken.
     resize: Option<(LaneId, f32, f32)>,
+}
+
+/// Whether a lane of this target does the same on any track.
+pub fn copies_between_tracks(target: AutomationTarget) -> bool {
+    matches!(
+        target,
+        AutomationTarget::TrackGain
+            | AutomationTarget::TrackPan
+            | AutomationTarget::TrackMute
+            | AutomationTarget::TrackSwingOffset
+            | AutomationTarget::Send { .. }
+    )
 }
 
 fn sync_lane(engine: &mut impl EngineHandle, track_id: TrackId, lane: &AutomationLane) {
@@ -699,6 +735,78 @@ impl AutomationState {
                     action.status = Some(format!("Erased {} point(s)", before - lane.points.len()));
                 }
             }
+            AutomationMsg::PickClip {
+                track_id,
+                lane_id,
+                index,
+            } => {
+                self.picked_clip = Some((track_id, lane_id, index));
+            }
+            AutomationMsg::DuplicatePickedClip => {
+                if let Some((track_id, lane_id, index)) = self.picked_clip {
+                    return self.update(
+                        AutomationMsg::Clip {
+                            track_id,
+                            lane_id,
+                            edit: ClipEdit::Duplicate { index },
+                        },
+                        engine,
+                        project_tracks,
+                        editor,
+                    );
+                }
+            }
+            AutomationMsg::CopyClipToTrack {
+                track_id,
+                lane_id,
+                index,
+                to_track,
+            } => {
+                if track_id == to_track
+                    || !project_tracks
+                        .tracks
+                        .iter()
+                        .any(|track| track.id == to_track)
+                {
+                    return action;
+                }
+                let Some(source) = timeline
+                    .get(track_id)
+                    .and_then(|content| content.automation.iter().find(|l| l.id == lane_id))
+                    .cloned()
+                else {
+                    return action;
+                };
+                // A parameter of one track's own device means nothing on another.
+                if !copies_between_tracks(source.target) {
+                    action.status = Some(
+                        "Only a track's volume, pan, mute, swing or sends copy to another track"
+                            .into(),
+                    );
+                    return action;
+                }
+                let Some(clip) = source.clips.get(index).copied() else {
+                    return action;
+                };
+                let content = timeline.ensure(to_track);
+                let position = content
+                    .automation
+                    .iter()
+                    .position(|lane| lane.target == source.target)
+                    .unwrap_or_else(|| {
+                        content.automation.push(AutomationLane::new(source.target));
+                        content.automation.len() - 1
+                    });
+                let lane = &mut content.automation[position];
+                if source.copy_clip_into(index, lane, clip.start_beat) {
+                    let lane = lane.clone();
+                    sync_lane(engine, to_track, &lane);
+                    if self.selected.is_some_and(|(t, _, _)| t == to_track) {
+                        self.selected = None;
+                    }
+                    action.status = Some("Automation Clip copied to the track".to_string());
+                }
+            }
             AutomationMsg::Clip {
                 track_id,
                 lane_id,
@@ -740,10 +848,15 @@ impl AutomationState {
                     ClipEdit::Delete { index } => {
                         (lane.delete_clip(index), "Automation Clip deleted")
                     }
+                    ClipEdit::Duplicate { index } => {
+                        (lane.duplicate_clip(index), "Automation Clip duplicated")
+                    }
                 };
                 if changed {
                     let lane = lane.clone();
                     sync_lane(engine, track_id, &lane);
+                    // The Clips were laid out anew: an index held is stale.
+                    self.picked_clip = None;
                     // The points were laid out anew.
                     if matches!(self.selected, Some((t, l, _)) if t == track_id && l == lane_id) {
                         self.selected = None;
@@ -1283,6 +1396,150 @@ mod tests {
         }
         assert_eq!(engine.0.len(), 1, "one edit is one engine sync");
         assert!(clip(ClipEdit::Delete { index: 0 }).marks_dirty());
+    }
+
+    /// A lane of `target` on `tid` holding a ramp, made a Clip of 0..4.
+    fn lane_with_a_clip(
+        a: &mut AutomationState,
+        engine: &mut RecordingEngine,
+        tracks: &mut ProjectTracksState,
+        timeline: &mut TimelineEditorState,
+        tid: TrackId,
+        target: AutomationTarget,
+    ) -> LaneId {
+        let mut send = |msg| a.update(msg, engine, tracks, timeline);
+        send(AutomationMsg::AddLane {
+            track_id: tid,
+            target,
+        });
+        let lane_id = timeline.get(tid).unwrap().automation[0].id;
+        for (beat, value) in [(0.0, 0.0), (4.0, 1.0)] {
+            a.update(
+                AutomationMsg::AddPoint {
+                    track_id: tid,
+                    lane_id,
+                    beat,
+                    value,
+                },
+                engine,
+                tracks,
+                timeline,
+            );
+        }
+        a.update(
+            AutomationMsg::Clip {
+                track_id: tid,
+                lane_id,
+                edit: ClipEdit::Make {
+                    start_beat: 0.0,
+                    end_beat: 4.0,
+                },
+            },
+            engine,
+            tracks,
+            timeline,
+        );
+        lane_id
+    }
+
+    #[test]
+    fn the_clip_last_pressed_is_the_one_command_d_duplicates() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        let lane_id = lane_with_a_clip(
+            &mut a,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+            tid,
+            AutomationTarget::TrackGain,
+        );
+        // Nothing pressed, nothing duplicated.
+        a.update(
+            AutomationMsg::DuplicatePickedClip,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        assert_eq!(timeline.get(tid).unwrap().automation[0].clips.len(), 1);
+
+        let pick = AutomationMsg::PickClip {
+            track_id: tid,
+            lane_id,
+            index: 0,
+        };
+        assert!(!pick.marks_dirty());
+        a.update(pick, &mut engine, &mut tracks, &mut timeline);
+        a.update(
+            AutomationMsg::DuplicatePickedClip,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        let lane = &timeline.get(tid).unwrap().automation[0];
+        assert_eq!(lane.clips.len(), 2);
+        assert_eq!(lane.clips[1].start_beat, 4.0);
+        // A stale index is not kept after the Clips changed.
+        assert_eq!(a.picked_clip, None);
+    }
+
+    #[test]
+    fn a_clip_copies_to_the_same_lane_of_another_track_and_not_to_a_device() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        let other = ProjectTrack::new(TrackId::new(), "T2".to_string(), 1);
+        let other_id = other.id;
+        tracks.tracks.push(other);
+        timeline.ensure(other_id);
+        let lane_id = lane_with_a_clip(
+            &mut a,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+            tid,
+            AutomationTarget::TrackPan,
+        );
+        engine.0.clear();
+        let copy = |to_track| AutomationMsg::CopyClipToTrack {
+            track_id: tid,
+            lane_id,
+            index: 0,
+            to_track,
+        };
+        assert!(copy(other_id).marks_dirty());
+        a.update(copy(other_id), &mut engine, &mut tracks, &mut timeline);
+
+        let made = &timeline.get(other_id).unwrap().automation;
+        assert_eq!(made.len(), 1, "the lane the target lacked was made");
+        assert_eq!(made[0].target, AutomationTarget::TrackPan);
+        assert_eq!(made[0].clips.len(), 1);
+        assert!((made[0].value_at(2.0).unwrap() - 0.5).abs() < 1e-3);
+        assert_eq!(engine.0.len(), 1, "one copy is one engine sync");
+        // The source is as it was, and the same track or a stranger is refused.
+        assert_eq!(timeline.get(tid).unwrap().automation[0].clips.len(), 1);
+        engine.0.clear();
+        a.update(copy(tid), &mut engine, &mut tracks, &mut timeline);
+        a.update(
+            copy(TrackId::new()),
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        assert!(engine.0.is_empty());
+
+        // A parameter of a device means nothing on another track.
+        let device = EffectId::new();
+        let target = AutomationTarget::EffectParam {
+            effect_id: device,
+            param_index: 0,
+        };
+        assert!(!copies_between_tracks(target));
+        assert!(copies_between_tracks(AutomationTarget::TrackGain));
+        assert!(copies_between_tracks(AutomationTarget::Send {
+            bus_id: TrackId::new()
+        }));
     }
 
     #[test]

@@ -78,6 +78,94 @@ impl TimelineEditorState {
     }
 }
 
+impl TimelineEditorState {
+    /// Cuts each selected clip's start, or its end, back to the playhead.
+    /// A clip the playhead is not inside is left as it is.
+    pub(super) fn op_trim_selected_to_playhead(
+        &mut self,
+        engine: &mut impl EngineHandle,
+        ctx: ArrangementCtx,
+        end: bool,
+    ) -> ArrangementAction {
+        let spb = ctx.samples_per_beat;
+        if !(spb.is_finite() && spb > 0.0) {
+            return ArrangementAction::default();
+        }
+        let shortest_frames = (SHORTEST_LENGTH_BEATS * spb).round() as u64;
+        let selections: Vec<_> = self.selected_clips.iter().copied().collect();
+        let mut changed = false;
+        for selection in selections {
+            match selection {
+                ArrangementSelection::AudioClip { track_id, clip_id } => {
+                    let Some(clip) = self
+                        .find_content(track_id)
+                        .and_then(|t| t.clips.iter().find(|c| c.id == clip_id))
+                        .cloned()
+                    else {
+                        continue;
+                    };
+                    let playhead = ctx.playhead_samples;
+                    let inside =
+                        playhead > clip.position && playhead < clip.position + clip.duration;
+                    if !inside {
+                        continue;
+                    }
+                    if end {
+                        let duration = clip.playable_duration(playhead - clip.position);
+                        if duration == 0 || duration == clip.duration {
+                            continue;
+                        }
+                        changed = true;
+                        self.op_resize_audio_clip(engine, ctx, track_id, clip_id, duration);
+                    } else if let Some(trimmed) = audio_start_trimmed(
+                        &clip,
+                        (playhead - clip.position) as i64,
+                        shortest_frames,
+                    ) {
+                        changed = true;
+                        self.replace_audio_clip(engine, track_id, clip_id, vec![trimmed]);
+                    }
+                }
+                ArrangementSelection::NoteClip { track_id, clip_id } => {
+                    let Some(clip) = self
+                        .find_content(track_id)
+                        .and_then(|t| t.note_clips.iter().find(|c| c.id == clip_id))
+                        .cloned()
+                    else {
+                        continue;
+                    };
+                    let playhead = ctx.playhead_beats;
+                    let inside = playhead > clip.position_beats
+                        && playhead < clip.position_beats + clip.duration_beats;
+                    if !inside {
+                        continue;
+                    }
+                    if end {
+                        let duration = (playhead - clip.position_beats).max(SHORTEST_LENGTH_BEATS);
+                        if let Some(live) = self
+                            .find_content_mut(track_id)
+                            .and_then(|t| t.note_clips.iter_mut().find(|c| c.id == clip_id))
+                        {
+                            live.resize(duration);
+                            engine.send(live.bounds_command(track_id));
+                            changed = true;
+                        }
+                    } else if let Some(trimmed) =
+                        note_start_trimmed(&clip, playhead - clip.position_beats)
+                    {
+                        changed = true;
+                        self.replace_note_clip(engine, track_id, clip_id, vec![trimmed]);
+                    }
+                }
+            }
+        }
+        ArrangementAction {
+            mark_dirty: changed,
+            ..Default::default()
+        }
+    }
+}
+
 /// `clip` with its start `delta` frames later (earlier when negative), or
 /// `None` when it cannot move that way.
 pub(super) fn audio_start_trimmed(clip: &UiClip, delta: i64, shortest: u64) -> Option<UiClip> {

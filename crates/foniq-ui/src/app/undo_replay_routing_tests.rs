@@ -33,6 +33,8 @@ fn gain_effect() -> UiEffect {
 
 fn steady_clip(frames: u64) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),

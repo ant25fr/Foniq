@@ -134,6 +134,7 @@ impl TrackClipCanvas {
                 clip.loop_start,
                 clip.loop_end,
                 self.selected_clips.contains(&clip.clip_id),
+                clip.muted,
             )
                 .hash(&mut hasher);
             (
@@ -160,6 +161,7 @@ impl TrackClipCanvas {
                 clip.loop_start_beats.to_bits(),
                 clip.loop_end_beats.to_bits(),
                 self.selected_clips.contains(&clip.clip_id),
+                clip.muted,
             )
                 .hash(&mut hasher);
         }

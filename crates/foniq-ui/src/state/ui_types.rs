@@ -41,6 +41,7 @@ pub struct UiClip {
     pub loop_end: u64,
     pub gain_db: ClipGainDb,
     pub fades: ClipFades,
+    pub gain_envelope: foniq_core::track::GainEnvelope,
     pub playback_direction: ClipPlaybackDirection,
     pub transient_markers: TransientMarkers,
     pub warp_markers: WarpMarkers,
@@ -59,6 +60,8 @@ pub struct UiClip {
     /// Per-clip color override from the clip's context menu; `None` falls
     /// back to the track's color.
     pub color_index: Option<u8>,
+    /// Switched off: the clip stays on the timeline and plays nothing.
+    pub muted: bool,
     /// Un-warped source audio, retained so the UI can re-warp to a new
     /// project BPM or clear the warp without re-decoding. Populated on
     /// import or on first warp. Not persisted: on reload the UI
@@ -84,6 +87,7 @@ impl PartialEq for UiClip {
             loop_end,
             gain_db,
             fades,
+            gain_envelope,
             playback_direction,
             transient_markers,
             warp_markers,
@@ -92,6 +96,7 @@ impl PartialEq for UiClip {
             warped,
             warped_to_bpm,
             color_index,
+            muted,
             original_audio,
             stretch,
         } = self;
@@ -106,6 +111,7 @@ impl PartialEq for UiClip {
             && *loop_end == other.loop_end
             && *gain_db == other.gain_db
             && *fades == other.fades
+            && *gain_envelope == other.gain_envelope
             && *playback_direction == other.playback_direction
             && *warp_markers == other.warp_markers
             && *name == other.name
@@ -117,6 +123,7 @@ impl PartialEq for UiClip {
             && *warped == other.warped
             && *warped_to_bpm == other.warped_to_bpm
             && *color_index == other.color_index
+            && *muted == other.muted
             && same_audio(original_audio, &other.original_audio)
     }
 }
@@ -185,6 +192,13 @@ impl UiClip {
             self.source_offset,
             self.audio.num_frames() as u64,
         );
+        // The envelope keeps its place on the sound: a shorter Clip cuts it,
+        // a longer one holds its last level.
+        if self.duration > 0 && new_duration != self.duration {
+            self.gain_envelope = self
+                .gain_envelope
+                .segment(0.0, (new_duration as f64 / self.duration as f64) as f32);
+        }
         self.duration = new_duration;
         self.clamp_fades_to_clip();
         self.clamp_start_to_source();
@@ -627,6 +641,8 @@ pub struct UiNoteClip {
     pub color_index: Option<u8>,
     /// Scale mode of this clip.
     pub scale: Option<foniq_core::scale::Scale>,
+    /// Switched off: the clip stays on the timeline and plays nothing.
+    pub muted: bool,
 }
 
 impl UiNoteClip {
@@ -745,6 +761,8 @@ impl UiClip {
     /// for tests to fill in the fields they care about.
     pub(crate) fn test_clip(position: u64, duration: u64) -> Self {
         Self {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),
@@ -781,6 +799,7 @@ impl UiNoteClip {
     /// `position_beats`, for tests to fill in the fields they care about.
     pub(crate) fn test_clip(position_beats: f64, duration_beats: f64) -> Self {
         Self {
+            muted: false,
             id: ClipId::new(),
             name: "MIDI".into(),
             position_beats,
@@ -839,6 +858,8 @@ pub struct ProjectTrack {
     /// Another track whose played notes this MIDI track also plays.
     pub midi_from: Option<foniq_core::midi_from::MidiFrom>,
     pub swing_offset: Option<foniq_core::perform::SwingOffset>,
+    /// Track Delay in milliseconds (0 = off); see `TrackInfo::track_delay_ms`.
+    pub track_delay_ms: f32,
     pub peak_l: f32,
     pub peak_r: f32,
     pub effects: Vec<UiEffect>,
@@ -907,6 +928,7 @@ impl ProjectTrack {
             input_monitoring: InputMonitoring::default(),
             midi_from: None,
             swing_offset: None,
+            track_delay_ms: 0.0,
             peak_l: 0.0,
             peak_r: 0.0,
             effects: Vec::new(),
@@ -952,6 +974,7 @@ impl ProjectTrack {
             input_monitoring: InputMonitoring::default(),
             midi_from: None,
             swing_offset: None,
+            track_delay_ms: 0.0,
             peak_l: 0.0,
             peak_r: 0.0,
             effects: Vec::new(),

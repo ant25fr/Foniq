@@ -39,7 +39,7 @@ impl Fixture {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let clap = root.join("Probe.clap");
-        std::fs::copy(&binary, &clap).unwrap();
+        std::fs::copy(binary, &clap).unwrap();
         let vst3 = root.join("Probe.vst3");
         #[cfg(target_os = "linux")]
         let module = vst3.join("Contents/x86_64-linux/Probe.so");
@@ -48,7 +48,7 @@ impl Fixture {
         #[cfg(target_os = "macos")]
         let module = vst3.join("Contents/MacOS/Probe");
         std::fs::create_dir_all(module.parent().unwrap()).unwrap();
-        std::fs::copy(&binary, &module).unwrap();
+        std::fs::copy(binary, &module).unwrap();
         #[cfg(target_os="macos")]
         std::fs::write(vst3.join("Contents/Info.plist"),r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Probe</string><key>CFBundleIdentifier</key><string>foniq.fixture.routing</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>"#).unwrap();
         Self {

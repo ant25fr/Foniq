@@ -448,6 +448,7 @@ async fn a_section_deleted_while_its_file_is_read_takes_nothing() {
             track_id,
             position_samples: 0,
             batch: None,
+            order: 0,
         },
         generation,
         result: Ok(import),
@@ -472,6 +473,7 @@ async fn a_read_no_drop_waits_for_any_more_lands_nothing() {
             track_id,
             position_samples: 0,
             batch: None,
+            order: 0,
         },
         generation: stale,
         result: Ok(crate::domains::midi_file_import::MidiFileImport {

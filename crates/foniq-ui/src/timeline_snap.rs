@@ -349,6 +349,8 @@ mod tests {
 
     fn audio_clip(start: f64, end: f64) -> UiClip {
         UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: ClipId::new(),

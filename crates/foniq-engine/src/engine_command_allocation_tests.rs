@@ -92,7 +92,9 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::ReplaceClipBuffer { .. }
         | C::MoveClip { .. }
         | C::SetClipGain { .. }
+        | C::SetClipMuted { .. }
         | C::SetClipFades { .. }
+        | C::SetClipGainEnvelope { .. }
         | C::SetClipPlaybackDirection { .. }
         | C::SetClipWarpMarkers { .. }
         | C::SetClipTempoRate { .. }
@@ -110,6 +112,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetTrackFrozen(..)
         | C::SetMidiEffects(..)
         | C::SetTrackSwingOffset(..)
+        | C::SetTrackDelay(..)
         | C::AddBus(..)
         | C::RemoveBus(_)
         | C::SetSend { .. }
@@ -117,6 +120,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetMulticore(_)
         | C::SetSpectrumTap(_)
         | C::SetEffectSpectrumTap(_)
+        | C::SetSecondEffectSpectrumTap(_)
         | C::SetSideSpectrumTap(_)
         | C::SetEffectMeterChannel { .. }
         | C::RemoveEffect(..)
@@ -149,6 +153,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetNoteClipLoop { .. }
         | C::SetNoteClipStartMarker { .. }
         | C::StartAudition { .. }
+        | C::ReplaceAuditionAudio { .. }
         | C::StopAudition
         | C::SeekAudition { .. }
         | C::SetAuditionGain(_)
@@ -208,6 +213,7 @@ fn nonempty_warp_markers() -> foniq_core::warp_marker::WarpMarkers {
 
 fn add_clip(track_id: TrackId, clip_id: ClipId) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: crate::clip_insertion::PreparedClipInsertion::new(),
         track_id,
         clip_id,
@@ -263,6 +269,8 @@ fn refresh_section_source(fixture: &Fixture, value: f32) -> Box<PreparedSectionP
             fixture.audio,
             PreparedPlaybackSource::new(
                 vec![crate::playback_source::EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,
@@ -624,10 +632,22 @@ fn cases() -> Vec<Case> {
             clip_id: f.clip,
             linear_gain: 0.5,
         }),
+        case!("SetClipMuted", false, |f| C::SetClipMuted {
+            track_id: f.audio,
+            clip_id: f.clip,
+            muted: true,
+        }),
         case!("SetClipFades", false, |f| C::SetClipFades {
             track_id: f.audio,
             clip_id: f.clip,
             fades: Default::default(),
+        }),
+        case!("SetClipGainEnvelope", false, |f| C::SetClipGainEnvelope {
+            track_id: f.audio,
+            clip_id: f.clip,
+            envelope: foniq_core::track::GainEnvelope::new(vec![
+                foniq_core::track::EnvelopePoint::new(0.5, -6.0, 0),
+            ]),
         }),
         case!("SetClipPlaybackDirection", false, |f| {
             C::SetClipPlaybackDirection {
@@ -725,6 +745,7 @@ fn cases() -> Vec<Case> {
         case!("SetTrackSwingOffset", false, |f| C::SetTrackSwingOffset(
             f.synth, None
         )),
+        case!("SetTrackDelay", false, |f| C::SetTrackDelay(f.synth, 40.0)),
         case!("AddBus", false, |_| C::add_bus(TrackId::new())),
         case!("RemoveBus", false, |f| C::RemoveBus(f.bus)),
         case!("SetSend", false, |f| C::SetSend {
@@ -921,6 +942,9 @@ fn cases() -> Vec<Case> {
             audio: audio(4096),
             start: crate::commands::AuditionStart::Immediate,
             looped: false,
+        }),
+        case!("ReplaceAuditionAudio", false, |_| C::ReplaceAuditionAudio {
+            audio: audio(4096)
         }),
         case!("StopAudition", false, |_| C::StopAudition),
         case!("SeekAudition", false, |_| C::SeekAudition {
@@ -1254,6 +1278,7 @@ fn public_add_clip_at_exhausted_capacity_preserves_content_without_callback_heap
     let fades = ClipFades::new(2, 3, duration);
     commands
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id: incoming_id,
@@ -1380,6 +1405,7 @@ fn public_add_clip_to_missing_track_returns_unique_payload_without_callback_heap
     assert_eq!(markers.as_slice().len(), 3);
     commands
         .push(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: crate::clip_insertion::PreparedClipInsertion::new(),
             track_id: missing_track,
             clip_id: ClipId::new(),

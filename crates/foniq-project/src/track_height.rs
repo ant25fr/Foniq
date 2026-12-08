@@ -12,7 +12,7 @@ impl TrackHeight {
     pub const DEFAULT: Self = Self(70.0);
     /// The shortest lane the Arrange track header fits; the header's
     /// layout says how.
-    pub const MIN: Self = Self(62.0);
+    pub const MIN: Self = Self(68.0);
     pub const MAX: Self = Self(420.0);
 
     pub fn new(pixels: f32) -> Self {

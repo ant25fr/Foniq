@@ -53,6 +53,7 @@ fn delta(track: TrackId) -> Delta {
     assert!(warp_markers.add(32, 64, 0, 128, 128));
     let markers = warp_markers.as_slice().as_ptr();
     let command = EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion,
         track_id: track,
         clip_id: clip,
@@ -105,6 +106,8 @@ fn prepared_source_and_live_growth_preserve_matching_storage_at_content_boundari
                     marker_allocation: markers.as_slice().as_ptr(),
                 });
                 EngineClip {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     tempo_rate: 1.0,
                     follows_tempo: false,
                     audition: false,

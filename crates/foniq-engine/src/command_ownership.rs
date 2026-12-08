@@ -57,7 +57,7 @@ impl EngineCommand {
             Self::RejectDeviceReconfiguration { .. } => 3,
             Self::ResumeDeviceReconfiguration { .. } => 2,
             Self::ReplaceClipAudio { .. } | Self::ReplaceClipBuffer { .. } => 1,
-            Self::SetClipWarpMarkers { .. } => 1,
+            Self::SetClipWarpMarkers { .. } | Self::SetClipGainEnvelope { .. } => 1,
             Self::ReorderTracks(_) => 1,
             Self::LoadSamplerSample { .. }
             | Self::LoadDrumRackPadSample { .. }

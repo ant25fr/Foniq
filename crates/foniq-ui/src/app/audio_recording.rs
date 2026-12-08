@@ -815,6 +815,8 @@ fn input_stream_must_reopen(
 pub(super) fn audio_outcome_clip(outcome: &AudioRecordingOutcome, clip_id: ClipId) -> UiClip {
     let duration = outcome.audio.num_frames() as u64;
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: clip_id,

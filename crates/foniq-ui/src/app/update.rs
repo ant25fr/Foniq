@@ -108,6 +108,7 @@ impl App {
         let released_while_renaming = matches!(message, Message::View(ViewMsg::MouseReleased))
             && self.state.view.editing_track_name.is_some();
         let mut task = self.update(message);
+        self.publish_midi_route();
         if released_while_renaming {
             task = Task::batch([task, self.check_rename_focus()]);
         }
@@ -125,7 +126,31 @@ impl App {
         task
     }
 
+    /// A context menu asked "at the pointer" opens where the pointer is when
+    /// the click is handled, not where it was when the view was built: the
+    /// pointer moves between the two, and the menu would open away from the
+    /// click. Every cursor move of the queue is behind this message.
+    fn menu_at_the_pointer(&self, mut message: Message) -> Message {
+        let view = &self.state.view;
+        let pointer = |value: f32| if value.is_finite() { value } else { 0.0 };
+        let (px, py) = (pointer(view.cursor_x), pointer(view.cursor_y));
+        let at = match &mut message {
+            Message::View(ViewMsg::ShowContextMenu { x, y, .. })
+            | Message::Devices(crate::domains::devices::DevicesMsg::ShowContextMenu {
+                x, y, ..
+            }) => Some((x, y)),
+            _ => None,
+        };
+        if let Some((x, y)) = at {
+            if !(x.is_finite() && y.is_finite()) {
+                (*x, *y) = (px, py);
+            }
+        }
+        message
+    }
+
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        let message = self.menu_at_the_pointer(message);
         // Hovering changes nothing else, whatever is going on.
         let message = match message {
             Message::ShowHelp(help) => {
@@ -967,6 +992,16 @@ impl App {
                 return self.apply_browser_action(action);
             }
             Message::Automation(msg) => {
+                // The bar pressed takes what Command+D duplicates from the Clips.
+                if matches!(
+                    msg,
+                    crate::domains::automation::AutomationMsg::PickClip { .. }
+                ) {
+                    self.state
+                        .active_timeline_editor_mut()
+                        .selected_clips
+                        .clear();
+                }
                 let action = self.route_automation_editor_message(msg);
                 if let Some(status) = action.status {
                     self.state.status_text = status;
@@ -1077,6 +1112,27 @@ impl App {
                 source,
                 notes,
             } => self.on_audio_to_midi_read(track_id, clip_id, reading, &source, notes),
+            Message::TogglePitchView { track_id, clip_id } => {
+                return self.toggle_pitch_view(track_id, clip_id)
+            }
+            Message::EditPitchNote {
+                location,
+                track_id,
+                clip_id,
+                note,
+                edit,
+            } => return self.edit_pitch_note(location, track_id, clip_id, note, edit),
+            Message::PitchEdited {
+                location,
+                track_id,
+                clip_id,
+                result,
+            } => return self.on_pitch_edited(location, track_id, clip_id, result),
+            Message::PitchNotesRead {
+                clip_id,
+                source,
+                notes,
+            } => self.on_pitch_notes_read(clip_id, &source, notes),
             Message::SeparateStems { track_id, clip_id } => {
                 return self.separate_stems(track_id, clip_id)
             }
@@ -1243,6 +1299,9 @@ impl App {
             | Message::BrowserLoopFitReady(..)
             | Message::BrowserMidiPreviewReady { .. }
             | Message::BrowserAuditionReady { .. }
+            | Message::BrowserAuditionHeadReady { .. }
+            | Message::BrowserAuditionWholeReady { .. }
+            | Message::BrowserPreviewPrefetched { .. }
             | Message::ImportSelectedBrowserSampleToArrangement
             | Message::SelectAdjacentBrowserResult(..)
             | Message::ReplaySelectedBrowserSample
@@ -1458,6 +1517,8 @@ impl App {
             Message::StemFolderSelected(folder) => return self.export_stems(folder),
             Message::ExportMidi => return self.pick_midi_export_path(),
             Message::MidiExportPathSelected(path) => self.export_midi(path),
+            Message::ExportSceneMidi => return self.pick_scene_midi_export_path(),
+            Message::SceneMidiExportPathSelected(path) => self.export_scene_midi(path),
             Message::ExportDawProject => {
                 let default_name = self
                     .state
@@ -1545,6 +1606,7 @@ impl App {
             Message::Tick => {
                 return self.handle_tick();
             }
+            Message::MidiArrived => self.poll_midi_input(),
             Message::DesktopPointerWindow { window, scale } => {
                 self.on_desktop_pointer_window(window, scale);
             }

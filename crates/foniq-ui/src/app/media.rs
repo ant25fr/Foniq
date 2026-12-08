@@ -13,7 +13,7 @@ use foniq_engine::commands::EngineCommand;
 
 use crate::domains::device_panel_drop::DevicePanelDrop;
 use crate::message::{BrowserImportTarget, Message, PreparedBrowserImport};
-use crate::state::{AuditionMode, SampleBrowserEntry, UiClip, UiDrumPad};
+use crate::state::{AuditionHead, AuditionMode, SampleBrowserEntry, UiClip, UiDrumPad};
 
 use super::*;
 
@@ -168,8 +168,13 @@ impl App {
             .as_ref()
             .and_then(|selected| results.iter().position(|entry| &entry.source == selected));
         let index = adjacent_result_index(results.len(), current, direction).unwrap();
+        // The next row the same key reaches is decoded while this one plays.
+        let ahead = adjacent_result_index(results.len(), Some(index), direction)
+            .filter(|next| *next != index)
+            .map(|next| results[next].source.clone());
         let result = results.into_iter().nth(index).unwrap();
         let selection = self.update(Message::ClickLocalBrowserEntry(result.source));
+        let prefetch = self.prefetch_preview(ahead);
         let scroll = scrollable::snap_to(
             browser_results_scroll_id(mode),
             scrollable::RelativeOffset {
@@ -177,7 +182,7 @@ impl App {
                 y: browser_results_scroll_offset(result.row_index, result.visible_rows),
             },
         );
-        Task::batch([selection, scroll])
+        Task::batch([selection, scroll, prefetch])
     }
 
     /// Right replays only while the producer works in the Browser; a click
@@ -219,16 +224,29 @@ impl App {
         playback_mode: AuditionMode,
     ) {
         self.state.browser.audition_pattern.retire();
-        self.state.browser.audition_audio.hand(Arc::clone(&audio));
+        // Another treatment of the sample that plays goes on where the voice
+        // is when it starts, as a proportion of the sample: the two are not
+        // as long. A staged preview is over when something else starts.
+        let browser = &mut self.state.browser;
+        browser.audition_head = AuditionHead::None;
+        let proportional = std::mem::take(&mut browser.audition_continues)
+            .then(|| browser.audition_audio.current())
+            .flatten()
+            .filter(|heard| heard.num_frames() > 0)
+            .map(|heard| {
+                let reached = browser.audition_position_frames as f64 / heard.num_frames() as f64;
+                (reached.clamp(0.0, 1.0) * audio.num_frames() as f64) as u64
+            });
+        browser.audition_audio.hand(Arc::clone(&audio));
         self.send_command(EngineCommand::StartAudition {
             audio,
             start: playback_mode.engine_start(),
             looped: playback_mode.loops(),
         });
-        // A playhead dragged while stopped starts playback there; the
-        // queued command lands before the first rendered frame.
-        let position = self.state.browser.audition_position_frames;
-        if position > 0 {
+        // A playhead dragged while stopped starts playback there; the queued
+        // command lands before the first rendered frame.
+        let browser = &mut self.state.browser;
+        if let Some(position) = browser.audition_start_at.take().or(proportional) {
             self.send_command(EngineCommand::SeekAudition {
                 position_frames: position,
             });
@@ -453,7 +471,7 @@ impl App {
             Ok(treatment) => treatment,
             Err(error) => {
                 self.state.status_text = format!("{error}: {name}");
-                return Task::none();
+                return self.settle_drop_slot(target.drop_slot(), None);
             }
         };
         self.state.status_text = match treatment.mode {
@@ -484,7 +502,7 @@ impl App {
                         source,
                     },
                 },
-                Err(error) => Message::BrowserSampleDecodeError(error),
+                Err(error) => Message::BrowserSampleDecodeError(error, retained_target.drop_slot()),
             },
         )
     }
@@ -536,12 +554,14 @@ impl App {
                 track_id,
                 position_samples,
                 batch,
+                ..
             } => self.add_audio_clip_to_track_at(track_id, position_samples, payload, batch),
             BrowserImportTarget::SectionClipAt {
                 section_id,
                 track_id,
                 position_samples,
                 batch,
+                ..
             } => self.add_audio_clip_to_section_at(
                 section_id,
                 track_id,
@@ -713,6 +733,7 @@ impl App {
         };
 
         self.send_command(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id,
@@ -731,6 +752,8 @@ impl App {
         });
         if self.state.find_track(track_id).is_some() {
             self.state.arrange_content_mut(track_id).clips.push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: clip_id,
@@ -826,6 +849,8 @@ impl App {
         };
         let clip_id = ClipId::new();
         let clip = UiClip {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             color_index: None,
             id: clip_id,

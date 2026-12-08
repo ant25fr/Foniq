@@ -8,11 +8,6 @@ FONIQ is built around **Perform**, **Arrange** and **Mix**. Jam out a tune in
 Perform, polish the arrangement in Arrange, then focus on the mix. Capture
 records a live performance into the arrangement so you can edit it afterwards.
 
-FONIQ began as a fork of [vibez](https://github.com/alexanderwanyoike/vibez) by
-Alexander Wanyoike, who wrote most of its foundations: the engine, the
-instruments and effects, Perform, Arrange and Mix. It has grown from there
-under the same licence, and keeps his history and credit.
-
 ![Perform as a session view: a column of clips per track, scenes on the right, a mixer under each column and the selected clip in the piano roll](docs/perform-clips.png)
 
 ## Perform
@@ -128,13 +123,13 @@ v1.1.0.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
 Projects save to a self-contained versioned `.foniq` container (earlier `.fon`, `.vzp`
-and `.vibez` projects still open), but breaking
+and JSON projects still open), but breaking
 format changes are still possible: treat this as a working alpha rather than a
 stability promise.
 
 ## Building
 
-You need a Rust toolchain (stable) and, for the time-stretcher's C++ build,
+You need a Rust toolchain (stable, 1.92 or newer) and, for the time-stretcher's C++ build,
 a C++ compiler and libclang.
 
 Linux additionally needs:
@@ -163,7 +158,11 @@ bright and anthemic, and `assets/demo-jumpup.foniq` a dark, hard jump-up one.
 `assets/demo-perform.foniq` holds that last piece as Clips and scenes to play
 in Perform. `assets/demo-anthem.foniq` is a melodic piece, a lead hook over
 layered basses, and `assets/demo-meridian.foniq` another, a sung lead line in
-C minor over rolling basses.
+C minor over rolling basses. Three more leave Drum and Bass:
+`assets/demo-lofi.foniq` (a swung, worn Lofi beat under electric piano and
+vibraphone, in the rain), `assets/demo-psytrance.foniq` (a rolling bass and an
+acid line opening over 145 BPM) and `assets/demo-minimal.foniq` (a dry Minimal
+groove, a dub chord thrown into its echo).
 
 ## Architecture
 
@@ -214,5 +213,11 @@ trademark of Steinberg Media Technologies GmbH.
 MP3 export builds in [LAME](https://lame.sourceforge.io/) under the LGPL,
 through the `mp3lame-encoder` and `mp3lame-sys` crates; FLAC export uses
 `flacenc` (Apache-2.0).
+
+The packages ship Microsoft's [ONNX Runtime](https://github.com/microsoft/onnxruntime)
+(MIT) beside the stem separation worker, fetched from Microsoft's own wheel
+with a pinned checksum (`scripts/fetch_onnxruntime.py`); its licence and
+notices come with it. Unlike the build `ort` downloads, it runs on processors
+without AVX2.
 
 <sub>This one's for you Mum 🥲 I miss you.</sub>

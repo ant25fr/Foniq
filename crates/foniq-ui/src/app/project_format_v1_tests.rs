@@ -122,6 +122,8 @@ async fn supported_format_matrix_catalogs_auditions_imports_and_reopens() {
             arrange: foniq_project::TimelineInfo {
                 take_lanes: Vec::new(),
                 clips: vec![ClipInfo {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     stretch: Default::default(),
                     take_lane: None,
                     color_index: None,
@@ -262,6 +264,8 @@ async fn warp_arrangement_import_reopens_from_project_media_without_local_source
         arrange: foniq_project::TimelineInfo {
             take_lanes: Vec::new(),
             clips: vec![ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -378,6 +382,8 @@ async fn v1_reopen_decodes_embedded_audio_after_source_removal() {
         arrange: foniq_project::TimelineInfo {
             take_lanes: Vec::new(),
             clips: vec![ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -438,6 +444,8 @@ async fn shortened_section_audio_and_automation_survive_reopen() {
     let track_id = track.id;
     let section_id = foniq_core::id::SectionId::new();
     let clip = |id, position| ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -576,6 +584,8 @@ async fn unavailable_media_clip_is_kept_for_relink_on_reopen() {
         arrange: foniq_project::TimelineInfo {
             take_lanes: Vec::new(),
             clips: vec![ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,
@@ -643,6 +653,8 @@ async fn sourceless_audio_clip_survives_reopen_and_re_save() {
         arrange: foniq_project::TimelineInfo {
             take_lanes: Vec::new(),
             clips: vec![ClipInfo {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 take_lane: None,
                 color_index: None,

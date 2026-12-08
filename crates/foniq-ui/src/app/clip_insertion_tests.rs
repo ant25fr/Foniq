@@ -15,6 +15,8 @@ use std::sync::Weak;
 
 fn clip(name: &str, value: f32) -> UiClip {
     UiClip {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         color_index: None,
         id: ClipId::new(),
@@ -46,6 +48,7 @@ fn clip(name: &str, value: f32) -> UiClip {
 
 fn command(track: TrackId, clip: &UiClip, insertion: Box<PreparedClipInsertion>) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion,
         track_id: track,
         clip_id: clip.id,

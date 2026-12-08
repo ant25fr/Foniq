@@ -109,6 +109,34 @@ jobs:
       # this to --all-targets and "fix" what it then reports.
       - run: cargo clippy -p foniq-plugin-host -- -D warnings
 
+  # The crate layers (scripts/check_layers.py): the real-time engine must not
+  # depend on the UI, the plugin host or the project format.
+  layers:
+    name: Crate layers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_layers.py
+
+  # The oldest compiler the workspace claims to build with: `rust-version` in
+  # Cargo.toml. Everything else here runs on stable, which would never show a
+  # newer API slipping in. Keep the two numbers below equal to it.
+  msrv:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    name: Minimum Rust (1.92)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The toolchain below is the one Cargo.toml declares
+        run: grep -q '^rust-version = "1\.92"[[:space:]]*$' Cargo.toml
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.92'
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libdbus-1-dev
+      - run: cargo check --workspace --all-targets
+
   fmt:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     name: Format

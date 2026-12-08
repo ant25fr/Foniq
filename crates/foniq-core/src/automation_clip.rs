@@ -145,6 +145,35 @@ impl AutomationLane {
         true
     }
 
+    /// Places a copy of Clip `index` right after it, over whatever the lane
+    /// held there.
+    pub fn duplicate_clip(&mut self, index: usize) -> bool {
+        let Some(&clip) = self.clips.get(index) else {
+            return false;
+        };
+        self.move_clip(index, clip.end_beat(), true)
+    }
+
+    /// Places a copy of Clip `index` at `start` of `other`, over whatever
+    /// that lane held there. `self` is left as it is.
+    pub fn copy_clip_into(&self, index: usize, other: &mut AutomationLane, start: f64) -> bool {
+        let Some(&clip) = self.clips.get(index) else {
+            return false;
+        };
+        let start = start.max(0.0);
+        let held = self.stretch(clip.start_beat, clip.end_beat());
+        let end = start + clip.length_beats;
+        other.clear(start, end);
+        other.give_way(start, end);
+        other.put(start, &held);
+        other.clips.push(AutomationClip {
+            start_beat: start,
+            ..clip
+        });
+        other.sort_clips();
+        true
+    }
+
     /// Makes Clip `index` last `length` beats, repeating its first pass.
     pub fn resize_clip(&mut self, index: usize, length: f64) -> bool {
         let Some(&clip) = self.clips.get(index) else {

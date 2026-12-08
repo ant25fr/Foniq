@@ -1,6 +1,7 @@
 //! Installing a newer release in place of the running one, on the user's
 //! request: the package that matches how FONIQ was installed is downloaded,
-//! checked against the release's SHA-256 sums, and put where the running
+//! checked against the release's SHA-256 sums (which carry the release key's
+//! Ed25519 signature), and put where the running
 //! files are. As in suhina, a running program's files are never written
 //! over: on Windows they are renamed to `.old` first and deleted at the next
 //! start; elsewhere a new file is moved over the old one, which the running
@@ -19,6 +20,20 @@ pub const SUMS_ASSET: &str = "SHA256SUMS.txt";
 const USER_AGENT: &str = concat!("foniq/", env!("CARGO_PKG_VERSION"));
 /// Packages are tens of megabytes; a slow line still gets there.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// The detached Ed25519 signature of [`SUMS_ASSET`], 64 raw bytes.
+pub const SIGNATURE_ASSET: &str = "SHA256SUMS.txt.sig";
+/// The public key that signs the sums of a release, made by
+/// `scripts/make_signing_key.sh`; its private half lives only in the
+/// `FONIQ_SIGNING_KEY` secret of the release workflow. A sum that this key
+/// did not sign is not trusted, so a package is no longer believed just
+/// because GitHub served it with a sum beside it.
+const SIGNING_KEY: [u8; 32] = [
+    0x29, 0x03, 0xbb, 0xb3, 0x21, 0xe1, 0xad, 0x96, 0x18, 0xf6, 0x5a, 0x2f, 0x18, 0x0a, 0xa4, 0x62,
+    0x54, 0x88, 0x65, 0x38, 0xaa, 0x1b, 0x9c, 0x27, 0x50, 0x48, 0xd7, 0xd9, 0xc1, 0x91, 0x13, 0x0f,
+];
+/// The last release published without a signature; every later one has it,
+/// so a later release without it is not installed.
+const LAST_UNSIGNED: (u32, u32, u32) = (1, 1, 1);
 /// The last release published without [`SUMS_ASSET`]; every later one has
 /// it, so a later release without it is not installed.
 const LAST_WITHOUT_SUMS: (u32, u32, u32) = (1, 0, 0);
@@ -126,6 +141,39 @@ pub fn sums_required(tag: &str) -> bool {
     }
 }
 
+/// Whether release `tag` must come with a signature: every release after
+/// [`LAST_UNSIGNED`], and one whose number cannot be read.
+pub fn signature_required(tag: &str) -> bool {
+    let mut parts = tag
+        .trim_start_matches(['v', 'V'])
+        .split(['.', '-', '+'])
+        .map(|part| part.parse::<u32>().ok());
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(Some(major)), Some(Some(minor)), Some(Some(patch))) => {
+            (major, minor, patch) > LAST_UNSIGNED
+        }
+        _ => true,
+    }
+}
+
+/// Whether `signature` is `key`'s Ed25519 signature of `message`.
+pub fn signature_holds(key: &[u8; 32], message: &[u8], signature: &[u8]) -> bool {
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+        .verify(message, signature)
+        .is_ok()
+}
+
+/// Checks the sums file against the release key.
+pub fn check_sums_signature(sums: &[u8], signature: &[u8]) -> Result<(), String> {
+    if signature_holds(&SIGNING_KEY, sums, signature) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{SUMS_ASSET} is not signed by FONIQ's release key: the update is not installed"
+        ))
+    }
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes)
@@ -208,11 +256,31 @@ pub async fn download_and_install() -> Result<Installed, String> {
         ));
     }
     if let Some(sums_url) = sums_url {
-        let sums = get(&client, &sums_url)
+        let sums_bytes = get(&client, &sums_url)
             .await?
-            .text()
+            .bytes()
             .await
             .map_err(|error| error.to_string())?;
+        // A signature that is there must hold, whatever the release; one
+        // that is missing is fatal from the first signed release on.
+        match url(SIGNATURE_ASSET) {
+            Some(signature_url) => {
+                let signature = get(&client, &signature_url)
+                    .await?
+                    .bytes()
+                    .await
+                    .map_err(|error| error.to_string())?;
+                check_sums_signature(&sums_bytes, &signature)?;
+            }
+            None if signature_required(&release.tag_name) => {
+                return Err(format!(
+                    "the release has no {SIGNATURE_ASSET}: its package cannot be trusted"
+                ));
+            }
+            None => {}
+        }
+        let sums = String::from_utf8(sums_bytes.to_vec())
+            .map_err(|_| format!("{SUMS_ASSET} is not text"))?;
         let expected = sum_for(&sums, &name).ok_or_else(|| format!("no sum for {name}"))?;
         if !expected.eq_ignore_ascii_case(&sha256_hex(&package)) {
             return Err(format!("{name} is damaged: its sum does not match"));
@@ -539,6 +607,56 @@ mod tests {
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    /// The sums file `"test\n"` signed with the release key by `openssl
+    /// pkeyutl -sign -rawin`, as the release workflow signs: what the
+    /// workflow makes is what the app accepts.
+    const TEST_SIGNATURE: &str = "0cae7d7b0febb081f716f23d5438d495feabb458f68cf172286b9f1e9ed453308ac0c43dd36c6a35218878791bd3ecdd6c19787f4d7ce14e53dd87399412ff01";
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len() / 2)
+            .map(|at| u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn the_release_key_accepts_what_the_workflow_signs_and_nothing_else() {
+        let signature = unhex(TEST_SIGNATURE);
+        assert_eq!(check_sums_signature(b"test\n", &signature), Ok(()));
+        // Another file, a flipped bit, a short or empty signature, the
+        // sums with a package swapped: all refused.
+        assert!(check_sums_signature(b"test", &signature).is_err());
+        let mut flipped = signature.clone();
+        flipped[10] ^= 1;
+        assert!(check_sums_signature(b"test\n", &flipped).is_err());
+        assert!(check_sums_signature(b"test\n", &signature[..63]).is_err());
+        assert!(check_sums_signature(b"test\n", &[]).is_err());
+        assert!(check_sums_signature(b"", &signature).is_err());
+    }
+
+    #[test]
+    fn a_signature_by_another_key_does_not_hold() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let other = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let signature = other.sign(b"sums");
+        let mut key = [0u8; 32];
+        key.copy_from_slice(other.public_key().as_ref());
+        // Its own key accepts it; the release key does not.
+        assert!(signature_holds(&key, b"sums", signature.as_ref()));
+        assert!(!signature_holds(&SIGNING_KEY, b"sums", signature.as_ref()));
+    }
+
+    #[test]
+    fn releases_after_the_signed_ones_begin_must_be_signed() {
+        assert!(!signature_required("v1.1.1"));
+        assert!(!signature_required("v1.0.0"));
+        assert!(signature_required("v1.1.2"));
+        assert!(signature_required("v1.2.0"));
+        assert!(signature_required("v2.0.0-beta"));
+        assert!(signature_required("nightly"));
     }
 
     #[test]

@@ -32,6 +32,7 @@ fn arrange_with_open_clip() -> (App, TrackId, ClipId) {
         .arrange_content_mut(id)
         .note_clips
         .push(UiNoteClip {
+            muted: false,
             id: clip_id,
             name: "Pattern".into(),
             position_beats: 0.0,

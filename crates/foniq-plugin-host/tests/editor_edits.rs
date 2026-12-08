@@ -1,7 +1,6 @@
 //! A VST3 editor's parameter changes reach the processor through the host,
 //! as plugins such as NIH-plug's require.
 
-#[allow(dead_code)]
 mod support;
 #[global_allocator]
 static ALLOCATOR: support::allocation::AllocationCounter = support::allocation::AllocationCounter;

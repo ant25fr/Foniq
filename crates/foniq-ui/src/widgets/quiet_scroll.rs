@@ -7,11 +7,20 @@ use iced::{Border, Color, Element, Theme};
 use crate::message::Message;
 use crate::theme as th;
 
-pub const THICKNESS: f32 = 4.0;
+pub const THICKNESS: f32 = 7.0;
+/// A bar that scrolls sideways is as thick as the vertical ones.
+pub const HORIZONTAL_THICKNESS: f32 = 7.0;
 
 /// The bar itself, floating over the content so showing it moves nothing.
 pub fn scrollbar() -> Scrollbar {
     Scrollbar::new().width(THICKNESS).scroller_width(THICKNESS)
+}
+
+/// The bar of a sideways scroll.
+pub fn horizontal_scrollbar() -> Scrollbar {
+    Scrollbar::new()
+        .width(HORIZONTAL_THICKNESS)
+        .scroller_width(HORIZONTAL_THICKNESS)
 }
 
 /// `content` scrolling up and down behind the quiet bar.
@@ -34,7 +43,7 @@ pub fn vertical_above<'a>(
 
 /// `content` scrolling sideways behind the quiet bar.
 pub fn horizontal<'a>(content: impl Into<Element<'a, Message>>) -> Scrollable<'a, Message> {
-    scroll(content, Direction::Horizontal(scrollbar()))
+    scroll(content, Direction::Horizontal(horizontal_scrollbar()))
 }
 
 /// `content` scrolling in `direction`, for bars that keep room of their own

@@ -655,8 +655,23 @@ fn effect_extras(effect_type: EffectType) -> &'static [Extra] {
             ("Few Bands", &[("bands", 6.0), ("release", 30.0)]),
         ],
         EffectType::Cabinet => &[("Dark Stack", &[("mic", 1.0), ("distance", 0.6)])],
+        EffectType::Tremolo => &[("Deep Throb", &[("rate", 3.0), ("depth", 0.9)])],
+        EffectType::DeEsser => &[("Gentle", &[("range", 4.0), ("release", 90.0)])],
+        EffectType::TransientShaper => &[("Snap", &[("attack", 12.0), ("length", 10.0)])],
+        EffectType::Convolution => &[(
+            "Tunnel Echoes",
+            &[("space", 7.0), ("size", 0.8), ("mix", 0.35)],
+        )],
         EffectType::Vinyl => &[("Turntable Wow", &[("wow", 0.6), ("crackle", 0.1)])],
-        EffectType::Rack => &[],
+        EffectType::Imager => &[(
+            "Bass Anchor",
+            &[("xover_1", 200.0), ("width_low", 0.0), ("width_high", 1.5)],
+        )],
+        EffectType::KeyFinder => &[(
+            "Choir Tuning",
+            &[("tuning", 432.0), ("auto_tune", 0.0), ("memory", 25.0)],
+        )],
+        EffectType::Rack | EffectType::ParametricEq => &[],
     }
 }
 

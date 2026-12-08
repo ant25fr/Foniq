@@ -50,6 +50,8 @@ const DB_H: f32 = 14.0;
 /// Three of these fill the room of the pan and button rows.
 const LOUDNESS_LINE_H: f32 = (PAN_H + GAP + BUTTONS_H) / 3.0;
 const METER_W: f32 = 10.0;
+/// The pan and delay knobs of a track strip, side by side.
+const TRACK_KNOB: f32 = 27.0;
 
 /// Per-render inputs that are not part of the project-owned channel itself.
 pub struct MixerStripView<'a> {
@@ -179,21 +181,49 @@ pub fn view_mixer_strip<'a>(
         foot = foot.push(loudness_readout(view.loudness));
     } else {
         let knob = KnobWidget::new(track.id, pan, track_color);
-        foot = foot.push(
-            row![
-                crate::widgets::help::help(
-                    canvas(knob).width(PAN_H).height(PAN_H),
-                    "Pan · drag, double-click to centre"
-                ),
-                text(format!("PAN {}", format_pan(pan)))
-                    .font(PERFORM_LABEL)
-                    .size(8.5)
-                    .color(th::text_dim()),
-            ]
-            .spacing(6)
-            .height(PAN_H)
-            .align_y(iced::Alignment::Center),
-        );
+        let readout = |label: String| {
+            text(label)
+                .font(PERFORM_LABEL)
+                .size(8.5)
+                .color(th::text_dim())
+        };
+        if role == StripRole::Track {
+            // Pan and Track Delay share the row: the strip keeps its height.
+            let delay = KnobWidget::delay(track.id, track.track_delay_ms, track_color);
+            foot = foot.push(
+                row![
+                    crate::widgets::help::help(
+                        canvas(knob).width(TRACK_KNOB).height(TRACK_KNOB),
+                        "Pan · drag, double-click to centre"
+                    ),
+                    crate::widgets::help::help(
+                        canvas(delay).width(TRACK_KNOB).height(TRACK_KNOB),
+                        "Track delay · drag, double-click for 0 ms · the track sounds later, uncompensated"
+                    ),
+                    column![
+                        readout(format!("PAN {}", format_pan(pan))),
+                        readout(format!("DLY {}", delay_short(track.track_delay_ms))),
+                    ]
+                    .spacing(2),
+                ]
+                .spacing(4)
+                .height(PAN_H)
+                .align_y(iced::Alignment::Center),
+            );
+        } else {
+            foot = foot.push(
+                row![
+                    crate::widgets::help::help(
+                        canvas(knob).width(PAN_H).height(PAN_H),
+                        "Pan · drag, double-click to centre"
+                    ),
+                    readout(format!("PAN {}", format_pan(pan))),
+                ]
+                .spacing(6)
+                .height(PAN_H)
+                .align_y(iced::Alignment::Center),
+            );
+        }
         let mut buttons = row![].spacing(3).height(BUTTONS_H);
         if role == StripRole::Track {
             buttons = buttons.push(crate::widgets::help::help(
@@ -662,6 +692,12 @@ pub(crate) fn effective_send_amount(
         })
         .unwrap_or(0.0)
         .clamp(0.0, 1.0)
+}
+
+/// A Track Delay without its unit, for the strip's narrow readout.
+fn delay_short(milliseconds: f32) -> String {
+    let text = crate::widgets::knob::format_delay_ms(milliseconds);
+    text.trim_end_matches(" ms").to_string()
 }
 
 fn format_pan(pan: f32) -> String {

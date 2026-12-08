@@ -115,6 +115,19 @@ impl AuditionBus {
         }
     }
 
+    /// Puts `audio` under the voice playing or waiting to start, at the place
+    /// it has reached; the audio it had, or `audio` itself when nothing
+    /// plays, is given back to be retired off the audio thread.
+    pub(super) fn replace_audio(&mut self, audio: Arc<DecodedAudio>) -> Arc<DecodedAudio> {
+        if let Some(voice) = self.active.as_mut() {
+            return std::mem::replace(&mut voice.audio, audio);
+        }
+        if let Some(waiting) = self.queued.as_mut() {
+            return std::mem::replace(&mut waiting.audition.audio, audio);
+        }
+        audio
+    }
+
     pub(super) fn stop(&mut self, fade_frames: usize) {
         self.queued = None;
         self.stop_active(fade_frames);

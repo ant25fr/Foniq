@@ -42,7 +42,7 @@ async fn a_saved_instrument_on_an_audio_track_still_loads_and_can_be_removed() {
         .prefix(".instrument-placement-test-")
         .tempdir_in(std::env::current_dir().unwrap())
         .unwrap();
-    for extension in ["vibez", "vzp", "fon", "foniq"] {
+    for extension in ["json", "vzp", "fon", "foniq"] {
         let mut project = foniq_project::Project::default();
         let mut track = TrackInfo::new("Audio 1");
         track.kind = TrackKind::Audio;

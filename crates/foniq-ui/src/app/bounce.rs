@@ -191,6 +191,7 @@ impl App {
         let clip_id = ClipId::new();
         let duration = outcome.audio.num_frames() as u64;
         self.send_command(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id,
@@ -210,6 +211,8 @@ impl App {
 
         if self.state.find_track(track_id).is_some() {
             self.state.arrange_content_mut(track_id).clips.push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: clip_id,

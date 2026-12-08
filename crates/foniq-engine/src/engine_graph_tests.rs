@@ -300,6 +300,7 @@ fn clip_bus_and_master_automation_advance_on_perform_clock() {
 
 fn clip(id: TrackId, value: f32) -> EngineCommand {
     EngineCommand::AddClip {
+        gain_envelope: Default::default(),
         insertion: crate::clip_insertion::PreparedClipInsertion::new(),
         track_id: id,
         clip_id: ClipId::new(),
@@ -737,6 +738,8 @@ fn clip_mute_points_follow_nonzero_clip_position_inside_a_render_block() {
     });
     let source = PreparedPlaybackSource::new(
         vec![EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,

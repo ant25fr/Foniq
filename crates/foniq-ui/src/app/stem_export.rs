@@ -192,10 +192,9 @@ impl App {
     }
 
     /// The tempo and time signatures over the exported notes. An automated
-    /// tempo is written wherever it changes, a quarter of a beat apart at
-    /// the finest.
+    /// tempo is written in the steps playback takes through it, so the file
+    /// times every note as FONIQ plays it.
     fn midi_export_timing(&self, tracks: &[MidiExportTrack]) -> MidiTiming {
-        const STEP: f64 = 0.25;
         let meter = self.state.transport.meter;
         let signatures = meter
             .changes()
@@ -228,11 +227,11 @@ impl App {
             .iter()
             .map(|point| point.beat)
             .fold(notes_end, f64::max);
+        // The steps playback takes, so each note lands where it is heard; a
+        // tempo the file cannot tell from the one before is not repeated.
+        let micros = foniq_core::midi_file::microseconds_per_beat;
         let mut tempos: Vec<(f64, f64)> = Vec::new();
-        for step in 0..=(end / STEP).ceil() as u64 {
-            let beat = step as f64 * STEP;
-            let bpm = foniq_core::tempo::bpm_at(lanes, beat, project_bpm);
-            let micros = foniq_core::midi_file::microseconds_per_beat;
+        for (beat, bpm) in foniq_core::tempo::tempo_steps(lanes, end, project_bpm) {
             if tempos
                 .last()
                 .is_none_or(|&(_, last)| micros(last) != micros(bpm))
@@ -270,6 +269,60 @@ impl App {
             },
             Message::MidiExportPathSelected,
         )
+    }
+
+    pub(super) fn pick_scene_midi_export_path(&mut self) -> Task<Message> {
+        if super::scene_midi::scene_midi(&self.project_for_save())
+            .tracks
+            .is_empty()
+        {
+            self.state.status_text = "Nothing to export: no Perform scene holds notes".into();
+            return Task::none();
+        }
+        let default_name = self
+            .state
+            .project
+            .current_path
+            .as_ref()
+            .and_then(|path| path.file_stem())
+            .map_or_else(
+                || "foniq-scenes.mid".to_string(),
+                |name| format!("{} scenes.mid", name.to_string_lossy()),
+            );
+        Task::perform(
+            async move {
+                rfd::AsyncFileDialog::new()
+                    .set_title("Export Scenes as MIDI")
+                    .set_file_name(&default_name)
+                    .add_filter("MIDI", &["mid"])
+                    .save_file()
+                    .await
+                    .map(|file| file.path().to_path_buf())
+            },
+            Message::SceneMidiExportPathSelected,
+        )
+    }
+
+    pub(super) fn export_scene_midi(&mut self, path: Option<PathBuf>) {
+        let Some(mut path) = path else {
+            return;
+        };
+        if !foniq_core::midi_file::is_midi_file_path(&path) {
+            path.set_extension("mid");
+        }
+        let file = super::scene_midi::scene_midi(&self.project_for_save());
+        let written = foniq_core::midi_file::write_marked(
+            &file.tracks,
+            &file.tempos,
+            &file.signatures,
+            &file.markers,
+        )
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+        self.state.status_text = match written {
+            Ok(()) => format!("Exported scenes as MIDI: {}", path.display()),
+            Err(error) => format!("Scene MIDI export failed: {error}"),
+        };
     }
 
     pub(super) fn export_midi(&mut self, path: Option<PathBuf>) {

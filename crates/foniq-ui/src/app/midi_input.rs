@@ -21,19 +21,50 @@ pub(super) fn configured_target(state: &crate::state::AppState) -> Option<foniq_
         .or_else(|| state.arrangement.selected_track.filter(playable))
 }
 
+/// With `FONIQ_MIDI_LATENCY=1`, says how long the oldest event of each poll
+/// waited between the driver and the interface.
+fn report_midi_delay(arrivals: impl Iterator<Item = std::time::Instant>) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("FONIQ_MIDI_LATENCY").is_some_and(|v| v == "1")) {
+        return;
+    }
+    if let Some(waited) = arrivals.map(|at| at.elapsed()).max() {
+        eprintln!(
+            "foniq: MIDI waited {:.2} ms for the interface",
+            waited.as_secs_f64() * 1000.0
+        );
+    }
+}
+
 impl App {
+    /// Tells the driver's thread where the keys go, and whether the pedal is
+    /// the pedal, as of now: it plays them from there, without the interface.
+    pub(super) fn publish_midi_route(&self) {
+        let mapped = self
+            .state
+            .project_tracks
+            .midi_mappings
+            .iter()
+            .any(|mapping| mapping.cc == SUSTAIN_PEDAL);
+        self.direct_midi.publish(super::live_midi::Route {
+            target: configured_target(&self.state),
+            pedal: !self.midi_learn.active && !mapped,
+        });
+    }
+
     /// Drain pending MIDI events from the open input ports and play them on
     /// the configured MIDI target. Called on every UI tick.
     pub(super) fn poll_midi_input(&mut self) {
         let mut events = Vec::new();
         for port in &self.midi_ports.open {
-            while let Ok((at, event)) = port.handle.rx.try_recv() {
-                events.push((port.id, at, event));
+            while let Ok((at, event, played)) = port.handle.rx.try_recv() {
+                events.push((port.id, at, event, played));
             }
         }
         if events.is_empty() {
             return;
         }
+        report_midi_delay(events.iter().map(|(_, at, _, _)| *at));
         let target = configured_target(&self.state);
         // Controllers send a stream: only each one's latest value matters.
         let mut controllers: Vec<(u8, u8)> = Vec::new();
@@ -45,7 +76,15 @@ impl App {
             .iter()
             .map(|mapping| mapping.cc)
             .collect();
-        for (port, at, event) in events {
+        for (port, at, event, played) in events {
+            // A key or the pedal already played from the driver's thread
+            // only joins the take and step input.
+            if let Some(notes) = played {
+                self.take_keys_played_directly(&notes, at);
+                self.write_step_key(event);
+                continue;
+            }
+            self.direct_midi.handled(event);
             // The pedal and the modulation wheel act in their place among
             // the keys, unless given something else to do.
             let performed = matches!(
@@ -66,7 +105,7 @@ impl App {
             if let MidiEvent::ControlChange { cc, value } = event {
                 if performed || panic {
                     let released = if panic {
-                        self.hardware_keys.held_pitches(port)
+                        self.direct_midi.keys().held_pitches(port)
                     } else {
                         Vec::new()
                     };
@@ -90,35 +129,39 @@ impl App {
                 }
             } else {
                 self.take_played_keys(|keys, engine| keys.play(port, event, target, engine), at);
-                // Step input writes the key as well as playing it.
-                let step = match event {
-                    MidiEvent::NoteOn { pitch, velocity } => Some(PianoRollMsg::StepNoteOn {
-                        pitch,
-                        velocity,
-                        audition: false,
-                    }),
-                    MidiEvent::NoteOff { pitch } => Some(PianoRollMsg::StepNoteOff {
-                        pitch,
-                        audition: false,
-                    }),
-                    _ => None,
-                };
-                // A release counts even once the Clip is out of sight, or its
-                // key would stay down for step input.
-                if let Some(step) = step.filter(|step| {
-                    self.state.piano_roll.step.is_some()
-                        // A key being recorded is written by the take alone.
-                        && !self.state.midi_recording.is_recording()
-                        && (matches!(step, PianoRollMsg::StepNoteOff { .. })
-                            || self.step_input_is_shown())
-                }) {
-                    let _ = self.update(Message::PianoRoll(step));
-                }
+                self.write_step_key(event);
             }
         }
         let now = std::time::Instant::now();
         for (cc, value) in controllers {
             self.handle_controller(cc, value, now);
+        }
+    }
+
+    /// Step input writes the key as well as playing it.
+    fn write_step_key(&mut self, event: MidiEvent) {
+        let step = match event {
+            MidiEvent::NoteOn { pitch, velocity } => Some(PianoRollMsg::StepNoteOn {
+                pitch,
+                velocity,
+                audition: false,
+            }),
+            MidiEvent::NoteOff { pitch } => Some(PianoRollMsg::StepNoteOff {
+                pitch,
+                audition: false,
+            }),
+            _ => None,
+        };
+        // A release counts even once the Clip is out of sight, or its
+        // key would stay down for step input.
+        if let Some(step) = step.filter(|step| {
+            self.state.piano_roll.step.is_some()
+                // A key being recorded is written by the take alone.
+                && !self.state.midi_recording.is_recording()
+                && (matches!(step, PianoRollMsg::StepNoteOff { .. })
+                    || self.step_input_is_shown())
+        }) {
+            let _ = self.update(Message::PianoRoll(step));
         }
     }
 
@@ -140,7 +183,7 @@ impl App {
     }
 
     pub(super) fn release_midi_port(&mut self, port: PortId, at: std::time::Instant) {
-        let released = self.hardware_keys.held_pitches(port);
+        let released = self.direct_midi.keys().held_pitches(port);
         self.take_played_keys(|keys, engine| keys.release_port(port, engine), at);
         self.release_step_keys(released);
     }

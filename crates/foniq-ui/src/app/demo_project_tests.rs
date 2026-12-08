@@ -5,13 +5,16 @@ use std::path::Path;
 use foniq_engine::render::BounceMode;
 
 /// The demos laid out in Arrange.
-const ARRANGED: [&str; 6] = [
+const ARRANGED: [&str; 9] = [
     "demo.foniq",
     "demo-dnb.foniq",
     "demo-liquid.foniq",
     "demo-jumpup.foniq",
     "demo-anthem.foniq",
     "demo-meridian.foniq",
+    "demo-lofi.foniq",
+    "demo-psytrance.foniq",
+    "demo-minimal.foniq",
 ];
 /// The demo played from Perform's launcher.
 const LIVE: &str = "demo-perform.foniq";
@@ -112,4 +115,45 @@ async fn the_perform_demo_opens_on_named_scenes_with_a_clip_for_every_track() {
     }
     assert_eq!(clips.scene(0).and_then(|scene| scene.tempo), Some(174.0));
     assert_eq!(app.state.project_tracks.buses.len(), 2);
+}
+
+/// Opening a project shows the whole of it in Arrange: its last clip ends
+/// inside the lanes, near their right edge. A project opened before the
+/// window reports its size is framed again once it does.
+#[tokio::test]
+async fn an_opened_project_shows_whole_in_arrange() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets")
+        .join(ARRANGED[0]);
+    let loaded = super::load_project_async(path.clone(), 48_000)
+        .await
+        .unwrap();
+    let mut app = super::test_support::app();
+    let _ = app.update(crate::message::Message::ProjectLoaded {
+        path,
+        result: Box::new(Ok(loaded)),
+    });
+    let ends_at = |app: &super::App| {
+        let end = app.state.song_beats();
+        assert!(end > 16.0, "the demo is a song: {end}");
+        let x = app.state.view.viewport.geometry().beat_to_x(end);
+        (x, app.arrange_lane_width())
+    };
+    let (x, width) = ends_at(&app);
+    assert!(x <= width && x > 0.8 * width, "ends at {x} of {width}");
+    assert!(app.state.view.frame_song_on_resize);
+
+    let _ = app.update(crate::message::Message::View(
+        crate::domains::view::ViewMsg::WindowResized(2_400.0, 1_200.0),
+    ));
+    let (x, width) = ends_at(&app);
+    assert!(x <= width && x > 0.8 * width, "ends at {x} of {width}");
+    assert!(!app.state.view.frame_song_on_resize);
+
+    // Later resizes leave the producer's view alone.
+    let before = app.state.view.viewport;
+    let _ = app.update(crate::message::Message::View(
+        crate::domains::view::ViewMsg::WindowResized(1_200.0, 900.0),
+    ));
+    assert_eq!(app.state.view.viewport, before);
 }

@@ -1,7 +1,9 @@
-//! Cards for the Vocoder, the Cabinet and Vinyl: a picture of the device
-//! above its knobs. The Vocoder shows its bands as Live's does, the Cabinet
-//! a guitar amp's speaker cabinet with its microphone, and Vinyl a record
-//! that turns while the song plays.
+//! Cards for the Vocoder, the Cabinet, Vinyl and the Convolution Reverb: a
+//! picture of the device above its knobs. The Vocoder shows its bands as
+//! Live's does, the Cabinet a guitar amp's speaker cabinet with its
+//! microphone, Vinyl a record that turns while the song plays, and the
+//! Convolution Reverb its impulse response beside its wet EQ, as Cubase's
+//! REVerence does.
 //!
 //! The Vocoder's Carrier and the Cabinet's model are picked from a list, as
 //! Live's Vocoder picks its carrier, rather than turned to a notch.
@@ -39,6 +41,7 @@ pub enum Picture {
     Vocoder,
     Cabinet,
     Vinyl,
+    Convolution,
 }
 
 impl Picture {
@@ -63,6 +66,35 @@ impl Picture {
                     &[CRACKLE, DENSITY, AGE, MIX],
                 ]
             }
+            // The space and its shape first, Mix last; the EQ and the
+            // output below, as REVerence lays its sections out.
+            Self::Convolution => {
+                use foniq_dsp::convolution::param::*;
+                &[
+                    &[
+                        SPACE,
+                        PRE_DELAY,
+                        TIME,
+                        SIZE,
+                        ER_TAIL_SPLIT,
+                        ER_TAIL_MIX,
+                        WIDTH,
+                        MIX,
+                    ],
+                    &[
+                        REVERSE, LOW_FREQ, LOW_GAIN, MID_FREQ, MID_GAIN, HIGH_FREQ, HIGH_GAIN,
+                        OUTPUT,
+                    ],
+                ]
+            }
+        }
+    }
+
+    /// A parameter turned on and off rather than turned, with its label.
+    fn switch(self, index: usize) -> Option<&'static str> {
+        match self {
+            Self::Convolution if index == foniq_dsp::convolution::param::REVERSE => Some("Reverse"),
+            _ => None,
         }
     }
 
@@ -72,6 +104,9 @@ impl Picture {
             Self::Vocoder if index == foniq_dsp::vocoder::param::CARRIER => Some(&CARRIERS),
             Self::Cabinet if index == foniq_dsp::cabinet::param::MODEL => {
                 Some(&foniq_dsp::cabinet::MODELS)
+            }
+            Self::Convolution if index == foniq_dsp::convolution::param::SPACE => {
+                Some(&foniq_dsp::convolution::SPACES)
             }
             _ => None,
         }
@@ -102,7 +137,12 @@ impl Picture {
             compact: knobs.max(HEADER_W),
             medium: knobs.max(HEADER_W),
             expanded: HEADER_W,
-            max: 520.0,
+            // The response and the EQ side by side read better wide.
+            max: if self == Self::Convolution {
+                1000.0
+            } else {
+                520.0
+            },
         }
     }
 }
@@ -115,6 +155,8 @@ pub struct PictureFxView<'a> {
     pub entry: Option<&'a ValueEntry>,
     /// How far the song has played, in seconds: the record turns with it.
     pub seconds: f64,
+    /// What the device has lately measured: the Vocoder's level in each band.
+    pub scope: Option<foniq_core::effect::ScopeMeter>,
 }
 
 impl<'a> PictureFxView<'a> {
@@ -125,6 +167,16 @@ impl<'a> PictureFxView<'a> {
             .copied()
             .or_else(|| self.device.descriptors.get(index).map(|d| d.default))
             .unwrap_or(0.0)
+    }
+
+    /// The effect a drag of the picture's points edits.
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        match self.device.slot {
+            crate::domains::device_params::DeviceSlot::Effect(effect_id) => {
+                Some((self.track_id, effect_id))
+            }
+            _ => None,
+        }
     }
 
     fn param(&self, index: usize, accent: Color) -> Param<'a> {
@@ -155,10 +207,17 @@ impl<'a> PictureFxView<'a> {
                 }
                 room -= LINE_ITEM_W + LINE_GAP;
                 let param = self.param(index, accent);
-                line = line.push(match self.picture.choices(index) {
-                    Some(names) => container(param.choices(names, 0)).width(LINE_ITEM_W).into(),
-                    None => param.line_item(),
-                });
+                line = line.push(
+                    match (self.picture.choices(index), self.picture.switch(index)) {
+                        (Some(names), _) => {
+                            container(param.choices(names, 0)).width(LINE_ITEM_W).into()
+                        }
+                        (None, Some(label)) => {
+                            container(param.switch(label)).width(LINE_ITEM_W).into()
+                        }
+                        (None, None) => param.line_item(),
+                    },
+                );
             }
             container(line)
                 .padding([0.0, PAD])
@@ -172,15 +231,22 @@ impl<'a> PictureFxView<'a> {
                 let mut knobs = row![].spacing(GAP).align_y(Alignment::Center);
                 for &index in *indices {
                     let param = self.param(index, accent);
-                    knobs = knobs.push(match self.picture.choices(index) {
-                        Some(names) => container(
-                            column![heading(param.name()), param.choices(names, 0)]
-                                .spacing(4)
-                                .align_x(Alignment::Center),
-                        )
-                        .width(COL_W * CHOICE_COLUMNS as f32 + GAP * (CHOICE_COLUMNS - 1) as f32),
-                        None => container(param.column(KNOB)).width(COL_W),
-                    });
+                    knobs = knobs.push(
+                        match (self.picture.choices(index), self.picture.switch(index)) {
+                            (None, Some(label)) => {
+                                container(param.switch(label)).width(COL_W).center_x(COL_W)
+                            }
+                            (Some(names), _) => container(
+                                column![heading(param.name()), param.choices(names, 0)]
+                                    .spacing(4)
+                                    .align_x(Alignment::Center),
+                            )
+                            .width(
+                                COL_W * CHOICE_COLUMNS as f32 + GAP * (CHOICE_COLUMNS - 1) as f32,
+                            ),
+                            (None, None) => container(param.column(KNOB)).width(COL_W),
+                        },
+                    );
                 }
                 lines = lines.push(
                     container(knobs)
@@ -206,16 +272,12 @@ impl<'a> PictureFxView<'a> {
                     column![
                         heading(format!("Carrier: {carrier}")),
                         canvas(VocoderBands {
-                            edit: match self.device.slot {
-                                crate::domains::device_params::DeviceSlot::Effect(effect_id) => {
-                                    Some((self.track_id, effect_id))
-                                }
-                                _ => None,
-                            },
+                            edit: self.edit(),
                             bands: self.value(BANDS).round() as usize,
                             low: self.value(LOW),
                             high: self.value(HIGH),
                             formant: self.value(FORMANT),
+                            scope: self.scope,
                             accent,
                         })
                         .width(Length::Fill)
@@ -229,6 +291,7 @@ impl<'a> PictureFxView<'a> {
                     let model = (self.value(MODEL).round() as usize)
                         .min(foniq_dsp::cabinet::MODELS.len() - 1);
                     canvas(Cabinet {
+                        edit: self.edit(),
                         model,
                         mic: self.value(MIC),
                         distance: self.value(DISTANCE),
@@ -236,6 +299,47 @@ impl<'a> PictureFxView<'a> {
                     })
                     .width(Length::Fill)
                     .height(Length::Fill)
+                    .into()
+                }
+                Picture::Convolution => {
+                    use crate::widgets::convolution_display::{EqDisplay, ImpulseDisplay};
+                    let params: Vec<f32> = (0..foniq_dsp::convolution::param::COUNT)
+                        .map(|index| self.value(index))
+                        .collect();
+                    let space = foniq_dsp::convolution::SPACES[(self
+                        .value(foniq_dsp::convolution::param::SPACE)
+                        .round()
+                        .max(0.0)
+                        as usize)
+                        .min(foniq_dsp::convolution::SPACES.len() - 1)];
+                    let edit = self.edit();
+                    row![
+                        column![
+                            heading(format!("{space} · Impulse response (dB)")),
+                            canvas(ImpulseDisplay {
+                                edit,
+                                params: params.clone(),
+                                accent,
+                            })
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                        ]
+                        .spacing(2)
+                        .width(Length::FillPortion(3)),
+                        column![
+                            heading("Wet EQ (dB)"),
+                            canvas(EqDisplay {
+                                edit,
+                                params,
+                                accent,
+                            })
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                        ]
+                        .spacing(2)
+                        .width(Length::FillPortion(2)),
+                    ]
+                    .spacing(GAP)
                     .into()
                 }
                 Picture::Vinyl => {
@@ -273,7 +377,28 @@ pub struct VocoderBands {
     pub low: f32,
     pub high: f32,
     pub formant: f32,
+    /// The level of each band of the modulator, as the device measures it.
+    pub scope: Option<foniq_core::effect::ScopeMeter>,
     pub accent: Color,
+}
+
+/// How full each of `bands` bands of the Vocoder is, 0 to 1, from a reading
+/// made with that many bands; `None` for no reading or one made under
+/// another number of bands (the knob has just moved).
+fn band_fullness(
+    scope: Option<&foniq_core::effect::ScopeMeter>,
+    bands: usize,
+) -> Option<[f32; foniq_dsp::vocoder::MAX_BANDS]> {
+    let scope = scope?;
+    let bands = bands.clamp(4, foniq_dsp::vocoder::MAX_BANDS);
+    if usize::from(scope.head) != bands {
+        return None;
+    }
+    let mut fullness = [0.0; foniq_dsp::vocoder::MAX_BANDS];
+    for (slot, peak) in fullness.iter_mut().zip(&scope.peaks).take(bands) {
+        *slot = f32::from(*peak) / 255.0;
+    }
+    Some(fullness)
 }
 
 /// Where `hz` falls across `width`, on a log scale from 40 Hz to 18 kHz.
@@ -399,37 +524,43 @@ impl canvas::Program<Message> for VocoderBands {
         let ratio = (high / low).powf(1.0 / (bands - 1) as f32);
         let shift = 2f32.powf(self.formant / 12.0);
         // A band's bump: a raised cosine one band wide each side.
-        let bump = |centre: f32, color: Color, fill: bool, frame: &mut canvas::Frame| {
-            let x0 = frequency_x(centre / ratio, w);
-            let x1 = frequency_x(centre * ratio, w);
-            let top = floor * 0.15;
-            let path = canvas::Path::new(|builder| {
-                builder.move_to(Point::new(x0, floor));
-                for step in 0..=16 {
-                    let t = step as f32 / 16.0;
-                    let x = x0 + (x1 - x0) * t;
-                    let rise = 0.5 - 0.5 * (std::f32::consts::TAU * t).cos();
-                    builder.line_to(Point::new(x, floor - (floor - top) * rise));
+        let bump =
+            |centre: f32, color: Color, fill: bool, fullness: f32, frame: &mut canvas::Frame| {
+                let x0 = frequency_x(centre / ratio, w);
+                let x1 = frequency_x(centre * ratio, w);
+                // A band as full as the modulator makes it reaches the top.
+                let top = floor - (floor - floor * 0.15) * fullness.clamp(0.0, 1.0);
+                let path = canvas::Path::new(|builder| {
+                    builder.move_to(Point::new(x0, floor));
+                    for step in 0..=16 {
+                        let t = step as f32 / 16.0;
+                        let x = x0 + (x1 - x0) * t;
+                        let rise = 0.5 - 0.5 * (std::f32::consts::TAU * t).cos();
+                        builder.line_to(Point::new(x, floor - (floor - top) * rise));
+                    }
+                    builder.line_to(Point::new(x1, floor));
+                });
+                if fill {
+                    frame.fill(&path, th::with_alpha(color, 0.18));
                 }
-                builder.line_to(Point::new(x1, floor));
-            });
-            if fill {
-                frame.fill(&path, th::with_alpha(color, 0.18));
-            }
-            frame.stroke(
-                &path,
-                canvas::Stroke::default().with_color(color).with_width(1.0),
-            );
-        };
+                frame.stroke(
+                    &path,
+                    canvas::Stroke::default().with_color(color).with_width(1.0),
+                );
+            };
+        // Without a reading the bands are drawn full, as the filter bank.
+        let fullness = band_fullness(self.scope.as_ref(), bands);
         for band in 0..bands {
             let centre = low * ratio.powi(band as i32);
             bump(
                 centre,
                 th::with_alpha(th::text_dim(), 0.7),
                 false,
+                1.0,
                 &mut frame,
             );
-            bump(centre * shift, self.accent, true, &mut frame);
+            let level = fullness.map_or(1.0, |levels| levels[band]);
+            bump(centre * shift, self.accent, true, level, &mut frame);
         }
         // Low and High, the range the bands fill.
         for edge in [low, high] {
@@ -447,8 +578,11 @@ impl canvas::Program<Message> for VocoderBands {
 }
 
 /// A guitar amp's speaker cabinet seen from the front, with the microphone
-/// before one of its speakers.
+/// before one of its speakers. The microphone is dragged: across sets Mic
+/// Position, down steps it back (Distance).
 pub struct Cabinet {
+    /// The device a drag of the microphone edits.
+    pub edit: crate::widgets::plot_points::Edit,
     pub model: usize,
     pub mic: f32,
     pub distance: f32,
@@ -466,27 +600,112 @@ fn speakers(model: usize) -> (usize, usize, f32) {
     }
 }
 
+/// Where a cabinet of `model` sits in a plot of `size`: the box's corner
+/// and size, its logo plate's height, the grille, and the first speaker's
+/// centre and radius.
+struct CabinetLayout {
+    origin: Point,
+    box_size: Size,
+    plate_h: f32,
+    grille: Rectangle,
+    cell: Size,
+    radius: f32,
+    first: Point,
+}
+
+impl CabinetLayout {
+    fn of(model: usize, size: Size) -> Self {
+        let (across, down, scale) = speakers(model);
+        // The box keeps a cabinet's proportions inside the plot.
+        let aspect = (across as f32 + 0.3) / (down as f32 + 0.55);
+        let box_h = (size.height - 6.0)
+            .min((size.width - 20.0) / aspect)
+            .max(20.0);
+        let box_w = box_h * aspect;
+        let origin = Point::new((size.width - box_w) / 2.0, 3.0);
+        let plate_h = box_h * 0.13;
+        let grille = Rectangle::new(
+            Point::new(origin.x + 6.0, origin.y + plate_h + 2.0),
+            Size::new(box_w - 12.0, box_h - plate_h - 8.0),
+        );
+        let cell = Size::new(grille.width / across as f32, grille.height / down as f32);
+        Self {
+            origin,
+            box_size: Size::new(box_w, box_h),
+            plate_h,
+            grille,
+            cell,
+            radius: cell.width.min(cell.height) * 0.42 * scale,
+            first: Point::new(grille.x + cell.width * 0.5, grille.y + cell.height * 0.5),
+        }
+    }
+
+    /// The microphone's head: across the cone with Mic Position, lower as
+    /// Distance steps it back.
+    fn mic(&self, mic: f32, distance: f32) -> Point {
+        Point::new(
+            self.first.x + self.radius * 0.85 * mic.clamp(0.0, 1.0),
+            self.first.y + self.radius * 0.6 * distance.clamp(0.0, 1.0),
+        )
+    }
+}
+
+impl crate::widgets::plot_points::PlotPoints for Cabinet {
+    fn edit(&self) -> crate::widgets::plot_points::Edit {
+        self.edit
+    }
+
+    fn points(&self, size: Size) -> Vec<Point> {
+        vec![CabinetLayout::of(self.model, size).mic(self.mic, self.distance)]
+    }
+
+    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
+        use foniq_dsp::cabinet::param;
+        let layout = CabinetLayout::of(self.model, size);
+        let mic = (at.x - layout.first.x) / (layout.radius * 0.85).max(1.0);
+        let distance = (at.y - layout.first.y) / (layout.radius * 0.6).max(1.0);
+        vec![
+            (param::MIC, mic.clamp(0.0, 1.0)),
+            (param::DISTANCE, distance.clamp(0.0, 1.0)),
+        ]
+    }
+}
+
 impl canvas::Program<Message> for Cabinet {
-    type State = ();
+    type State = crate::widgets::plot_points::PointDrag;
+
+    fn update(
+        &self,
+        state: &mut crate::widgets::plot_points::PointDrag,
+        event: canvas::Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<Message>) {
+        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &crate::widgets::plot_points::PointDrag,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+    }
 
     fn draw(
         &self,
-        _state: &(),
+        state: &crate::widgets::plot_points::PointDrag,
         renderer: &iced::Renderer,
         _theme: &iced::Theme,
         bounds: Rectangle,
-        _cursor: iced::mouse::Cursor,
+        cursor: iced::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill_rectangle(Point::ORIGIN, bounds.size(), th::bg_dark());
-        let (across, down, size) = speakers(self.model);
-        // The box keeps a cabinet's proportions inside the plot.
-        let aspect = (across as f32 + 0.3) / (down as f32 + 0.55);
-        let box_h = (bounds.height - 6.0)
-            .min((bounds.width - 20.0) / aspect)
-            .max(20.0);
-        let box_w = box_h * aspect;
-        let origin = Point::new((bounds.width - box_w) / 2.0, 3.0);
+        let (across, down, _) = speakers(self.model);
+        let layout = CabinetLayout::of(self.model, bounds.size());
+        let (origin, box_w, box_h) = (layout.origin, layout.box_size.width, layout.box_size.height);
         let tolex = Color::from_rgb(0.08, 0.08, 0.09);
         let cabinet = canvas::Path::rounded_rectangle(origin, Size::new(box_w, box_h), 5.0.into());
         frame.fill(&cabinet, tolex);
@@ -498,7 +717,7 @@ impl canvas::Program<Message> for Cabinet {
                 .with_width(1.5),
         );
         // The logo plate across the top.
-        let plate_h = box_h * 0.13;
+        let plate_h = layout.plate_h;
         frame.fill_text(canvas::Text {
             content: foniq_dsp::cabinet::MODELS[self.model].to_uppercase(),
             position: Point::new(origin.x + box_w / 2.0, origin.y + plate_h * 0.6),
@@ -509,10 +728,7 @@ impl canvas::Program<Message> for Cabinet {
             ..Default::default()
         });
         // The grille cloth: a dark weave.
-        let grille = Rectangle::new(
-            Point::new(origin.x + 6.0, origin.y + plate_h + 2.0),
-            Size::new(box_w - 12.0, box_h - plate_h - 8.0),
-        );
+        let grille = layout.grille;
         frame.fill_rectangle(
             grille.position(),
             grille.size(),
@@ -530,18 +746,13 @@ impl canvas::Program<Message> for Cabinet {
             x += 5.0;
         }
         // The speakers behind the cloth.
-        let cell = Size::new(grille.width / across as f32, grille.height / down as f32);
-        let radius = cell.width.min(cell.height) * 0.42 * size;
-        let mut first = Point::ORIGIN;
+        let (cell, radius) = (layout.cell, layout.radius);
         for row in 0..down {
             for col in 0..across {
                 let centre = Point::new(
                     grille.x + cell.width * (col as f32 + 0.5),
                     grille.y + cell.height * (row as f32 + 0.5),
                 );
-                if row == 0 && col == 0 {
-                    first = centre;
-                }
                 frame.fill(
                     &canvas::Path::circle(centre, radius),
                     th::with_alpha(Color::BLACK, 0.45),
@@ -563,7 +774,7 @@ impl canvas::Program<Message> for Cabinet {
         // Distance steps it back.
         let scale = 1.0 - 0.4 * self.distance.clamp(0.0, 1.0);
         let head = (radius * 0.3).clamp(5.0, 14.0) * scale;
-        let at = Point::new(first.x + radius * 0.85 * self.mic.clamp(0.0, 1.0), first.y);
+        let at = layout.mic(self.mic, self.distance);
         // Its body runs down from the head, as on a stand.
         let body_w = head * 0.9;
         frame.fill(
@@ -606,6 +817,7 @@ impl canvas::Program<Message> for Cabinet {
                 .with_color(self.accent)
                 .with_width(1.5),
         );
+        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
@@ -726,6 +938,7 @@ mod tests {
             (Picture::Vocoder, foniq_dsp::vocoder::param::COUNT),
             (Picture::Cabinet, foniq_dsp::cabinet::param::COUNT),
             (Picture::Vinyl, foniq_dsp::vinyl::param::COUNT),
+            (Picture::Convolution, foniq_dsp::convolution::param::COUNT),
         ] {
             let mut indices: Vec<usize> = picture
                 .rows()
@@ -735,6 +948,27 @@ mod tests {
             indices.sort_unstable();
             assert_eq!(indices, (0..count).collect::<Vec<_>>(), "{picture:?}");
         }
+    }
+
+    #[test]
+    fn the_vocoder_bands_fill_as_far_as_the_device_measures_them() {
+        use foniq_core::effect::{ScopeMeter, SCOPE_SLICES};
+        let mut peaks = [0u8; SCOPE_SLICES];
+        peaks[0] = 255;
+        peaks[1] = 51;
+        let scope = ScopeMeter { peaks, head: 16 };
+        let fullness = band_fullness(Some(&scope), 16).expect("a reading");
+        assert_eq!(fullness[0], 1.0);
+        assert!((fullness[1] - 0.2).abs() < 1e-6);
+        assert_eq!(fullness[2], 0.0);
+        // No reading, or one made with another number of bands: none used.
+        assert!(band_fullness(None, 16).is_none());
+        assert!(band_fullness(Some(&scope), 12).is_none());
+        // Out-of-range band counts read as the device clamps them.
+        let wide = ScopeMeter { peaks, head: 32 };
+        assert!(band_fullness(Some(&wide), 99).is_some());
+        let narrow = ScopeMeter { peaks, head: 4 };
+        assert!(band_fullness(Some(&narrow), 1).is_some());
     }
 
     #[test]
@@ -757,6 +991,25 @@ mod tests {
             .all(|&index| Picture::Vinyl.choices(index).is_none()));
         // The list's two columns widen the Vocoder's first row.
         assert_eq!(Picture::Vocoder.columns(Picture::Vocoder.rows()[0]), 6);
+    }
+
+    #[test]
+    fn dragging_the_microphone_sets_its_position_and_distance() {
+        use crate::widgets::plot_points::PlotPoints;
+        let size = Size::new(300.0, 120.0);
+        for model in 0..foniq_dsp::cabinet::MODELS.len() {
+            let cabinet = Cabinet {
+                edit: Some((TrackId::new(), foniq_core::id::EffectId::new())),
+                model,
+                mic: 0.4,
+                distance: 0.7,
+                accent: Color::WHITE,
+            };
+            let at = cabinet.points(size)[0];
+            let set = cabinet.dragged(size, 0, at);
+            assert!((set[0].1 - 0.4).abs() < 1e-3, "{model}: {set:?}");
+            assert!((set[1].1 - 0.7).abs() < 1e-3, "{model}: {set:?}");
+        }
     }
 
     #[test]

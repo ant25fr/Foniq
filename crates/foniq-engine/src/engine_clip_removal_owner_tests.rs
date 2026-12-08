@@ -32,6 +32,8 @@ fn audio_clip(id: ClipId, value: Arc<DecodedAudio>) -> EngineClip {
     let mut markers = foniq_core::warp_marker::WarpMarkers::default();
     assert!(markers.add(32, 32, 0, 128, 128));
     EngineClip {
+        gain_envelope: Default::default(),
+        muted: false,
         tempo_rate: 1.0,
         follows_tempo: false,
         audition: false,
@@ -293,6 +295,7 @@ fn public_audio_and_note_insertion_growth_keeps_later_removal_allocation_free() 
             );
             commands
                 .push(EngineCommand::AddClip {
+                    gain_envelope: Default::default(),
                     insertion: PreparedClipInsertion::new(),
                     track_id: track,
                     clip_id: clip.id,

@@ -92,6 +92,7 @@ fn bare_track(name: &str) -> TrackInfo {
         audio_input_route: Default::default(),
         input_monitoring: Default::default(),
         swing_offset: None,
+        track_delay_ms: 0.0,
         effects: Vec::new(),
         kind: TrackKind::Audio,
         color_index: 0,
@@ -193,6 +194,8 @@ fn master_bounce_routes_sends_through_buses() {
     let audio = audio_of(200, 0.5);
     let cid = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -265,6 +268,8 @@ fn master_render_applies_audio_clip_gain() {
     let audio = audio_of(200, 0.5);
     let cid = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -328,6 +333,8 @@ fn offline_render_uses_the_same_reverse_traversal_as_live_playback() {
     let track_id = track.id;
     let clip_id = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -397,6 +404,8 @@ fn offline_and_prepared_live_paths_share_the_exact_piecewise_warp_map() {
     let mut warp_markers = foniq_core::warp_marker::WarpMarkers::default();
     assert!(warp_markers.add(1, 2, 0, 4, 4));
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -440,6 +449,8 @@ fn offline_and_prepared_live_paths_share_the_exact_piecewise_warp_map() {
     let mut live = vec![0.0; 4];
     PreparedPlaybackSource::new(
         vec![EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -488,6 +499,8 @@ fn clip_bounce_keeps_reverse_warp_and_shaped_fades_in_one_render() {
         .with_fade_in_curve(foniq_core::track::FadeCurve::new(70))
         .with_fade_out_curve(foniq_core::track::FadeCurve::new(-60));
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -535,6 +548,8 @@ fn clip_bounce_keeps_reverse_warp_and_shaped_fades_in_one_render() {
     let mut live = vec![0.0; 8];
     PreparedPlaybackSource::new(
         vec![EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
             tempo_rate: 1.0,
             follows_tempo: false,
             audition: false,
@@ -573,6 +588,8 @@ fn mute_silences_master_bounce() {
     let audio = audio_of(100, 0.7);
     let cid = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -628,6 +645,8 @@ fn track_mode_ignores_mute() {
     let audio = audio_of(100, 0.5);
     let cid = ClipId::new();
     let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -684,6 +703,8 @@ fn clip_mode_isolates_single_clip() {
     let audio_a = audio_of(100, 0.3);
     let audio_b = audio_of(100, 0.9);
     let clip_a = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -710,6 +731,8 @@ fn clip_mode_isolates_single_clip() {
         warped_to_bpm: None,
     };
     let clip_b = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,
@@ -777,6 +800,7 @@ fn synth_note_clip_produces_audio() {
         audio_input_route: Default::default(),
         input_monitoring: Default::default(),
         swing_offset: None,
+        track_delay_ms: 0.0,
         effects: Vec::new(),
         kind: TrackKind::Instrument(InstrumentKind::SubtractiveSynth),
         color_index: 0,
@@ -795,6 +819,7 @@ fn synth_note_clip_produces_audio() {
         midi_from: None,
     };
     let note_clip = NoteClipInfo {
+        muted: false,
         id: cid,
         track_id: tid,
         name: "p".into(),
@@ -850,6 +875,7 @@ fn warns_on_midi_track_with_no_native_instrument() {
         audio_input_route: Default::default(),
         input_monitoring: Default::default(),
         swing_offset: None,
+        track_delay_ms: 0.0,
         effects: Vec::new(),
         kind: TrackKind::Midi,
         color_index: 0,
@@ -895,6 +921,7 @@ fn strict_render_uses_prepared_plugin_instrument_and_reports_progress() {
     track.kind = TrackKind::Midi;
     track.plugin_instrument = Some(plugin_device("Surge XT"));
     let note_clip = NoteClipInfo {
+        muted: false,
         id: cid,
         track_id: tid,
         name: "bass".into(),
@@ -976,6 +1003,8 @@ fn stems_split_the_mix_into_its_channels() {
         info.pan = DEFAULT_TRACK_PAN;
         request.tracks.push(info);
         request.audio_clips.push(ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,
@@ -1041,6 +1070,136 @@ fn empty_stem_request() -> BounceRequest {
         bpm: 120.0,
         sample_rate: 48_000,
         swing: Default::default(),
+    }
+}
+
+#[test]
+fn the_track_delay_shifts_the_offline_render_like_live_playback() {
+    let mut track = bare_track("late");
+    // 2 ms at 44.1 kHz is 88 frames.
+    track.track_delay_ms = 2.0;
+    let tid = track.id;
+    let cid = ClipId::new();
+    let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
+        stretch: Default::default(),
+        take_lane: None,
+        color_index: None,
+        id: cid,
+        track_id: tid,
+        name: "c".into(),
+        position: 0,
+        source_offset: 0,
+        start_marker: None,
+        duration: 200,
+        source: None,
+        file_path: None,
+        loop_enabled: false,
+        loop_start: 0,
+        loop_end: 0,
+        gain_db: foniq_core::track::ClipGainDb::new(0.0).unwrap(),
+        fades: Default::default(),
+        playback_direction: Default::default(),
+        transient_markers: Default::default(),
+        warp_markers: Default::default(),
+        transpose: Default::default(),
+        original_bpm: None,
+        warped: false,
+        warped_to_bpm: None,
+    };
+    let mut clip_audio = HashMap::new();
+    clip_audio.insert(cid, audio_of(200, 0.5));
+    let req = BounceRequest {
+        master: None,
+        buses: Vec::new(),
+        tracks: vec![track],
+        audio_clips: vec![clip],
+        note_clips: Vec::new(),
+        clip_audio,
+        sampler_audio: HashMap::new(),
+        drum_pad_audio: HashMap::new(),
+        mode: BounceMode::Master,
+        range_samples: (0, 400),
+        bpm: 120.0,
+        sample_rate: 44_100,
+        swing: foniq_core::perform::SwingAmount::STRAIGHT,
+    };
+    let result = render_offline(&req);
+    let expected = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+    for (frame, heard) in result.audio.channels[0][..400].iter().copied().enumerate() {
+        let want = if (88..288).contains(&frame) {
+            expected
+        } else {
+            0.0
+        };
+        assert!(
+            (heard - want).abs() < 1e-4,
+            "frame {frame}: {heard} instead of {want}"
+        );
+    }
+}
+
+#[test]
+fn a_track_rendered_alone_leaves_its_track_delay_out() {
+    let mut track = bare_track("late");
+    // 2 ms at 44.1 kHz is 88 frames.
+    track.track_delay_ms = 2.0;
+    let tid = track.id;
+    let cid = ClipId::new();
+    let clip = ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
+        stretch: Default::default(),
+        take_lane: None,
+        color_index: None,
+        id: cid,
+        track_id: tid,
+        name: "c".into(),
+        position: 0,
+        source_offset: 0,
+        start_marker: None,
+        duration: 200,
+        source: None,
+        file_path: None,
+        loop_enabled: false,
+        loop_start: 0,
+        loop_end: 0,
+        gain_db: foniq_core::track::ClipGainDb::new(0.0).unwrap(),
+        fades: Default::default(),
+        playback_direction: Default::default(),
+        transient_markers: Default::default(),
+        warp_markers: Default::default(),
+        transpose: Default::default(),
+        original_bpm: None,
+        warped: false,
+        warped_to_bpm: None,
+    };
+    let mut clip_audio = HashMap::new();
+    clip_audio.insert(cid, audio_of(200, 0.5));
+    let req = BounceRequest {
+        master: None,
+        buses: Vec::new(),
+        tracks: vec![track],
+        audio_clips: vec![clip],
+        note_clips: Vec::new(),
+        clip_audio,
+        sampler_audio: HashMap::new(),
+        drum_pad_audio: HashMap::new(),
+        mode: BounceMode::Track(tid),
+        range_samples: (0, 400),
+        bpm: 120.0,
+        sample_rate: 44_100,
+        swing: foniq_core::perform::SwingAmount::STRAIGHT,
+    };
+    let result = render_offline(&req);
+    let expected = 0.5 * std::f32::consts::FRAC_1_SQRT_2;
+    for (frame, heard) in result.audio.channels[0][..400].iter().copied().enumerate() {
+        let want = if frame < 200 { expected } else { 0.0 };
+        assert!(
+            (heard - want).abs() < 1e-4,
+            "frame {frame}: {heard} instead of {want}"
+        );
     }
 }
 

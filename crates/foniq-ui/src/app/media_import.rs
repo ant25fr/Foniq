@@ -158,7 +158,7 @@ impl App {
                             name.clone(),
                             source,
                         ),
-                        Err(err) => Message::BrowserSampleDecodeError(err),
+                        Err(err) => Message::BrowserSampleDecodeError(err, target.drop_slot()),
                     },
                 )
             }
@@ -186,7 +186,7 @@ impl App {
                             name.clone(),
                             retained_source.clone(),
                         ),
-                        Err(err) => Message::BrowserSampleDecodeError(err),
+                        Err(err) => Message::BrowserSampleDecodeError(err, target.drop_slot()),
                     },
                 )
             }
@@ -214,7 +214,7 @@ impl App {
                             name.clone(),
                             retained_source.clone(),
                         ),
-                        Err(err) => Message::BrowserSampleDecodeError(err),
+                        Err(err) => Message::BrowserSampleDecodeError(err, target.drop_slot()),
                     },
                 )
             }
@@ -251,7 +251,7 @@ impl App {
                             name,
                             source,
                         ),
-                        Err(err) => Message::BrowserSampleDecodeError(err),
+                        Err(err) => Message::BrowserSampleDecodeError(err, target.drop_slot()),
                     },
                 )
             }
@@ -259,7 +259,7 @@ impl App {
                 self.state.status_text = format!(
                     "Skipped '{display_path}' (remote cloud connection no longer available)"
                 );
-                Task::none()
+                self.settle_drop_slot(target.drop_slot(), None)
             }
         }
     }
@@ -708,6 +708,7 @@ impl App {
         let duration = audio.num_frames() as u64;
 
         self.send_command(EngineCommand::AddClip {
+            gain_envelope: Default::default(),
             insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
             track_id,
             clip_id,
@@ -727,6 +728,8 @@ impl App {
 
         if self.state.find_track(track_id).is_some() {
             self.state.arrange_content_mut(track_id).clips.push(UiClip {
+                gain_envelope: Default::default(),
+                muted: false,
                 stretch: Default::default(),
                 color_index: None,
                 id: clip_id,
@@ -878,6 +881,7 @@ impl App {
                     track_id,
                     position_samples,
                     batch: None,
+                    order: 0,
                 },
                 None => BrowserImportTarget::ArrangementNewTrackAt {
                     position_samples,

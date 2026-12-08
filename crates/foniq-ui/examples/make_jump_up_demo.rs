@@ -709,6 +709,7 @@ fn band() -> Band {
 fn project(band: Band, name: &str) -> Project {
     Project {
         armed_midi_track: None,
+        pitch_view: Vec::new(),
         demonstration: true,
         time_signatures: Default::default(),
         midi_mappings: Vec::new(),

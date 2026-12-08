@@ -103,8 +103,24 @@ impl App {
     }
 
     pub(super) fn route_view_message(&mut self, msg: ViewMsg) -> Task<Message> {
+        let resized = matches!(msg, ViewMsg::WindowResized(..));
         let drag = self.route_pointer_to_browser_drag(&msg);
-        Task::batch([drag, self.route_view_message_after_drag(msg)])
+        let task = Task::batch([drag, self.route_view_message_after_drag(msg)]);
+        if resized && std::mem::take(&mut self.state.view.frame_song_on_resize) {
+            self.frame_whole_song();
+        }
+        task
+    }
+
+    /// Frames the whole song in Arrange, as a project opens: from its start
+    /// to where its last clip ends. An empty song keeps the view it has.
+    pub(super) fn frame_whole_song(&mut self) {
+        let ctx = self.view_ctx();
+        let end = ctx.song_beats;
+        if end.is_finite() && end > 0.0 {
+            self.state.view.viewport.frame(0.0, end, ctx.lane_width);
+        }
+        self.state.view.frame_song_on_resize = !self.state.view.window_size_reported;
     }
 
     /// Hands the pointer to the Browser drag; a drag that starts moving

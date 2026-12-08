@@ -92,6 +92,9 @@ pub struct Project {
     /// The MIDI track the keyboards were armed on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armed_midi_track: Option<TrackId>,
+    /// The audio Clips whose editor shows the Pitch view, with their tracks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pitch_view: Vec<(TrackId, foniq_core::id::ClipId)>,
     /// Arrange's cue markers.
     #[serde(
         default,
@@ -155,6 +158,7 @@ impl Default for Project {
         Self {
             demonstration: false,
             armed_midi_track: None,
+            pitch_view: Vec::new(),
             reduced_latency_monitoring: false,
             midi_mappings: Vec::new(),
             folded_devices: Vec::new(),
@@ -391,6 +395,8 @@ mod tests {
 
     fn audio_clip_at(position: u64) -> ClipInfo {
         ClipInfo {
+            gain_envelope: Default::default(),
+            muted: false,
             stretch: Default::default(),
             take_lane: None,
             color_index: None,
@@ -572,6 +578,25 @@ mod tests {
     }
 
     #[test]
+    fn the_track_delay_roundtrips_and_old_documents_have_none() {
+        let mut project = Project::default();
+        let mut late = TrackInfo::new("Late");
+        late.track_delay_ms = 37.5;
+        project.tracks.push(late);
+        project.tracks.push(TrackInfo::new("On time"));
+
+        let json = serde_json::to_value(&project).unwrap();
+        assert_eq!(json["tracks"][0]["track_delay_ms"], 37.5);
+        assert!(
+            json["tracks"][1].get("track_delay_ms").is_none(),
+            "a track without delay writes nothing, so old readers see the same file"
+        );
+        let loaded: Project = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.tracks[0].track_delay_ms, 37.5);
+        assert_eq!(loaded.tracks[1].track_delay_ms, 0.0);
+    }
+
+    #[test]
     fn plugin_devices_roundtrip() {
         use foniq_core::effect::{EffectInfo, EffectType, PluginDeviceInfo};
         let dir = tempfile::tempdir().unwrap();
@@ -679,6 +704,7 @@ mod tests {
 
         let project = Project {
             armed_midi_track: None,
+            pitch_view: Vec::new(),
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -697,6 +723,8 @@ mod tests {
             arrange: TimelineInfo {
                 take_lanes: Vec::new(),
                 clips: vec![ClipInfo {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     stretch: Default::default(),
                     take_lane: None,
                     color_index: None,
@@ -770,10 +798,39 @@ mod tests {
     }
 
     #[test]
+    fn the_pitch_view_switches_roundtrip_and_older_projects_have_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pitch.json");
+        let pair = (TrackId::new(), foniq_core::id::ClipId::new());
+
+        let project = Project {
+            pitch_view: vec![pair],
+            ..Default::default()
+        };
+        project.save_to_file(&path).unwrap();
+        assert_eq!(
+            Project::load_from_file(&path).unwrap().pitch_view,
+            vec![pair]
+        );
+
+        // With none switched on, the document does not carry the field.
+        let none = dir.path().join("none.json");
+        Project::default().save_to_file(&none).unwrap();
+        assert!(!std::fs::read_to_string(&none)
+            .unwrap()
+            .contains("pitch_view"));
+        assert!(Project::load_from_file(&none)
+            .unwrap()
+            .pitch_view
+            .is_empty());
+    }
+
+    #[test]
     fn existing_project_document_roundtrips_semantically_unchanged() {
         let track = TrackInfo::new("Legacy Track");
         let project = Project {
             armed_midi_track: None,
+            pitch_view: Vec::new(),
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -790,6 +847,8 @@ mod tests {
             arrange: TimelineInfo {
                 take_lanes: Vec::new(),
                 clips: vec![ClipInfo {
+                    gain_envelope: Default::default(),
+                    muted: false,
                     stretch: Default::default(),
                     take_lane: None,
                     color_index: None,
@@ -895,6 +954,7 @@ mod tests {
         let tid = TrackId::new();
         let project = Project {
             armed_midi_track: None,
+            pitch_view: Vec::new(),
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,
@@ -912,6 +972,7 @@ mod tests {
             tracks: vec![],
             arrange: TimelineInfo {
                 note_clips: vec![NoteClipInfo {
+                    muted: false,
                     id: ClipId::new(),
                     track_id: tid,
                     name: "Pattern 1".into(),
@@ -991,6 +1052,7 @@ mod tests {
 
         let project = Project {
             armed_midi_track: None,
+            pitch_view: Vec::new(),
             demonstration: false,
             time_signatures: Default::default(),
             reduced_latency_monitoring: false,

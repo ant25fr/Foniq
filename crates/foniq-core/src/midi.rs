@@ -89,6 +89,10 @@ pub struct NoteClipInfo {
     /// Scale mode of this clip: the rows it lights and notes keep to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<crate::scale::Scale>,
+    /// Switched off by the user: the clip stays in the project and plays
+    /// nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 impl NoteClipInfo {
@@ -233,6 +237,7 @@ mod tests {
     #[test]
     fn note_clip_serde_roundtrip() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Pattern 1".into(),
@@ -275,6 +280,7 @@ mod tests {
     #[test]
     fn legacy_note_clip_defaults_the_groove_grid_to_off() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Legacy".into(),
@@ -301,6 +307,7 @@ mod tests {
     #[test]
     fn resolved_start_marker_may_sit_past_an_unlooped_clips_length() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Trimmed".into(),
@@ -321,6 +328,7 @@ mod tests {
     #[test]
     fn resolved_start_marker_is_clamped_before_loop_end() {
         let clip = NoteClipInfo {
+            muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
             name: "Loop".into(),

@@ -65,6 +65,8 @@ fn an_empty_arrange_has_nothing_to_play() {
 
 fn clip(transpose: i8) -> ClipInfo {
     ClipInfo {
+        gain_envelope: Default::default(),
+        muted: false,
         stretch: Default::default(),
         take_lane: None,
         color_index: None,

@@ -129,6 +129,13 @@ impl App {
         {
             return self.update(Message::Arrangement(ArrangementMsg::DuplicateSelectedClip));
         }
+        // Priority 3: the automation Clip last pressed on its bar (pressing it
+        // empties the clip selection, so a later selection wins above).
+        if self.state.automation_ui.picked_clip.is_some() {
+            return self.update(Message::Automation(
+                crate::domains::automation::AutomationMsg::DuplicatePickedClip,
+            ));
+        }
         Task::none()
     }
     /// Command+A, resolved against whatever the user is actually editing.
@@ -384,16 +391,7 @@ impl App {
                 if self.state.browser.audition_enabled {
                     let generation = self.state.browser.begin_audition_load(&source);
                     self.state.status_text = "Preparing Audition...".to_string();
-                    return Task::perform(decode_local_for_preview_async(path), move |result| {
-                        Message::LocalSamplePreviewReady(
-                            source.clone(),
-                            generation,
-                            result.map(|(audio, _name)| crate::message::AnalysedBrowserAudio {
-                                audio,
-                                loop_fit: None,
-                            }),
-                        )
-                    });
+                    return self.decode_for_audition(source, generation, path);
                 }
                 self.state.browser.begin_waveform_load(&source);
                 return Task::perform(decode_local_for_preview_async(path), move |result| {
@@ -584,19 +582,7 @@ impl App {
                     Ok(cached),
                 ));
             }
-            return Task::perform(
-                decode_local_for_preview_async(path.clone()),
-                move |result| {
-                    Message::LocalSamplePreviewReady(
-                        source.clone(),
-                        generation,
-                        result.map(|(audio, _name)| crate::message::AnalysedBrowserAudio {
-                            audio,
-                            loop_fit: None,
-                        }),
-                    )
-                },
-            );
+            return self.decode_for_audition(source.clone(), generation, path.clone());
         }
         Task::none()
     }
@@ -619,16 +605,7 @@ impl App {
                 ));
             }
             self.state.status_text = "Preparing Audition...".to_string();
-            return Task::perform(decode_local_for_preview_async(path), move |result| {
-                Message::LocalSamplePreviewReady(
-                    source.clone(),
-                    generation,
-                    result.map(|(audio, _name)| crate::message::AnalysedBrowserAudio {
-                        audio,
-                        loop_fit: None,
-                    }),
-                )
-            });
+            return self.decode_for_audition(source, generation, path);
         }
         Task::none()
     }
@@ -657,6 +634,9 @@ impl App {
             self.send_command(EngineCommand::SeekAudition {
                 position_frames: position,
             });
+        } else {
+            // The next audition of this sample starts there.
+            self.state.browser.audition_start_at = Some(position);
         }
         Task::none()
     }
@@ -697,7 +677,15 @@ impl App {
             self.state.status_text = "Select a source to audition".into();
             return Task::none();
         };
+        self.continue_playing_here();
         self.play_browser_mode(source, raw)
+    }
+
+    /// The same sample is about to be heard another way (Raw, Warp): the new
+    /// treatment goes on from the place the playing one has reached.
+    pub(super) fn continue_playing_here(&mut self) {
+        let browser = &mut self.state.browser;
+        browser.audition_continues = browser.audition_playing;
     }
 
     pub(super) fn on_escape_pressed(&mut self) -> Task<Message> {
@@ -732,6 +720,7 @@ impl App {
         // Escape abandons any pending browser import at whatever stage it is
         // in; the shared tracker aborts attached work and rejects late output.
         self.browser_import_request.cancel();
+        self.drop_gates.clear();
         if self.state.browser.audition_playing
             || self.state.browser.audition_loading
             || self.state.browser.audition_queued
@@ -753,6 +742,31 @@ impl App {
         Task::none()
     }
 
+    /// Numbers a drop of several sources on one lane and opens its gate for
+    /// the audio files, which land in the order they were selected. `None`
+    /// for a source dropped alone.
+    pub(super) fn begin_ordered_drop(
+        &mut self,
+        sources: &[MediaSourceRef],
+        origin_samples: u64,
+    ) -> Option<u64> {
+        if sources.len() < 2 {
+            return None;
+        }
+        let batch = self.state.browser.begin_drop_batch();
+        self.state
+            .browser
+            .drop_origins
+            .insert(batch, origin_samples);
+        let audio_files = sources
+            .iter()
+            .filter(|source| goes_through_gate(source))
+            .count();
+        self.drop_gates
+            .insert(batch, super::drop_gate::DropGate::new(audio_files));
+        Some(batch)
+    }
+
     pub(super) fn on_drop_sample_on_arrangement(
         &mut self,
         track_id: TrackId,
@@ -769,9 +783,10 @@ impl App {
         );
         if self.state.view.workspace == crate::state::Workspace::Perform {
             if let Some(section_id) = self.state.perform.selected_section {
-                let batch = (sources.len() > 1).then(|| self.state.browser.begin_drop_batch());
+                let batch = self.begin_ordered_drop(&sources, position_samples);
                 let sample_rate = self.state.transport.sample_rate;
                 let mut tasks = Vec::with_capacity(sources.len());
+                let mut order = 0usize;
                 // Like the Arrange lane: each clip lands where the previous
                 // one ends, so a multi-file drop does not stack them.
                 let mut offset = 0u64;
@@ -783,8 +798,10 @@ impl App {
                             track_id,
                             position_samples: position_samples.saturating_add(offset),
                             batch,
+                            order,
                         },
                     ));
+                    order += usize::from(goes_through_gate(source));
                     offset = offset.saturating_add(
                         self.state
                             .browser
@@ -812,8 +829,9 @@ impl App {
             }
         } else {
             // One after another on the lane, each where the previous ends.
-            let batch = (sources.len() > 1).then(|| self.state.browser.begin_drop_batch());
+            let batch = self.begin_ordered_drop(&sources, position_samples);
             let mut offset = 0u64;
+            let mut order = 0usize;
             for source in &sources {
                 let duration = self
                     .state
@@ -825,8 +843,10 @@ impl App {
                         track_id,
                         position_samples: position_samples.saturating_add(offset),
                         batch,
+                        order,
                     },
                 ));
+                order += usize::from(goes_through_gate(source));
                 offset = offset.saturating_add(duration);
             }
         }
@@ -968,8 +988,12 @@ impl App {
             .install_audition(generation, source.clone(), analysed)
         {
             // Playback starts on the decoded audio alone; the loop-tempo
-            // analysis follows in its own task.
-            let play = self.play_browser_mode(source.clone(), audio.clone());
+            // analysis follows in its own task. A preview that already
+            // plays the head of this file goes on into the whole of it.
+            let play = match self.take_over_from_head(generation, &audio) {
+                Some(task) => task,
+                None => self.play_browser_mode(source.clone(), audio.clone()),
+            };
             let analysis = self.spawn_loop_fit_analysis(&source, audio);
             return Task::batch([play, analysis]);
         }
@@ -1017,6 +1041,7 @@ impl App {
             && self.state.browser.audition_mode == crate::state::AuditionMode::Warp
         {
             if let Some(audio) = self.state.browser.waveform_audio.clone() {
+                self.continue_playing_here();
                 return self.play_browser_mode(source, audio);
             }
         }
@@ -1103,7 +1128,8 @@ impl App {
         if !self.browser_import_request.is_current(generation) {
             return Task::none();
         }
-        self.apply_browser_import_prepared(target, payload)
+        let slot = target.drop_slot();
+        self.settle_drop_slot(slot, Some((target, payload)))
     }
 
     pub(super) fn on_clip_auto_warp_ready(
@@ -1121,8 +1147,58 @@ impl App {
         self.apply_arrangement_action(action)
     }
 
-    pub(super) fn on_browser_sample_decode_error(&mut self, err: String) -> Task<Message> {
+    pub(super) fn on_browser_sample_decode_error(
+        &mut self,
+        err: String,
+        slot: Option<(u64, usize)>,
+    ) -> Task<Message> {
         self.state.status_text = format!("Browser import error: {err}");
-        Task::none()
+        self.settle_drop_slot(slot, None)
     }
+
+    /// Lets a prepared file of a multi-file drop land once the files selected
+    /// before it have landed or failed; `None` says this one failed. Without
+    /// a slot (or once the drop was cancelled) the file lands at once.
+    pub(super) fn settle_drop_slot(
+        &mut self,
+        slot: Option<(u64, usize)>,
+        prepared: Option<(BrowserImportTarget, crate::message::PreparedBrowserImport)>,
+    ) -> Task<Message> {
+        let Some((batch, order)) = slot else {
+            return match prepared {
+                Some((target, payload)) => self.apply_browser_import_prepared(target, payload),
+                None => Task::none(),
+            };
+        };
+        let Some(gate) = self.drop_gates.get_mut(&batch) else {
+            return match prepared {
+                Some((target, payload)) => self.apply_browser_import_prepared(target, payload),
+                None => Task::none(),
+            };
+        };
+        let waiting = prepared.as_ref().map(|(_, payload)| payload.name.clone());
+        let released = gate.settle(order, prepared);
+        if let (true, Some(name)) = (released.is_empty(), waiting) {
+            self.state.status_text =
+                format!("{name} is ready and lands after the files selected before it");
+        }
+        let Some(gate) = self.drop_gates.get_mut(&batch) else {
+            return Task::none();
+        };
+        if gate.is_done() {
+            self.drop_gates.remove(&batch);
+        }
+        Task::batch(
+            released
+                .into_iter()
+                .map(|(target, payload)| self.apply_browser_import_prepared(target, payload))
+                .collect::<Vec<_>>(),
+        )
+    }
+}
+
+/// Whether a dropped source is prepared as audio and so lands through the
+/// drop's gate; a MIDI file is read and landed on its own.
+fn goes_through_gate(source: &MediaSourceRef) -> bool {
+    !matches!(source, MediaSourceRef::LocalFile { path } if foniq_core::midi_file::is_midi_file_path(path))
 }

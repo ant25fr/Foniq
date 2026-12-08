@@ -22,6 +22,7 @@ mod input_mapping;
 mod instrument;
 pub(crate) mod loop_record;
 mod note_repeat;
+pub mod performance_clock;
 pub(crate) mod section_record;
 mod sections;
 pub use clip_launcher::{
@@ -221,6 +222,8 @@ pub struct PerformState {
     /// Engine-owned, zero-based clock for the current Perform session.
     /// This is deliberately independent of the Arrange cursor.
     pub performance_position_samples: u64,
+    /// The beats that clock has played, at the tempo of each stretch.
+    pub performance_clock: performance_clock::PerformanceClock,
     active_computer_keys:
         HashMap<String, (PadPosition, PadGestureSource, Option<ActiveInstrumentNote>)>,
     track_mute_slots: Vec<Option<TrackId>>,
