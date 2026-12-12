@@ -297,6 +297,11 @@ fn the_vowel_keeps_the_width_of_a_swarm() {
     synth.note_on(48, 100);
     let mut buffer = vec![0.0; 2 * 9_600];
     synth.render(&mut buffer, 2);
-    let apart: Vec<f32> = buffer.chunks_exact(2).map(|f| f[0] - f[1]).collect();
+    let apart: Vec<f32> = buffer
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|f| f[0] - f[1])
+        .collect();
     assert!(peak(&apart) > 0.01, "{}", peak(&apart));
 }
