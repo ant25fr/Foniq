@@ -23,6 +23,5 @@ pub(super) const CLIP_SLOT: &str =
 pub(super) const BROWSER_PREVIEW: &str =
     "Preview · click or drag in the waveform to listen from there";
 pub(super) const BROWSER_MIDI: &str = "Notes of the selected MIDI file";
-pub(super) const SAMPLE_MAP: &str = "Sample map · click a point to select and hear its sample";
 pub(super) const BROWSER_ROW: &str =
     "Click to select, double-click to load, drag onto a track, a pad or a device";

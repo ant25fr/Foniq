@@ -126,3 +126,19 @@ fn stopping_during_the_count_forgets_it() {
     assert_eq!(engine.transport.position(), BLOCK as u64);
     assert_eq!(engine.take_count_in_end(), None);
 }
+
+#[test]
+fn the_count_is_heard_as_late_as_the_song_it_leads() {
+    let (mut engine, mut commands) = engine();
+    // As a plugin's latency holds the whole mix back.
+    engine.routing.compensation.output_latency = 100;
+    commands
+        .push(EngineCommand::PlayWithCountIn { bars: 1 })
+        .unwrap();
+    let heard = run(&mut engine, BAR / BLOCK);
+    for beat in 0..4 {
+        let at = beat * 24_000 + 100;
+        assert!(heard[at - 100..at].iter().all(|&s| s == 0.0), "beat {beat}");
+        assert!(heard[at].abs() > 0.1, "beat {beat}");
+    }
+}

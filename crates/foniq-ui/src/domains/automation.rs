@@ -104,6 +104,8 @@ pub enum AutomationMsg {
     },
     /// Duplicates the Clip last pressed (Command+D).
     DuplicatePickedClip,
+    /// Removes the Clip last pressed on its bar.
+    DeletePickedClip,
     /// A copy of a lane's Clip, at the same place on the lane of the same
     /// target of another track (made when it has none).
     CopyClipToTrack {
@@ -169,7 +171,6 @@ impl AutomationMsg {
             AutomationMsg::ToggleTrackLanes(_)
                 | AutomationMsg::SelectPoint { .. }
                 | AutomationMsg::PickClip { .. }
-                | AutomationMsg::DuplicatePickedClip
                 | AutomationMsg::OpenLanePicker(_)
                 | AutomationMsg::LanePickerQuery(_)
                 | AutomationMsg::CloseLanePicker
@@ -478,6 +479,9 @@ impl AutomationState {
             AutomationMsg::ToggleTrackLanes(track_id) => {
                 if !self.expanded.remove(&track_id) {
                     self.expanded.insert(track_id);
+                } else if self.selected.is_some_and(|(track, ..)| track == track_id) {
+                    // Delete must not reach a point out of sight.
+                    self.selected = None;
                 }
             }
             AutomationMsg::AddLane { track_id, target } => {
@@ -667,13 +671,23 @@ impl AutomationState {
                 if index >= lane.points.len() {
                     return action;
                 }
+                // The selected point is found again by its beat: the ones
+                // after the removed one move down.
+                let selected = self
+                    .selected
+                    .filter(|&(t, l, _)| t == track_id && l == lane_id);
+                let kept = selected
+                    .filter(|&(_, _, i)| i != index)
+                    .and_then(|(_, _, i)| lane.points.get(i))
+                    .map(|point| point.beat);
                 lane.points.remove(index);
                 lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
-                if matches!(self.selected, Some((t, l, i)) if t == track_id && l == lane_id && i == index)
-                {
-                    self.selected = None;
+                if selected.is_some() {
+                    self.selected = kept
+                        .and_then(|beat| lane.points.iter().position(|point| point.beat == beat))
+                        .map(|i| (track_id, lane_id, i));
                 }
             }
             AutomationMsg::SelectPoint {
@@ -741,6 +755,8 @@ impl AutomationState {
                 index,
             } => {
                 self.picked_clip = Some((track_id, lane_id, index));
+                // Delete now means this Clip, not a point selected before.
+                self.selected = None;
             }
             AutomationMsg::DuplicatePickedClip => {
                 if let Some((track_id, lane_id, index)) = self.picked_clip {
@@ -749,6 +765,20 @@ impl AutomationState {
                             track_id,
                             lane_id,
                             edit: ClipEdit::Duplicate { index },
+                        },
+                        engine,
+                        project_tracks,
+                        editor,
+                    );
+                }
+            }
+            AutomationMsg::DeletePickedClip => {
+                if let Some((track_id, lane_id, index)) = self.picked_clip {
+                    return self.update(
+                        AutomationMsg::Clip {
+                            track_id,
+                            lane_id,
+                            edit: ClipEdit::Delete { index },
                         },
                         engine,
                         project_tracks,
@@ -788,6 +818,18 @@ impl AutomationState {
                 let Some(clip) = source.clips.get(index).copied() else {
                     return action;
                 };
+                // As for a new lane: the engine needs the send to move it.
+                if let AutomationTarget::Send { bus_id } = source.target {
+                    let amount = project_tracks
+                        .find(to_track)
+                        .and_then(|track| track.sends.iter().find(|(bus, _)| *bus == bus_id))
+                        .map_or(0.0, |(_, amount)| *amount);
+                    engine.send(EngineCommand::SetSend {
+                        track_id: to_track,
+                        bus_id,
+                        amount,
+                    });
+                }
                 let content = timeline.ensure(to_track);
                 let position = content
                     .automation
@@ -936,12 +978,14 @@ impl AutomationState {
                 }
                 let stepped = lane.target.is_stepped();
                 let mut last_beat = None;
+                let mut drawn = std::collections::HashSet::new();
                 for (beat, value) in points {
                     // A stroke may revisit a beat; the last visit wins.
                     if last_beat == Some(beat) {
                         continue;
                     }
                     last_beat = Some(beat);
+                    drawn.insert(beat.max(0.0).to_bits());
                     lane.insert_point(AutomationPoint {
                         beat: beat.max(0.0),
                         value: if stepped {
@@ -956,7 +1000,8 @@ impl AutomationState {
                         curve: 0.0,
                     });
                 }
-                let count = lane.points.len();
+                // What the stroke drew, not what the lane holds.
+                let count = drawn.len();
                 lane.repeat_clips();
                 let lane = lane.clone();
                 sync_lane(engine, track_id, &lane);
@@ -1135,6 +1180,70 @@ mod tests {
         );
         assert_eq!(timeline.get(tid).unwrap().automation.len(), 1);
         assert!(action.status.unwrap().contains("already"));
+    }
+
+    #[test]
+    fn removing_an_earlier_point_keeps_the_selected_one() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        a.update(
+            AutomationMsg::AddLane {
+                track_id: tid,
+                target: AutomationTarget::TrackGain,
+            },
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        let lane_id = timeline.get(tid).unwrap().automation[0].id;
+        for beat in [1.0, 2.0, 3.0] {
+            a.update(
+                AutomationMsg::AddPoint {
+                    track_id: tid,
+                    lane_id,
+                    beat,
+                    value: 0.5,
+                },
+                &mut engine,
+                &mut tracks,
+                &mut timeline,
+            );
+        }
+        a.update(
+            AutomationMsg::SelectPoint {
+                track_id: tid,
+                lane_id,
+                index: Some(2),
+            },
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+
+        a.update(
+            AutomationMsg::RemovePoint {
+                track_id: tid,
+                lane_id,
+                index: 1,
+            },
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        a.update(
+            AutomationMsg::DeleteSelectedPoint,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+
+        let beats: Vec<f64> = timeline.get(tid).unwrap().automation[0]
+            .points
+            .iter()
+            .map(|point| point.beat)
+            .collect();
+        assert_eq!(beats, [0.0, 3.0]);
     }
 
     #[test]
@@ -1485,6 +1594,75 @@ mod tests {
     }
 
     #[test]
+    fn the_clip_last_pressed_is_the_one_delete_removes() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        let lane_id = lane_with_a_clip(
+            &mut a,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+            tid,
+            AutomationTarget::TrackGain,
+        );
+        let pick = AutomationMsg::PickClip {
+            track_id: tid,
+            lane_id,
+            index: 0,
+        };
+        a.update(pick, &mut engine, &mut tracks, &mut timeline);
+        // Both edit the project, so both are saved and undone.
+        assert!(AutomationMsg::DeletePickedClip.marks_dirty());
+        assert!(AutomationMsg::DuplicatePickedClip.marks_dirty());
+        a.update(
+            AutomationMsg::DeletePickedClip,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+        assert!(timeline.get(tid).unwrap().automation[0].clips.is_empty());
+        assert_eq!(a.picked_clip, None);
+    }
+
+    #[test]
+    fn a_copied_send_clip_gives_the_other_track_its_send() {
+        let mut a = AutomationState::default();
+        let mut engine = RecordingEngine::default();
+        let (mut tracks, mut timeline, tid) = track();
+        let other = ProjectTrack::new(TrackId::new(), "T2".to_string(), 1);
+        let other_id = other.id;
+        tracks.tracks.push(other);
+        let bus_id = TrackId::new();
+        let lane_id = lane_with_a_clip(
+            &mut a,
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+            tid,
+            AutomationTarget::Send { bus_id },
+        );
+        engine.0.clear();
+
+        a.update(
+            AutomationMsg::CopyClipToTrack {
+                track_id: tid,
+                lane_id,
+                index: 0,
+                to_track: other_id,
+            },
+            &mut engine,
+            &mut tracks,
+            &mut timeline,
+        );
+
+        assert!(matches!(
+            engine.0.first(),
+            Some(EngineCommand::SetSend { track_id, .. }) if *track_id == other_id
+        ));
+    }
+
+    #[test]
     fn a_clip_copies_to_the_same_lane_of_another_track_and_not_to_a_device() {
         let mut a = AutomationState::default();
         let mut engine = RecordingEngine::default();
@@ -1585,7 +1763,9 @@ mod tests {
             "one stroke is one engine sync"
         );
         assert_eq!(a.selected, Some((tid, lane_id, 3)));
-        assert_eq!(action.status.as_deref(), Some("Drew 4 points"));
+        // The stroke drew three beats (the revisited one counts once), on a
+        // lane that already held its seed point.
+        assert_eq!(action.status.as_deref(), Some("Drew 3 points"));
         assert!(AutomationMsg::PencilDraw {
             track_id: tid,
             lane_id,
@@ -1719,6 +1899,7 @@ mod tests {
         let mut track = ProjectTrack::new(TrackId::new(), "T".into(), 0);
         let native_id = EffectId::new();
         track.effects.push(UiEffect {
+            grid: None,
             rack: None,
             id: native_id,
             effect_type: EffectType::Gain,
@@ -1736,6 +1917,7 @@ mod tests {
         });
         let plugin_id = EffectId::new();
         track.effects.push(UiEffect {
+            grid: None,
             rack: None,
             id: plugin_id,
             effect_type: EffectType::Gain,

@@ -298,3 +298,36 @@ fn a_second_button_never_takes_over_a_drag_underway() {
         ));
     }
 }
+
+#[test]
+fn a_copy_gesture_made_with_alt_still_snaps() {
+    use crate::shortcuts::KeyCombo;
+
+    let (mut canvas, _) = canvas_with_clip();
+    let alt_left = KeyCombo::pointer(mouse::Button::Left, Modifiers::ALT, false).unwrap();
+    canvas.copy_gestures.drag = vec![alt_left];
+    canvas.copy_gestures.duplicate = Vec::new();
+    let start = Point::new(canvas.beat_to_x(1.0), CLIP_Y + 4.0);
+    let target = Point::new(canvas.beat_to_x(7.3), CLIP_Y + 4.0);
+    let mut state = ClipInteractionState {
+        modifiers: Modifiers::ALT,
+        alt_held: true,
+        ..Default::default()
+    };
+
+    send(&canvas, &mut state, press(mouse::Button::Left), start);
+    let Some(Message::UndoGesture { edit, .. }) = send(&canvas, &mut state, moved(target), target)
+    else {
+        panic!("expected a clip drag step");
+    };
+    let Message::Arrangement(ArrangementMsg::DragClips { edit, .. }) = *edit else {
+        panic!("expected a clip drag step, got {edit:?}");
+    };
+    let ArrangementMsg::MoveSelectedClips {
+        new_position_beats, ..
+    } = *edit
+    else {
+        panic!("expected a move, got {edit:?}");
+    };
+    assert_eq!(new_position_beats, new_position_beats.round());
+}

@@ -112,17 +112,28 @@ impl App {
         scroll_offset_beats: f64,
     ) -> Element<'_, Message> {
         let markers = &self.state.project_tracks.cue_markers;
-        let small = |label: &'static str, message: CueMarkerMsg| {
-            button(text(label).size(10))
-                .on_press(Message::CueMarker(message))
-                .padding([1, 5])
-                .style(crate::widgets::control_style::style(None))
+        let small = |label: &'static str, message: CueMarkerMsg, says: &'static str| {
+            crate::widgets::help::help(
+                button(text(label).size(10))
+                    .on_press(Message::CueMarker(message))
+                    .padding([1, 5])
+                    .style(crate::widgets::control_style::style(None)),
+                says,
+            )
         };
         let standing = standing_at(markers, self.cue_marker_ctx()).is_some();
         let mut controls = row![
-            small("<", CueMarkerMsg::Previous),
-            small(if standing { "Del" } else { "Set" }, CueMarkerMsg::Toggle),
-            small(">", CueMarkerMsg::Next),
+            small("<", CueMarkerMsg::Previous, "Go to the marker before"),
+            small(
+                if standing { "Del" } else { "Set" },
+                CueMarkerMsg::Toggle,
+                if standing {
+                    "Remove the marker at the playhead"
+                } else {
+                    "Place a marker at the playhead"
+                },
+            ),
+            small(">", CueMarkerMsg::Next, "Go to the marker after"),
         ]
         .spacing(3)
         .align_y(Alignment::Center);

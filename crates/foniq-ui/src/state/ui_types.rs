@@ -599,6 +599,8 @@ pub struct UiEffect {
     pub external_inputs: Vec<foniq_core::routing::ExternalInputDescriptor>,
     /// The chains of an Effect Rack.
     pub rack: Option<foniq_core::rack::RackState>,
+    /// The patch of a Grid FX.
+    pub grid: Option<foniq_core::grid::GridPatch>,
 }
 
 impl UiEffect {
@@ -615,6 +617,13 @@ impl UiEffect {
             has_plugin_gui: false,
             plugin_ref: info.plugin.clone(),
             rack: info.rack.clone(),
+            grid: (info.effect_type == foniq_core::effect::EffectType::Grid).then(|| {
+                info.grid
+                    .as_ref()
+                    .map_or_else(foniq_core::grid::GridPatch::effect, |patch| {
+                        patch.sanitized()
+                    })
+            }),
             inactive_sidechains: info.inactive_sidechains.clone(),
             sidechains: info.sidechains.clone(),
             external_inputs: Vec::new(),
@@ -889,6 +898,8 @@ pub struct ProjectTrack {
     /// re-seed a fresh sampler instance.
     pub sample_audio: Option<Arc<DecodedAudio>>,
     pub instrument_params: Vec<f32>,
+    /// The patch of a Grid instrument.
+    pub grid: Option<foniq_core::grid::GridPatch>,
     pub drum_rack_pads: Vec<UiDrumPad>,
     pub selected_drum_pad: usize,
     /// Display name for external plugin instruments (e.g. "Dexed", "Surge XT").
@@ -918,6 +929,7 @@ impl ProjectTrack {
 
     pub fn new(id: TrackId, name: String, color_index: u8) -> Self {
         Self {
+            grid: None,
             id,
             name,
             gain: 1.0,
@@ -964,6 +976,7 @@ impl ProjectTrack {
             _ => (false, None),
         };
         Self {
+            grid: None,
             id,
             name,
             gain: 1.0,

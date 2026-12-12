@@ -497,7 +497,7 @@ fn perform_rebase_preserves_heard_arrange_history_across_a_loop_wrap() {
     commands
         .push(EngineCommand::SetArrangementLoopRegion {
             start: 0,
-            end: 1024,
+            end: 1040,
         })
         .unwrap();
     commands

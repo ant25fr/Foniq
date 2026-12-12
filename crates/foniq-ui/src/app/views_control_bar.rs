@@ -21,11 +21,11 @@ use super::*;
 
 /// The narrowest window, in interface pixels, that holds the whole bar in
 /// one row without its groups touching.
-const ONE_ROW_MIN_WIDTH: f32 = 1776.0;
+const ONE_ROW_MIN_WIDTH: f32 = 1690.0;
 /// The narrowest window that holds the bar in one row with the compact
 /// transport: the elapsed time left out (the position stays), the Click and
 /// Map buttons and the record grid narrower, the groups closer.
-const COMPACT_ROW_MIN_WIDTH: f32 = 1640.0;
+const COMPACT_ROW_MIN_WIDTH: f32 = 1554.0;
 const BAR_PADDING: f32 = 10.0;
 
 /// Where the File and Edit menus open, under their buttons.
@@ -259,14 +259,14 @@ mod tests {
 
     #[test]
     fn the_control_bar_is_one_row_when_it_fits_and_two_when_it_does_not() {
-        assert_eq!(control_bar_rows(1776.0), ControlBarRows::One);
-        assert!(!compact_transport(1776.0));
+        assert_eq!(control_bar_rows(1690.0), ControlBarRows::One);
+        assert!(!compact_transport(1690.0));
         // A little narrower, still one row, with the compact transport.
-        assert_eq!(control_bar_rows(1775.0), ControlBarRows::One);
-        assert!(compact_transport(1700.0));
-        assert_eq!(control_bar_rows(1640.0), ControlBarRows::One);
-        assert_eq!(control_bar_rows(1639.0), ControlBarRows::Two);
-        assert!(!compact_transport(1639.0), "two rows have room for it all");
+        assert_eq!(control_bar_rows(1689.0), ControlBarRows::One);
+        assert!(compact_transport(1620.0));
+        assert_eq!(control_bar_rows(1554.0), ControlBarRows::One);
+        assert_eq!(control_bar_rows(1553.0), ControlBarRows::Two);
+        assert!(!compact_transport(1553.0), "two rows have room for it all");
         assert_eq!(control_bar_rows(960.0), ControlBarRows::Two);
     }
 }

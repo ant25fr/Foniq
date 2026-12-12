@@ -8,9 +8,13 @@ use std::sync::Once;
 pub fn install() {
     static INSTALLED: Once = Once::new();
     INSTALLED.call_once(|| {
-        let built = Path::new(env!("CARGO_BIN_EXE_foniq-plugin-bridge"));
+        let built = Path::new(env!("CARGO_BIN_EXE_foniq-host-bridge"));
         let test = std::env::current_exe().expect("the test has a path");
-        let beside = test.with_file_name(built.file_name().expect("the helper has a name"));
+        // Under the name the host looks for, not the one built for the tests.
+        let beside = test.with_file_name(format!(
+            "foniq-plugin-bridge{}",
+            std::env::consts::EXE_SUFFIX
+        ));
         // A link writes nothing, so no other thread can find the file busy.
         // One left by an earlier build is replaced.
         let _ = std::fs::remove_file(&beside);

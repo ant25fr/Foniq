@@ -153,6 +153,10 @@ impl App {
             }
         };
 
+        let follow = crate::widgets::help::help(
+            follow,
+            "Follow · the track takes the project's swing, with no offset of its own",
+        );
         let amount = row![
             knob,
             column![
@@ -188,7 +192,7 @@ impl App {
                     } else {
                         grid.label()
                     };
-                    control.push(
+                    control.push(crate::widgets::help::help(
                         button(text(label).size(8))
                             .on_press(Message::PianoRoll(PianoRollMsg::SetNoteClipGrooveGrid(
                                 track_id, clip_id, grid,
@@ -215,7 +219,8 @@ impl App {
                                 },
                                 ..Default::default()
                             }),
-                    )
+                        "Groove grid · the notes of this clip that the track swing moves; OFF leaves them",
+                    ))
                 },
             );
             let explanation = if groove_grid == GrooveGrid::Off {

@@ -10,7 +10,6 @@ mod session;
 use crate::state::{ArrangementTimeline, UiNoteClip};
 use foniq_core::id::{ClipId, TrackId};
 use foniq_core::midi::MidiNote;
-use foniq_core::time::MusicalTime;
 use std::sync::Arc;
 
 /// A new Clip made at Free length has no take to measure yet.
@@ -248,11 +247,11 @@ pub fn latest_audio_pass(frames: &[[f32; 2]], length: usize) -> Vec<[f32; 2]> {
     result
 }
 
-pub fn free_recording_beats(elapsed_samples: u64, samples_per_beat: f64) -> f64 {
+/// How long a free recording reads so far: whole bars of `bar_beats`.
+pub fn free_recording_beats(elapsed_samples: u64, samples_per_beat: f64, bar_beats: f64) -> f64 {
     // Independently rounded start/stop boundaries can differ from whole bars by one sample.
-    MusicalTime((elapsed_samples as f64 - 1.0).max(0.0) / samples_per_beat)
-        .whole_bars_holding(0.0)
-        .0
+    let beats = (elapsed_samples as f64 - 1.0).max(0.0) / samples_per_beat;
+    (beats / bar_beats).ceil().max(1.0) * bar_beats
 }
 
 pub fn recorded_audio_window(
@@ -287,17 +286,21 @@ mod tests {
             for bars in 1..32 {
                 let start = (start_bar as f64 * 4.0 * spb).round() as u64;
                 let stop = ((start_bar + bars) as f64 * 4.0 * spb).round() as u64;
-                assert_eq!(free_recording_beats(stop - start, spb), bars as f64 * 4.0);
+                assert_eq!(
+                    free_recording_beats(stop - start, spb, 4.0),
+                    bars as f64 * 4.0
+                );
             }
         }
-        assert_eq!(free_recording_beats((4.5 * spb) as u64, spb), 8.0);
+        assert_eq!(free_recording_beats((4.5 * spb) as u64, spb, 4.0), 8.0);
+        assert_eq!(free_recording_beats((4.5 * spb) as u64, spb, 3.0), 6.0);
     }
 
     #[test]
     fn free_recording_one_sample_past_a_bar_line_keeps_that_bar() {
         // Eleven bars at 66 BPM is exactly 1,764,000 samples at 44.1 kHz.
         let spb = 44_100.0 * 60.0 / 66.0;
-        assert_eq!(free_recording_beats(1_764_001, spb), 44.0);
+        assert_eq!(free_recording_beats(1_764_001, spb, 4.0), 44.0);
     }
 
     #[test]

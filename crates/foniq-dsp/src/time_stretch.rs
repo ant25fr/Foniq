@@ -150,6 +150,11 @@ fn signalsmith_stretch_checked(
     target_frames: usize,
     semitones: f32,
 ) -> (DecodedAudio, bool) {
+    // Below this its windows round to nothing and it divides by zero, which
+    // ends the process.
+    if audio.sample_rate < 1_000 {
+        return (stretch_to(audio, target_frames), true);
+    }
     let ch = audio.channels.len().max(1) as u32;
     let stretch = signalsmith_stretch::Stretch::preset_default(ch, audio.sample_rate);
     run_signalsmith(stretch, audio, target_frames, semitones)
@@ -460,6 +465,20 @@ pub fn linear_resample(input: &[f32], target_len: usize) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_claiming_a_tiny_sample_rate_is_stretched_without_crashing() {
+        for sample_rate in [0, 1, 100] {
+            let audio = super::DecodedAudio {
+                channels: vec![vec![0.5; 400]],
+                sample_rate,
+            };
+            assert_eq!(
+                super::pitch_preserving_stretch(&audio, 800).num_frames(),
+                800
+            );
+        }
+    }
+
     use super::*;
 
     fn sine(freq: f32, sr: u32, frames: usize) -> Vec<f32> {

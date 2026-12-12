@@ -1,10 +1,28 @@
 //! Brings the engine's copy of one channel's mixer and device values to a target with control commands.
 
+use foniq_core::effect::ParamDescriptor;
 use foniq_engine::commands::EngineCommand;
 
 use crate::state::{ProjectTrack, UiDrumPad, UiEffect};
 
 use super::EngineHandle;
+
+/// The values `target` sets differently from `current`. A list saved before a
+/// device gained settings is shorter, and holds those at their defaults.
+fn changed_values<'a>(
+    current: &'a [f32],
+    target: &'a [f32],
+    descriptors: &'a [ParamDescriptor],
+) -> impl Iterator<Item = (usize, f32)> + 'a {
+    (0..current.len().max(target.len())).filter_map(move |index| {
+        let held = |values: &[f32]| {
+            let default = || descriptors.get(index).map(|d| d.default);
+            values.get(index).copied().or_else(default)
+        };
+        let value = held(target)?;
+        (held(current) != Some(value)).then_some((index, value))
+    })
+}
 
 /// `current` and `target` share a channel layout
 /// ([`crate::state::ProjectTracksState::same_channel_layout`]); only values
@@ -56,6 +74,7 @@ pub fn swap_changed_controls(
         plugin_instrument_descriptors: _,
         has_plugin_instrument_gui: _,
         instrument_latency_samples: _,
+        grid,
     } = target;
     let track_id = *track_id;
     if current.gain != *gain {
@@ -121,13 +140,14 @@ pub fn swap_changed_controls(
             reconfiguration_failed: _,
             latency_samples: _,
             effect_type: _,
-            descriptors: _,
+            descriptors,
             plugin_name: _,
             has_plugin_gui: _,
             plugin_ref: _,
             sidechains: _,
             inactive_sidechains: _,
             external_inputs: _,
+            grid,
         } = effect;
         if let (Some(rack), Some(current_rack)) = (rack, &current_effect.rack) {
             for (chain, (devices, current_devices)) in
@@ -154,17 +174,8 @@ pub fn swap_changed_controls(
                 }
             }
         }
-        if current_effect.bypass != *bypass {
-            engine.send(EngineCommand::SetEffectBypass {
-                track_id,
-                effect_id: *effect_id,
-                bypass: *bypass,
-            });
-        }
-        for (param_index, (&value, &current_value)) in
-            params.iter().zip(&current_effect.params).enumerate()
-        {
-            if value != current_value {
+        if let (Some(grid), Some(current_grid)) = (grid, &current_effect.grid) {
+            for (param_index, value) in current_grid.changed_params(grid) {
                 engine.send(EngineCommand::SetEffectParam {
                     track_id,
                     effect_id: *effect_id,
@@ -173,19 +184,44 @@ pub fn swap_changed_controls(
                 });
             }
         }
+        if current_effect.bypass != *bypass {
+            engine.send(EngineCommand::SetEffectBypass {
+                track_id,
+                effect_id: *effect_id,
+                bypass: *bypass,
+            });
+        }
+        for (param_index, value) in changed_values(&current_effect.params, params, descriptors) {
+            engine.send(EngineCommand::SetEffectParam {
+                track_id,
+                effect_id: *effect_id,
+                param_index,
+                value,
+            });
+        }
     }
-    for (param_index, (&value, &current_value)) in instrument_params
-        .iter()
-        .zip(&current.instrument_params)
-        .enumerate()
-    {
-        if value != current_value {
+    if let (Some(grid), Some(current_grid)) = (grid, &current.grid) {
+        for (param_index, value) in current_grid.changed_params(grid) {
             engine.send(EngineCommand::SetInstrumentParam {
                 track_id,
                 param_index,
                 value,
             });
         }
+    }
+    let descriptors = target
+        .instrument_kind
+        .map_or(target.plugin_instrument_descriptors, |kind| {
+            foniq_instruments::descriptors_for(kind)
+        });
+    for (param_index, value) in
+        changed_values(&current.instrument_params, instrument_params, descriptors)
+    {
+        engine.send(EngineCommand::SetInstrumentParam {
+            track_id,
+            param_index,
+            value,
+        });
     }
     for (pad_index, (pad, current_pad)) in drum_rack_pads
         .iter()

@@ -2,6 +2,7 @@
 
 use super::*;
 use foniq_core::device_preset::DevicePreset;
+use foniq_core::device_preset::DevicePresetKind;
 use foniq_core::id::TrackId;
 
 use crate::domains::device_params::{DeviceParams, DeviceSlot};
@@ -199,6 +200,14 @@ impl App {
         available_width: f32,
     ) -> iced::Element<'a, Message> {
         let device = device.into();
+        // A Grid's preset would have to hold its patch: no bar until it does.
+        if matches!(
+            device.kind,
+            DevicePresetKind::Instrument(foniq_core::midi::InstrumentKind::Grid)
+                | DevicePresetKind::Effect(foniq_core::effect::EffectType::Grid)
+        ) {
+            return iced::widget::Space::with_width(iced::Length::Fill).into();
+        }
         crate::widgets::device_preset_bar::view(
             track_id,
             device,

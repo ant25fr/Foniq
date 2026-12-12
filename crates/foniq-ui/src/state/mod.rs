@@ -11,7 +11,6 @@ mod engine_held;
 mod pitch_view;
 mod project_tracks;
 mod same_channels;
-mod sample_map;
 mod snapshot;
 pub use project_tracks::{send_would_loop, LauncherColumn, ProjectTracksState, TrackPlace};
 mod transport_state;
@@ -25,7 +24,6 @@ pub use browser_state::*;
 pub use browser_tags::*;
 pub use clip_drag::*;
 pub use engine_held::EngineHeld;
-pub use sample_map::*;
 pub use snapshot::*;
 pub use ui_types::*;
 
@@ -75,7 +73,22 @@ impl AuditionMode {
         let raw = (project_bpm > 0.0).then_some(seconds * project_bpm / 60.0);
         match self {
             Self::Raw => raw,
-            Self::Warp => loop_fit.map(|fit| fit.bars as f64 * 4.0).or(raw),
+            // As long as the clip the drop will make: the loop read at the
+            // project's octave, warped as the import warps it.
+            Self::Warp => loop_fit
+                .filter(|_| project_bpm > 0.0)
+                .map(|fit| {
+                    const RATE: f64 = 48_000.0;
+                    let read = fit.nearest_reading("", project_bpm);
+                    let frames = crate::warp::warp_target_frames(
+                        (seconds * RATE).round() as usize,
+                        RATE,
+                        read.source_bpm,
+                        project_bpm,
+                    );
+                    frames as f64 / RATE * project_bpm / 60.0
+                })
+                .or(raw),
         }
     }
 }
@@ -219,6 +232,9 @@ pub struct ViewState {
     /// The palette's last query, kept between openings.
     pub quick_add_last_query: String,
     pub drum_rack_slice_dialog: Option<DrumRackSliceDialog>,
+    /// A bounce in place waiting for the go-ahead, since it removes the
+    /// track's Perform material.
+    pub bounce_confirm: Option<TrackId>,
     /// A dropped multi-track MIDI file waiting for the producer to choose
     /// how it lands.
     pub midi_file_layout_choice: Option<crate::domains::midi_file_import::MidiFileLayoutChoice>,
@@ -295,6 +311,7 @@ impl Default for ViewState {
             quick_add: None,
             quick_add_last_query: String::new(),
             drum_rack_slice_dialog: None,
+            bounce_confirm: None,
             midi_file_layout_choice: None,
             transient_analysis_dialog: None,
             edit_menu_open: false,
@@ -539,6 +556,12 @@ pub enum ContextMenuTarget {
         row: u32,
     },
     ArrangementEmpty,
+    /// The list of a Grid module's choice (a wave, a filter type, a mode).
+    GridChoice {
+        target: crate::domains::grid::GridTarget,
+        module: u8,
+        param: usize,
+    },
     /// The metronome button: its count-in, as Live's metronome menu.
     Metronome,
     /// Free space on a track's row in Arrange: a track added from here goes
@@ -651,6 +674,10 @@ pub struct PianoRollState {
     pub chord: foniq_core::scale::ChordKind,
     /// Step input, while it is on.
     pub step: Option<crate::domains::piano_roll::StepInput>,
+    /// The height of the lane under the notes, set by dragging its top edge.
+    pub lane_height: f32,
+    /// The lane's edge being dragged: where the pointer and the height were.
+    pub lane_resize: Option<(f32, f32)>,
 }
 
 impl Default for PianoRollState {
@@ -666,6 +693,8 @@ impl Default for PianoRollState {
             step_keys: Vec::new(),
             chord: Default::default(),
             step: None,
+            lane_height: crate::widgets::piano_roll::VelocityLaneWidget::HEIGHT,
+            lane_resize: None,
         }
     }
 }
@@ -726,6 +755,10 @@ pub enum EditDrag {
     /// Each trim step trims from the content the drag began from, so markers
     /// the edge passes over come back when it returns.
     Trimming(Arc<TimelineContent>),
+    /// The same for the right edge of an Audio Clip and its gain envelope.
+    /// Apart, so that a left trim never starts from it: a resize by keyboard
+    /// leaves it set until the mouse is next released.
+    Resizing(Arc<TimelineContent>),
 }
 
 impl EditDrag {
@@ -1072,6 +1105,8 @@ pub struct AppState {
     pub cue_marker_name: Option<String>,
     pub modulation_ui: crate::domains::modulation::ModulationState,
     pub rack_ui: crate::domains::rack::RackUiState,
+    /// The Grid editor over the workspace.
+    pub grid: crate::domains::grid::GridEditorState,
     pub missing_files: crate::domains::missing_files::MissingFilesState,
     /// The racks saved as presets, by name, as the Browser lists them.
     pub rack_presets: Vec<(String, std::path::PathBuf)>,
@@ -1162,6 +1197,7 @@ impl Default for AppState {
             cue_marker_name: None,
             modulation_ui: Default::default(),
             rack_ui: Default::default(),
+            grid: Default::default(),
             missing_files: Default::default(),
             rack_presets: Vec::new(),
             rack_preset_names: Default::default(),
@@ -1194,15 +1230,36 @@ impl AppState {
     }
 
     /// Copy the project's signatures into the grids, so bar snaps land on
-    /// bar lines. The clip editor counts from its clip's own start, so it
-    /// keeps the opening signature throughout, as a Live clip keeps one.
+    /// bar lines. The clip editor counts from its clip's own start and keeps
+    /// one signature throughout, as a Live clip does: its scene's, else the
+    /// one in force where the Arrange Clip begins.
     pub fn sync_grid_meter(&mut self) {
         let meter = self.transport.meter;
         self.view.arrange_grid.meter = meter;
         let signature = self
             .launcher_clip_signature()
+            .or_else(|| self.arrange_clip_signature())
             .unwrap_or_else(|| meter.signature_at_bar(0));
         self.view.clip_grid.meter = foniq_core::meter::MeterMap::uniform(signature);
+    }
+
+    /// The signature where the Arrange note Clip open in the editor begins.
+    fn arrange_clip_signature(&self) -> Option<foniq_core::meter::TimeSignature> {
+        if self.view.workspace == Workspace::Perform {
+            return None;
+        }
+        let (track_id, clip_id) = self.arrangement.selected_note_clip?;
+        let clip = self
+            .arrange_content(track_id)?
+            .note_clips
+            .iter()
+            .find(|clip| clip.id == clip_id)?;
+        Some(
+            self.transport
+                .meter
+                .position_at(clip.position_beats)
+                .signature,
+        )
     }
 
     /// The signature of the scene whose row holds the Clip open in the

@@ -87,6 +87,18 @@ fn field_text(field: ModField, value: f32) -> String {
 }
 
 /// A target's device and parameter, numbering devices that share a name.
+/// The most modulators whose tabs still say their kind; more would not fit
+/// the card, so they are then numbered only.
+const NAMED_TABS: usize = 4;
+
+fn tab_name(index: usize, count: usize, kind: ModulatorKind) -> String {
+    if count > NAMED_TABS {
+        format!("{}", index + 1)
+    } else {
+        format!("{} {}", index + 1, kind.label())
+    }
+}
+
 fn target_names(target: &AutomationTarget, track: &UiTrack) -> (String, String) {
     let label = crate::domains::automation::target_label(target, track);
     let (device, parameter) = match label.split_once(": ") {
@@ -150,12 +162,17 @@ impl App {
         let mut add = row![].spacing(2);
         if count < MAX_MODULATORS {
             for kind in ModulatorKind::ALL {
-                add = add.push(
-                    button(text(format!("+ {}", kind.label())).size(9))
-                        .on_press(message(ModulationMsg::Add(id, kind)))
-                        .padding([2, 4])
-                        .style(crate::widgets::control_style::style(None)),
-                );
+                let button = button(text(format!("+ {}", kind.label())).size(9))
+                    .on_press(message(ModulationMsg::Add(id, kind)))
+                    .padding([2, 4])
+                    .style(crate::widgets::control_style::style(None));
+                add = add.push(crate::widgets::help::help(
+                    button,
+                    format!(
+                        "Add a {} that can move this channel's controls",
+                        kind.label()
+                    ),
+                ));
             }
         }
         let header = Header::new(
@@ -180,7 +197,7 @@ impl App {
             .modulators
             .iter()
             .enumerate()
-            .map(|(index, modulator)| format!("{} {}", index + 1, modulator.settings.kind.label()))
+            .map(|(index, modulator)| tab_name(index, count, modulator.settings.kind))
             .collect();
         let mut tabs = row![].spacing(2);
         for (index, name) in names.into_iter().enumerate() {
@@ -207,6 +224,8 @@ impl App {
             },
             accent,
         );
+        let switch =
+            crate::widgets::help::help(switch, "Let this modulator move its targets, or rest");
         let remove = crate::widgets::hint::with_hint(
             button(icons::icon(icons::TRASH_2).size(12).color(th::text_dim()))
                 .on_press(message(ModulationMsg::Remove(id, selected)))
@@ -348,14 +367,27 @@ impl App {
     }
 
     /// Cycles a modulator has run, on the clock the engine reads: the song
-    /// position while playing, and otherwise time passing.
+    /// position while playing, Perform's own clock there, and otherwise time
+    /// passing.
     fn modulator_cycles(&self, settings: &ModulatorSettings) -> f64 {
         let transport = &self.state.transport;
         let (beat, seconds) = if transport.is_playing() {
-            (
-                transport.position_beats(),
-                transport.position_samples as f64 / f64::from(transport.sample_rate.max(1)),
-            )
+            let rate = f64::from(transport.sample_rate.max(1));
+            if self.state.view.workspace == crate::state::Workspace::Perform {
+                let perform = &self.state.perform;
+                let played = perform.performance_position_samples;
+                let beat = perform.performance_clock.beats_at(
+                    played,
+                    transport.bpm,
+                    transport.sample_rate,
+                );
+                (beat, played as f64 / rate)
+            } else {
+                (
+                    transport.position_beats(),
+                    transport.position_samples as f64 / rate,
+                )
+            }
         } else {
             let seconds = self.state.modulation_ui.seconds_running();
             (seconds * transport.bpm / 60.0, seconds)

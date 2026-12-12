@@ -9,6 +9,7 @@ use foniq_core::{
 fn effect(id: EffectId) -> UiEffect {
     let device = foniq_dsp::factory::create_effect(EffectType::Compressor, 48000.0);
     UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),

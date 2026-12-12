@@ -77,6 +77,11 @@ impl App {
             {
                 Some(msg.track_id)
             }
+            Message::Grid(crate::domains::grid::GridMsg::Edit(target, _))
+                if self.is_frozen(target.track_id) =>
+            {
+                Some(target.track_id)
+            }
             Message::Modulation(msg)
                 if !matches!(msg, crate::domains::modulation::ModulationMsg::Select(..))
                     && self.is_frozen(msg.track_id()) =>

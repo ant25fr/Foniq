@@ -22,7 +22,7 @@ same editor you use in Arrange.
 - **Launch options** per track, which any clip can override: the boundary a
   launch waits for, and a mode. Play starts from the top, Legato picks up
   where the outgoing clip had reached, and At End waits for it to finish
-- **Swing** modelled on the MPC2000XL, set per project, per track, or per clip
+- **Swing** modelled on the MPC2000XL, set per track and per clip
 
 A project made with the former Sections opens as clips, one row per Section.
 
@@ -162,7 +162,12 @@ C minor over rolling basses. Three more leave Drum and Bass:
 `assets/demo-lofi.foniq` (a swung, worn Lofi beat under electric piano and
 vibraphone, in the rain), `assets/demo-psytrance.foniq` (a rolling bass and an
 acid line opening over 145 BPM) and `assets/demo-minimal.foniq` (a dry Minimal
-groove, a dub chord thrown into its echo).
+groove, a dub chord thrown into its echo). Two Exotic Trap pieces follow:
+`assets/demo-trap-bazaar.foniq` (140 BPM, a sliding 808 under an oud, a flute and a
+choir cloud) and `assets/demo-trap-minaret.foniq` (132 BPM, triplet hats and bells).
+`assets/demo-throne.foniq` is an Exotic Trap set to play in Perform: six scenes
+at 140 BPM, short brass hits over a decaying 808 and a sung line made from the
+vowel wavetable.
 
 ## Architecture
 

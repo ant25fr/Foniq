@@ -150,6 +150,11 @@ impl App {
     // ── View ──
 
     pub(super) fn view(&self) -> Element<'_, Message> {
+        let workspace_height = if self.state.view.workspace == Workspace::Mix {
+            Length::Fixed(self.mix_workspace_height())
+        } else {
+            Length::Fill
+        };
         let workspace: Element<'_, Message> = match self.state.view.workspace {
             Workspace::Mix => shell_card(self.view_mixer())
                 .height(Length::Fixed(self.mix_workspace_height()))
@@ -162,6 +167,23 @@ impl App {
             .height(Length::Fill)
             .into(),
         };
+        // A Parametric EQ's scope can be sent over the workspace. The
+        // workspace stays the first layer whether or not it is there, so
+        // nothing below loses its scroll position or editor state.
+        let scope = self.view_scope();
+        let grid = self.view_grid();
+        // What lies under either takes no hover.
+        let workspace =
+            crate::widgets::covered::covered(workspace, scope.is_some() || grid.is_some());
+        let scope = crate::widgets::covered::covered(
+            scope.unwrap_or_else(|| Space::new(Length::Shrink, Length::Shrink).into()),
+            grid.is_some(),
+        );
+        let grid = grid.unwrap_or_else(|| Space::new(Length::Shrink, Length::Shrink).into());
+        let workspace: Element<'_, Message> = stack![workspace, scope, grid]
+            .width(Length::Fill)
+            .height(workspace_height)
+            .into();
         // The devices keep their height: there is nothing to drag over them.
         let divider: Element<'_, Message> = if self.device_panel_shown() {
             Space::with_height(PANE_GAP).into()
@@ -262,6 +284,8 @@ impl App {
             .is_some()
         {
             self.view_track_deletion_overlay()
+        } else if let Some(track) = self.state.view.bounce_confirm {
+            self.view_bounce_confirm_overlay(track)
         } else if self.state.view.transient_analysis_dialog.is_some() {
             self.view_transient_analysis_overlay()
         } else if self.state.view.drum_rack_slice_dialog.is_some() {
@@ -303,7 +327,23 @@ impl App {
         } else {
             return None;
         };
-        Some(overlay)
+        // A dialog is opaque: the wheel scrolls nothing behind it.
+        let dialog = self.confirmation_open()
+            || self.state.settings_open
+            || self.state.about_open
+            || self.state.missing_files.open
+            || self.state.welcome.open
+            || self.state.welcome.naming.is_some()
+            || self.state.view.quick_add.is_some()
+            // A Grid's list is over a canvas the wheel would zoom.
+            || self.state.view.context_menu.as_ref().is_some_and(|menu| {
+                matches!(menu.target, crate::state::ContextMenuTarget::GridChoice { .. })
+            });
+        Some(if dialog {
+            iced::widget::opaque(overlay)
+        } else {
+            overlay
+        })
     }
 
     /// The release notice: a chip in the status bar rather than a

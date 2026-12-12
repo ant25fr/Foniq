@@ -85,11 +85,9 @@ impl App {
         let request_id = self.section_residency_request.begin();
         let task = Task::perform(
             async move {
-                let prepared = tokio::task::spawn_blocking(move || {
-                    section.prepare_playback_source_for_tracks(&track_ids)
-                })
-                .await
-                .expect("Section residency worker panicked");
+                let prepared = section
+                    .prepare_playback_source_in_background(track_ids)
+                    .await;
                 crate::message::ResidentSection::new(Box::new(prepared))
             },
             move |resident| Message::SectionResidencyReady {
@@ -613,6 +611,9 @@ impl App {
 
     /// Route cross-domain effects requested by the devices domain.
     pub(super) fn apply_devices_action(&mut self, action: crate::domains::devices::DevicesAction) {
+        if let Some((track_id, effect)) = action.removed_device {
+            self.forget_device_controls(track_id, effect);
+        }
         if let Some(key) = action.close_gui {
             self.plugin_load_requests.cancel(key);
             if let Some(ref mut mgr) = self.plugin_window_manager {

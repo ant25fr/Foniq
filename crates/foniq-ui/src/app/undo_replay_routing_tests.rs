@@ -10,6 +10,7 @@ use foniq_engine::engine::{AudioEngine, AudioProcessBlock};
 fn gain_effect() -> UiEffect {
     let device = foniq_dsp::factory::create_effect(EffectType::Gain, 44_100.0);
     UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),

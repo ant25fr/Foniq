@@ -262,3 +262,35 @@ fn select_all_clips_on_an_empty_timeline_selects_nothing() {
     assert!(a.selected_clips.is_empty());
     assert!(!action.focus_clip_tab);
 }
+
+#[test]
+fn copy_cut_and_split_cover_every_lane_of_a_box() {
+    let ctx = ArrangementCtx {
+        samples_per_beat: 100.0,
+        playhead_samples: 0,
+        playhead_beats: 0.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
+    };
+    let boxed = || {
+        let mut a = arrangement_with_tracks(2);
+        add_audio_clip(&mut a, 0, 0, 400);
+        add_audio_clip(&mut a, 1, 0, 400);
+        let mut engine = RecordingEngine::default();
+        marquee(&mut a, &mut engine, 1.0, 2.0, &[0, 1], false);
+        (a, engine)
+    };
+
+    let (mut a, mut engine) = boxed();
+    a.update(ArrangementMsg::SplitSelectedAtPlayhead, &mut engine, ctx);
+    assert_eq!(a.tracks[0].clips.len(), 3);
+    assert_eq!(a.tracks[1].clips.len(), 3);
+
+    let (mut a, mut engine) = boxed();
+    let action = a.update(ArrangementMsg::CopySelectedClips, &mut engine, ctx);
+    assert_eq!(action.status.as_deref(), Some("Copied 2 clips"));
+
+    let (mut a, mut engine) = boxed();
+    a.update(ArrangementMsg::CutSelectedClips, &mut engine, ctx);
+    assert_eq!(a.tracks[0].clips.len(), 2);
+    assert_eq!(a.tracks[1].clips.len(), 2);
+}

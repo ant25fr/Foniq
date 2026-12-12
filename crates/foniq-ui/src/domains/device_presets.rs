@@ -618,6 +618,40 @@ const HYBRID_KEYS: [(usize, &str, bool); 27] = {
     ]
 };
 
+const GRANULAR_KEYS: [(usize, &str, bool); 28] = {
+    use foniq_instruments::granular::param::*;
+    [
+        (SOURCE, "source", true),
+        (POSITION, "position", false),
+        (SCAN, "scan", false),
+        (SPRAY, "spray", false),
+        (REVERSE, "reverse", false),
+        (SIZE, "size", false),
+        (DENSITY, "density", false),
+        (SKEW, "skew", false),
+        (WINDOW, "window", false),
+        (JITTER, "jitter", false),
+        (SPREAD, "spread", false),
+        (OCTAVE, "octave", true),
+        (TUNE, "tune", false),
+        (FILTER_TYPE, "filter", true),
+        (CUTOFF, "cutoff", false),
+        (RESONANCE, "resonance", false),
+        (FILTER_ENV, "filter_env", false),
+        (F_ATTACK, "filter_attack", false),
+        (F_DECAY, "filter_decay", false),
+        (F_SUSTAIN, "filter_sustain", false),
+        (F_RELEASE, "filter_release", false),
+        (ATTACK, "attack", false),
+        (DECAY, "decay", false),
+        (SUSTAIN, "sustain", false),
+        (RELEASE, "release", false),
+        (VOICES, "voices", true),
+        (VELOCITY, "velocity", false),
+        (VOLUME_DB, "volume", false),
+    ]
+};
+
 const FREQUENCY_SHIFTER_KEYS: [(usize, &str, bool); 2] = {
     use foniq_dsp::frequency_shifter::param::*;
     [(SHIFT, "shift", false), (MIX, "mix", false)]
@@ -889,6 +923,9 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         DevicePresetKind::Instrument(InstrumentKind::HybridSynth) => {
             return Ok(HYBRID_KEYS.to_vec());
         }
+        DevicePresetKind::Instrument(InstrumentKind::GranularSynth) => {
+            return Ok(GRANULAR_KEYS.to_vec());
+        }
         DevicePresetKind::Instrument(_) => {
             return Err("Presets are not yet supported by this built-in device".into());
         }
@@ -939,6 +976,8 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         EffectType::Spyglass => Ok(SPYGLASS_KEYS.to_vec()),
         EffectType::Rack => Err("Racks have no presets yet".into()),
         EffectType::ParametricEq => Ok(parametric_eq_keys().to_vec()),
+        // A patch is more than its knobs.
+        EffectType::Grid => Err("Grids have no presets yet".into()),
     }
 }
 
@@ -1023,6 +1062,7 @@ pub fn presets_for(kind: DevicePresetKind) -> Vec<DevicePreset> {
                 InstrumentKind::AnalogDrums => analog_drums_factory_presets(),
                 InstrumentKind::Mallets => mallets_factory_presets(),
                 InstrumentKind::HybridSynth => hybrid_factory_presets(),
+                InstrumentKind::GranularSynth => granular_factory_presets(),
                 _ => return Vec::new(),
             },
         ),
@@ -1787,6 +1827,180 @@ fn hybrid_factory_presets() -> Vec<DevicePreset> {
     )
 }
 
+/// The Granular Synth's factory presets: a cloud for each of its sources and
+/// a few for what the grains can do to them.
+fn granular_factory_presets() -> Vec<DevicePreset> {
+    // Sources: 0 Choir, 1 Strings, 2 Glass, 3 Breath, 4 Organ.
+    // Filters: 0 Low, 1 Band, 2 High, 3 Off.
+    let presets: [(&str, &[(&str, f32)]); 14] = [
+        ("Init", &[]),
+        (
+            "Choir Cloud",
+            &[
+                ("size", 180.0),
+                ("density", 30.0),
+                ("spray", 0.3),
+                ("attack", 0.8),
+                ("release", 1.8),
+            ],
+        ),
+        (
+            "Glass Rain",
+            &[
+                ("source", 2.0),
+                ("size", 40.0),
+                ("density", 70.0),
+                ("spray", 0.6),
+                ("jitter", 200.0),
+                ("spread", 1.0),
+                ("cutoff", 9_000.0),
+                ("release", 1.5),
+            ],
+        ),
+        (
+            "Frozen Strings",
+            &[
+                ("source", 1.0),
+                ("position", 0.4),
+                ("spray", 0.05),
+                ("size", 300.0),
+                ("density", 25.0),
+                ("window", 0.3),
+                ("attack", 1.0),
+                ("release", 2.5),
+            ],
+        ),
+        (
+            "Slow Drift",
+            &[
+                ("source", 1.0),
+                ("scan", 0.12),
+                ("spray", 0.2),
+                ("size", 250.0),
+                ("attack", 1.1),
+                ("release", 2.0),
+            ],
+        ),
+        (
+            "Breath Pad",
+            &[
+                ("source", 3.0),
+                ("size", 200.0),
+                ("density", 50.0),
+                ("spray", 0.4),
+                ("cutoff", 2_500.0),
+                ("filter_env", 1.5),
+                ("attack", 1.0),
+                ("release", 2.0),
+            ],
+        ),
+        (
+            "Organ Haze",
+            &[
+                ("source", 4.0),
+                ("size", 150.0),
+                ("density", 45.0),
+                ("jitter", 12.0),
+                ("spray", 0.1),
+                ("release", 1.2),
+            ],
+        ),
+        (
+            "Shimmer Octave",
+            &[
+                ("source", 2.0),
+                ("octave", 1.0),
+                ("size", 60.0),
+                ("density", 90.0),
+                ("jitter", 400.0),
+                ("spread", 1.0),
+                ("resonance", 0.3),
+                ("release", 2.0),
+            ],
+        ),
+        (
+            "Reverse Swell",
+            &[
+                ("reverse", 1.0),
+                ("size", 350.0),
+                ("density", 20.0),
+                ("skew", 0.85),
+                ("attack", 1.2),
+                ("release", 1.5),
+            ],
+        ),
+        (
+            "Grain Pluck",
+            &[
+                ("source", 4.0),
+                ("spray", 0.1),
+                ("size", 25.0),
+                ("density", 120.0),
+                ("skew", 0.1),
+                ("attack", 0.002),
+                ("decay", 0.3),
+                ("sustain", 0.0),
+                ("release", 0.3),
+            ],
+        ),
+        (
+            "Texture Bed",
+            &[
+                ("source", 3.0),
+                ("spray", 1.0),
+                ("size", 90.0),
+                ("density", 150.0),
+                ("spread", 1.0),
+                ("filter", 1.0),
+                ("cutoff", 1_800.0),
+                ("resonance", 0.5),
+                ("release", 1.5),
+            ],
+        ),
+        (
+            "Sub Cloud",
+            &[
+                ("source", 4.0),
+                ("octave", -1.0),
+                ("size", 220.0),
+                ("density", 30.0),
+                ("cutoff", 900.0),
+                ("resonance", 0.2),
+                ("filter_env", 1.5),
+                ("release", 1.4),
+            ],
+        ),
+        (
+            "Gritty Choir",
+            &[
+                ("size", 12.0),
+                ("density", 160.0),
+                ("jitter", 300.0),
+                ("window", 1.0),
+                ("cutoff", 5_000.0),
+                ("release", 1.0),
+            ],
+        ),
+        (
+            "Wide Pad",
+            &[
+                ("source", 1.0),
+                ("spread", 1.0),
+                ("jitter", 18.0),
+                ("size", 140.0),
+                ("attack", 0.9),
+                ("release", 1.6),
+            ],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Instrument(InstrumentKind::GranularSynth),
+        &GRANULAR_KEYS,
+        foniq_instruments::granular::GRANULAR_PARAMS,
+        &presets,
+    )
+}
+
 fn plucked_factory_presets() -> Vec<DevicePreset> {
     let presets: [(&str, &[(&str, f32)]); 5] = [
         ("Init", &[]),
@@ -2037,7 +2251,7 @@ fn first_factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
         EffectType::Vinyl => vinyl_factory_presets(),
         EffectType::Spyglass => spyglass_factory_presets(),
         EffectType::ParametricEq => parametric_eq_factory_presets(),
-        EffectType::Rack => Vec::new(),
+        EffectType::Rack | EffectType::Grid => Vec::new(),
     }
 }
 
@@ -4280,6 +4494,7 @@ mod presentation_tests {
         let descriptors =
             foniq_dsp::factory::create_effect(EffectType::Gain, 44_100.0).param_descriptors();
         UiEffect {
+            grid: None,
             rack: None,
             reconfiguration_failed: false,
             latency_samples: Some(0),
@@ -4884,6 +5099,7 @@ mod presentation_tests {
             InstrumentKind::AnalogDrums,
             InstrumentKind::Mallets,
             InstrumentKind::HybridSynth,
+            InstrumentKind::GranularSynth,
         ] {
             let kind = DevicePresetKind::Instrument(instrument);
             let descriptors = foniq_instruments::descriptors_for(instrument);
@@ -4942,6 +5158,7 @@ mod presentation_tests {
             InstrumentKind::AnalogDrums,
             InstrumentKind::Mallets,
             InstrumentKind::HybridSynth,
+            InstrumentKind::GranularSynth,
         ] {
             let kind = DevicePresetKind::Instrument(instrument);
             let descriptors = foniq_instruments::descriptors_for(instrument);
@@ -5003,7 +5220,7 @@ mod presentation_tests {
             })
             .collect();
         for &effect_type in EffectType::all() {
-            if effect_type == EffectType::Rack {
+            if matches!(effect_type, EffectType::Rack | EffectType::Grid) {
                 continue;
             }
             let effect = native(effect_type);
@@ -5034,7 +5251,7 @@ mod presentation_tests {
     #[test]
     fn every_effect_has_presets_that_apply_and_read_back() {
         for &effect_type in EffectType::all() {
-            if effect_type == EffectType::Rack {
+            if matches!(effect_type, EffectType::Rack | EffectType::Grid) {
                 continue;
             }
             let effect = native(effect_type);

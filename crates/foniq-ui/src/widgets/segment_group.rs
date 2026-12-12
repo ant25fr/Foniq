@@ -58,13 +58,27 @@ pub struct Choice<'a> {
 /// Joined choices in a group, the selected one raised onto the control
 /// shade in the strong label face.
 pub fn switch<'a>(choices: impl IntoIterator<Item = Choice<'a>>) -> Element<'a, Message> {
+    sized_switch(choices, 12, [4, 10], GROUP_INSET)
+}
+
+/// A shorter [`switch`], for a panel's own header row.
+pub fn compact_switch<'a>(choices: impl IntoIterator<Item = Choice<'a>>) -> Element<'a, Message> {
+    sized_switch(choices, 11, [2, 8], 1.0)
+}
+
+fn sized_switch<'a>(
+    choices: impl IntoIterator<Item = Choice<'a>>,
+    size: u16,
+    padding: [u16; 2],
+    inset: f32,
+) -> Element<'a, Message> {
     let buttons = choices.into_iter().map(|choice| {
         let ink = if choice.selected {
             th::text()
         } else {
             th::text_dim()
         };
-        let label = text(choice.label).size(12).font(if choice.selected {
+        let label = text(choice.label).size(size).font(if choice.selected {
             PERFORM_LABEL
         } else {
             PERFORM_DISPLAY
@@ -76,12 +90,12 @@ pub fn switch<'a>(choices: impl IntoIterator<Item = Choice<'a>>) -> Element<'a, 
                 .align_y(iced::Alignment::Center),
         )
         .on_press(choice.on_press)
-        .padding([4, 10])
+        .padding(padding)
         .style(segment(choice.selected.then(th::text)))
         .into()
     });
     container(row(buttons).spacing(2))
-        .padding(GROUP_INSET)
+        .padding(inset)
         .style(group)
         .into()
 }

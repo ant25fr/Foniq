@@ -49,6 +49,7 @@ fn render(
     detector.plugin_instrument = Some(identity(source_format));
     let effect = EffectId::new();
     main.effects.push(EffectInfo {
+        grid: None,
         rack: None,
         inactive_sidechains: vec![],
         id: effect,

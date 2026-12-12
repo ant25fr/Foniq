@@ -10,8 +10,8 @@ use crate::automation::AutomationTarget;
 
 /// Modulators one track can hold, and parameters each one can move. Fixed, so
 /// the audio thread never grows storage for them.
-pub const MAX_MODULATORS: usize = 4;
-pub const MAX_MODULATION_LINKS: usize = 8;
+pub const MAX_MODULATORS: usize = 8;
+pub const MAX_MODULATION_LINKS: usize = 16;
 
 pub const MIN_RATE_HZ: f32 = 0.01;
 pub const MAX_RATE_HZ: f32 = 40.0;

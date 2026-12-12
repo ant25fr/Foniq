@@ -13,7 +13,13 @@ impl TrackClipCanvas {
         state: &mut ClipInteractionState,
         local: Point,
     ) -> Option<Message> {
-        let snap = self.snap_context(state.alt_held);
+        // Alt suspends snapping, except when it is what makes this a copy.
+        let copying_by_gesture = matches!(
+            state.drag,
+            Some(ClipDragAction::MoveClip { copy: true, button, .. })
+                if self.copy_gesture(state, button).is_some()
+        );
+        let snap = self.snap_context(state.alt_held && !copying_by_gesture);
         let Some(ClipDragAction::MoveClip {
             undo_gesture,
             clip_id,

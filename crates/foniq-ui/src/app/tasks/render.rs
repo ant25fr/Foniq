@@ -104,6 +104,12 @@ fn temporary_export_path(destination: &std::path::Path) -> PathBuf {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "foniq-export.wav".to_string());
+    // The added parts must not take a long name past the 255 bytes a file
+    // name holds.
+    let mut file_name = file_name;
+    while file_name.len() > 220 {
+        file_name.pop();
+    }
     destination.with_file_name(format!(".{file_name}.{nonce}.part"))
 }
 
@@ -138,6 +144,13 @@ pub(in crate::app) async fn bounce_async(
 
 #[cfg(test)]
 mod export_tests {
+    #[test]
+    fn the_part_file_of_a_long_name_is_still_a_file_name() {
+        let long = std::path::PathBuf::from(format!("/tmp/{}.wav", "x".repeat(245)));
+        let part = super::temporary_export_path(&long);
+        assert!(part.file_name().unwrap().len() <= 255);
+    }
+
     use super::*;
     use foniq_core::constants::{DEFAULT_TRACK_GAIN, DEFAULT_TRACK_PAN};
     use foniq_core::effect::PluginDeviceInfo;
@@ -301,6 +314,7 @@ mod export_tests {
         };
         let mut receiver = channel(bass, "Bass");
         receiver.effects.push(EffectInfo {
+            grid: None,
             rack: None,
             id: EffectId::new(),
             effect_type: EffectType::Compressor,

@@ -60,3 +60,42 @@ fn past_the_sample_s_end_there_is_silence() {
 
     assert_eq!(played_audio(&clip).channels[0], [6.0, 7.0, 0.0, 0.0]);
 }
+
+#[test]
+fn the_gain_envelope_is_heard_in_a_rendered_clip() {
+    use foniq_core::track::gain_envelope::{EnvelopePoint, GainEnvelope, MIN_DB};
+    let mut clip = crate::state::UiClip {
+        gain_envelope: GainEnvelope::new(vec![EnvelopePoint::new(0.0, MIN_DB, 0)]),
+        muted: false,
+        stretch: Default::default(),
+        color_index: None,
+        id: foniq_core::id::ClipId::new(),
+        name: "Silenced".into(),
+        audio: std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.5; 16]],
+            sample_rate: 48_000,
+        }),
+        source: crate::state::UiClip::test_source(),
+        position: 0,
+        source_offset: 0,
+        start_marker: 0,
+        duration: 16,
+        loop_enabled: false,
+        loop_start: 0,
+        loop_end: 0,
+        gain_db: Default::default(),
+        fades: Default::default(),
+        playback_direction: Default::default(),
+        transient_markers: Default::default(),
+        warp_markers: Default::default(),
+        transpose: Default::default(),
+        original_bpm: None,
+        warped: false,
+        warped_to_bpm: None,
+        original_audio: None,
+    };
+    assert!(heard_audio(&clip).channels[0].iter().all(|s| *s == 0.0));
+    assert_eq!(played_audio(&clip).channels[0][8], 0.5);
+    clip.gain_envelope = Default::default();
+    assert_eq!(heard_audio(&clip).channels[0][8], 0.5);
+}

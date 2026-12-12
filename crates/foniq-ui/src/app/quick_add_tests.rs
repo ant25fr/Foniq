@@ -99,3 +99,22 @@ fn enter_adds_the_highlighted_instrument_to_a_new_track() {
     assert!(track.kind.is_midi());
     assert!(track.has_instrument, "the Sampler was set on the new track");
 }
+
+#[test]
+fn an_effect_lands_on_the_selected_instrument_track() {
+    let mut app = app();
+    let _ = app.update(Message::Arrangement(
+        crate::domains::arrangement::ArrangementMsg::AddInstrumentTrack,
+    ));
+    let track_id = app.state.arrangement.selected_track.expect("selected");
+    let tracks = app.state.project_tracks.tracks.len();
+
+    let _ = app.quick_add_apply(QuickAddItem::Effect(foniq_core::effect::EffectType::Reverb));
+
+    assert_eq!(app.state.project_tracks.tracks.len(), tracks);
+    let track = app.state.find_track(track_id).expect("track exists");
+    assert!(track
+        .effects
+        .iter()
+        .any(|effect| effect.effect_type == foniq_core::effect::EffectType::Reverb));
+}

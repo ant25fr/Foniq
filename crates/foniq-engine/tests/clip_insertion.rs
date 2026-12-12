@@ -209,7 +209,8 @@ fn native_consumer_fulfills_clip_growth_requests_across_capacity_boundaries() {
         );
         assert!(requests > 0);
         assert!(!engine.transport().is_playing());
-        assert_eq!(engine.transport().position(), 16);
+        // The tempo changed while playing: the playhead keeps its beat.
+        assert_eq!(engine.transport().position(), 14);
         assert_eq!(engine.transport().bpm(), 137.0);
         assert_eq!(
             engine.transport().audio_length(),

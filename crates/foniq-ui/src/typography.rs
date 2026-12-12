@@ -45,7 +45,9 @@ pub fn load_bundled_fonts() {
 
     static LOADED: Once = Once::new();
     LOADED.call_once(|| {
-        let mut system = font_system().write().expect("font system lock");
+        let mut system = font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let db = system.raw().db_mut();
         for bytes in BUNDLED_FONTS {
             for id in db.load_font_source(fontdb::Source::Binary(Arc::new(bytes))) {
@@ -110,7 +112,9 @@ fn loaded_faces(
     keep: impl Fn(&fontdb::FaceInfo) -> bool,
 ) -> Vec<std::sync::Arc<iced::advanced::graphics::text::cosmic_text::Font>> {
     load_bundled_fonts();
-    let mut system = font_system().write().expect("font system lock");
+    let mut system = font_system()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let raw = system.raw();
     let ids: Vec<_> = raw
         .db()
@@ -170,7 +174,9 @@ mod tests {
         use iced::advanced::graphics::text::{cosmic_text, to_attributes};
 
         load_bundled_fonts();
-        let mut system = font_system().write().expect("font system lock");
+        let mut system = font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = system.raw();
         let mut buffer = cosmic_text::Buffer::new(raw, cosmic_text::Metrics::new(10.5, 13.0));
         buffer.set_text(

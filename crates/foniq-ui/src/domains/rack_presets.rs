@@ -61,7 +61,8 @@ pub fn write(path: &Path, preset: &RackPreset) -> Result<(), String> {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
     let text = serde_json::to_string_pretty(preset).map_err(|error| error.to_string())?;
-    std::fs::write(path, text).map_err(|error| error.to_string())
+    // A rack overwritten is replaced whole or not at all.
+    foniq_core::saved_file::replace_file(path, text.as_bytes()).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

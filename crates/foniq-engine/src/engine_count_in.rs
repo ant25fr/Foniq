@@ -95,8 +95,12 @@ impl AudioEngine {
         } = counted.from;
         let click_samples =
             ((self.sample_rate as f32 * CLICK_SECONDS).round() as u64).clamp(1, beat_samples);
+        // The song the count leads is heard this much after it is rendered.
+        let latency = u64::from(self.mix_latency());
         for (frame, samples) in output.chunks_mut(channels).take(counted.frames).enumerate() {
-            let at = elapsed + frame as u64;
+            let Some(at) = (elapsed + frame as u64).checked_sub(latency) else {
+                continue;
+            };
             let into = at % beat_samples;
             if into >= click_samples {
                 continue;

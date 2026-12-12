@@ -5,7 +5,7 @@ use std::sync::Arc;
 use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::clip_stretch::ClipStretch;
 use foniq_core::id::{ClipId, TrackId};
-use foniq_core::track::{ClipGainDb, ClipTranspose};
+use foniq_core::track::{ClipGainDb, ClipPlaybackDirection, ClipTranspose};
 use foniq_engine::commands::EngineCommand;
 
 use crate::message::ClipTransposeSuccess;
@@ -364,7 +364,7 @@ impl TimelineEditorState {
         let Some(text) = self
             .audio_clip_inspector_edits
             .get(&(clip_id, field))
-            .cloned()
+            .map(|text| text.trim().replace(',', "."))
         else {
             return action;
         };
@@ -480,6 +480,8 @@ impl TimelineEditorState {
                     ));
                     return action;
                 }
+                let (old_duration, old_marker) = (clip.duration, clip.start_marker);
+                let old_envelope = clip.gain_envelope.clone();
                 clip.source_offset = new_start;
                 clip.duration = new_end - new_start;
                 let cleared_warp_markers = clip.warp_markers.clear();
@@ -488,7 +490,27 @@ impl TimelineEditorState {
                 clip.clamp_fades_to_clip();
                 clip.clamp_start_to_source();
                 clip.fit_loop_region_to_source();
+                // The envelope stays on the sound: it moves with the frame
+                // the Clip now opens on, the far end when reversed.
+                if old_duration > 0 {
+                    let moved = match clip.playback_direction {
+                        ClipPlaybackDirection::Forward => {
+                            clip.start_marker as f64 - old_marker as f64
+                        }
+                        ClipPlaybackDirection::Reverse => current_end as f64 - new_end as f64,
+                    };
+                    let from = moved / old_duration as f64;
+                    let to = from + clip.duration as f64 / old_duration as f64;
+                    clip.gain_envelope = old_envelope.segment(from as f32, to as f32);
+                }
                 engine.send(clip.bounds_command(track_id));
+                if clip.gain_envelope != old_envelope {
+                    engine.send(EngineCommand::SetClipGainEnvelope {
+                        track_id,
+                        clip_id,
+                        envelope: clip.gain_envelope.clone(),
+                    });
+                }
                 engine.send(EngineCommand::SetClipFades {
                     track_id,
                     clip_id,

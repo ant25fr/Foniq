@@ -127,6 +127,13 @@ impl App {
         Arc::make_mut(&mut self.state.project_tracks).next_track_number = 1;
         self.state.arrangement.selected_note_clip = None;
         self.state.arrangement.selected_clips.clear();
+        // Reopening a project brings the same ids back: nothing stays chosen.
+        self.state.arrangement.selected_channels.clear();
+        self.state.automation_ui.selected = None;
+        self.state.automation_ui.picked_clip = None;
+        self.state.piano_roll.step = None;
+        self.state.piano_roll.step_keys.clear();
+        self.state.grid.open = None;
         self.state.transport.loop_enabled = false;
         self.state.transport.loop_start_beats = 0.0;
         self.state.transport.loop_end_beats = 4.0;
@@ -227,6 +234,7 @@ impl App {
                 self.state.transport.sample_rate as f32,
             );
             out.push(UiEffect {
+                grid: None,
                 reconfiguration_failed: false,
                 latency_samples: Some(fx.latency_samples()),
                 inactive_sidechains: effect_info.inactive_sidechains.clone(),
@@ -298,7 +306,8 @@ impl App {
             .sync_project_tracks(&self.state.project_tracks.tracks);
         self.ensure_master_eq();
         self.state.transport.bpm = foniq_core::constants::DEFAULT_BPM;
-        self.state.transport.bpm_text = format!("{:.0}", self.state.transport.bpm);
+        self.state.transport.bpm_text =
+            crate::domains::transport::tempo_text(self.state.transport.bpm);
         self.state.transport.meter = Default::default();
         self.state.transport.signature_text = None;
         self.send_command(EngineCommand::SetMeterMap(Default::default()));
@@ -378,6 +387,7 @@ impl App {
             perform_surface_width: self.state.view.perform_surface_width,
             detail_panel_height: self.state.view.detail_panel_height,
             automation_lane_heights: self.state.automation_ui.saved_lane_heights(),
+            note_lane_height: Some(self.state.piano_roll.lane_height),
             shortcut_overrides: self.shortcuts.overrides().clone(),
             show_welcome_screen: self.state.welcome.show_at_startup,
             default_template: self.state.welcome.default_template.clone(),
@@ -587,10 +597,30 @@ impl App {
                 super::project_sections::apply_timeline_sources(Arc::make_mut(timeline), saved);
             }
         }
-        for saved_track in &project.tracks {
+        let channels = project
+            .tracks
+            .iter()
+            .chain(&project.buses)
+            .chain(&project.master);
+        for saved_track in channels {
             let Some(track) = self.state.find_track_mut(saved_track.id) else {
                 continue;
             };
+            // Saving moves a Grid's samples into the project.
+            let patches = track
+                .grid
+                .as_mut()
+                .into_iter()
+                .chain(track.effects.iter_mut().filter_map(|e| e.grid.as_mut()));
+            for held in patches.flat_map(|patch| &mut patch.samples) {
+                let saved = saved_track.grid_samples().find(|saved| {
+                    saved.module == held.module
+                        && saved.source.display_name() == held.source.display_name()
+                });
+                if let Some(saved) = saved {
+                    held.source = saved.source.clone();
+                }
+            }
             match &saved_track.native_instrument {
                 Some(InstrumentStateInfo::Sampler { source, .. }) => {
                     track.sample_source = source.clone();
@@ -667,7 +697,7 @@ impl App {
         // A file may hold a tempo the engine would refuse: both count alike.
         let bpm = playable_bpm(loaded.project.bpm);
         self.state.transport.bpm = bpm;
-        self.state.transport.bpm_text = format!("{bpm:.0}");
+        self.state.transport.bpm_text = crate::domains::transport::tempo_text(bpm);
         self.state.transport.meter = loaded.project.time_signatures;
         self.state.transport.signature_text = None;
         self.send_command(EngineCommand::SetMeterMap(loaded.project.time_signatures));
@@ -737,7 +767,8 @@ impl App {
                     | InstrumentStateInfo::PluckedString { params }
                     | InstrumentStateInfo::AnalogDrums { params }
                     | InstrumentStateInfo::Mallets { params }
-                    | InstrumentStateInfo::HybridSynth { params } => {
+                    | InstrumentStateInfo::HybridSynth { params }
+                    | InstrumentStateInfo::GranularSynth { params } => {
                         track.instrument_params = params.clone();
                         for (idx, value) in params.iter().copied().enumerate() {
                             self.send_command(EngineCommand::SetInstrumentParam {
@@ -746,6 +777,12 @@ impl App {
                                 value,
                             });
                         }
+                    }
+                    InstrumentStateInfo::Grid { params, patch } => {
+                        let patch = patch.sanitized();
+                        track.instrument_params = params.clone();
+                        self.send_grid_instrument(track_info.id, &patch, params);
+                        track.grid = Some(patch);
                     }
                     InstrumentStateInfo::Sampler { params, source } => {
                         track.instrument_params = params.clone();
@@ -830,6 +867,7 @@ impl App {
                 );
                 let descriptors = fx.param_descriptors();
                 track.effects.push(UiEffect {
+                    grid: None,
                     reconfiguration_failed: false,
                     latency_samples: Some(fx.latency_samples()),
                     inactive_sidechains: effect_info.inactive_sidechains.clone(),
@@ -877,6 +915,7 @@ impl App {
                 );
                 let descriptors = fx.param_descriptors();
                 track.effects.push(UiEffect {
+                    grid: None,
                     rack: None,
                     reconfiguration_failed: false,
                     latency_samples: Some(0),
@@ -1195,6 +1234,10 @@ impl App {
 }
 
 fn first_remote_provenance_label(project: &Project) -> Option<String> {
+    let grid_sources = project
+        .tracks
+        .iter()
+        .flat_map(|track| track.grid_samples().map(|sample| &sample.source));
     let track_sources = project.tracks.iter().flat_map(|track| {
         let sampler = match &track.native_instrument {
             Some(InstrumentStateInfo::Sampler { source, .. }) => source.iter().collect::<Vec<_>>(),
@@ -1210,6 +1253,7 @@ fn first_remote_provenance_label(project: &Project) -> Option<String> {
         .flat_map(|(_, timeline)| timeline.clips.iter())
         .filter_map(|clip| clip.source.as_ref())
         .chain(track_sources)
+        .chain(grid_sources)
         .filter_map(MediaSourceRef::provenance)
         .find_map(|provenance| match provenance {
             foniq_core::track::MediaProvenance::Remote { .. } => Some(provenance.display_label()),

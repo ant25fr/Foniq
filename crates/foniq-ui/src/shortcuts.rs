@@ -289,6 +289,11 @@ pub enum ShortcutAction {
     ToggleFullscreen,
     /// Drag the Visual Mix's view with a mouse button held.
     VisualMixPan,
+    /// Zoom the Grid's patching surface with the wheel.
+    GridZoomIn,
+    GridZoomOut,
+    /// Drag the Grid's patching surface with a mouse button held.
+    GridPan,
 }
 
 impl ShortcutAction {
@@ -344,6 +349,9 @@ impl ShortcutAction {
         ShortcutAction::NextCueMarker,
         ShortcutAction::ToggleFullscreen,
         ShortcutAction::VisualMixPan,
+        ShortcutAction::GridZoomIn,
+        ShortcutAction::GridZoomOut,
+        ShortcutAction::GridPan,
     ];
 
     pub fn id(&self) -> &'static str {
@@ -399,6 +407,9 @@ impl ShortcutAction {
             ShortcutAction::NextCueMarker => "next-cue-marker",
             ShortcutAction::ToggleFullscreen => "toggle-fullscreen",
             ShortcutAction::VisualMixPan => "visual-mix-pan",
+            ShortcutAction::GridZoomIn => "grid-zoom-in",
+            ShortcutAction::GridZoomOut => "grid-zoom-out",
+            ShortcutAction::GridPan => "grid-pan",
         }
     }
 
@@ -425,7 +436,9 @@ impl ShortcutAction {
             ShortcutAction::CreateClipFromSelection => "Create clip from selection",
             ShortcutAction::CopyClipDrag => "Copy clip by dragging (mouse)",
             ShortcutAction::CopyClipDuplicate => "Copy clip, click duplicates (mouse)",
-            ShortcutAction::EnvelopePoint => "Add or remove a gain envelope point on the waveform (mouse)",
+            ShortcutAction::EnvelopePoint => {
+                "Add or remove a gain envelope point on the waveform (mouse)"
+            }
             ShortcutAction::ZoomToFit => "Zoom to fit",
             ShortcutAction::ZoomToSelection => "Zoom to selection",
             ShortcutAction::ZoomBack => "Zoom back",
@@ -455,6 +468,9 @@ impl ShortcutAction {
             ShortcutAction::NextCueMarker => "Next cue marker",
             ShortcutAction::ToggleFullscreen => "Enter or leave full screen",
             ShortcutAction::VisualMixPan => "Move the Visual Mix view (mouse)",
+            ShortcutAction::GridZoomIn => "Zoom in the patch (wheel)",
+            ShortcutAction::GridZoomOut => "Zoom out the patch (wheel)",
+            ShortcutAction::GridPan => "Move the patch view (mouse)",
         }
     }
 
@@ -491,6 +507,9 @@ impl ShortcutAction {
             | ShortcutAction::OverviewZoomOut
             | ShortcutAction::ToggleFullscreen
             | ShortcutAction::VisualMixPan => "View and transport",
+            ShortcutAction::GridZoomIn | ShortcutAction::GridZoomOut | ShortcutAction::GridPan => {
+                "Grid"
+            }
             ShortcutAction::TogglePianoRollEditMode => "Piano roll",
             ShortcutAction::ToggleMetronome
             | ShortcutAction::MetronomeLouder
@@ -518,11 +537,23 @@ impl ShortcutAction {
     pub fn is_wheel(&self) -> bool {
         matches!(
             self,
-            ShortcutAction::OverviewZoomIn | ShortcutAction::OverviewZoomOut
+            ShortcutAction::OverviewZoomIn
+                | ShortcutAction::OverviewZoomOut
+                | ShortcutAction::GridZoomIn
+                | ShortcutAction::GridZoomOut
         )
     }
 
-    /// Whether this action is a mouse gesture on a clip.
+    /// Whether this action belongs to the Grid's editor. It covers the rest
+    /// of the window, so its gestures may also be bound elsewhere.
+    pub fn is_grid(&self) -> bool {
+        matches!(
+            self,
+            ShortcutAction::GridZoomIn | ShortcutAction::GridZoomOut | ShortcutAction::GridPan
+        )
+    }
+
+    /// Whether this action is a mouse gesture.
     pub fn is_pointer(&self) -> bool {
         matches!(
             self,
@@ -530,6 +561,7 @@ impl ShortcutAction {
                 | ShortcutAction::CopyClipDuplicate
                 | ShortcutAction::EnvelopePoint
                 | ShortcutAction::VisualMixPan
+                | ShortcutAction::GridPan
         )
     }
 
@@ -566,7 +598,11 @@ impl ShortcutAction {
             ShortcutAction::CopyClipDrag => vec![c(MOUSE_LEFT)],
             ShortcutAction::CopyClipDuplicate => vec![c(MOUSE_RIGHT)],
             ShortcutAction::EnvelopePoint => vec![KeyCombo::new(MOUSE_LEFT, false, false, true)],
-            ShortcutAction::VisualMixPan => vec![KeyCombo::new(MOUSE_MIDDLE, false, false, false)],
+            ShortcutAction::VisualMixPan | ShortcutAction::GridPan => {
+                vec![KeyCombo::new(MOUSE_MIDDLE, false, false, false)]
+            }
+            ShortcutAction::GridZoomIn => vec![KeyCombo::new(WHEEL_UP, false, false, false)],
+            ShortcutAction::GridZoomOut => vec![KeyCombo::new(WHEEL_DOWN, false, false, false)],
             ShortcutAction::ZoomToFit => vec![c("0")],
             ShortcutAction::ZoomToSelection => vec![KeyCombo::new("z", false, false, false)],
             ShortcutAction::ZoomBack => vec![KeyCombo::new("x", false, false, false)],
@@ -646,7 +682,12 @@ impl ShortcutAction {
                 Message::DuplicatePressed
             }
             // Matched by the Visual Mix from its own events; nothing to send.
-            ShortcutAction::VisualMixPan | ShortcutAction::EnvelopePoint => Message::Tick,
+            // The Grid's are matched by its editor from its own events.
+            ShortcutAction::VisualMixPan
+            | ShortcutAction::EnvelopePoint
+            | ShortcutAction::GridZoomIn
+            | ShortcutAction::GridZoomOut
+            | ShortcutAction::GridPan => Message::Tick,
             ShortcutAction::ZoomToFit => Message::View(ViewMsg::ZoomToFit),
             ShortcutAction::ZoomToSelection => Message::View(ViewMsg::ZoomToSelection),
             ShortcutAction::ZoomBack => Message::View(ViewMsg::ZoomBack),
@@ -765,7 +806,7 @@ impl Shortcuts {
             combos.clone()
         };
         for &other in ShortcutAction::ALL {
-            if other == action {
+            if other == action || other.is_grid() != action.is_grid() {
                 continue;
             }
             let mut kept = self.combos_for(other);
@@ -885,6 +926,50 @@ pub fn wheel_zoom(shortcuts: &Shortcuts, held: Modifiers) -> WheelZoom {
     combos.extend(shortcuts.combos_for(ShortcutAction::OverviewZoomOut));
     WheelZoom {
         combos,
+        modifiers: held,
+    }
+}
+
+/// The Grid editor's mouse gestures and the modifiers currently held.
+#[derive(Debug, Clone, Default)]
+pub struct GridGestures {
+    zoom_in: Vec<KeyCombo>,
+    zoom_out: Vec<KeyCombo>,
+    pan: Vec<KeyCombo>,
+    modifiers: Modifiers,
+}
+
+impl GridGestures {
+    /// Whether a wheel turn zooms in (`Some(true)`), out, or neither.
+    pub fn zoom(&self, direction_up: bool, on_macos: bool) -> Option<bool> {
+        let bound = |combos: &[KeyCombo]| {
+            combos
+                .iter()
+                .any(|combo| combo.matches_wheel(direction_up, self.modifiers, on_macos))
+        };
+        if bound(&self.zoom_in) {
+            Some(true)
+        } else {
+            bound(&self.zoom_out).then_some(false)
+        }
+    }
+
+    /// The modifiers currently held.
+    pub fn held(&self) -> Modifiers {
+        self.modifiers
+    }
+
+    /// Whether pressing `button` now drags the view.
+    pub fn pans(&self, button: mouse::Button, on_macos: bool) -> bool {
+        pointer_bound(&self.pan, button, self.modifiers, on_macos)
+    }
+}
+
+pub fn grid_gestures(shortcuts: &Shortcuts, held: Modifiers) -> GridGestures {
+    GridGestures {
+        zoom_in: shortcuts.combos_for(ShortcutAction::GridZoomIn),
+        zoom_out: shortcuts.combos_for(ShortcutAction::GridZoomOut),
+        pan: shortcuts.combos_for(ShortcutAction::GridPan),
         modifiers: held,
     }
 }

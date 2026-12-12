@@ -15,10 +15,14 @@ use super::clip_edges::{sync_audio_edges, sync_note_edges};
 use super::fragment_geometry::{audio_fragment, unmuted_beat_ranges, visible_notes};
 use super::EngineHandle;
 use crate::state::{
-    ArrangementSelection, AudioClipInspectorField, TimelineEditorState, UiClip, UiNoteClip,
+    ArrangementSelection, AudioClipInspectorField, EditDrag, TimelineEditorState, UiClip,
+    UiNoteClip,
 };
 
 use super::*;
+
+/// The shortest piece a split, a copy or a cut may leave.
+pub(super) const SHORTEST_PIECE_BEATS: f64 = 1.0e-6;
 
 impl TimelineEditorState {
     pub(super) fn op_trim_selected_by_track_mutes(
@@ -215,10 +219,32 @@ impl TimelineEditorState {
         let mut action = ArrangementAction::default();
         self.unlink_crossfades_for_clip(engine, track_id, clip_id);
         let mut clip_end_beat = None;
+        // Every step of the drag cuts the envelope the Clip began with, so
+        // the points the edge passes over come back when it returns.
+        let origin = match &self.edit_drag {
+            EditDrag::Resizing(origin) => origin.clone(),
+            _ => self.timeline.clone(),
+        };
+        let began = origin
+            .get(track_id)
+            .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id));
         if let Some(track) = self.find_content_mut(track_id) {
             if let Some(clip) = track.clips.iter_mut().find(|clip| clip.id == clip_id) {
                 let warp_markers_before = clip.warp_markers.clone();
+                let envelope_before = clip.gain_envelope.clone();
                 clip.resize(new_duration);
+                if let Some(began) = began.filter(|began| {
+                    began.duration > 0
+                        && began.position == clip.position
+                        && began.source_offset == clip.source_offset
+                }) {
+                    clip.gain_envelope = if clip.duration == began.duration {
+                        began.gain_envelope.clone()
+                    } else {
+                        let share = clip.duration as f64 / began.duration as f64;
+                        began.gain_envelope.segment(0.0, share as f32)
+                    };
+                }
                 let warp_changed = clip.warp_markers != warp_markers_before;
                 clip_end_beat = Some((clip.position + clip.duration) as f64 / ctx.samples_per_beat);
                 engine.send(clip.bounds_command(track_id));
@@ -229,10 +255,19 @@ impl TimelineEditorState {
                         warp_markers: clip.warp_markers.clone(),
                     });
                 }
+                // The engine holds the envelope over the Clip's length, so a
+                // new length without it would play the old one stretched.
+                if clip.gain_envelope != envelope_before {
+                    engine.send(EngineCommand::SetClipGainEnvelope {
+                        track_id,
+                        clip_id,
+                        envelope: clip.gain_envelope.clone(),
+                    });
+                }
             }
         }
         action.scroll_to_beat = clip_end_beat;
-        self.edit_drag.mark_active();
+        self.edit_drag = EditDrag::Resizing(origin);
         action
     }
 
@@ -393,16 +428,38 @@ impl TimelineEditorState {
 
         let mut clip_data: Vec<UiNoteClip> = Vec::new();
         if let Some(track) = self.find_content(track_id) {
-            for cid in &clip_ids {
-                if let Some(clip) = track.note_clips.iter().find(|c| c.id == *cid) {
-                    clip_data.push(clip.clone());
-                }
+            let chosen = || {
+                track
+                    .note_clips
+                    .iter()
+                    .filter(|clip| clip_ids.contains(&clip.id))
+            };
+            if chosen().count() < 2 {
+                return None;
             }
+            // Every clip lying between the first and last chosen is joined
+            // too, or it would be left under the result.
+            let from = chosen().fold(f64::MAX, |least, c| least.min(c.position_beats));
+            let to = chosen().fold(0.0_f64, |most, c| {
+                most.max(c.position_beats + c.duration_beats)
+            });
+            clip_data.extend(
+                track
+                    .note_clips
+                    .iter()
+                    .filter(|c| {
+                        clip_ids.contains(&c.id)
+                            || (c.position_beats >= from
+                                && c.position_beats + c.duration_beats <= to)
+                    })
+                    .cloned(),
+            );
         }
 
         if clip_data.len() < 2 {
             return None;
         }
+        let clip_ids: Vec<ClipId> = clip_data.iter().map(|clip| clip.id).collect();
 
         // Sort by position
         clip_data.sort_by(|a, b| {
@@ -421,7 +478,10 @@ impl TimelineEditorState {
 
         // Merge the audible notes, expanding repeated loop occurrences.
         let mut merged_notes: Vec<MidiNote> = Vec::new();
-        for clip in &clip_data {
+        // A Clip switched off plays nothing, so adds nothing; when all are,
+        // their notes are kept and the result stays switched off.
+        let muted = clip_data.iter().all(|clip| clip.muted);
+        for clip in clip_data.iter().filter(|clip| muted || !clip.muted) {
             let offset = clip.position_beats - start_pos;
             for note in visible_notes(clip, 0.0, clip.duration_beats) {
                 merged_notes.push(MidiNote {
@@ -439,10 +499,21 @@ impl TimelineEditorState {
             }
         }
 
+        // The swing grid carries over when every Clip heard shares it.
+        let mut heard = clip_data.iter().filter(|clip| muted || !clip.muted);
+        let first_grid = heard
+            .next()
+            .map_or_else(Default::default, |c| c.groove_grid);
+        let groove_grid = if heard.all(|clip| clip.groove_grid == first_grid) {
+            first_grid
+        } else {
+            Default::default()
+        };
+
         // Add joined clip
         let new_id = ClipId::new();
         let joined = UiNoteClip {
-            muted: false,
+            muted,
             id: new_id,
             name: "Joined".to_string(),
             position_beats: start_pos,
@@ -453,10 +524,10 @@ impl TimelineEditorState {
             loop_enabled: joined_loop_enabled,
             loop_start_beats: 0.0,
             loop_end_beats: total_duration,
-            groove_grid: foniq_core::perform::GrooveGrid::Off,
-            // The first clip's scale carries over.
+            groove_grid,
+            // The first clip's scale and colour carry over.
             scale: clip_data[0].scale,
-            color_index: None,
+            color_index: clip_data[0].color_index,
         };
         engine.send(joined.add_command(track_id));
         if let Some(track) = self.find_content_mut(track_id) {
@@ -625,8 +696,9 @@ impl TimelineEditorState {
             .find_content(track_id)
             .and_then(|track| track.note_clips.iter().find(|clip| clip.id == clip_id))
             .filter(|clip| {
-                split_beat > clip.position_beats
-                    && split_beat < clip.position_beats + clip.duration_beats
+                // A point rounding away from an edge would cut a clip of no length.
+                split_beat - clip.position_beats > SHORTEST_PIECE_BEATS
+                    && clip.position_beats + clip.duration_beats - split_beat > SHORTEST_PIECE_BEATS
             })
             .map(|clip| {
                 let local_split = split_beat - clip.position_beats;

@@ -74,6 +74,8 @@ pub const GRIDS: [(usize, usize); 21] = [
 ];
 
 /// The dotted quarter, Echo's starting time.
+/// Far above anything meant to be heard, and far below where a filter overflows.
+const LOUDEST: f32 = 1.0e6;
 const DOTTED_QUARTER: f32 = 15.0;
 
 /// The Tape Character choices.
@@ -605,7 +607,13 @@ impl AudioEffect for EchoEffect {
             for side in 0..2 {
                 let hiss = self.hiss.next() * hiss_level;
                 let record = input[side] + returned[side] * feedback + hiss;
-                self.tapes[side].write(if record.is_finite() { record } else { 0.0 });
+                // Held in range: a sample near `f32::MAX` overflows the loop's
+                // filters for good.
+                self.tapes[side].write(if record.is_finite() {
+                    record.clamp(-LOUDEST, LOUDEST)
+                } else {
+                    0.0
+                });
             }
 
             for (state, played) in self.tone_state.iter_mut().zip(played) {

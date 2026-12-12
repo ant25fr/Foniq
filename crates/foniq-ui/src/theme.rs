@@ -367,7 +367,9 @@ static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 /// Swap the active theme; the next frame repaints everything.
 #[allow(dead_code)] // wired up by the Appearance settings
 pub fn set_theme(palette: ThemePalette) {
-    *CURRENT.write().unwrap() = palette;
+    *CURRENT
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = palette;
     EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -610,18 +612,25 @@ static STRENGTH: RwLock<ColourStrength> = RwLock::new(ColourStrength::Vivid);
 
 /// Swap the colour strength; the next frame repaints everything.
 pub fn set_colour_strength(strength: ColourStrength) {
-    *STRENGTH.write().unwrap() = strength;
+    *STRENGTH
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = strength;
     EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn colour_strength() -> ColourStrength {
-    *STRENGTH.read().unwrap()
+    *STRENGTH
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Snapshot of the whole current palette (theme save, swatches).
 #[allow(dead_code)] // wired up by the Appearance settings
 pub fn current() -> ThemePalette {
-    CURRENT.read().unwrap().clone()
+    CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
 macro_rules! accessors {
@@ -629,7 +638,7 @@ macro_rules! accessors {
         $(
             #[allow(dead_code)]
             pub fn $fn_name() -> Color {
-                CURRENT.read().unwrap().$field
+                CURRENT.read().unwrap_or_else(std::sync::PoisonError::into_inner).$field
             }
         )*
     };
@@ -681,16 +690,27 @@ accessors! {
 }
 
 pub fn clip_style() -> ClipStyle {
-    colour_strength().clip_style(CURRENT.read().unwrap().clip_style)
+    colour_strength().clip_style(
+        CURRENT
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clip_style,
+    )
 }
 
 #[allow(dead_code)]
 pub fn control() -> Color {
-    CURRENT.read().unwrap().control()
+    CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .control()
 }
 
 pub fn lane_style() -> LaneStyle {
-    CURRENT.read().unwrap().lane_style
+    CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .lane_style
 }
 
 // ── Derived roles (aliases of palette fields) ──
@@ -718,7 +738,10 @@ pub fn fader_track() -> Color {
 }
 
 pub fn track_bg() -> Color {
-    CURRENT.read().unwrap().lane()
+    CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .lane()
 }
 
 pub fn track_bg_selected() -> Color {
@@ -859,13 +882,17 @@ pub fn perform_shadow() -> Color {
 
 /// Get a track color by index (wraps around).
 pub fn track_color(index: u8) -> Color {
-    let palette = CURRENT.read().unwrap();
+    let palette = CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     colour_strength().track(palette.track_colors[index as usize % palette.track_colors.len()])
 }
 
 /// Number of swatches a track can pick from (the track palette).
 pub fn track_color_count() -> u8 {
-    let palette = CURRENT.read().unwrap();
+    let palette = CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     palette.track_colors.len() as u8
 }
 /// Number of swatches a pattern (note clip) can pick from: the track
@@ -877,7 +904,9 @@ pub const CLIP_COLOR_COUNT: u8 = 16;
 /// tracks, clips may pick any of the 16 so two patterns on one track can
 /// still be told apart.
 pub fn clip_color(index: u8) -> Color {
-    let palette = CURRENT.read().unwrap();
+    let palette = CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let base_count = palette.track_colors.len() as u8;
     let slot = index % CLIP_COLOR_COUNT;
     let base = palette.track_colors[slot as usize % base_count as usize];
@@ -908,7 +937,9 @@ pub fn with_alpha(color: Color, alpha: f32) -> Color {
 /// iced theme derived from the current palette (built-in widget
 /// chrome: scrollbars, text inputs, pick lists).
 pub fn foniq_theme() -> Theme {
-    let p = CURRENT.read().unwrap();
+    let p = CURRENT
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     Theme::custom(
         p.name.clone(),
         Palette {

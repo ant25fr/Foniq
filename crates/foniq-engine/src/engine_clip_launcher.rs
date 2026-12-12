@@ -287,6 +287,12 @@ impl AudioEngine {
         live_input: Option<LiveInputBlock<'_>>,
         mut capture: Option<&mut TrackOutputCapture<'_>>,
     ) {
+        // Modulators need a finer clock than a callback.
+        let slice = if self.has_modulators() {
+            super::tempo::SLICE_FRAMES
+        } else {
+            usize::MAX
+        };
         let mut rendered = 0;
         while rendered < frames {
             let now = self.performance_position + rendered as u64;
@@ -297,7 +303,7 @@ impl AudioEngine {
             if self.presentation_state.is_faulted() {
                 break;
             }
-            let mut count = frames - rendered;
+            let mut count = (frames - rendered).min(slice);
             if let Some(boundary) = self.next_clip_record_boundary() {
                 count = count.min(boundary.saturating_sub(now) as usize);
             }
@@ -327,6 +333,7 @@ impl AudioEngine {
                     std::mem::swap(&mut track.playback_source, &mut track.empty_launcher_source);
                 }
             }
+            self.hold_meters = slice != usize::MAX && rendered + count < frames;
             self.render_multitrack_segment(
                 &mut output[rendered * channels..(rendered + count) * channels],
                 super::render_paths::MultitrackRenderBlock {
@@ -368,6 +375,7 @@ impl AudioEngine {
             }
             rendered += count;
         }
+        self.hold_meters = false;
     }
 }
 

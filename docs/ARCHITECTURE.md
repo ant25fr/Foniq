@@ -241,8 +241,8 @@ sample timestamps back to Capture; materialization thins each curve, pins the
 copied baseline around the gesture, and writes an immediate yield-back step on
 release. Transport Stop ends active ownership before closing Capture. Arrange
 automation remains suspended for those resident tracks and stays active on
-tracks outside Perform. Project Swing is locked for the whole Capture session
-because Capture has no master Project Swing lane.
+tracks outside Perform. Project Swing has no control in the interface, so it
+cannot change during a Capture session.
 
 The project document persists the immutable `mpc_2000xl_v1` Groove Profile,
 Project Swing, and optional Project Track Swing offsets as canonical project
@@ -267,8 +267,8 @@ without changing the anchor. Swing and Project Track offset edits preserve the
 scheduled in-flight pair and become audible when the next pair begins.
 
 Swing UI uses two views of that same model rather than introducing a third
-value: Project Swing edits the native `50..75%` ratio, while contextual Target
-Swing shows the selected MIDI Project Track's effective ratio and its optional
+value: Project Swing is only loaded and saved (straight in a new project),
+while contextual Target Swing shows the selected MIDI Project Track's effective ratio and its optional
 Project-relative offset. `FOLLOW` removes the manual offset. A persisted
 `track_swing_offset` automation lane stores that relative offset normalized
 from `-25..+25` percentage points; while a lane has a value it takes precedence
@@ -1084,6 +1084,21 @@ quantized launch, so the engine needs nothing new and Capture records it.
   the status bar shows and its Cancel; the worker's `progress` lines feed it
   and a cancel kills the worker. Bounces and stems of a project never saved go
   to Documents/FONIQ/Unsaved Renders (`unsaved_renders_folder`).
+
+## The Grid
+
+- A patch (`foniq-core/src/grid.rs`) is modules and cables without loops;
+  `grid_voice.rs` compiles it into a `GridProgram` that a `GridVoice` runs
+  sample by sample, without allocating. The instrument (`GridSynth`, eight
+  voices) and the effect (`GridEffect`) share both.
+- A module's parameter is a device parameter numbered from 1000
+  (`module_param`), so knob turns reach the running device through the usual
+  `SetEffectParam` / `SetInstrumentParam`. A change of wiring builds a new
+  device on the interface thread and swaps it in (`domains/grid.rs`); module
+  places change nothing in the engine.
+- The patch lives in `EffectInfo::grid` and `InstrumentStateInfo::Grid`, and
+  is `sanitized` when read. The editor (`app/views_grid.rs`,
+  `widgets/grid_editor.rs`) is a layer over the workspace.
 
 ## Instruments drawn and edited by their curves
 

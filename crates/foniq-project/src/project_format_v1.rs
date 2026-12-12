@@ -624,6 +624,9 @@ fn visit_sources_mut(project: &mut Project, visit: &mut dyn FnMut(&mut MediaSour
             }
             _ => {}
         }
+        for sample in track.grid_samples_mut() {
+            visit(&mut sample.source);
+        }
     }
 }
 
@@ -762,6 +765,9 @@ fn prepare_track_sources(
             }
         }
         _ => {}
+    }
+    for sample in track.grid_samples_mut() {
+        prepare_source(&mut sample.source, staged_media)?;
     }
     Ok(())
 }

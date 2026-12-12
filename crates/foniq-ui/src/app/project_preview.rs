@@ -182,6 +182,10 @@ pub(crate) fn preview_request(
         plugins += before - channel.effects.len();
     };
     let mut tracks = project.tracks.clone();
+    // As in playback and export: a Scale effect following the key takes it.
+    for track in &mut tracks {
+        track.midi_effects = track.midi_effects.in_key(project.key);
+    }
     let mut buses = project.buses.clone();
     let mut master = project.master.clone();
     tracks
@@ -271,8 +275,16 @@ pub(crate) fn render_preview(
     }
     let instrument_audio = instrument_samples(project, &mut read);
     let mut left_out = Vec::new();
-    let request = preview_request(project, clip_audio, instrument_audio, &mut left_out)
+    let mut request = preview_request(project, clip_audio, instrument_audio, &mut left_out)
         .ok_or_else(|| "Nothing in Arrange to play".to_string())?;
+    let channels = request
+        .tracks
+        .iter_mut()
+        .chain(request.buses.iter_mut())
+        .chain(request.master.iter_mut());
+    for sample in channels.flat_map(|channel| channel.grid_samples_mut()) {
+        sample.audio = read(&sample.source).map(foniq_core::grid::SampleAudio::new);
+    }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         foniq_engine::render::render_offline_with_plugins(
             &request,

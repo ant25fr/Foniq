@@ -129,6 +129,22 @@ impl DevicesMsg {
     }
 }
 
+/// Whether `edit` only starts a measurement over, as Spyglass's Reset does:
+/// nothing to save or to undo.
+pub fn restarts_a_measure(tracks: &crate::state::ProjectTracksState, edit: &DevicesMsg) -> bool {
+    let DevicesMsg::SetEffectParam(track_id, effect_id, foniq_dsp::spyglass::param::RESET, _) =
+        edit
+    else {
+        return false;
+    };
+    tracks.find(*track_id).is_some_and(|track| {
+        track.effects.iter().any(|effect| {
+            effect.id == *effect_id
+                && effect.effect_type == foniq_core::effect::EffectType::Spyglass
+        })
+    })
+}
+
 /// The device and parameter values a parameter edit asks for.
 pub struct ParamEdit {
     pub track_id: TrackId,
@@ -201,6 +217,9 @@ pub struct DevicesAction {
     /// Status bar text.
     pub status: Option<String>,
     pub routing_changed: Option<bool>,
+    /// A device left its channel: an effect, or `None` for the instrument.
+    /// The controllers bound to its parameters are let go.
+    pub removed_device: Option<(TrackId, Option<EffectId>)>,
 }
 
 /// Devices domain state slice: currently just the context menu; the
@@ -414,6 +433,7 @@ impl DevicesState {
                     })
                     .collect();
                 let effect = UiEffect {
+                    grid: None,
                     rack: Some(preset.rack.clone()),
                     reconfiguration_failed: false,
                     latency_samples: None,
@@ -463,6 +483,8 @@ impl DevicesState {
                     track.effects.push(UiEffect {
                         rack: (effect_type == foniq_core::effect::EffectType::Rack)
                             .then(Default::default),
+                        grid: (effect_type == foniq_core::effect::EffectType::Grid)
+                            .then(foniq_core::grid::GridPatch::effect),
                         reconfiguration_failed: false,
                         latency_samples: Some(fx.latency_samples()),
                         inactive_sidechains: Default::default(),
@@ -488,6 +510,10 @@ impl DevicesState {
                     track.effects.retain(|e| e.id != effect_id);
                 }
                 engine.send(EngineCommand::RemoveEffect(track_id, effect_id));
+                if let Some(track) = find_track_mut(tracks, master, buses, track_id) {
+                    crate::domains::modulation::drop_effect_links(engine, track, effect_id);
+                }
+                action.removed_device = Some((track_id, Some(effect_id)));
                 action.close_gui = Some(PluginGuiKey::Effect {
                     track_id,
                     effect_id,
@@ -614,6 +640,8 @@ impl DevicesState {
                     track.sample_source = None;
                     track.sample_audio = None;
                     track.instrument_params = instrument_params.clone();
+                    track.grid = (instrument_kind == InstrumentKind::Grid)
+                        .then(foniq_core::grid::GridPatch::instrument);
                     track.drum_rack_pads = crate::state::default_drum_rack_pads();
                     track.selected_drum_pad = 0;
                     track.plugin_instrument_name = None;
@@ -625,6 +653,7 @@ impl DevicesState {
                 if let Some(track) = find_track_mut(tracks, master, buses, track_id) {
                     crate::domains::modulation::drop_instrument_links(engine, track);
                 }
+                action.removed_device = Some((track_id, None));
                 for (param_index, value) in instrument_params.into_iter().enumerate() {
                     engine.send(EngineCommand::SetInstrumentParam {
                         track_id,
@@ -658,6 +687,7 @@ impl DevicesState {
                 if let Some(track) = find_track_mut(tracks, master, buses, track_id) {
                     crate::domains::modulation::drop_instrument_links(engine, track);
                 }
+                action.removed_device = Some((track_id, None));
                 action.close_gui = Some(PluginGuiKey::Instrument { track_id });
                 action.status = Some("Removed instrument".to_string());
             }
@@ -895,6 +925,7 @@ mod tests {
         );
         let effect_id = EffectId::new();
         track.effects.push(UiEffect {
+            grid: None,
             rack: None,
             reconfiguration_failed: false,
             latency_samples: Some(0),
@@ -942,6 +973,33 @@ mod tests {
         );
         assert!(engine.0.is_empty());
         assert_eq!(action.status.as_deref(), Some(DEVICE_CHAIN_FULL));
+    }
+
+    #[test]
+    fn a_removed_effect_frees_the_modulation_links_it_held() {
+        use foniq_core::automation::AutomationTarget;
+        use foniq_core::modulation::{ModulationLink, Modulator};
+        let (mut tracks, track_id, effect_id) = midi_track_with_effect();
+        tracks[0].modulators.push(Modulator {
+            links: vec![ModulationLink {
+                target: AutomationTarget::EffectParam {
+                    effect_id,
+                    param_index: 0,
+                },
+                amount: 0.5,
+            }],
+            ..Default::default()
+        });
+        let action = DevicesState::default().update(
+            DevicesMsg::RemoveEffect(track_id, effect_id),
+            &mut RecordingEngine::default(),
+            &mut tracks,
+            &mut crate::state::new_master_track(),
+            &mut [],
+            DevicesCtx::default(),
+        );
+        assert!(tracks[0].modulators[0].links.is_empty());
+        assert_eq!(action.removed_device, Some((track_id, Some(effect_id))));
     }
 
     #[test]

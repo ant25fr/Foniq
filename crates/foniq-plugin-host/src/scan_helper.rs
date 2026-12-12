@@ -7,10 +7,10 @@
 //! DAW. The parent treats a non-zero / signal exit as "plugin is bad,
 //! skip it" and keeps scanning.
 //!
-//! Shared by two identical `foniq-plugin-scan` binaries: one in this
-//! crate (for `cargo run -p foniq-plugin-host` workflows) and one in
-//! the root `foniq` package, which exists so a plain `cargo build`
-//! of the app also puts the helper next to the `foniq` executable.
+//! Shared by two identical binaries: `foniq-host-scan` in this crate
+//! (for its tests) and `foniq-plugin-scan` in the root `foniq` package,
+//! which exists so a plain `cargo build` of the app also puts the
+//! helper next to the `foniq` executable.
 //! Without it the sandboxed scan silently falls back to in-process.
 //!
 //!   foniq-plugin-scan <clap|vst3> <path>

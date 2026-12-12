@@ -114,7 +114,8 @@ impl TimelineEditorState {
         let note_clip_id = ClipId::new();
         let duration_beats = original.duration as f64 / ctx.samples_per_beat;
         let note_clip = UiNoteClip {
-            muted: false,
+            // A Clip switched off stays off.
+            muted: original.muted,
             id: note_clip_id,
             name: format!("{} Slices", original.name),
             position_beats: original.position as f64 / ctx.samples_per_beat,

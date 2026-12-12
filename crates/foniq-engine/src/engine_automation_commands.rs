@@ -36,7 +36,7 @@ impl AudioEngine {
 
     pub(super) fn set_track_gain(&mut self, id: TrackId, gain: f32) {
         if let Some(track) = self.channel_mut(id) {
-            track.gain = gain;
+            track.gain = crate::mixer::safe_gain(gain);
         }
     }
 

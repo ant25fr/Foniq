@@ -632,29 +632,40 @@ pub fn scan_user_themes() -> (Vec<UserTheme>, Vec<String>) {
     (themes, warnings)
 }
 
+/// The file `name`'s theme is saved in: its own when it has one, and never
+/// another theme's.
+fn theme_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let slug: String = name
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let mut slug = slug.trim_matches('-').to_string();
+    while slug.len() > 180 {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        slug = "custom".to_string();
+    }
+    let taken = |path: &std::path::Path| {
+        std::fs::read(path).is_ok_and(|bytes| {
+            serde_json::from_slice::<ThemePalette>(&bytes).map_or(true, |held| held.name != name)
+        })
+    };
+    let mut path = dir.join(format!("{slug}.vzt"));
+    let mut copy = 2;
+    while taken(&path) {
+        path = dir.join(format!("{slug}-{copy}.vzt"));
+        copy += 1;
+    }
+    path
+}
+
 /// Save a palette into the themes directory as `<slug>.vzt`.
 pub fn save_user_theme(palette: &ThemePalette) -> Result<PathBuf, String> {
     let dir = themes_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let slug: String = palette
-        .name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let slug = if slug.is_empty() {
-        "custom".to_string()
-    } else {
-        slug
-    };
-    let path = dir.join(format!("{slug}.vzt"));
+    let path = theme_path(&dir, &palette.name);
     let json = serde_json::to_string_pretty(palette).map_err(|e| e.to_string())?;
     foniq_core::saved_file::replace_file(&path, json.as_bytes()).map_err(|e| e.to_string())?;
     Ok(path)
@@ -663,6 +674,22 @@ pub fn save_user_theme(palette: &ThemePalette) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_themes_never_share_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut palette = ThemePalette::default();
+        for name in ["Nuit é", "Nuit è", "夜", "朝"] {
+            palette.name = name.to_string();
+            let path = theme_path(directory.path(), name);
+            assert!(!path.exists(), "{name} would replace {}", path.display());
+            std::fs::write(&path, serde_json::to_vec(&palette).unwrap()).unwrap();
+            // Saving it again goes to the same file.
+            assert_eq!(theme_path(directory.path(), name), path);
+        }
+        // "Nuit" alone would have taken the slug both accents used to share.
+        assert!(!theme_path(directory.path(), "Nuit").exists());
+    }
 
     #[test]
     fn twenty_builtins_with_unique_names() {

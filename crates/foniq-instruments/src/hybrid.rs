@@ -151,8 +151,9 @@ pub fn oscillator_preview(params: &[f32], phase: f32) -> f32 {
         oscillator::SINES => sines(phase, dt, shape, timbre),
         oscillator::WAVETABLE => {
             let tables = crate::wavetables::tables();
-            let table = (timbre * (tables.len() - 1) as f32).round() as usize;
-            tables[table.min(tables.len() - 1)].read(shape, phase, 0)
+            let last = crate::wavetables::table::CLASSIC - 1;
+            let table = (timbre * last as f32).round() as usize;
+            tables[table.min(last)].read(shape, phase, 0)
         }
         _ => classic(phase, dt, shape, timbre),
     }

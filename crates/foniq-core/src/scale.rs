@@ -125,7 +125,12 @@ impl Scale {
             } else {
                 (0..pitch).rev().find(|&p| self.contains(p))
             };
-            pitch = next.unwrap_or(pitch);
+            // At the end of the keyboard nothing further moves: stop, so a
+            // huge `degrees` cannot keep the loop spinning.
+            match next {
+                Some(next) => pitch = next,
+                None => break,
+            }
         }
         pitch
     }
@@ -245,6 +250,12 @@ mod tests {
         assert_eq!(C_MAJOR.snap(61), 60);
         assert_eq!(C_MAJOR.snap(66), 65);
         assert_eq!(C_MAJOR.snap(127), 127);
+    }
+
+    #[test]
+    fn a_huge_shift_stops_at_the_end_of_the_keyboard() {
+        assert_eq!(C_MAJOR.shift(60, i32::MAX), 127);
+        assert_eq!(C_MAJOR.shift(60, i32::MIN), 0);
     }
 
     #[test]

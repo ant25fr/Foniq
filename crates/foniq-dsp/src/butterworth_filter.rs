@@ -36,6 +36,11 @@ impl ButterworthFilter {
         let output = self.b[0] * input as f64 + self.b[1] * x1 + self.b[2] * x2
             - self.a[0] * y1
             - self.a[1] * y2;
+        // One bad sample from upstream would otherwise stay in the filter.
+        if !output.is_finite() {
+            self.state[channel] = [0.0; 4];
+            return 0.0;
+        }
         self.state[channel] = [input as f64, x1, output, y1];
         output as f32
     }

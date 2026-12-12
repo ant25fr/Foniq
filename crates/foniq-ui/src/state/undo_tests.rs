@@ -59,6 +59,7 @@ fn one_eq_drag_is_one_undo_step() {
     let effect_id = EffectId::new();
     let mut track = ProjectTrack::new(track_id, "Audio".into(), 0);
     track.effects.push(UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
@@ -237,7 +238,7 @@ fn section_crud_operations_are_individual_undo_steps() {
 }
 
 #[test]
-fn project_and_track_swing_edits_restore_through_undo() {
+fn track_swing_edits_restore_through_undo() {
     let mut state = AppState::default();
     let mut engine = RecordingEngine::default();
     let mut track = ProjectTrack::new(TrackId::new(), "Hats".into(), 0);
@@ -247,7 +248,9 @@ fn project_and_track_swing_edits_restore_through_undo() {
     Arc::make_mut(&mut state.project_tracks).tracks.push(track);
     state.arrangement.selected_track = Some(track_id);
 
-    perform_edit(&mut state, &mut engine, PerformMsg::SetProjectSwing(0.63));
+    state
+        .perform
+        .set_project_swing(foniq_core::perform::SwingAmount::new(0.63));
     let action = perform_edit(
         &mut state,
         &mut engine,
@@ -262,7 +265,7 @@ fn project_and_track_swing_edits_restore_through_undo() {
         .unwrap()
         .swing_offset = request.swing_offset;
 
-    assert_eq!(state.project.history.undo.len(), 2);
+    assert_eq!(state.project.history.undo.len(), 1);
     assert_eq!(state.perform.project_swing().get(), 0.63);
     assert_eq!(
         state.project_tracks.find(track_id).unwrap().swing_offset,
@@ -275,12 +278,6 @@ fn project_and_track_swing_edits_restore_through_undo() {
         None
     );
     assert_eq!(state.perform.project_swing().get(), 0.63);
-
-    undo_once(&mut state);
-    assert_eq!(
-        state.perform.project_swing(),
-        foniq_core::perform::SwingAmount::default()
-    );
 }
 
 #[test]
@@ -811,6 +808,7 @@ fn deleting_sidechain_source_keeps_assignment_and_undo_restores_identity() {
     };
     let mut bass = ProjectTrack::new(receiver, "Bass".into(), 0);
     bass.effects.push(UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),

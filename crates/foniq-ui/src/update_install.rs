@@ -234,6 +234,11 @@ pub async fn download_and_install() -> Result<Installed, String> {
         .json()
         .await
         .map_err(|error| format!("the release could not be read ({error})"))?;
+    // The release offered may have been withdrawn since: never go back.
+    let current = crate::update_check::current_version();
+    if crate::update_check::newer_release(&release.tag_name, current).is_none() {
+        return Err(format!("there is no release newer than {current}"));
+    }
     let name = package_name(&kind, &release.tag_name).ok_or("no package for this install")?;
     let url = |wanted: &str| {
         release
@@ -315,10 +320,10 @@ pub fn install(
             Ok(Installed::QuitForInstaller { version })
         }
         InstallKind::WindowsPortable { folder } => {
-            let staging = fresh_staging(folder)?;
-            unzip(package, &staging)?;
-            replace_from(&package_root(&staging)?, folder)?;
-            let _ = std::fs::remove_dir_all(&staging);
+            in_staging(folder, |staging| {
+                unzip(package, staging)?;
+                replace_from(&package_root(staging)?, folder)
+            })?;
             Ok(Installed::Restart {
                 exe: exe.to_path_buf(),
                 version,
@@ -326,30 +331,35 @@ pub fn install(
         }
         InstallKind::AppImage { file } => {
             let new = file.with_extension("new");
-            std::fs::write(&new, package).map_err(text)?;
-            set_executable(&new)?;
-            std::fs::rename(&new, file).map_err(text)?;
+            let placed = std::fs::write(&new, package)
+                .map_err(text)
+                .and_then(|()| set_executable(&new))
+                .and_then(|()| std::fs::rename(&new, file).map_err(text));
+            if placed.is_err() {
+                let _ = std::fs::remove_file(&new);
+            }
+            placed?;
             Ok(Installed::Restart {
                 exe: file.clone(),
                 version,
             })
         }
         InstallKind::Tarball { folder } => {
-            let staging = fresh_staging(folder)?;
-            let archive = staging.join(name);
-            std::fs::write(&archive, package).map_err(text)?;
-            run(
-                "tar",
-                &[
-                    "-xzf",
-                    &archive.to_string_lossy(),
-                    "-C",
-                    &staging.to_string_lossy(),
-                ],
-            )?;
-            std::fs::remove_file(&archive).map_err(text)?;
-            replace_from(&package_root(&staging)?, folder)?;
-            let _ = std::fs::remove_dir_all(&staging);
+            in_staging(folder, |staging| {
+                let archive = staging.join(name);
+                std::fs::write(&archive, package).map_err(text)?;
+                run(
+                    "tar",
+                    &[
+                        "-xzf",
+                        &archive.to_string_lossy(),
+                        "-C",
+                        &staging.to_string_lossy(),
+                    ],
+                )?;
+                std::fs::remove_file(&archive).map_err(text)?;
+                replace_from(&package_root(staging)?, folder)
+            })?;
             Ok(Installed::Restart {
                 exe: exe.to_path_buf(),
                 version,
@@ -357,40 +367,41 @@ pub fn install(
         }
         InstallKind::MacBundle { app } => {
             let beside = app.parent().ok_or("the bundle has no folder")?;
-            let staging = fresh_staging(beside)?;
-            let image = staging.join(name);
-            std::fs::write(&image, package).map_err(text)?;
-            let mount = staging.join("mount");
-            run(
-                "hdiutil",
-                &[
-                    "attach",
-                    "-nobrowse",
-                    "-readonly",
-                    "-mountpoint",
-                    &mount.to_string_lossy(),
-                    &image.to_string_lossy(),
-                ],
-            )?;
-            let new_app = staging.join("FONIQ.app");
-            let copied = run(
-                "ditto",
-                &[
-                    &mount.join("FONIQ.app").to_string_lossy(),
-                    &new_app.to_string_lossy(),
-                ],
-            );
-            let _ = run("hdiutil", &["detach", &mount.to_string_lossy()]);
-            copied?;
-            let old = app.with_extension(format!("app.{OLD_SUFFIX}"));
-            let _ = std::fs::remove_dir_all(&old);
-            std::fs::rename(app, &old).map_err(text)?;
-            if let Err(error) = std::fs::rename(&new_app, app) {
-                // Put the running one back rather than leave none.
-                let _ = std::fs::rename(&old, app);
-                return Err(error.to_string());
-            }
-            let _ = std::fs::remove_dir_all(&staging);
+            in_staging(beside, |staging| {
+                let image = staging.join(name);
+                std::fs::write(&image, package).map_err(text)?;
+                let mount = staging.join("mount");
+                run(
+                    "hdiutil",
+                    &[
+                        "attach",
+                        "-nobrowse",
+                        "-readonly",
+                        "-mountpoint",
+                        &mount.to_string_lossy(),
+                        &image.to_string_lossy(),
+                    ],
+                )?;
+                let new_app = staging.join("FONIQ.app");
+                let copied = run(
+                    "ditto",
+                    &[
+                        &mount.join("FONIQ.app").to_string_lossy(),
+                        &new_app.to_string_lossy(),
+                    ],
+                );
+                let _ = run("hdiutil", &["detach", &mount.to_string_lossy()]);
+                copied?;
+                let old = app.with_extension(format!("app.{OLD_SUFFIX}"));
+                let _ = std::fs::remove_dir_all(&old);
+                std::fs::rename(app, &old).map_err(text)?;
+                if let Err(error) = std::fs::rename(&new_app, app) {
+                    // Put the running one back rather than leave none.
+                    let _ = std::fs::rename(&old, app);
+                    return Err(error.to_string());
+                }
+                Ok(())
+            })?;
             Ok(Installed::Restart {
                 exe: app.join("Contents").join("MacOS").join("foniq"),
                 version,
@@ -398,6 +409,15 @@ pub fn install(
         }
         InstallKind::Elsewhere(reason) => Err((*reason).into()),
     }
+}
+
+/// Runs `work` in an unpacking folder beside `folder`, removed afterwards
+/// whether it worked or not.
+fn in_staging(folder: &Path, work: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let staging = fresh_staging(folder)?;
+    let done = work(&staging);
+    let _ = std::fs::remove_dir_all(&staging);
+    done
 }
 
 /// An empty folder for unpacking beside `folder`, on the same disk so that
@@ -496,6 +516,16 @@ fn collect_files(root: &Path, folder: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether `name` is a program or library of FONIQ's packages. The folder
+/// may also hold the user's files, whose `.old` copies are theirs.
+fn is_program_file(name: &str) -> bool {
+    let stem = name.strip_suffix(".exe").unwrap_or(name);
+    matches!(
+        stem,
+        "foniq" | "foniq-plugin-scan" | "foniq-plugin-bridge" | "foniq-stem-worker"
+    ) || name.contains("onnxruntime")
+}
+
 /// Deletes what the last update renamed out of the way, once nothing runs
 /// from it.
 pub fn remove_leftovers(exe: &Path) {
@@ -516,7 +546,7 @@ pub fn remove_leftovers(exe: &Path) {
             } else if let Some(kept) = name.strip_suffix(&suffix) {
                 // Only what an update put aside: the file it replaced is
                 // there under its own name.
-                if folder.join(kept).is_file() {
+                if is_program_file(kept) && folder.join(kept).is_file() {
                     let _ = std::fs::remove_file(&path);
                 }
             }
@@ -724,5 +754,16 @@ mod tests {
         }
         assert!(unzip(&zip_bytes, folder.path()).is_err());
         assert!(!folder.path().parent().unwrap().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn a_users_own_old_copies_survive_the_cleanup() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["foniq", "foniq.old", "notes.txt", "notes.txt.old"] {
+            std::fs::write(folder.path().join(name), name).unwrap();
+        }
+        remove_leftovers(&folder.path().join("foniq"));
+        assert!(!folder.path().join("foniq.old").exists());
+        assert!(folder.path().join("notes.txt.old").is_file());
     }
 }

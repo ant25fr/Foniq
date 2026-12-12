@@ -94,7 +94,33 @@ impl App {
         {
             return self.update(Message::Arrangement(ArrangementMsg::DeleteSelectedClip));
         }
+        // Priority 5: the automation Clip last pressed on its bar.
+        if self.state.automation_ui.picked_clip.is_some() {
+            return self.update(Message::Automation(
+                crate::domains::automation::AutomationMsg::DeletePickedClip,
+            ));
+        }
         Task::none()
+    }
+
+    /// The automation Clip pressed on its bar stops being what Delete and
+    /// Command+D act on once something else is chosen.
+    pub(super) fn forget_picked_automation_clip(&mut self, message: &Message) {
+        let chose_else = matches!(
+            message,
+            Message::Arrangement(
+                ArrangementMsg::SelectTrack(_)
+                    | ArrangementMsg::SelectArrangementClip { .. }
+                    | ArrangementMsg::ToggleChannelSelection(_)
+                    | ArrangementMsg::SelectChannelRange(_)
+                    | ArrangementMsg::SetTimeSelection { .. }
+                    | ArrangementMsg::MarqueeSelect { .. }
+                    | ArrangementMsg::SelectAllClips
+            ) | Message::View(crate::domains::view::ViewMsg::SwitchWorkspace(_))
+        );
+        if chose_else {
+            self.state.automation_ui.picked_clip = None;
+        }
     }
 
     /// Command+D, resolved against whatever the user is actually editing.
@@ -182,6 +208,67 @@ impl App {
             },
             move |path| Message::SamplerFileSelected(track_id, path),
         )
+    }
+
+    /// Asks for the file of a Grid's Sampler module, and decodes it.
+    pub(super) fn on_pick_grid_sample(
+        &mut self,
+        target: crate::domains::grid::GridTarget,
+        module: u8,
+    ) -> Task<Message> {
+        let sample_rate = self.state.transport.sample_rate;
+        Task::perform(
+            async move {
+                let path = rfd::AsyncFileDialog::new()
+                    .set_title("Load Sample")
+                    .add_filter(
+                        "Supported Audio",
+                        foniq_core::audio_format::SUPPORTED_AUDIO_EXTENSIONS,
+                    )
+                    .pick_file()
+                    .await?
+                    .path()
+                    .to_path_buf();
+                Some(
+                    decode_and_stage_local_async(path, sample_rate)
+                        .await
+                        .map(|(audio, source)| (Arc::new(audio), source)),
+                )
+            },
+            move |result| match result {
+                Some(result) => Message::GridSampleDecoded(target, module, result),
+                // Cancelled: the editor stays as it is, closed included.
+                None => Message::Tick,
+            },
+        )
+    }
+
+    pub(super) fn on_grid_sample_decoded(
+        &mut self,
+        target: crate::domains::grid::GridTarget,
+        module: u8,
+        result: Result<(Arc<foniq_core::audio_buffer::DecodedAudio>, MediaSourceRef), String>,
+    ) -> Task<Message> {
+        use crate::domains::grid::{GridEdit, GridMsg};
+        match result {
+            Ok((audio, source)) => {
+                self.state.status_text = format!("Loaded {}", source.display_name());
+                let sample = foniq_core::grid::GridSample {
+                    module,
+                    source,
+                    audio: Some(foniq_core::grid::SampleAudio::new(audio)),
+                };
+                // An edit like any other: undone, saved, refused when frozen.
+                self.update(Message::Grid(GridMsg::Edit(
+                    target,
+                    GridEdit::SetSample(sample),
+                )))
+            }
+            Err(error) => {
+                self.state.status_text = format!("Could not load the sample: {error}");
+                Task::none()
+            }
+        }
     }
 
     pub(super) fn on_sampler_file_selected(
@@ -486,21 +573,31 @@ impl App {
                     return Task::none();
                 };
                 browser.selected_extra.remove(&next);
-                browser.select_source(next.clone());
-                let audio = DragMedia::of(&next) == DragMedia::Audio;
-                return self.apply_browser_action(crate::domains::browser::BrowserAction {
-                    load_waveform: audio.then_some(next),
-                    ..Default::default()
-                });
+                return self.select_browser_source_quietly(next);
             } else if browser.selected_extra.contains(&source) {
                 browser.selected_extra.remove(&source);
             } else if browser.selected_source.is_none() {
-                browser.selected_source = Some(source);
+                return self.select_browser_source_quietly(source);
             } else {
                 browser.selected_extra.insert(source);
             }
         }
         Task::none()
+    }
+
+    /// Selects `source` and reads it for the footer without playing it. A
+    /// selection left unread could not be played by clicking it again.
+    fn select_browser_source_quietly(&mut self, source: MediaSourceRef) -> Task<Message> {
+        if !self.state.browser.select_source(source.clone()) {
+            return Task::none();
+        }
+        match DragMedia::of(&source) {
+            DragMedia::Midi => self.read_midi_preview(source, false),
+            DragMedia::Audio => self.apply_browser_action(crate::domains::browser::BrowserAction {
+                load_waveform: Some(source),
+                ..Default::default()
+            }),
+        }
     }
 
     /// Double-click on a row: select it, then add it to the project at the
@@ -524,17 +621,22 @@ impl App {
     ) -> Task<Message> {
         if !self.state.browser.is_selected(&source) {
             self.state.browser.selected_extra.clear();
-            self.state.browser.select_source(source.clone());
         }
+        let read = if self.state.browser.is_selected(&source) {
+            Task::none()
+        } else {
+            self.select_browser_source_quietly(source.clone())
+        };
         let x = self.state.view.cursor_x;
         let y = self.state.view.cursor_y;
-        self.update(Message::View(
+        let menu = self.update(Message::View(
             crate::domains::view::ViewMsg::ShowContextMenu {
                 x,
                 y,
                 target: crate::state::ContextMenuTarget::BrowserEntry { source },
             },
-        ))
+        ));
+        Task::batch([read, menu])
     }
 
     pub(super) fn on_browser_entry_hover(
@@ -560,31 +662,6 @@ impl App {
             return Task::none();
         }
         self.update(Message::PreviewLocalEntry(source))
-    }
-
-    /// A sample-map point under the pointer: play it, without selecting it.
-    pub(super) fn on_sample_map_hover(&mut self, source: Option<MediaSourceRef>) -> Task<Message> {
-        let Some(source) = source else {
-            return Task::none();
-        };
-        if self.state.browser.drag_source.is_some()
-            || crate::domains::browser::DragMedia::of(&source)
-                == crate::domains::browser::DragMedia::Midi
-        {
-            return Task::none();
-        }
-        let generation = self.state.browser.begin_audition_load(&source);
-        if let MediaSourceRef::LocalFile { path } = &source {
-            if let Some(cached) = self.state.browser.cached_preview(path) {
-                return self.update(Message::LocalSamplePreviewReady(
-                    source,
-                    generation,
-                    Ok(cached),
-                ));
-            }
-            return self.decode_for_audition(source.clone(), generation, path.clone());
-        }
-        Task::none()
     }
 
     pub(super) fn on_preview_local_entry(&mut self, source: MediaSourceRef) -> Task<Message> {
@@ -689,15 +766,35 @@ impl App {
     }
 
     pub(super) fn on_escape_pressed(&mut self) -> Task<Message> {
+        if self.state.project.close_confirm_open {
+            return self.update(Message::CloseConfirmCancel);
+        }
+        if self
+            .state
+            .arrangement
+            .pending_project_track_deletion
+            .is_some()
+        {
+            return self.update(Message::Arrangement(
+                crate::domains::arrangement::ArrangementMsg::CancelRemoveTrack,
+            ));
+        }
         if self.state.view.transient_analysis_dialog.take().is_some() {
             return Task::none();
         }
         if self.state.view.drum_rack_slice_dialog.take().is_some() {
             return Task::none();
         }
+        if self.state.view.bounce_confirm.take().is_some() {
+            return Task::none();
+        }
         if self.state.view.midi_file_layout_choice.is_some() {
             self.on_choose_midi_file_layout(None);
             return Task::none();
+        }
+        // Settings sit under the dialogs above, as they are drawn.
+        if self.state.settings_open {
+            return self.update(Message::CloseSettings);
         }
         if !self
             .state
@@ -714,6 +811,9 @@ impl App {
         if let Some(overlay) = menu_lifecycle::visible(&self.state) {
             menu_lifecycle::dismiss(&mut self.state, overlay);
             self.stop_preview_unless_welcome_open();
+            return Task::none();
+        }
+        if self.state.grid.open.take().is_some() {
             return Task::none();
         }
 

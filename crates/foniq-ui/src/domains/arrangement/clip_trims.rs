@@ -180,7 +180,7 @@ pub(super) fn audio_start_trimmed(clip: &UiClip, delta: i64, shortest: u64) -> O
     }
     let wanted = delta.unsigned_abs().min(clip.position);
     if clip.loop_enabled {
-        return audio_loop_extended(clip, wanted);
+        return audio_loop_extended(clip, wanted).map(|extended| envelope_held(clip, extended));
     }
     let mut trimmed = clip.clone();
     match clip.playback_direction {
@@ -206,7 +206,18 @@ pub(super) fn audio_start_trimmed(clip: &UiClip, delta: i64, shortest: u64) -> O
         .checked_sub(clip.duration)
         .filter(|g| *g > 0)?;
     trimmed.position -= gained;
-    Some(trimmed)
+    Some(envelope_held(clip, trimmed))
+}
+
+/// `extended`, `clip` reaching earlier, with the gain envelope still on the
+/// sound it was drawn on: the part gained holds the first point's level.
+fn envelope_held(clip: &UiClip, mut extended: UiClip) -> UiClip {
+    let gained = extended.duration.saturating_sub(clip.duration);
+    if clip.duration > 0 && gained > 0 {
+        let before = (gained as f64 / clip.duration as f64) as f32;
+        extended.gain_envelope = clip.gain_envelope.segment(-before, 1.0);
+    }
+    extended
 }
 
 /// `clip` reaching `wanted` frames earlier by repeating its loop there, or

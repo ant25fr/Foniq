@@ -42,7 +42,13 @@ impl MarkerJump {
         let soonest = playhead + TOO_SOON_BEATS;
         match self {
             Self::Immediate => None,
-            Self::Beat => Some(soonest.floor() + 1.0),
+            Self::Beat => {
+                // The beats of this bar: eighths in 7/8, counted from it.
+                let at = meter.position_at(soonest);
+                let beat = at.signature.beat_length();
+                let passed = ((soonest - at.start_beat) / beat).floor();
+                Some(at.start_beat + (passed + 1.0) * beat)
+            }
             Self::Bar => {
                 let bar = meter.position_at(soonest).bar;
                 Some(meter.bar_start(bar + 1))
@@ -217,6 +223,11 @@ mod tests {
         assert_eq!(MarkerJump::Beat.boundary(1.99, &meter), Some(3.0));
         assert_eq!(MarkerJump::Bar.boundary(1.5, &meter), Some(4.0));
         assert_eq!(MarkerJump::Bar.boundary(4.0, &meter), Some(8.0));
+        let seven_eight = foniq_core::meter::MeterMap::uniform(
+            foniq_core::meter::TimeSignature::new(7, 8).unwrap(),
+        );
+        assert_eq!(MarkerJump::Beat.boundary(3.6, &seven_eight), Some(4.0));
+        assert_eq!(MarkerJump::Beat.boundary(1.2, &seven_eight), Some(1.5));
     }
 
     #[test]

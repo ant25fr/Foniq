@@ -207,12 +207,12 @@ impl App {
         &mut self,
         path: Option<PathBuf>,
     ) -> Task<Message> {
-        if let Some(mut path) = path {
-            if !path.extension().is_some_and(|extension| {
-                extension.eq_ignore_ascii_case(foniq_project::PROJECT_EXTENSION)
-            }) {
-                path.set_extension(foniq_project::PROJECT_EXTENSION);
-            }
+        if let Some(path) = path {
+            let path = foniq_core::saved_file::with_file_extension(
+                path,
+                foniq_project::PROJECT_EXTENSION,
+                &foniq_project::OPENABLE_PROJECT_EXTENSIONS,
+            );
             let project = self.project_for_save();
             return self.start_project_save(
                 path,

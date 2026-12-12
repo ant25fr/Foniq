@@ -90,6 +90,10 @@ pub(super) fn scene_midi(project: &Project) -> SceneMidi {
                 continue;
             };
             length = length.max(clip.position_beats + clip.duration_beats);
+            // A Clip switched off keeps its place but plays nothing.
+            if clip.muted {
+                continue;
+            }
             let notes = timeline_notes(clip).into_iter().map(|mut note| {
                 note.start_beat += start;
                 note
@@ -212,6 +216,21 @@ mod tests {
         .unwrap();
         let back = foniq_core::midi_file::MidiFile::read(&bytes).unwrap();
         assert_eq!(back.tracks[0].notes.len(), 2);
+    }
+
+    #[test]
+    fn a_clip_switched_off_keeps_its_row_and_writes_no_notes() {
+        let lead = TrackInfo::new("Lead");
+        let mut project = Project {
+            tracks: vec![lead.clone()],
+            ..Project::default()
+        };
+        project.launcher_clips = vec![launched(lead.id, 0, 4.0, 60), launched(lead.id, 1, 4.0, 62)];
+        project.launcher_clips[0].timeline.note_clips[0].muted = true;
+        let file = scene_midi(&project);
+        let starts: Vec<f64> = file.tracks[0].notes.iter().map(|n| n.start_beat).collect();
+        assert_eq!(starts, [4.5]);
+        assert_eq!(file.markers.len(), 2);
     }
 
     #[test]

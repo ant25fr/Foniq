@@ -48,8 +48,11 @@ impl App {
                 else {
                     return Err(String::new());
                 };
-                let mut path = file.path().to_path_buf();
-                path.set_extension(EXTENSION);
+                let path = foniq_core::saved_file::with_file_extension(
+                    file.path().to_path_buf(),
+                    EXTENSION,
+                    &[],
+                );
                 rack_presets::write(&path, &preset).map(|()| path)
             },
             move |result| Message::RackPresetSaved(effect_id, result),

@@ -31,6 +31,7 @@ fn plugin_effect() -> UiEffect {
         state_b64: None,
     };
     UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: None,
@@ -157,6 +158,7 @@ fn undoing_a_clip_move_swaps_only_that_clip() {
 fn built_in_gain() -> UiEffect {
     let device = foniq_dsp::factory::create_effect(EffectType::Gain, 44_100.0);
     UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),

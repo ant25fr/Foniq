@@ -40,7 +40,9 @@ mod tests {
             shaping: USER_TEXT_SHAPING,
             wrapping: Wrapping::None,
         });
-        let mut system = font_system().write().expect("font system lock");
+        let mut system = font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let db = system.raw().db();
         paragraph
             .buffer()

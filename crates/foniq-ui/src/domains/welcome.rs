@@ -537,6 +537,7 @@ fn return_track(name: &str, color: u8, effect: EffectType, sample_rate: u32) -> 
     let mut track = TrackInfo::new(name);
     track.color_index = color;
     track.effects.push(EffectInfo {
+        grid: None,
         id: EffectId::new(),
         effect_type: effect,
         bypass: false,

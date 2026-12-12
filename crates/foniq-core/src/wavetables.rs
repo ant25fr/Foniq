@@ -35,8 +35,34 @@ pub mod table {
     pub const FORMANT: usize = 2;
     pub const PULSE: usize = 3;
     pub const SYNC: usize = 4;
-    pub const COUNT: usize = 5;
+    pub const ORGAN: usize = 5;
+    pub const RESONANCE: usize = 6;
+    pub const COMB: usize = 7;
+    pub const FM: usize = 8;
+    pub const WAVEFOLD: usize = 9;
+    pub const TRAPEZOID: usize = 10;
+    pub const STEPS: usize = 11;
+    pub const COUNT: usize = 12;
+    /// The first tables, which the Hybrid Synth's Timbre spreads over:
+    /// adding tables must not change what a saved Timbre plays.
+    pub const CLASSIC: usize = 5;
 }
+
+/// The tables' names, in the order [`table`] numbers them.
+pub const TABLE_NAMES: [&str; table::COUNT] = [
+    "Basic Shapes",
+    "Harmonic",
+    "Formant",
+    "Pulse",
+    "Sync",
+    "Organ",
+    "Resonance",
+    "Comb",
+    "FM",
+    "Wavefold",
+    "Trapezoid",
+    "Steps",
+];
 
 /// One table: every frame at every level, one cycle each.
 pub struct Wavetable {
@@ -71,6 +97,13 @@ impl Wavetable {
     /// through the cycle (0 to 1), from `level`.
     pub fn read(&self, position: f32, phase: f32, level: usize) -> f32 {
         self.at(position, level).read(phase.rem_euclid(1.0))
+    }
+}
+
+// Not derived: every sample would be printed.
+impl std::fmt::Debug for Wavetable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Wavetable")
     }
 }
 
@@ -192,8 +225,52 @@ fn harmonics(table: usize, t: f32) -> Option<Vec<f32>> {
             )
         }
         table::FORMANT => Some(std::iter::once(0.0).chain(formant_weights(t)).collect()),
+        table::ORGAN => Some(organ(t)),
+        table::RESONANCE => {
+            // A saw with a resonant peak climbing from the fundamental
+            // to the 32nd harmonic.
+            let peak = (5.0 * t).exp2();
+            let width = 0.15 * peak + 0.6;
+            Some(partials(96, |k| {
+                (1.0 + 6.0 * (-0.5 * ((k - peak) / width).powi(2)).exp()) / k
+            }))
+        }
+        table::COMB => {
+            // Notches evenly spaced through the spectrum, closing in.
+            let spacing = 0.02 + 0.31 * t;
+            Some(partials(64, |k| {
+                (std::f32::consts::PI * k * spacing).cos().abs() / k.powf(0.8)
+            }))
+        }
         _ => None,
     }
+}
+
+/// `count` harmonics of `amplitude`, after the empty constant term.
+fn partials(count: usize, amplitude: impl Fn(f32) -> f32) -> Vec<f32> {
+    std::iter::once(0.0)
+        .chain((1..=count).map(|k| amplitude(k as f32)))
+        .collect()
+}
+
+/// Organ pipes by harmonic, from a lone flute to every drawbar out.
+fn organ(t: f32) -> Vec<f32> {
+    const BARS: [usize; 9] = [1, 2, 3, 4, 6, 8, 10, 12, 16];
+    const STOPS: [[f32; 9]; 4] = [
+        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [1.0, 0.8, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [1.0, 0.5, 0.3, 0.7, 0.2, 0.5, 0.0, 0.0, 0.0],
+        [1.0, 0.8, 0.7, 0.6, 0.5, 0.5, 0.4, 0.4, 0.5],
+    ];
+    let place = t * (STOPS.len() - 1) as f32;
+    let from = (place as usize).min(STOPS.len() - 2);
+    let between = place - from as f32;
+    let mut amplitudes = vec![0.0; BARS[BARS.len() - 1] + 1];
+    for (bar, &harmonic) in BARS.iter().enumerate() {
+        amplitudes[harmonic] =
+            STOPS[from][bar] + between * (STOPS[from + 1][bar] - STOPS[from][bar]);
+    }
+    amplitudes
 }
 
 /// One cycle of `table` at `t` through its frames, at the drawing
@@ -213,6 +290,28 @@ fn draw(table: usize, t: f32) -> Vec<f32> {
             let ratio = 1.0 + 7.0 * t;
             (0..DRAWN)
                 .map(|n| 2.0 * (phase(n) * ratio).fract() - 1.0)
+                .collect()
+        }
+        // A sine phase-modulated by its octave, ever deeper.
+        table::FM => (0..DRAWN)
+            .map(|n| (tau * phase(n) + 5.0 * t * (2.0 * tau * phase(n)).sin()).sin())
+            .collect(),
+        // A sine driven until it folds back on itself.
+        table::WAVEFOLD => {
+            let drive = (1.0 + 5.0 * t) * std::f32::consts::FRAC_PI_2;
+            (0..DRAWN)
+                .map(|n| (drive * (tau * phase(n)).sin()).sin())
+                .collect()
+        }
+        // A sine clipped harder and harder, its tops flattening.
+        table::TRAPEZOID => (0..DRAWN)
+            .map(|n| ((1.0 + 19.0 * t) * (tau * phase(n)).sin()).clamp(-1.0, 1.0))
+            .collect(),
+        // A sine on fewer and fewer steps.
+        table::STEPS => {
+            let steps = 1.0 + ((1.0 - t) * 15.0).round();
+            (0..DRAWN)
+                .map(|n| ((tau * phase(n)).sin() * steps).round() / steps)
                 .collect()
         }
         _ => {
@@ -362,6 +461,23 @@ mod tests {
         let b = basic.read(2.0 * step, 0.3, 0);
         let between = basic.read(1.5 * step, 0.3, 0);
         assert!((between - (a + b) / 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn every_table_is_its_own_and_moves_with_position() {
+        let differ = |a: &[f32], b: &[f32]| a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05);
+        for (index, wavetable) in tables().iter().enumerate() {
+            assert!(
+                differ(wavetable.frame(0), wavetable.frame(FRAMES - 1)),
+                "table {index} does not move"
+            );
+            for (other, second) in tables().iter().enumerate().skip(index + 1) {
+                assert!(
+                    differ(wavetable.frame(FRAMES / 2), second.frame(FRAMES / 2)),
+                    "tables {index} and {other} sound the same"
+                );
+            }
+        }
     }
 
     #[test]

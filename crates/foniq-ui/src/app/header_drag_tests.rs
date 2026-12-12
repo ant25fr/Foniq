@@ -269,3 +269,9 @@ fn the_add_track_shortcut_never_adds_into_a_folded_group() {
     assert_eq!(output(&app, added), None);
     assert_eq!(order(&app), [kick, added, bass, lead]);
 }
+
+#[test]
+fn the_ends_of_the_lower_list_scroll_it_and_not_the_tracks() {
+    assert_eq!(super::scrolled_by_edge(-1), (false, -super::LIST_STEP));
+    assert_eq!(super::scrolled_by_edge(2), (true, super::LIST_STEP));
+}

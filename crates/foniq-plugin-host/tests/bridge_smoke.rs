@@ -18,7 +18,7 @@ fn spawn_bridge() -> (
     std::process::ChildStdin,
     mpsc::Receiver<Frame>,
 ) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_foniq-plugin-bridge"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_foniq-host-bridge"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

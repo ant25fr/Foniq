@@ -168,7 +168,7 @@ impl App {
         let header = row![
             text("Welcome to FONIQ").size(18).color(th::text()),
             horizontal_space(),
-            close
+            crate::widgets::hint::with_hint(close, "Close and keep the empty project (Escape)")
         ]
         .align_y(iced::Alignment::Center);
 
@@ -304,9 +304,13 @@ impl App {
             column![heading("NEW PROJECT"), scrolled(templates)]
                 .spacing(8)
                 .width(Length::FillPortion(1)),
-            column![heading("RECENT PROJECTS"), scrolled(recent), browse]
-                .spacing(8)
-                .width(Length::FillPortion(1)),
+            column![
+                heading("RECENT PROJECTS"),
+                scrolled(recent),
+                crate::widgets::hint::with_hint(browse, "Choose a project file on this computer"),
+            ]
+            .spacing(8)
+            .width(Length::FillPortion(1)),
         ]
         .spacing(16);
 

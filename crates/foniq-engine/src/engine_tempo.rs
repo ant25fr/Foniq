@@ -4,7 +4,7 @@
 use super::*;
 
 /// Output frames of one slice.
-const SLICE_FRAMES: usize = 64;
+pub(super) const SLICE_FRAMES: usize = 64;
 
 /// The slice being rendered.
 #[derive(Debug, Clone, Copy)]

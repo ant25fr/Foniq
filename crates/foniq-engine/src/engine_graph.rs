@@ -104,8 +104,6 @@ impl AudioEngine {
         } else {
             1.0
         };
-        let track_solo = any_solo(&self.tracks);
-        let bus_solo = any_solo(&self.buses);
         let tempo = TempoMap::new(self.transport.bpm(), self.sample_rate);
         let modulation_clock = {
             let seconds = |sample: u64| sample as f64 / f64::from(self.sample_rate.max(1));
@@ -113,9 +111,16 @@ impl AudioEngine {
                 let seconds = seconds(continuous_sample);
                 (seconds * device_bpm / 60.0, seconds)
             } else {
+                // Clips each have their own position, so a block renders them
+                // from 0: the clock they share is the Perform one.
+                let position = if self.clip_performance {
+                    block.repeat_pos
+                } else {
+                    block.pos
+                };
                 (
-                    block.pos as f64 / tempo.samples_per_beat(),
-                    seconds(block.pos),
+                    position as f64 / tempo.samples_per_beat(),
+                    seconds(position),
                 )
             };
             crate::mixer::ModulationClock {
@@ -169,6 +174,8 @@ impl AudioEngine {
                 }
             }
         }
+        let (group_solo, bus_solo) = prepared.soloed_buses(&self.buses);
+        let track_solo = group_solo || any_solo(&self.tracks);
         prepared.select_audible_returns(
             &self.tracks,
             &self.buses,

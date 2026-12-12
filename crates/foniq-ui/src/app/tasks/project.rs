@@ -322,6 +322,26 @@ pub(in crate::app) async fn hydrate_project_async(
         }
     }
 
+    // A Grid Sampler's sound goes back into its patch.
+    let channels = project
+        .tracks
+        .iter_mut()
+        .chain(project.buses.iter_mut())
+        .chain(project.master.iter_mut());
+    for track in channels {
+        let name = track.name.clone();
+        for sample in track.grid_samples_mut() {
+            match hydrate_saved_source(container_path.as_ref(), &sample.source, &name, sample_rate)
+                .await
+            {
+                Ok(audio) => {
+                    sample.audio = Some(foniq_core::grid::SampleAudio::new(Arc::new(audio)));
+                }
+                Err(err) => warnings.push(format!("Skipped Grid sample on '{name}' ({err})")),
+            }
+        }
+    }
+
     ProjectLoadResult {
         path,
         project,

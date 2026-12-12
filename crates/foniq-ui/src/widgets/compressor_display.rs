@@ -1,6 +1,7 @@
 //! The Compressor's plots: its static transfer curve from the DSP, the
 //! measured gain reduction over time, and the reduction meter.
 
+use crate::widgets::within::within;
 use std::time::Instant;
 
 use foniq_core::id::{EffectId, TrackId};
@@ -191,7 +192,7 @@ impl canvas::Program<Message> for TransferPlot<'_> {
         frame.fill_text(canvas::Text {
             content: format!("{:.1} dB", self.threshold()),
             position: Point::new(
-                node.x.clamp(plot.x + 24.0, plot.x + plot.width - 24.0),
+                within(node.x, plot.x + 24.0, plot.x + plot.width - 24.0),
                 node.y - 12.0,
             ),
             color: th::text(),

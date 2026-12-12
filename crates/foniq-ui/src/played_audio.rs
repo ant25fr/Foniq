@@ -10,11 +10,12 @@ pub(crate) fn played_audio(clip: &UiClip) -> DecodedAudio {
     render(clip, |_| 1.0)
 }
 
-/// What `clip` is heard as: its gain and fades written in too.
+/// What `clip` is heard as: its gain, fades and gain envelope written in too.
 pub(crate) fn heard_audio(clip: &UiClip) -> DecodedAudio {
     let gain = clip.gain_db.linear();
     render(clip, |frame| {
         gain * clip.fades.gain_at(frame, clip.duration)
+            * clip.gain_envelope.gain_at(frame, clip.duration)
     })
 }
 

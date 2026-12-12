@@ -731,6 +731,9 @@ impl PreparedPlaybackSource {
     ) -> bool {
         output.fill(0.0);
         let mut rendered_any = false;
+        // Only a block reaching the loop end wraps: a playhead already past
+        // it plays on, as the transport does.
+        let loop_region = loop_region.filter(|&(_, end)| pos < end);
         let block_crosses_loop = matches!(
             loop_region,
             Some((start, end)) if end > start

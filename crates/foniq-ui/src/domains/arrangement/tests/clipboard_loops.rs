@@ -121,6 +121,34 @@ fn cut_time_selection_preserves_material_outside_the_range() {
 }
 
 #[test]
+fn cut_removes_the_range_when_a_beat_is_not_a_whole_number_of_samples() {
+    let mut a = arrangement_with_tracks(1);
+    add_audio_clip(&mut a, 0, 0, 804);
+    a.time_selection_active = true;
+    a.selection_start_beats = 3.0;
+    a.selection_end_beats = 5.0;
+    a.time_selection_track = Some(a.tracks[0].id);
+    let ctx = ArrangementCtx {
+        samples_per_beat: 100.5,
+        ..Default::default()
+    };
+
+    a.update(
+        ArrangementMsg::CutSelectedClips,
+        &mut RecordingEngine::default(),
+        ctx,
+    );
+
+    let mut remaining: Vec<_> = a.tracks[0]
+        .clips
+        .iter()
+        .map(|clip| (clip.position, clip.duration))
+        .collect();
+    remaining.sort_unstable();
+    assert_eq!(remaining, [(0, 301), (502, 302)]);
+}
+
+#[test]
 fn loop_toggle_and_resize_apply_to_the_whole_clip_selection() {
     let mut a = arrangement_with_tracks(2);
     let (tid, first) = add_audio_clip(&mut a, 0, 0, 200);

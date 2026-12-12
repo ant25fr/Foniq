@@ -277,7 +277,11 @@ impl App {
         };
         let minimap_spacer = arrange_corner(
             "Overview".into(),
-            song_length_label(self.state.song_beats(), self.state.song_seconds()),
+            song_length_label(
+                self.state.song_beats(),
+                self.state.song_seconds(),
+                &self.state.transport.meter,
+            ),
             TRACK_HEADER_TOTAL_WIDTH,
             OVERVIEW_HEIGHT,
         );
@@ -789,12 +793,19 @@ impl App {
             }
         }
 
-        let track_body = quiet_scroll::vertical_above(
-            track_rows,
+        let track_list = quiet_scroll::vertical(track_rows)
+            .id(super::header_drag::track_list_scroll_id())
+            .width(Length::Fill);
+        let track_body = iced::widget::column![
+            self.with_list_edges(track_list.into(), false),
             self.header_drag_end(self.view_new_track_space(TRACK_HEADER_TOTAL_WIDTH, geometry)),
-        );
-        let channel_footer =
-            container(quiet_scroll::vertical(channel_rows)).max_height(CHANNEL_FOOTER_MAX_HEIGHT);
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        let channel_list =
+            quiet_scroll::vertical(channel_rows).id(super::header_drag::channel_footer_scroll_id());
+        let channel_footer = container(self.with_list_edges(channel_list.into(), true))
+            .max_height(CHANNEL_FOOTER_MAX_HEIGHT);
 
         let time_ruler: Element<'_, Message> = canvas(TimeRulerWidget {
             bpm,
@@ -1058,14 +1069,21 @@ fn group_clip_rows(
     timeline: &crate::state::TimelineEditorState,
     group: TrackId,
     samples_per_beat: f64,
+    recording: impl Fn(TrackId) -> Option<(f64, f64)>,
 ) -> Vec<Vec<MiniClip>> {
     project
         .tracks
         .iter()
         .filter(|track| project.ancestors(track.id).contains(&group))
         .map(|track| {
+            // The take being recorded, in the recording colour.
+            let take = recording(track.id).map(|(start_beats, length_beats)| MiniClip {
+                start_beats,
+                length_beats,
+                color: th::danger(),
+            });
             let Some(content) = timeline.timeline.get(track.id) else {
-                return Vec::new();
+                return take.into_iter().collect();
             };
             let color = |own: Option<u8>| {
                 let color = th::track_color(own.unwrap_or(track.color_index));
@@ -1095,12 +1113,35 @@ fn group_clip_rows(
                     length_beats: clip.duration_beats,
                     color: color(clip.color_index),
                 });
-            audio.chain(notes).collect()
+            audio.chain(notes).chain(take).collect()
         })
         .collect()
 }
 
 impl App {
+    /// Where the take being recorded on `track` sits, in beats.
+    fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
+        let samples_per_beat = self.state.transport.samples_per_beat();
+        let audio = self
+            .state
+            .audio_recording
+            .arrange_preview_for_track(track)
+            .filter(|_| samples_per_beat > 0.0)
+            .map(|preview| {
+                (
+                    preview.position as f64 / samples_per_beat,
+                    preview.duration as f64 / samples_per_beat,
+                )
+            });
+        audio.or_else(|| {
+            self.state
+                .midi_recording
+                .preview(self.state.transport.position_beats())
+                .filter(|take| take.track == track)
+                .map(|take| (take.position_beats, take.duration_beats))
+        })
+    }
+
     /// The bands beside the row of `id`.
     fn group_frame(&self, id: TrackId) -> GroupFrame {
         let project = &self.state.project_tracks;
@@ -1265,6 +1306,7 @@ impl App {
                 timeline,
                 group,
                 self.state.transport.samples_per_beat(),
+                |track| self.recording_span(track),
             ),
             geometry: TimelineGeometry::from_zoom(
                 self.state.view.viewport.zoom_level,
@@ -1273,6 +1315,13 @@ impl App {
             playhead_beats: self.state.transport.position_beats(),
             selected,
             meter: self.state.transport.meter,
+            // A selection drawn on the ruler covers every lane; one drawn on
+            // a track shows on the groups holding it.
+            time_selection: (timeline.time_selection_active
+                && timeline
+                    .time_selection_track
+                    .is_none_or(|track| project.ancestors(track).contains(&group)))
+            .then_some((timeline.selection_start_beats, timeline.selection_end_beats)),
             wheel_zoom: self.wheel_zoom(),
         })
         .width(Length::Fill)
@@ -1341,6 +1390,7 @@ mod group_lane_rows_tests {
             &app.state.arrangement,
             group_id,
             1_000.0,
+            |_| None,
         );
 
         assert_eq!(

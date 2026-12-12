@@ -244,7 +244,8 @@ impl App {
     }
 
     pub(super) fn refresh_clip_record(&mut self, now: u64) {
-        if let Some(clip) = self.state.perform.clip_record.preview(now) {
+        let bar_beats = self.state.perform.clip_editor.meter.signature.bar_length();
+        if let Some(clip) = self.state.perform.clip_record.preview(now, bar_beats) {
             self.publish_recorded_clip(clip, true);
         }
     }

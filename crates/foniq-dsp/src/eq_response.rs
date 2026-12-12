@@ -151,11 +151,16 @@ impl Biquad {
             let y = c.b[0] * x + c.b[1] * x1[channel] + c.b[2] * x2[channel]
                 - c.a[0] * y1[channel]
                 - c.a[1] * y2[channel];
-            x2[channel] = x1[channel];
-            x1[channel] = x;
-            y2[channel] = y1[channel];
-            y1[channel] = y;
-            output[channel] = y as f32;
+            // One bad sample from upstream would otherwise stay in the filter.
+            if y.is_finite() {
+                x2[channel] = x1[channel];
+                x1[channel] = x;
+                y2[channel] = y1[channel];
+                y1[channel] = y;
+                output[channel] = y as f32;
+            } else {
+                (x1[channel], x2[channel], y1[channel], y2[channel]) = (0.0, 0.0, 0.0, 0.0);
+            }
         }
         self.state = [x1, x2, y1, y2];
         output

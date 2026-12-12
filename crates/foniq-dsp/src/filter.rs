@@ -151,6 +151,11 @@ impl BiquadState {
         let output = c.b[0] * input + c.b[1] * self.x[0] + c.b[2] * self.x[1]
             - c.a[0] * self.y[0]
             - c.a[1] * self.y[1];
+        // One bad sample from upstream would otherwise stay in the filter.
+        if !output.is_finite() {
+            *self = Self::default();
+            return 0.0;
+        }
         self.x = [input, self.x[0]];
         self.y = [output, self.y[0]];
         output

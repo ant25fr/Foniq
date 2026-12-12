@@ -58,46 +58,30 @@ pub struct LoopGridFit {
 }
 
 impl LoopGridFit {
-    /// The reading of the same loop at half or double the tempo (half or
-    /// twice the bars) whose tempo is nearest `project_bpm`. The length
-    /// cannot tell a 2-bar loop at 174 BPM from a 1-bar one at 87, and the
-    /// tempo heard in it is often half: read at 87, a loop played at 174
-    /// went twice as fast in Warp as in Raw. The nearest reading keeps Warp's
-    /// speed nearest Raw's, as doubling or halving the tempo in Live's clip
-    /// does. A tempo in the file name does not pin the reading either: an
-    /// acapella named 86 BPM in a 174 BPM project is read at 172, not played
-    /// twice as fast as it sounds in Raw.
+    /// The reading of the same loop at half, double or any further octave of
+    /// the tempo whose tempo is nearest `project_bpm`. The length cannot
+    /// tell a 2-bar loop at 174 BPM from a 1-bar one at 87, and the tempo
+    /// heard in it is often half: read at 87, a loop played at 174 went twice
+    /// as fast in Warp as in Raw. The nearest reading keeps Warp within a
+    /// factor of the square root of two of Raw's speed, whatever the number
+    /// of bars, as doubling or halving the tempo in Live's clip does. A tempo
+    /// in the file name does not pin the reading either: an acapella named
+    /// 86 BPM in a 174 BPM project is read at 172.
     pub fn nearest_reading(self, _source_name: &str, project_bpm: f64) -> Self {
-        if !(project_bpm.is_finite() && project_bpm > 0.0) {
+        let valid = |bpm: f64| bpm.is_finite() && bpm > 0.0;
+        if !(valid(project_bpm) && valid(self.source_bpm)) {
             return self;
         }
-        // A sound fitted by its name alone (a phrase, not a loop) has no bar
-        // count to keep on the grid.
-        let on_grid = LOOP_GRID_BARS.contains(&self.bars);
-        let distance = |fit: &Self| (fit.source_bpm / project_bpm).ln().abs();
-        let halved = (self.bars.is_multiple_of(2) || !on_grid).then(|| Self {
-            bars: (self.bars / 2).max(1),
-            source_bpm: self.source_bpm / 2.0,
-        });
-        let doubled = Some(Self {
-            bars: self.bars.saturating_mul(2),
-            source_bpm: self.source_bpm * 2.0,
-        });
-        [halved, doubled]
-            .into_iter()
-            .flatten()
-            .filter(|fit| {
-                (!on_grid || LOOP_GRID_BARS.contains(&fit.bars))
-                    && (PLAUSIBLE_LOOP_BPM_MIN..=PLAUSIBLE_LOOP_BPM_MAX).contains(&fit.source_bpm)
-            })
-            .fold(self, |best, fit| {
-                // Only a clearly nearer reading replaces the one found.
-                if distance(&fit) + 1e-9 < distance(&best) {
-                    fit
-                } else {
-                    best
-                }
-            })
+        let octaves = (project_bpm / self.source_bpm).log2();
+        // Half an octave either way is as near as it gets: keep what was found.
+        if octaves.abs() <= 0.5 + 1e-9 {
+            return self;
+        }
+        let factor = octaves.round().clamp(-8.0, 8.0).exp2();
+        Self {
+            bars: (f64::from(self.bars) * factor).round().max(1.0) as u32,
+            source_bpm: self.source_bpm * factor,
+        }
     }
 }
 
@@ -134,7 +118,7 @@ pub fn bpm_hint_from_name(name: &str) -> Option<f64> {
         let marked = token
             .strip_suffix("bpm")
             .or_else(|| token.strip_prefix("bpm"))
-            .and_then(|number| number.parse::<f64>().ok())
+            .and_then(plain_number)
             .filter(|value| plausible(*value));
         if marked.is_some() {
             return marked;
@@ -144,11 +128,11 @@ pub fn bpm_hint_from_name(name: &str) -> Option<f64> {
             // happens to precede the marker (`Loop_90_bpm_128.wav`).
             let adjacent = tokens
                 .get(index + 1)
-                .and_then(|next| next.parse::<f64>().ok())
+                .and_then(|next| plain_number(next))
                 .or_else(|| {
                     index
                         .checked_sub(1)
-                        .and_then(|previous| tokens[previous].parse::<f64>().ok())
+                        .and_then(|previous| plain_number(tokens[previous]))
                 })
                 .filter(|value| plausible(*value));
             if adjacent.is_some() {
@@ -159,7 +143,7 @@ pub fn bpm_hint_from_name(name: &str) -> Option<f64> {
 
     tokens
         .into_iter()
-        .filter_map(|token| token.parse::<f64>().ok())
+        .filter_map(plain_number)
         .find(|value| plausible(*value))
 }
 
@@ -470,6 +454,16 @@ pub fn rewarp_for_load(
         stretch.mode(),
     );
     Some(Arc::new(rendered))
+}
+
+/// A number written in digits and a point, as a tempo in a file name is:
+/// `1e2` and `inf` parse as numbers but are no tempo.
+fn plain_number(token: &str) -> Option<f64> {
+    token
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.')
+        .then(|| token.parse::<f64>().ok())
+        .flatten()
 }
 
 #[cfg(test)]
@@ -799,5 +793,16 @@ mod tests {
         let reloaded = rewarp_for_load(&saved.original_audio, 128.0, 120.0, 0, stretch).unwrap();
 
         assert_eq!(reloaded.num_frames(), saved.audio.num_frames());
+    }
+}
+
+#[cfg(test)]
+mod plain_number_tests {
+    use super::*;
+
+    #[test]
+    fn a_name_with_an_exponent_states_no_tempo() {
+        assert_eq!(bpm_hint_from_name("Loop 1e2"), None);
+        assert_eq!(bpm_hint_from_name("Loop 128"), Some(128.0));
     }
 }

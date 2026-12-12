@@ -274,6 +274,7 @@ mod tests {
         let mut params = vec![0.0; param::COUNT];
         params[param::TRIGGER] = trigger as f32;
         UiEffect {
+            grid: None,
             reconfiguration_failed: false,
             latency_samples: None,
             id: EffectId::new(),

@@ -285,3 +285,18 @@ fn saved_values_applied_in_order_read_back_and_sound_as_before() {
     second.note_on(60, 100);
     assert_eq!(render(&mut first, 4_800), render(&mut second, 4_800));
 }
+
+#[test]
+fn the_vowel_keeps_the_width_of_a_swarm() {
+    let mut synth = synth(&[
+        (param::OSCILLATOR, oscillator::SWARM as f32),
+        (param::FILTER, filter::VOWEL as f32),
+        (param::SHAPE, 1.0),
+        (param::TIMBRE, 1.0),
+    ]);
+    synth.note_on(48, 100);
+    let mut buffer = vec![0.0; 2 * 9_600];
+    synth.render(&mut buffer, 2);
+    let apart: Vec<f32> = buffer.chunks_exact(2).map(|f| f[0] - f[1]).collect();
+    assert!(peak(&apart) > 0.01, "{}", peak(&apart));
+}

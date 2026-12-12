@@ -4,6 +4,24 @@ use super::*;
 use foniq_core::routing::{EdgeKind, NodeStage};
 
 impl PreparedRouting {
+    /// Whether a group is soloed, and whether a return is. A group is a bus
+    /// that channels mix into: soloing it solos its members, which keep their
+    /// returns, while soloing a return leaves only what is sent to it.
+    pub(crate) fn soloed_buses(&self, buses: &[Box<crate::mixer::EngineTrack>]) -> (bool, bool) {
+        let (mut group, mut lone) = (false, false);
+        for bus in buses.iter().filter(|bus| bus.solo) {
+            let has_members = self.graph.edges.iter().any(|edge| {
+                edge.kind == EdgeKind::Mix && {
+                    let node = self.graph.nodes[edge.to];
+                    node.channel == bus.id && node.stage == NodeStage::Sum
+                }
+            });
+            group |= has_members;
+            lone |= !has_members;
+        }
+        (group, lone)
+    }
+
     pub(crate) fn select_audible_returns(
         &mut self,
         tracks: &[Box<crate::mixer::EngineTrack>],

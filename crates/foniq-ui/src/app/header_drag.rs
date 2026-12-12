@@ -18,6 +18,34 @@ pub(super) struct HeaderDrag {
     target: Option<HeaderDropTarget>,
     /// The pointer left the pressed row, so this is no longer a click.
     travelled: bool,
+    /// The end of a list the pointer is at: -1 the top, 1 the bottom, of the
+    /// track list; -2 and 2 of the returns and master under it.
+    edge: i8,
+}
+
+/// How tall the strips at the ends of the track list are, and how far the
+/// list scrolls each tick of the interface.
+const LIST_EDGE: f32 = 32.0;
+const LIST_STEP: f32 = 14.0;
+
+/// The edge value of the lower list's ends, and how tall their strips are:
+/// that list is short.
+const FOOTER: i8 = 2;
+const FOOTER_EDGE: f32 = 14.0;
+
+/// The scroll of Arrange's returns, groups and master.
+pub(super) fn channel_footer_scroll_id() -> iced::widget::scrollable::Id {
+    iced::widget::scrollable::Id::new("arrange-channels")
+}
+
+/// The list a held header scrolls, and which way.
+fn scrolled_by_edge(edge: i8) -> (bool, f32) {
+    (edge.abs() == FOOTER, f32::from(edge.signum()) * LIST_STEP)
+}
+
+/// The scroll of Arrange's track list.
+pub(super) fn track_list_scroll_id() -> iced::widget::scrollable::Id {
+    iced::widget::scrollable::Id::new("arrange-tracks")
 }
 
 impl App {
@@ -26,6 +54,7 @@ impl App {
             source: track_id,
             target: None,
             travelled: false,
+            edge: 0,
         });
         let held = self.state.view.held_modifiers;
         // Pressing a selected header keeps the selection, to drag it whole.
@@ -56,6 +85,62 @@ impl App {
     /// Whether a header is being dragged, so rows follow the pointer.
     pub(super) fn dragging_header(&self) -> bool {
         self.dragged_header.is_some()
+    }
+
+    /// The pointer came to an end of the list, or left it (0).
+    pub(super) fn drag_header_to_edge(&mut self, edge: i8) {
+        if let Some(drag) = &mut self.dragged_header {
+            drag.edge = edge.clamp(-FOOTER, FOOTER);
+        }
+    }
+
+    /// Scrolls the list under a header held at one of its ends. A still
+    /// pointer sends no events, so the tick asks.
+    pub(super) fn scroll_dragged_header(&self) -> Task<Message> {
+        match self.dragged_header {
+            Some(drag) if drag.travelled && drag.edge != 0 => {
+                let (footer, y) = scrolled_by_edge(drag.edge);
+                iced::widget::scrollable::scroll_by(
+                    if footer {
+                        channel_footer_scroll_id()
+                    } else {
+                        track_list_scroll_id()
+                    },
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                )
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// `list` with a strip at each end that notices a held header.
+    pub(super) fn with_list_edges<'a>(
+        &self,
+        list: iced::Element<'a, Message>,
+        footer: bool,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, mouse_area, vertical_space, Space};
+        use iced::Length;
+
+        let (scale, height) = if footer {
+            (FOOTER, FOOTER_EDGE)
+        } else {
+            (1, LIST_EDGE)
+        };
+        let strip = |edge: i8| {
+            let edge = edge * scale;
+            mouse_area(Space::new(Length::Fill, Length::Fixed(height)))
+                .on_enter(Message::HeaderAtEdge(edge))
+                .on_exit(Message::HeaderAtEdge(0))
+        };
+        // Always stacked, so that the list keeps its scroll when a drag
+        // starts; the strips are there only during one.
+        let strips: iced::Element<'a, Message> = if self.dragging_header() {
+            column![strip(-1), vertical_space(), strip(1)].into()
+        } else {
+            Space::new(0, 0).into()
+        };
+        iced::widget::stack![list, strips].into()
     }
 
     /// Whether the pointer has carried the held header off its own row.

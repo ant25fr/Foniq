@@ -26,6 +26,7 @@ const CHAIN_END_ROOM: f32 = 140.0;
 /// Native devices that lay themselves out from the width they are given.
 #[derive(Clone, Copy, Debug)]
 enum Flexible {
+    Grid,
     Gain,
     Eq,
     Compressor,
@@ -78,6 +79,8 @@ enum NativeInstrument {
     AnalogDrums,
     Mallets,
     Hybrid,
+    Granular,
+    Grid,
 }
 
 impl NativeInstrument {
@@ -100,6 +103,13 @@ impl NativeInstrument {
             Some(Self::Mallets)
         } else if crate::domains::hybrid::is_native_hybrid(track) {
             Some(Self::Hybrid)
+        } else if crate::domains::granular::is_native_granular(track) {
+            Some(Self::Granular)
+        } else if track.has_instrument
+            && track.plugin_instrument_name.is_none()
+            && track.instrument_kind == Some(foniq_core::midi::InstrumentKind::Grid)
+        {
+            Some(Self::Grid)
         } else {
             None
         }
@@ -113,10 +123,12 @@ impl NativeInstrument {
             Self::Sampler => sampler_device::WIDTHS,
             Self::DrumRack => drum_rack_device::WIDTHS,
             Self::Wavetable | Self::Fm => instrument_bands::WIDTHS,
+            Self::Grid => grid_card::INSTRUMENT_WIDTHS,
             Self::Plucked => plucked_device::WIDTHS,
             Self::AnalogDrums => analog_drums_device::WIDTHS,
             Self::Mallets => mallets_device::WIDTHS,
             Self::Hybrid => hybrid_device::WIDTHS,
+            Self::Granular => granular_device::WIDTHS,
         }
         .chain_width(share, available)
     }
@@ -145,6 +157,7 @@ impl Flexible {
             Self::AutoPan => auto_pan_device::WIDTHS,
             Self::Duck => duck_device::WIDTHS,
             Self::ParametricEq => parametric_eq_device::WIDTHS,
+            Self::Grid => grid_card::WIDTHS,
             Self::Picture(picture) => picture.widths(),
             Self::MultibandDynamics => multiband_dynamics_device::WIDTHS,
             Self::Chorus
@@ -553,6 +566,8 @@ impl App {
                 Some(Flexible::Spyglass)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Rack) {
                 Some(Flexible::Rack)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Grid) {
+                Some(Flexible::Grid)
             } else if is_native_type(effect, foniq_core::effect::EffectType::ParametricEq) {
                 Some(Flexible::ParametricEq)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Vocoder) {
@@ -653,6 +668,12 @@ impl App {
                     NativeInstrument::Hybrid => {
                         self.hybrid_card(track_id, track, track_color, width)
                     }
+                    NativeInstrument::Granular => {
+                        self.granular_card(track_id, track, track_color, width)
+                    }
+                    NativeInstrument::Grid => {
+                        self.grid_instrument_card(track_id, track, track_color, width)
+                    }
                 });
             }
             for (position, effect, sidechain, kind) in flexible {
@@ -737,8 +758,23 @@ impl App {
                                 )
                             })),
                             advanced: None,
+                            scope: None,
                         }
                     }
+                    Flexible::Grid => DeviceBody {
+                        content: crate::widgets::grid_card::body(
+                            crate::domains::grid::GridTarget {
+                                track_id,
+                                effect_id: Some(effect.id),
+                            },
+                            effect.grid.as_ref(),
+                        ),
+                        width,
+                        padding: iced::Padding::ZERO,
+                        preset: None,
+                        advanced: None,
+                        scope: None,
+                    },
                     kind => {
                         let Some(simple) = kind.simple_kind() else {
                             unreachable!("simple effect without a kind")
@@ -833,7 +869,8 @@ impl App {
         };
         let chain = quiet_scroll::scroll(devices_row, scrollable::Direction::Horizontal(bar))
             .width(Length::Fill)
-            .height(Length::Fill);
+            .height(Length::Fill)
+            .id(super::device_drag::device_chain_scroll_id());
         if overflows {
             chain.into()
         } else {
@@ -900,6 +937,7 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: None,
         }
     }
 
@@ -939,6 +977,7 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: None,
         }
     }
 
@@ -971,6 +1010,7 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: None,
         }
     }
 
@@ -1024,6 +1064,7 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: Some(advanced),
+            scope: None,
         }
     }
 
@@ -1157,6 +1198,11 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: Some(crate::widgets::device_chrome::scope(
+                effect.id,
+                self.scope == Some(effect.id),
+                accent,
+            )),
         }
     }
 
@@ -1175,14 +1221,20 @@ impl App {
             entry: self.param_entry.as_ref(),
             bpm: self.state.transport.bpm,
         };
-        self.native_device_body(
+        let mut body = self.native_device_body(
             track_id,
             effect,
             accent,
             width,
             view().advanced_switch(),
             move |size| view().view(size),
-        )
+        );
+        body.scope = Some(crate::widgets::device_chrome::scope(
+            effect.id,
+            self.scope == Some(effect.id),
+            accent,
+        ));
+        body
     }
 
     fn delay_device_body<'a>(
@@ -1286,6 +1338,7 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: None,
         }
     }
 
@@ -1312,6 +1365,11 @@ impl App {
                 self.view_device_preset_bar(track_id, effect, accent, selector_w)
             })),
             advanced: None,
+            scope: Some(crate::widgets::device_chrome::scope(
+                effect.id,
+                self.scope == Some(effect.id),
+                accent,
+            )),
         }
     }
 
@@ -1550,7 +1608,7 @@ mod width_tests {
     };
     use crate::widgets::device_chrome::CardWidths;
 
-    const EFFECTS: [(Flexible, CardWidths); 16] = [
+    const EFFECTS: [(Flexible, CardWidths); 19] = [
         (Flexible::Gain, crate::widgets::gain_device::WIDTHS),
         (Flexible::Eq, crate::widgets::eq_device::WIDTHS),
         (
@@ -1576,6 +1634,15 @@ mod width_tests {
         (Flexible::Reverb, crate::widgets::reverb_device::WIDTHS),
         (Flexible::Phaser, crate::widgets::phaser_device::WIDTHS),
         (Flexible::AutoPan, crate::widgets::auto_pan_device::WIDTHS),
+        (Flexible::Duck, crate::widgets::duck_device::WIDTHS),
+        (
+            Flexible::MultibandDynamics,
+            crate::widgets::multiband_dynamics_device::WIDTHS,
+        ),
+        (
+            Flexible::ParametricEq,
+            crate::widgets::parametric_eq_device::WIDTHS,
+        ),
     ];
 
     const INSTRUMENTS: [(NativeInstrument, CardWidths); 5] = [
@@ -1626,12 +1693,19 @@ mod width_tests {
     #[test]
     fn every_device_header_fits_its_narrowest_card() {
         use crate::widgets::device_chrome::{header_min_w, MOST_ACTIONS};
+        // The devices that send their scope out carry one button more.
+        let with_scope = ["Duck", "MultibandDynamics", "ParametricEq"];
         for (name, _, widths) in every_device() {
+            let most = if with_scope.contains(&name.as_str()) {
+                crate::widgets::device_chrome::MOST_ACTIONS_WITH_SCOPE
+            } else {
+                MOST_ACTIONS
+            };
             assert!(
-                widths.compact >= header_min_w(MOST_ACTIONS),
+                widths.compact >= header_min_w(most),
                 "{name}: {} under {}",
                 widths.compact,
-                header_min_w(MOST_ACTIONS)
+                header_min_w(most)
             );
         }
     }

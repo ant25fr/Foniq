@@ -18,8 +18,9 @@ impl App {
         let finished = ghost_read(source.clone());
         if let MediaSourceRef::LocalFile { path } = &source {
             if foniq_core::midi_file::is_midi_file_path(path) {
+                let bar_beats = self.state.transport.meter.bar_length_at(0.0);
                 return Task::perform(read_midi_file_async(path.clone()), move |import| {
-                    finished(import.map(|import| GhostMedia::midi(&import)))
+                    finished(import.map(|import| GhostMedia::midi(&import, bar_beats)))
                 });
             }
         }

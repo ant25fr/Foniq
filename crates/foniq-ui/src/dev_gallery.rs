@@ -221,6 +221,7 @@ fn effect_card<'a>(
                 crate::widgets::device_preset_bar::view(track, effect, None, accent, selector_w)
             })),
             advanced: Some(advanced),
+            scope: None,
         }),
         None,
         48_000,
@@ -3238,6 +3239,7 @@ impl RackGallery {
                 padding: iced::Padding::ZERO,
                 preset: None,
                 advanced: None,
+                scope: None,
             }),
             None,
             48_000,
@@ -3358,6 +3360,7 @@ impl ConvolutionGallery {
                     crate::widgets::device_preset_bar::view(track, effect, None, accent, selector_w)
                 })),
                 advanced: None,
+                scope: None,
             }),
             None,
             48_000,
@@ -3399,6 +3402,7 @@ impl ConvolutionGallery {
                     crate::widgets::device_preset_bar::view(track, effect, None, accent, selector_w)
                 })),
                 advanced: None,
+                scope: None,
             }),
             None,
             48_000,

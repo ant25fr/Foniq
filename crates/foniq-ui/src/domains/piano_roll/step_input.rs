@@ -102,7 +102,11 @@ impl PianoRollState {
         let Some(mut step) = self.step.take() else {
             return;
         };
-        if content_end(timeline, &step).is_some() {
+        if let Some(end) = content_end(timeline, &step) {
+            // The Clip may have been shortened under the cursor.
+            if step.cursor_beats >= end - EPSILON {
+                step.go_to(0.0);
+            }
             if !step.held.contains(&pitch) {
                 step.held.push(pitch);
             }

@@ -75,6 +75,55 @@ impl ValueDrag {
     }
 }
 
+/// Wheel turns on a stepped control, counted from the value the last turn
+/// reached: the view lags, and turns within one frame would otherwise all
+/// start from the old value. A touchpad's small turns add up to a notch.
+#[derive(Debug, Default)]
+pub struct WheelSteps {
+    carry: f32,
+    /// The value reached, the one shown then, and when.
+    reached: Option<(f32, f32, std::time::Instant)>,
+}
+
+impl WheelSteps {
+    /// Without a turn for this long, the next starts from what is shown.
+    const PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
+
+    /// The value after this turn, or `None` while it adds up to no notch.
+    pub fn turn(
+        &mut self,
+        delta: iced::mouse::ScrollDelta,
+        shown: f32,
+        step: f32,
+        range: std::ops::RangeInclusive<f32>,
+    ) -> Option<f32> {
+        let y = match delta {
+            iced::mouse::ScrollDelta::Lines { y, .. } => y,
+            iced::mouse::ScrollDelta::Pixels { y, .. } => y / 20.0,
+        };
+        let recent = self.reached.filter(|(.., at)| at.elapsed() < Self::PAUSE);
+        if recent.is_none() {
+            self.carry = 0.0;
+        }
+        let total = self.carry + y;
+        self.carry = total.fract();
+        let notches = total.trunc();
+        // A control showing something new since the last turn has caught up,
+        // or was moved by something else: start from what it shows.
+        let base = recent
+            .filter(|&(_, seen, _)| seen == shown)
+            .map_or(shown, |(value, ..)| value);
+        let value = (base + notches * step).clamp(*range.start(), *range.end());
+        self.reached = Some((value, shown, std::time::Instant::now()));
+        (notches != 0.0).then_some(value)
+    }
+
+    /// Forgets the last turn, as a click on the control does.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +169,17 @@ mod tests {
         // ...then a small reversal moves the value right away.
         let value = drag.drag_to(at(110.0, 60.0), 0.0, -0.02, 0.0..=2.0);
         assert_eq!(value, Some(1.8));
+    }
+
+    #[test]
+    fn wheel_turns_start_over_from_a_value_changed_elsewhere() {
+        let mut wheel = WheelSteps::default();
+        let up = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+        assert_eq!(wheel.turn(up, 10.0, 1.0, 0.0..=100.0), Some(11.0));
+        // Not redrawn yet: the turns add up.
+        assert_eq!(wheel.turn(up, 10.0, 1.0, 0.0..=100.0), Some(12.0));
+        // Undone since.
+        assert_eq!(wheel.turn(up, 4.0, 1.0, 0.0..=100.0), Some(5.0));
     }
 
     #[test]

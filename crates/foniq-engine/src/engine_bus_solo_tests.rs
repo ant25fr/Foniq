@@ -599,6 +599,88 @@ fn a_group_carries_its_members_through_its_fader_and_solo() {
 }
 
 #[test]
+fn a_soloed_group_keeps_its_members_returns_even_nested() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let member = TrackId::new();
+    let outside = TrackId::new();
+    let inner = TrackId::new();
+    let outer = TrackId::new();
+    let reverb = TrackId::new();
+    for track in [member, outside] {
+        commands.push(EngineCommand::add_track(track)).unwrap();
+    }
+    for bus in [inner, outer, reverb] {
+        commands.push(EngineCommand::add_bus(bus)).unwrap();
+    }
+    commands.push(clip(member, 0.25)).unwrap();
+    commands.push(clip(outside, 0.5)).unwrap();
+    for track in [member, outside] {
+        commands
+            .push(EngineCommand::SetSend {
+                track_id: track,
+                bus_id: reverb,
+                amount: 1.0,
+            })
+            .unwrap();
+    }
+    let bus = |id, output| RoutingChannel {
+        is_bus: true,
+        output,
+        ..channel(id)
+    };
+    let mut member_model = channel(member);
+    member_model.output = Some(inner);
+    member_model.sends = vec![reverb];
+    let mut outside_model = channel(outside);
+    outside_model.sends = vec![reverb];
+    commands
+        .push(EngineCommand::SetRouting(
+            crate::routing::PreparedRouting::prepare(
+                &[
+                    member_model,
+                    outside_model,
+                    bus(inner, Some(outer)),
+                    bus(outer, None),
+                    bus(reverb, None),
+                    channel(TrackId::MASTER),
+                ],
+                64,
+            )
+            .unwrap(),
+        ))
+        .unwrap();
+    engine.process(&mut [], 2);
+    commands.push(EngineCommand::Play).unwrap();
+    let mut output = [0.0; 512];
+    let mut settle = |engine: &mut AudioEngine| {
+        for _ in 0..8 {
+            engine.process(&mut output, 2);
+            while events.pop().is_ok() {}
+        }
+        output[510]
+    };
+    // The member alone, dry and through the reverb.
+    commands
+        .push(EngineCommand::SetTrackSolo(member, true))
+        .unwrap();
+    let alone = settle(&mut engine);
+    assert!(alone > 0.0);
+    commands
+        .push(EngineCommand::SetTrackSolo(member, false))
+        .unwrap();
+    for group in [inner, outer] {
+        commands
+            .push(EngineCommand::SetTrackSolo(group, true))
+            .unwrap();
+        let heard = settle(&mut engine);
+        assert!((heard - alone).abs() < 1e-5, "{heard} != {alone}");
+        commands
+            .push(EngineCommand::SetTrackSolo(group, false))
+            .unwrap();
+    }
+}
+
+#[test]
 fn a_frozen_track_plays_only_its_frozen_clip_until_unfrozen() {
     let (mut engine, mut commands, mut events) = AudioEngine::new();
     let track = TrackId::new();

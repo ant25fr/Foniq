@@ -94,6 +94,14 @@ impl App {
                 .state
                 .automation_ui
                 .is_overridden(track.id, lane.target);
+            let pencil_btn = crate::widgets::help::help(
+                pencil_btn,
+                "Draw · click to draw this lane freehand, again to go back to points",
+            );
+            let remove = crate::widgets::help::help(
+                remove,
+                "Delete lane · removes this automation from the track",
+            );
             let mut header_row = row![
                 text(label.clone())
                     .shaping(crate::typography::USER_TEXT_SHAPING)
@@ -108,7 +116,7 @@ impl App {
             .spacing(4)
             .align_y(iced::Alignment::Center);
             if overridden {
-                header_row = header_row.push(
+                header_row = header_row.push(crate::widgets::help::help(
                     button(text("RE-ENABLE").size(8))
                         .style(crate::widgets::control_style::style(Some(th::accent())))
                         .on_press(Message::Automation(AutomationMsg::ReenableAutomation {
@@ -116,7 +124,8 @@ impl App {
                             target: lane.target,
                         }))
                         .padding([2, 4]),
-                );
+                    "Re-enable · the automation drives this control again",
+                ));
             }
             let header = container(header_row.push(horizontal_space()).push(remove))
                 .padding([0, 10])
@@ -427,8 +436,10 @@ impl App {
                 foniq_core::midi::InstrumentKind::AnalogDrums => "Drums",
                 foniq_core::midi::InstrumentKind::Mallets => "Mallets",
                 foniq_core::midi::InstrumentKind::HybridSynth => "Hybrid",
+                foniq_core::midi::InstrumentKind::GranularSynth => "Granular",
                 foniq_core::midi::InstrumentKind::Sampler => "Sampler",
                 foniq_core::midi::InstrumentKind::DrumRack => "Drum Rack",
+                foniq_core::midi::InstrumentKind::Grid => "Grid",
             };
             for (param_index, descriptor) in
                 foniq_instruments::descriptors_for(kind).iter().enumerate()
@@ -443,6 +454,14 @@ impl App {
         }
         for effect in &track.effects {
             for (param_index, descriptor) in effect.descriptors.iter().enumerate() {
+                // A rack offers no control of a chain it does not have.
+                if effect
+                    .rack
+                    .as_ref()
+                    .is_some_and(|rack| !rack_has_param(rack.chains.len(), param_index))
+                {
+                    continue;
+                }
                 let effect_name = effect
                     .plugin_name
                     .clone()
@@ -624,5 +643,32 @@ fn fmt_value(value: f32, unit: &str) -> String {
         number
     } else {
         format!("{number} {unit}")
+    }
+}
+
+/// Whether a rack of `chains` chains has the control at `index`.
+fn rack_has_param(chains: usize, index: usize) -> bool {
+    use foniq_core::rack::{CHAIN_ON, CHAIN_VOLUME, PARAM_COUNT};
+    if (CHAIN_VOLUME..CHAIN_ON).contains(&index) {
+        index - CHAIN_VOLUME < chains
+    } else if (CHAIN_ON..PARAM_COUNT).contains(&index) {
+        index - CHAIN_ON < chains
+    } else {
+        true
+    }
+}
+
+#[cfg(test)]
+mod rack_choice_tests {
+    use super::rack_has_param;
+    use foniq_core::rack::{CHAIN_ON, CHAIN_VOLUME};
+
+    #[test]
+    fn a_rack_offers_only_the_chains_it_has() {
+        assert!(rack_has_param(1, 0));
+        assert!(rack_has_param(1, CHAIN_VOLUME));
+        assert!(!rack_has_param(1, CHAIN_VOLUME + 1));
+        assert!(rack_has_param(2, CHAIN_ON + 1));
+        assert!(!rack_has_param(2, CHAIN_ON + 2));
     }
 }

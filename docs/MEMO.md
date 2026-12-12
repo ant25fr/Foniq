@@ -1,5 +1,395 @@
 # Mémo du 03/12/2026
 
+## Demande : listes déroulantes de Grid, 20 défauts (12/12/2026)
+
+- Un réglage à choix d'un module Grid ouvre `ContextMenuTarget::GridChoice` au
+  pointeur ; ce menu seul est opaque, pour que la molette ne zoome pas le patch.
+- Un fichier venu d'ailleurs se lit derrière `contained` (`file_io.rs`) : la
+  bibliothèque de format panique sur certains en-têtes abîmés.
+- Valeurs lues d'un fichier : écarter `NaN` et `inf` avant `clamp`, qui les garde.
+- Un nom de fichier se limite en octets, pas en caractères.
+- Piège : ne supprimer que ses propres fichiers de sonde. `rm -r <crate>/tests` a
+  effacé les tests suivis de `foniq-audio-io` (restaurés par `git checkout`).
+
+## Demande : modules Wavetable et Sampler, 20 défauts (12/12/2026)
+
+- Les tables d'onde sont dans `foniq-core::wavetables` (réexportées par
+  `foniq-instruments`). L'échantillon d'un Sampler est dans `GridPatch::samples`
+  (audio non sérialisé, rechargé à l'ouverture comme les autres médias).
+- Borner une coordonnée d'affichage : `widgets::within`, jamais `f32::clamp`
+  avec des bornes calculées (il panique quand elles se croisent).
+- Un filtre à rebouclage remet son état à zéro si sa sortie n'est pas finie.
+- Découpe, copie, jonction : rien de plus court que `SHORTEST_PIECE_BEATS`.
+- Piège : `str.replace` avec une chaîne vide dans un script insère le texte
+  entre tous les caractères ; vérifier la tranche avant de remplacer.
+- Chasse aux défauts efficace : actions tirées au hasard avec invariants
+  (identifiants uniques, durées non nulles, pas de chevauchement).
+
+## Demande : couleur du bouton du clavier d'ordinateur (12/12/2026)
+
+- Un bouton marche/arrêt des réglages passe son état à `action(.., primary)`
+  (`app/views_settings_rows.rs`), sinon seul son texte change.
+- Surface de Grid : `ScrollDelta::Pixels` (pavé tactile) déplace, `Lines`
+  (molette) suit les raccourcis de zoom.
+- Consigne : ne pas recompiler. À lancer : les tests de `grid_editor`.
+
+## Demande : troisième série de défauts (11/12/2026)
+
+- Verrous partagés lus par beaucoup de fils : toujours `unwrap_or_else(PoisonError::into_inner)`, jamais `unwrap()`.
+- Un fichier étranger (DAWproject) peut donner des temps négatifs ou non finis : passer par `finite_beats`.
+
+## Demande : 10 autres défauts (11/12/2026, seconde série)
+
+- 9 corrigés (tableau « fichiers, rack, journal et saisies » de `docs/BUGS.md`) ; le code est déjà bien relu, le dixième n'a pas été trouvé.
+- Écrire un fichier de l'utilisateur : `foniq_core::saved_file::replace_file`, jamais `std::fs::write` sur le fichier final.
+
+## Demande : chercher au moins 10 défauts (11/12/2026)
+
+- 10 corrigés (tableau « dialogues, rack, molette et Grid » de `docs/BUGS.md`).
+- Une boîte de dialogue neuve s'ajoute à `confirmation_open` ou `keys_are_covered`
+  (`app/keyboard.rs`), sinon les touches et la molette la traversent.
+- Consigne : ne pas recompiler après chaque correction, une fois à la fin.
+
+## Demande : pas de LFO sur la carte Grid ; zoom et panoramique (11/12/2026)
+
+- LFO interne de l'instrument retiré (carte et moteur) : le LFO n'est plus qu'un
+  module. Les réglages passent de 11 à 7 ; un projet enregistré avec la version
+  de travail précédente, jamais publiée, relirait mal Env Pitch et Env Decay.
+- Éditeur : molette = zoom (40 à 250 %) sous le pointeur, clic molette = déplacer.
+  Réglables dans Settings → Shortcuts, groupe Grid. Ces gestes peuvent être les
+  mêmes que ceux d'autres vues, car l'éditeur les recouvre.
+- Vérifier à l'écran sans prendre la souris : `Xephyr :9`, l'application avec
+  `DISPLAY=:9`, puis XTEST sur cet écran (donner le focus clavier à la fenêtre).
+
+## 11/12/2026 — défauts, manuel et module Steps
+
+- 13 défauts corrigés (liste au chapitre 5 de `docs/BUGS.md`).
+- Piège iced 0.13 : une couche posée avec `stack!` ne cache pas le pointeur aux
+  couches du dessous (sauf molette) ; les envelopper dans `widgets::covered`.
+- Manuel complété (40 figures). Captures faites en pilotant la fenêtre par
+  XTEST, l'application lancée avec un `HOME` et un `XDG_CONFIG_HOME` temporaires.
+- Grid : module Steps, points de départ Sequence et Wind.
+- Un réglage à choix ajouté à un effet doit être nommé dans
+  `domains/rack_choices.rs` (sinon le rack montre un nombre).
+
+## Demande : modules de Grid plus agréables et carte plus large (11/12/2026)
+
+- Éditeur : modules arrondis, une couleur par famille (seule exception à la charte, demandée), écran (forme d'onde, LFO, réponse du filtre, saturation, échos, enveloppe), potards, câbles colorés, fond à points. Référence : The Grid de Bitwig.
+- Carte de l'instrument (600 à 1300 px) : miniature du patch, Pitch, Fine, Glide, LFO interne (vibrato, tremolo), enveloppe de pitch, Velocity, Volume. Les valeurs par défaut ne changent pas le son d'un projet existant.
+- Écarts avec Bitwig : modulateurs internes fixes (pas de modulateurs à brancher), pas de réglage de voix (mono, legato, nombre de voix).
+- Images hors fenêtre : `FONIQ_CARD_SHOTS=<dossier> cargo test -p foniq-ui grid_pictures -- --ignored` (rouge et bleu y sont inversés).
+
+## Demande : point 59 de PRIORITES.md (The Grid) et les deux défauts probables (11/12/2026)
+
+- Instrument « Grid » et effet « Grid FX », patch édité par-dessus Arrange ou
+  Session ; référence suivie : The Grid de Bitwig (écarts dans `BUGS.md`).
+- Deux défauts probables corrigés, gain de piste aberrant borné, trois limites
+  levées ; détail dans `BUGS.md`.
+- `cargo clean`, compilation sans avertissement, 4 693 tests unitaires passés
+  (8 ignorés) et les 3 tests d'allocation du thread audio.
+- Application non lancée, Clippy non passé, rien commité.
+
+## Demande : chercher au moins 5 bugs, corriger, compiler et tester (11/12/2026)
+
+- Cinq bugs corrigés et trois limites levées ; détail dans `BUGS.md`.
+- `cargo clean`, puis compilation sans avertissement ; 4 669 tests unitaires
+  passés (8 ignorés), passe précédente comprise.
+- Application non lancée, rien commité.
+
+## Demande : chercher au moins 5 bugs et corriger (11/12/2026, après compilation)
+
+- Cinq bugs corrigés ; détail dans `BUGS.md`. Aucune limite du chapitre 3 levée :
+  celles qui restent demandent plus qu'une retouche sûre sans compiler.
+- **Rien compilé, testé, vu à l'écran ni commité** depuis la dernière compilation.
+
+## Demande : compiler, tester, chercher au moins 5 bugs (11/12/2026)
+
+- Compilation sans avertissement et 4 561 tests réussis sur le travail des deux
+  passes précédentes, qui n'est donc plus « non compilé ».
+- Six bugs corrigés ensuite ; détail dans `BUGS.md`. Deux limites levées au lieu
+  des trois demandées par `CLAUDE.md`.
+- Rien vu à l'écran ni commité.
+
+## Demande : chercher au moins 5 bugs et corriger, 2e fois (11/12/2026)
+
+- Six bugs corrigés (retrait d'effet, d'instrument ou de retour ; « Slice to Drum
+  Rack ») et trois limites levées ; détail dans `BUGS.md`.
+- **Rien compilé, testé, vu à l'écran ni commité**, comme la passe précédente.
+
+## Demande : chercher au moins 5 bugs et corriger (11/12/2026)
+
+- Six bugs corrigés (enveloppe de gain, jonction de clips, export MIDI des scènes)
+  et trois limites levées ; détail dans `BUGS.md`.
+- **Rien compilé, testé, vu à l'écran ni commité** : la compilation se fait à la demande.
+
+## Demande : retirer la vue MAP du browser, au moins 5 bugs, compiler (11/12/2026)
+
+- Vue MAP retirée (code supprimé). Six bugs du navigateur corrigés, détail dans `BUGS.md`.
+- Compilation réussie sans avertissement ; 3 940 tests unitaires et les tests
+  d'intégration du moteur passent (changements d'hier compris). Rien commité, rien
+  vu à l'écran ni écouté.
+
+## Demande : en-tête du rack moins haut, chercher et corriger des bugs (11/12/2026)
+
+- En-tête du panneau de détail : environ 28 px au lieu de 48.
+- Corrigés : lancement « At End » resté bloqué après une prise de longueur libre,
+  saut calé resté bloqué après une hausse de tempo, courbe des LFO en Perform.
+- **Rien compilé, testé, vu à l'écran ni commité**, à la demande d'Antonin.
+
+## Demande : chercher et corriger les bugs de l'engine (10/12/2026)
+
+- Corrigés avec un test d'abord en échec : LFO figés en vue Clips, audio après la
+  boucle, boucle plus longue que le morceau, tempo non numérique, lancement « At End »
+  après édition. Limites levées : latence du décompte, modulation en Perform par
+  tranches de 64 images, menu « Copy to » complet.
+- Détails et cas probables dans `BUGS.md`. Rien commité, rien écouté ni vu à l'écran.
+
+## Demande : supprimer le potard Swing du transport (10/12/2026)
+
+- Retiré : seul le réglage de Swing du projet disparaît. Le Swing de piste reste
+  (inspecteur de clip, Perform) et les projets gardent leur valeur.
+- Place gagnée : barre sur une rangée dès 1554 px (au lieu de 1640), complète
+  dès 1690 px (au lieu de 1776).
+- Limites levées : largeur stéréo du filtre Vowel, latence du rack jusqu'à 32
+  canaux, aimantation lors d'une copie par Alt. Rien commité.
+- `demo-dnb` et `demo-jumpup` étaient abîmés (texte mêlé à du binaire, cause
+  inconnue) : restaurés depuis le dernier commit, copie des fichiers abîmés dans
+  `../foniq-demos-abimees-3B6c`.
+
+## Demande : penser à la traduction et à un manuel illustré (10/12/2026)
+
+- Écrit : plan dans `TRADUCTION_ET_MANUEL.md`, priorités 57 et 58. Aucun code.
+- Validé ensuite par Antonin : Fluent, et le manuel en Word (chapitres 1 à 4
+  écrits dans `manuel/Manuel_FONIQ.docx`, avec des cadres pour les images). Ne
+  rien faire sans son accord.
+- À décider par Antonin : le démarrage du socle de traduction.
+- Suite : chapitres 5 à 12 écrits et 20 captures insérées (version 1.1.1 en
+  debug, 874 × 491 sauf l'accueil, donc peu nettes en grand). Un défaut
+  d'affichage noté dans `BUGS.md`, chapitre 1.
+- Pour de futures captures : `computer-use` `open_application` lance une seconde
+  instance si FONIQ est déjà ouvert ; ne lancer FONIQ qu'une fois.
+- Captures refaites sans déranger Antonin (fenêtre hors écran, `PrintWindow`,
+  préférences isolées en changeant `USERPROFILE`) : 11 images en pleine
+  résolution. Les clics envoyés à cette fenêtre sont ignorés ; les 9 autres
+  ont été refaites avec l'écran et la souris, après accord d'Antonin. Les
+  20 images du manuel sont en pleine résolution (10/12/2026). Reste : relecture
+  dans Word (mise en page jamais vue à l'écran).
+- « Continue le manuel » (10/12/2026) : 16 chapitres, 21 images, d'après le code ;
+  les gestes des chapitres ajoutés n'ont pas été essayés dans l'application,
+  sauf les prises, le montage, le Sampler et le Drum Rack (24 images).
+- Pour les captures : le zoom d'Arrange s'obtient en glissant sur la règle ;
+  Ctrl + molette envoyée par computer-use fait seulement défiler. Pour essayer
+  les prises sans micro : entrée `RS · piste`.
+- Pas encore faits cette session : les 3 limites du chapitre 3 et la compilation.
+  Rien commité.
+
+## Demande : corriger le tempo doublé entre Raw et Warp (10/12/2026)
+
+- Corrigé : longues boucles, fichiers déposés sans pré-écoute, longueur du fantôme.
+- Choix : Warp reste toujours près de la vitesse de Raw (octave la plus proche),
+  même pour une boucle d'une mesure.
+- Compilation, clippy et les 2604 tests de l'interface réussis. Non écouté, rien commité.
+
+## Demande : démo plus proche du mix et réglage Multi-core (10/12/2026)
+
+- « Sand Throne » refaite sur des mesures de la référence : 6 scènes (Crown, Dusk,
+  Mirage, Throne, March, Court), frappes courtes, 808 qui s'éteint, claquement au
+  2e temps, niveau abaissé. L'oud est retiré.
+- Pour rendre un aperçu : lire la fréquence de l'application de test (44,1 kHz).
+- Réglages > Audio : les blancs de « Multi-core processing » sont retirés.
+- Tests des démos et des réglages et clippy réussis. Rien commité.
+
+## Demande : compiler, tester et faire une démo Perform (10/12/2026)
+
+- Compilation complète sans avertissement ; core 287, moteur 867, interface 2604,
+  tests de `foniq-plugin-host` réussis ; clippy et mise en forme propres.
+- Démo « Sand Throne » (`assets/demo-throne.foniq`, `make_throne_demo`) dans le
+  style de la 10e minute d'« Exotic Trap Mix 'THE PRINCE' » ; `THRONE_PREVIEW`
+  écrit aussi les scènes à la suite dans Arrange pour les rendre en audio.
+- Rien commité.
+
+## Demande : collisions d'exécutables et suite de la recherche (10/12/2026)
+
+- Exécutables de test de l'hôte renommés `foniq-host-bridge` et `foniq-host-scan` ;
+  ceux livrés avec l'application ne changent pas (`cargo metadata` : plus de doublon).
+- Aperçu de l'enregistrement libre à la signature de la scène.
+- À faire : compiler, et lancer les tests de `foniq-plugin-host` et `foniq-ui`.
+  Rien commité.
+
+## Demande : compiler, puis continuer sans compiler (10/12/2026)
+
+- Compilation complète réussie : core 287, moteur 867, interface 2604 tests.
+- Après elle : le resampling ne suit plus un bounce sur place (`track_freeze.rs`),
+  non compilé ni testé. Rien commité.
+
+## Demande : lever la limite de l'import MIDI, sans compiler (10/12/2026)
+
+- Import MIDI, clip MIDI neuf et longueur du morceau suivent la signature.
+- `plan`, `GhostMedia::midi` et `MidiPreview::of` prennent la longueur de la mesure.
+- Restent en 4 temps : mesures des sections, aperçu de l'enregistrement libre.
+- À faire : compiler et tester `foniq-core` et `foniq-ui`. Rien commité.
+
+## Demande : continuer sans compiler, overdub MIDI (10/12/2026)
+
+- Corrigé : l'overdub ne reprend plus les notes d'un clip muet.
+- À faire : compiler et tester `foniq-ui` (bounce sur place compris). Rien commité.
+
+## Demande : continuer sans compiler, bounce sur place (10/12/2026)
+
+- Corrigé : sidechains et contrôleurs MIDI suivent la piste bouncée (pas le
+  resampling : une piste audio ne peut pas être rééchantillonnée).
+- Choix d'Antonin : prévenir avant qu'un bounce sur place retire des Clips Perform
+  ou des sections (fenêtre de confirmation, Échap annule).
+- À faire : compiler et tester `foniq-ui`. Rien commité.
+
+## Demande : continuer, plages de temps et mixeur (10/12/2026)
+
+- Corrigé : suppression d'une plage audio hors des échantillons entiers ; lettre des
+  nouveaux retours.
+- Compilé et testé ensuite (moteur 867, interface 2600). Rien commité.
+
+## Demande : continuer la recherche, saisies et piano roll (10/12/2026)
+
+- Corrigé : saisie du tempo (« nan », virgule, décimales), déplacement de notes aux
+  limites, « Double » après « Halve ».
+- Laissé tel quel : Command+D copie les notes à leur place (un test le demande).
+- Compilé et testé ensuite (moteur 867, interface 2600). Rien commité.
+
+## Demande : continuer sans recompiler à chaque fois (10/12/2026)
+
+- Corrigé : enveloppe de gain d'une plage copiée ; point d'automation sélectionné
+  après une suppression.
+- Compilé et testé ensuite (moteur 867, interface 2600). Rien commité.
+
+## Demande : continuer la recherche, interface et moteur (10/12/2026)
+
+- Corrigé : lecture lancée après la fin de la boucle.
+- Décidé par Antonin : la tête de lecture suit le tempo (garde son temps musical).
+  Fait ; 7 positions attendues par des tests du moteur ont été mises à jour.
+- Rien écouté ; rien commité.
+
+## Demande : bugs des effets MIDI et du routage (10/12/2026)
+
+- Corrigé : solo d'un groupe (retours coupés, groupe imbriqué muet) et tonalité
+  ignorée par l'aperçu d'un projet.
+- Choix : un bus sans piste qui y sort (un retour, ou un groupe vide) mis en solo
+  garde l'ancien comportement.
+- `effect_spectrum.rs` a été remis en forme par `cargo fmt` (mise en forme seule).
+- Rien écouté ; rien commité.
+
+## Demande : continuer la recherche, avec le core (10/12/2026)
+
+- Corrigé : l'enveloppe de gain (moteur pas prévenu après redimensionnement, points
+  perdus ou accumulés pendant le glisser, ignorée par Join et par le son rendu).
+- Choix : une enveloppe raccourcie puis rallongée dans le même glisser revient ;
+  après le relâchement la coupe est définitive (Annuler la rend), comme avant.
+- Rien essayé à la souris ni écouté ; rien commité.
+
+## Demande : chercher et corriger des bugs dans le moteur et l'interface (10/12/2026)
+
+- Corrigé : les clips désactivés qu'on entendait (lanceur, Sections, capture, Join,
+  exports MIDI et DAWproject), la molette des potards après un Annuler, le scope
+  resté sans bouton de fermeture, la zone morte de la voie de vélocité, l'enveloppe
+  de gain perdue à la capture. Détail dans `BUGS.md`, chapitre 5.
+- Choix : Join laisse en silence ce qui était désactivé, comme Consolidate de Live ;
+  si tous les clips le sont, le résultat garde le son et reste désactivé.
+- Choix : le scope sorti disparaît quand sa carte n'est plus à l'écran et revient
+  avec elle.
+- La ligne du chapitre 1 sur Raw et Warp (tempo doublé) n'a pas été touchée : elle
+  date d'avant les corrections du 07/12 et reste à vérifier à l'oreille.
+- Rien essayé à la souris ni écouté ; rien commité.
+
+## Demande : scopes Wavetable d'après une image, sans point, plus de tables (10/12/2026)
+
+- Fait, d'après l'image fournie : relief bas et allongé vu d'en haut, ondes d'un
+  cycle en traits clairs, la frame jouée dans la couleur de la piste, sans grille,
+  point ni ligne de position. Remplace la vue décrite plus bas.
+- Glisser dans le scope règle toujours Position (le long de la profondeur, sans
+  saut au clic) : plus rien de dessiné pour le dire, seul le curseur main.
+- « Ajoute plus de wavetables » lu comme de nouvelles tables : Organ, Resonance,
+  Comb, FM, Wavefold, Trapezoid, Steps (12 en tout), générées par calcul, ajoutées
+  après les cinq anciennes pour que les projets et présets gardent les leurs. Le
+  scope a aussi plus de lignes (12 à 22).
+- L'oscillateur Wavetable du Hybrid Synth reste sur les cinq premières, sinon un
+  Timbre enregistré changeait de son.
+- Les tables prennent environ 24 Mo (10 avant). Pas écoutées, pas essayé à la
+  souris. Une version antérieure ouvrant le projet jouerait Sync à la place d'une
+  nouvelle table.
+
+## Demande : perspective des wavetables du synthé Wavetable (10/12/2026)
+
+- Fait : les scopes OSC A et OSC B dessinent la table en projection orthogonale
+  (parallèle) : première frame devant, dernière au fond vers le haut et la
+  droite, toutes de la même taille. La pile occupe 86 % du cadre. Un plancher en
+  quarts remplace la grille plate.
+- Position : le point est au départ de la frame jouée, sur un rail en
+  profondeur ; il se glisse le long de ce rail (la projection du pointeur donne
+  la valeur). La ligne verticale et la légende « 0% Position 100% », qui
+  décrivaient un axe horizontal, sont retirées (l'en-tête dit déjà « Frame »).
+- Images de la carte sans fenêtre : `FONIQ_CARD_SHOTS=<dossier> cargo test
+  -p foniq-ui wavetable_pictures -- --ignored`.
+- Pas essayé à la souris dans la vraie fenêtre.
+
+## Demande : deux morceaux Trap dans le genre d'« Exotic Trap Mix » (09/12/2026)
+
+- Fait : « Midnight Bazaar » (`assets/demo-trap-bazaar.foniq`, 140 BPM, ré,
+  808 lourd et hats en doubles croches) et « Golden Minaret »
+  (`assets/demo-trap-minaret.foniq`, 132 BPM, mi, hats en triolets, plus
+  sautillant). Demi-temps (caisse claire au troisième temps), 808 qui glisse
+  entre racines (notes qui se chevauchent, mode legato), grosse caisse tirée
+  des notes longues de l'808, mélodie sur la gamme phrygienne dominante (seconde
+  bémol, tierce majeure) au oud (Plucked), flûte (Subtractive, vibrato), cloches
+  (Mallets) et nuage de chœur ou de cordes (Granular Synth). Générateur :
+  `make_trap_demo` (les deux fichiers). Forme de 72 mesures : intro, couplet,
+  refrain, pont, drop, fin.
+- Le fichier de référence (`Exotic Trap Mix 'THE PRINCE'.mp4`, un mix) n'a pas
+  été analysé : aucun décodeur n'est installé ici, les choix (tempo, gamme,
+  instruments) viennent du genre, pas d'une mesure.
+- Mesuré par rendu hors ligne : crête 0,89, aucune valeur non finie, intro
+  autour de -17 dBFS RMS, couplet et refrain autour de -9, pont plus léger
+  (-10,6 et -12,3). Pas écouté. Les deux démos passent
+  `every_track_of_the_demo_projects_is_heard`.
+- Ajoutées à `release.yml`, `Cargo.toml` (paquet deb), `foniq.iss` et au README.
+
+## Demande : hauteur réglable de la barre vélocité / chance / répétition (09/12/2026)
+
+- Fait : dans le clip MIDI du rack, le bord haut de la barre sous les notes
+  (vélocité, chance, répétition) se glisse : vers le haut elle grandit, de 40 à
+  240 px. La hauteur est gardée dans les réglages de l'interface
+  (`note_lane_height`) ; le piano roll garde toujours quelques touches. Code :
+  `PianoRollMsg::BeginLaneResize`, `PianoRollState::lane_height`,
+  `piano_roll_framing.rs`, poignée dans `views_detail.rs`.
+- Pas essayé dans la fenêtre.
+
+## Demande : scope du Parametric EQ par-dessus la vue arrange (09/12/2026)
+
+- Fait : un bouton « agrandir » dans l'en-tête des cartes Parametric EQ,
+  Multiband Dynamics et Duck envoie leur scope seul (le tracé : bandes et
+  spectre ; spectre et réduction par bande ; courbe de gain) sur toute la zone
+  de travail, au-dessus de l'arrange. Les réglages, le tableau des bandes et les
+  mètres restent sur la carte du rack, comme dans Bitwig ; les points se
+  glissent sur le grand tracé. Un seul scope à la fois ; il se ferme par le même
+  bouton de la carte (pas de croix sur le scope, qui masquerait un point) ou
+  quand l'effet est retiré. Code :
+  `Message::ToggleScope`, `App::scope`, `app/views_scope.rs`,
+  `DeviceBody::scope`, pile dans `views_shell.rs`.
+- Pas essayé dans la fenêtre. Le tracé reste aussi dans la carte. L'EQ natif à
+  quatre bandes n'a pas le bouton (Advanced y occupe déjà la place). Cinq
+  boutons d'en-tête au plus pour ces trois cartes (`MOST_ACTIONS_WITH_SCOPE`).
+
+## Demande : point 54 de PRIORITES, synthé granulaire (09/12/2026)
+
+- Fait : « Granular Synth », dixième instrument. Sources générées (pas de
+  fichier), grains lus par interpolation cubique, fenêtre réglable, filtre et
+  enveloppes ; carte aux couleurs de la piste, quatre affichages à points
+  glissables (conforme au skill de conception). Détails : BUGS.md chapitres 3 et
+  5, 09/12/2026.
+- Pas écouté, pas essayé à la souris ; les réglages par défaut sont posés par le
+  calcul (accord de six voix sous 0 dBFS, notes et octaves mesurées).
+- Règle « 3 limites du chapitre 3 » : seulement deux fiches périmées retirées
+  (Transient Shaper, Comb du Hybrid) ; les autres limites demandent un
+  chantier (plusieurs pistes armées, groupe vide dans la liste, etc.).
+
 ## Demande : export DAWproject de l'enveloppe, édition sur la forme d'onde, spectre de l'EQ, couleurs du multibande (08/12/2026)
 
 - DAWproject : l'enveloppe d'un clip audio est écrite en JSON dans l'attribut `comment` du `<Clip>` qui porte le fichier (`foniq-gain=`, `GAIN_COMMENT`), relue à l'import ; un clip rendu (`media.rendered`) n'en écrit pas, son fichier la contient déjà. Test `a_gain_envelope_round_trips_in_the_clip_that_holds_the_file`.
@@ -1423,3 +1813,14 @@ techniques dans [ARCHITECTURE.md](ARCHITECTURE.md).
 ```bash
 cargo run --bin foniq
 ```
+
+- 11/12/2026 (4e série) : les exports audio/WAV passent par `replace_file` ; les tâches `spawn_blocking` de Section passent par `prepare_playback_source_in_background` (pas de `expect`) ; noms de fichiers de stems bornés à 100 caractères.
+
+- 11/12/2026 : Grid compte 19 modules ajoutables. Nouveaux : Clock, Random (échantillonneur-bloqueur), Slew, Folder, Crusher, Pan. Ajouter un module = `grid.rs` (descripteurs, ports), `grid_voice.rs` (tick), `grid_art.rs` (couleur, écran) et un test dans `grid_tests.rs`.
+
+- 12/12/2026 (version 1.2.0) : vue 3D des tables dans Grid, interrupteur du
+  clavier d'ordinateur, manuel avec page de garde, 20 défauts corrigés. La
+  vidéo est retirée du site. Un nom de fichier s'allonge avec
+  `saved_file::with_file_extension`, jamais `set_extension` (il coupe au dernier
+  point). La branche `dev` garde l'ancien site : un envoi sur `dev` qui touche
+  `site/` remettrait la vidéo en ligne.

@@ -177,6 +177,8 @@ pub enum Message {
     Devices(crate::domains::devices::DevicesMsg),
     GainControl(crate::domains::gain::GainMsg),
     Eq(crate::domains::eq::EqMsg),
+    /// Sends a device's scope over the arrangement, or takes it back.
+    ToggleScope(foniq_core::id::EffectId),
     Compressor(crate::domains::compressor::CompressorMsg),
     Filter(crate::domains::filter::FilterMsg),
     Gate(crate::domains::gate::GateMsg),
@@ -195,6 +197,8 @@ pub enum Message {
     SetDrumRackSliceMarkers(crate::domains::arrangement::AudioSliceMarkers),
     ConfirmDrumRackSlice,
     CancelDrumRackSlice,
+    ConfirmBounceInPlace,
+    CancelBounceInPlace,
     OpenTransientAnalysisDialog {
         location: TimelineLocation,
         track_id: TrackId,
@@ -223,6 +227,7 @@ pub enum Message {
     Project(crate::domains::project::ProjectMsg),
     Modulation(crate::domains::modulation::ModulationMsg),
     Rack(crate::domains::rack::RackMsg),
+    Grid(crate::domains::grid::GridMsg),
     CueMarker(crate::domains::cue_markers::CueMarkerMsg),
     SetProjectKey(Option<foniq_core::scale::Scale>),
     Automation(crate::domains::automation::AutomationMsg),
@@ -329,6 +334,12 @@ pub enum Message {
     SamplerFileSelected(TrackId, Option<PathBuf>),
     SamplerSampleDecoded(TrackId, Arc<DecodedAudio>, String, MediaSourceRef),
     SamplerDecodeError(TrackId, String),
+    /// The file picked for a Grid's Sampler module, decoded.
+    GridSampleDecoded(
+        crate::domains::grid::GridTarget,
+        u8,
+        Result<(Arc<DecodedAudio>, MediaSourceRef), String>,
+    ),
     LoadDrumRackPadSample(TrackId, usize),
     DrumRackPadFileSelected(TrackId, usize, Option<PathBuf>),
     DrumRackPadSampleDecoded(TrackId, usize, Arc<DecodedAudio>, String, MediaSourceRef),
@@ -583,9 +594,6 @@ pub enum Message {
     QuickAddSubmit,
     /// Add one palette item to the project.
     QuickAddDevice(QuickAddItem),
-    /// The pointer entered (Some) or left (None) a sample-map point: hover
-    /// plays the sample without changing the selection.
-    SampleMapHover(Option<MediaSourceRef>),
     /// Explicit Play in the persistent Audition footer.
     PreviewLocalEntry(MediaSourceRef),
     StopBrowserPreview,
@@ -886,6 +894,9 @@ pub enum Message {
     HeaderDragLeft(Option<TrackId>),
     /// The button was released: drop the dragged header where it is.
     EndHeaderDrag,
+    /// A dragged header reached an end of the track list (-1 top, 1 bottom),
+    /// or left it (0).
+    HeaderAtEdge(i8),
     /// An effect's header was pressed: the device may be dragged along its
     /// chain.
     DeviceGrabbed {

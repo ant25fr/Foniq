@@ -22,6 +22,7 @@ pub mod flanger;
 pub mod frequency_shifter;
 pub mod gain;
 pub mod gate;
+pub mod grid;
 pub mod imager;
 pub mod key_finder;
 pub mod limiter;

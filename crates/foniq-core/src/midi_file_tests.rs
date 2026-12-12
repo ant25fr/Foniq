@@ -407,3 +407,21 @@ fn random_bytes_never_panic_the_reader() {
         let _ = MidiFile::read(&bytes);
     }
 }
+
+#[test]
+fn a_blank_track_name_is_no_name() {
+    for (written, read) in [("  ", None), ("\0\0", None), ("Bass\0", Some("Bass"))] {
+        let bytes = smf(
+            0,
+            96,
+            &[vec![
+                name(written),
+                on(0, 0, 60, 90),
+                off(96, 0, 60),
+                end(0),
+            ]],
+        );
+        let file = MidiFile::read(&bytes).unwrap();
+        assert_eq!(file.tracks[0].name.as_deref(), read, "{written:?}");
+    }
+}

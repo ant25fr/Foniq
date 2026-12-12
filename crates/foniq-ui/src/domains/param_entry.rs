@@ -50,6 +50,9 @@ pub enum ParamFormat {
         decimals: u8,
         unit: &'static str,
     },
+    /// A choice, switch or ratio the device holds in whole steps of this
+    /// size. Only the wheel uses it; see [`wheel_format`].
+    Stepped(f32),
 }
 
 impl ParamFormat {
@@ -77,6 +80,8 @@ impl ParamFormat {
             } => Self::Hertz.format(rate as f32 / value.round().max(1.0)),
             Self::RateDivider { host_rate: None } => format!("1/{}", self.edit_text(value)),
             Self::DecayTime => format!("{} s", self.edit_text(value)),
+            // Its text for a second or more already says so.
+            Self::Seconds if value >= 1.0 => self.edit_text(value),
             Self::Amplitude { .. }
             | Self::Decibels
             | Self::PreGain
@@ -90,7 +95,7 @@ impl ParamFormat {
             Self::Percent => format!("{} %", self.edit_text(value)),
             Self::Ratio => format!("{} :1", self.edit_text(value)),
             Self::Note | Self::Pan | Self::Names(_) => self.edit_text(value),
-            Self::Number { unit: "", .. } => self.edit_text(value),
+            Self::Number { unit: "", .. } | Self::Stepped(_) => self.edit_text(value),
             Self::Number { unit, .. } => format!("{} {unit}", self.edit_text(value)),
         }
     }
@@ -117,7 +122,8 @@ impl ParamFormat {
             Self::AutoMilliseconds { auto_below } if value < auto_below => "Auto".into(),
             Self::AutoMilliseconds { .. } => Self::Milliseconds.edit_text(value),
             Self::Seconds if value < 1.0 => format!("{:.0}", value * 1000.0),
-            Self::Seconds => format!("{value:.2}"),
+            // A bare number reads back as milliseconds.
+            Self::Seconds => format!("{value:.2} s"),
             Self::Percent => format!("{:.0}", value * 100.0),
             Self::Ratio => format!("{value:.1}"),
             Self::Note => foniq_core::midi::pitch_name(value.round().clamp(0.0, 127.0) as u8),
@@ -132,7 +138,104 @@ impl ParamFormat {
                 _ => "C".into(),
             },
             Self::Number { decimals, .. } => format!("{value:.*}", decimals as usize),
+            Self::Stepped(_) => format!("{value}"),
         }
+    }
+
+    /// Whether a wheel notch moves this value one whole step.
+    pub fn is_stepped(self) -> bool {
+        matches!(
+            self,
+            Self::Names(_) | Self::Note | Self::RateDivider { .. } | Self::Stepped(_)
+        ) || matches!(self, Self::Number { decimals: 0, .. })
+    }
+
+    /// The value after `notches` of the mouse wheel (negative turns down),
+    /// moving by what the control shows: a decibel for levels, a whole step
+    /// for choices and counts, a twelfth of an octave for frequencies and
+    /// long times, a share of the range otherwise. `fine` slows it. The
+    /// result is rounded to what the control can display, so a notch always
+    /// changes the reading and never skips one.
+    pub fn wheel(self, value: f32, min: f32, max: f32, notches: f32, fine: bool) -> f32 {
+        let range = (max - min).max(f32::EPSILON);
+        let slow = if fine { 0.2 } else { 1.0 };
+        let linear = |unit: f32, step: f32| {
+            let step = (step * slow).max(unit);
+            snap(value + notches * step, unit)
+        };
+        // A twelfth of an octave, but never less than `unit`, the smallest
+        // change the reading can show there.
+        let log = |unit: f32| {
+            if value <= 0.0 || notches == 0.0 {
+                return value;
+            }
+            let target = value * (notches * slow / 12.0).exp2();
+            let least = value + notches.clamp(-1.0, 1.0) * unit;
+            if notches > 0.0 {
+                target.max(least)
+            } else {
+                target.min(least)
+            }
+        };
+        let moved = match self {
+            Self::Amplitude { floor_db } => {
+                if value <= 0.0 && notches <= 0.0 {
+                    return min.max(0.0);
+                }
+                // Silence sits one step under the floor.
+                let db = if value <= 0.0 {
+                    floor_db - slow
+                } else {
+                    foniq_core::level::amplitude_to_db(value)
+                };
+                let next = snap(db + notches * slow, 0.1);
+                if next < floor_db {
+                    return min.max(0.0);
+                }
+                foniq_core::level::db_to_amplitude(next)
+            }
+            Self::Names(_) | Self::Note | Self::RateDivider { .. } => linear(1.0, 1.0),
+            Self::Number { decimals, .. } => {
+                let unit = 10f32.powi(-i32::from(decimals));
+                linear(unit, snap(range / 100.0, unit))
+            }
+            Self::Stepped(step) => snap(value + notches * step, step),
+            Self::Percent => linear(0.01, 0.01_f32.max(range / 100.0)),
+            Self::Pan => linear(0.01, 0.02),
+            Self::Decibels => linear(0.1, (range / 100.0).clamp(0.1, 1.0)),
+            Self::Ratio => linear(0.1, (range / 100.0).max(0.1)),
+            Self::PreGain => {
+                let decibels =
+                    foniq_core::level::amplitude_to_db(foniq_dsp::drive::drive_gain(value));
+                let next = snap(decibels + notches * 0.5 * slow, 0.1).max(0.0);
+                foniq_dsp::drive::amount_for_gain(foniq_core::level::db_to_amplitude(next))
+            }
+            Self::DecayTime => {
+                let seconds = foniq_dsp::reverb::decay_seconds(value);
+                let step = (seconds * 0.06 * slow).max(0.1);
+                foniq_dsp::reverb::room_for_decay(seconds + notches * step)
+            }
+            // Above a kilohertz the reading shows hundreds.
+            Self::Hertz if min > 0.0 => log(if value < 10.0 {
+                0.01
+            } else if value < 1000.0 {
+                1.0
+            } else {
+                100.0
+            }),
+            Self::Hertz => {
+                let least = if value.abs() >= 1000.0 { 100.0 } else { 1.0 };
+                linear(1.0, (range / 100.0).max(least))
+            }
+            Self::Seconds if min > 0.0 && max / min >= 20.0 => {
+                log(if value < 1.0 { 0.001 } else { 0.01 })
+            }
+            Self::Milliseconds if min > 0.0 && max / min >= 20.0 => log(0.1),
+            Self::Milliseconds => linear(0.1, range / 100.0),
+            Self::Seconds => linear(0.001, range / 100.0),
+            _ => linear(0.0, range / 100.0),
+        };
+        moved.clamp(min, max)
     }
 
     fn unit(self, value: f32) -> &'static str {
@@ -170,6 +273,8 @@ impl ParamFormat {
         if matches!(self, Self::Amplitude { .. }) && matches!(text.as_str(), "-inf" | "-∞") {
             return Some(0.0);
         }
+        // A decimal comma would otherwise cut the number short.
+        let text = text.replace(',', ".");
         let split = text
             .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
             .unwrap_or(text.len());
@@ -215,12 +320,24 @@ impl ParamFormat {
             }
             Self::RateDivider { host_rate: None } => number.round(),
             Self::Hertz if suffix.starts_with('k') => number * 1000.0,
-            Self::Seconds if suffix == "s" => number,
+            Self::Seconds if suffix.starts_with('s') => number,
             Self::Seconds => number / 1000.0,
             Self::Percent => number / 100.0,
+            Self::Milliseconds | Self::AutoMilliseconds { .. } if suffix.starts_with('s') => {
+                number * 1000.0
+            }
             _ => number,
         };
         (min..=max).contains(&value).then_some(value)
+    }
+}
+
+/// `value` rounded to a multiple of `unit` (none when `unit` is zero).
+fn snap(value: f32, unit: f32) -> f32 {
+    if unit > 0.0 {
+        (value / unit).round() * unit
+    } else {
+        value
     }
 }
 
@@ -235,7 +352,7 @@ fn parse_pan(text: &str) -> Option<f32> {
         (false, false) => 0.0,
         (true, true) => return None,
     };
-    let number = text.replace(['l', 'r'], "");
+    let number = text.replace(['l', 'r'], "").replace(',', ".");
     let share = number
         .trim()
         .parse::<f32>()
@@ -248,6 +365,88 @@ fn parse_pan(text: &str) -> Option<f32> {
     } else {
         return None;
     })
+}
+
+/// The format the wheel steps a parameter by: [`param_format`], except for
+/// the choices, switches and ratios that read as plain numbers but that the
+/// device holds in whole steps.
+pub fn wheel_format(
+    kind: DevicePresetKind,
+    index: usize,
+    descriptor: &ParamDescriptor,
+    host_rate: Option<u32>,
+) -> ParamFormat {
+    let format = param_format(kind, index, descriptor, host_rate);
+    if matches!(format, ParamFormat::Names(_)) {
+        return format;
+    }
+    match step_of(kind, index, descriptor.name) {
+        Some(step) => ParamFormat::Stepped(step),
+        None => format,
+    }
+}
+
+/// The step a parameter moves in, when it only takes whole steps.
+fn step_of(kind: DevicePresetKind, index: usize, name: &str) -> Option<f32> {
+    use EffectType as E;
+    use InstrumentKind as I;
+    let whole = match kind {
+        DevicePresetKind::Instrument(I::SubtractiveSynth) => {
+            foniq_instruments::synth::is_whole(index)
+        }
+        DevicePresetKind::Instrument(I::WavetableSynth) => {
+            foniq_instruments::wavetable::is_whole(index)
+        }
+        DevicePresetKind::Instrument(I::FmSynth) => {
+            if foniq_instruments::fm_params::is_ratio(index) {
+                return Some(0.5);
+            }
+            foniq_instruments::fm::is_whole(index)
+        }
+        DevicePresetKind::Instrument(I::Sampler) => foniq_instruments::sampler::is_whole(index),
+        DevicePresetKind::Instrument(I::Grid) => {
+            matches!(name, "Pitch" | "Fine" | "LFO Shape")
+        }
+        DevicePresetKind::Effect(effect) => match effect {
+            E::Gain => matches!(name, "L Polarity" | "R Polarity"),
+            E::Filter => matches!(name, "Type" | "Slope" | "Mod Source" | "Sync"),
+            E::Eq => name == "Audition",
+            // Band parameters are named "B3 Type" and so on.
+            E::ParametricEq => name.split_once(' ').is_some_and(|(_, field)| {
+                matches!(field, "On" | "Type" | "Channel" | "Mode" | "Spectral")
+            }),
+            E::Limiter => matches!(name, "Quality" | "True Peak"),
+            E::DeEsser => name == "Listen",
+            E::Drive => matches!(
+                name,
+                "Character" | "Oversampling" | "Pre Filter" | "Post Filter"
+            ),
+            E::Saturator => matches!(name, "Auto Gain" | "DC Removal"),
+            E::Bitcrush => matches!(name, "Rounding" | "Dither" | "Post LP Enabled"),
+            E::Delay => matches!(
+                name,
+                "Sync"
+                    | "Left Division"
+                    | "Left Modifier"
+                    | "Routing"
+                    | "L/R Link"
+                    | "Right Division"
+                    | "Right Modifier"
+                    | "Feedback HP Enabled"
+                    | "Feedback LP Enabled"
+                    | "Time Change"
+            ),
+            E::Echo => matches!(name, "Sync" | "Mode" | "Tape Character"),
+            E::Reverb => matches!(name, "Pre-delay Sync" | "Freeze"),
+            E::Phaser => matches!(name, "Stages" | "FB Polarity" | "LFO Shape" | "Sync"),
+            E::AutoPan => matches!(name, "Mode" | "Sync" | "Retrigger"),
+            E::Tremolo => name == "Sync",
+            E::KeyFinder => matches!(name, "Profile" | "Auto Tune"),
+            _ => false,
+        },
+        _ => false,
+    };
+    whole.then_some(1.0)
 }
 
 /// The format a built-in effect parameter uses. Devices whose stored value
@@ -309,6 +508,42 @@ pub fn param_format(
                 param::FILTER => ParamFormat::Names(&filter::NAMES),
                 param::ENV_MODE => ParamFormat::Names(&envelope_mode::NAMES),
                 param::VOICE_MODE => ParamFormat::Names(&voice_mode::NAMES),
+                param::TUNE => ParamFormat::Number {
+                    decimals: 1,
+                    unit: "st",
+                },
+                param::OCTAVE | param::VOICES => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "",
+                },
+                param::FILTER_ENV => ParamFormat::Number {
+                    decimals: 1,
+                    unit: "oct",
+                },
+                _ => ParamFormat::for_descriptor(descriptor),
+            }
+        }
+        (DevicePresetKind::Instrument(InstrumentKind::GranularSynth), index) => {
+            use foniq_instruments::granular::{filter_type, param, source};
+            match index {
+                param::SOURCE => ParamFormat::Names(&source::NAMES),
+                param::FILTER_TYPE => ParamFormat::Names(&filter_type::NAMES),
+                param::SCAN => ParamFormat::Number {
+                    decimals: 2,
+                    unit: "",
+                },
+                param::SIZE => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "ms",
+                },
+                param::DENSITY => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "/s",
+                },
+                param::JITTER => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "ct",
+                },
                 param::TUNE => ParamFormat::Number {
                     decimals: 1,
                     unit: "st",
@@ -610,6 +845,10 @@ pub fn update(
 }
 
 #[cfg(test)]
+#[path = "param_wheel_tests.rs"]
+mod wheel_devices_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -623,6 +862,14 @@ mod tests {
             default: min,
             unit,
         }
+    }
+
+    #[test]
+    fn a_decimal_comma_reads_as_a_point() {
+        assert_eq!(ParamFormat::Decibels.parse("-6,5", -60.0, 0.0), Some(-6.5));
+        assert_eq!(ParamFormat::Seconds.parse("1,5 s", 0.001, 5.0), Some(1.5));
+        let ms = ParamFormat::Milliseconds;
+        assert_eq!(ms.parse("1,5 s", 0.0, 5_000.0), Some(1_500.0));
     }
 
     #[test]
@@ -791,6 +1038,8 @@ mod tests {
             (ParamFormat::Hertz, 1200.0, 20.0, 20_000.0),
             (ParamFormat::Decibels, -18.0, -60.0, 0.0),
             (ParamFormat::Seconds, 0.12, 0.001, 5.0),
+            (ParamFormat::Seconds, 1.5, 0.001, 5.0),
+            (ParamFormat::Milliseconds, 10.0, 0.0, 5_000.0),
             (ParamFormat::Percent, 0.24, 0.0, 1.0),
         ] {
             let parsed = format.parse(&format.edit_text(value), min, max).unwrap();
@@ -997,5 +1246,65 @@ mod tests {
         begin(&mut entry, 0);
         let (_, slot) = begin(&mut entry, 2);
         assert!(entry.as_ref().unwrap().is_for(slot, 2));
+    }
+
+    #[test]
+    fn the_wheel_moves_a_level_by_a_decibel_not_by_a_share_of_the_range() {
+        // Sub reads -34 dB; a share of the 0..1 range would jump 6 dB.
+        let level = foniq_core::level::db_to_amplitude(-34.0);
+        let up = AMPLITUDE.wheel(level, 0.0, 1.0, 1.0, false);
+        let db = foniq_core::level::amplitude_to_db(up);
+        assert!((db + 33.0).abs() < 0.05, "one notch up reads {db} dB");
+        let fine = AMPLITUDE.wheel(level, 0.0, 1.0, 1.0, true);
+        let db = foniq_core::level::amplitude_to_db(fine);
+        assert!((db + 33.8).abs() < 0.05, "a fine notch reads {db} dB");
+    }
+
+    #[test]
+    fn the_wheel_enters_and_leaves_silence_at_the_floor() {
+        assert_eq!(AMPLITUDE.wheel(0.0, 0.0, 1.0, -1.0, false), 0.0);
+        let first = AMPLITUDE.wheel(0.0, 0.0, 1.0, 1.0, false);
+        let db = foniq_core::level::amplitude_to_db(first);
+        assert!((db + 60.0).abs() < 0.05, "silence rises to {db} dB");
+        let floor = foniq_core::level::db_to_amplitude(-60.0);
+        assert_eq!(AMPLITUDE.wheel(floor, 0.0, 1.0, -1.0, false), 0.0);
+    }
+
+    #[test]
+    fn the_wheel_steps_a_whole_choice_one_at_a_time() {
+        let octave = ParamFormat::Number {
+            decimals: 0,
+            unit: "oct",
+        };
+        assert!(octave.is_stepped());
+        assert_eq!(octave.wheel(0.0, -3.0, 3.0, 1.0, false), 1.0);
+        assert_eq!(octave.wheel(0.0, -3.0, 3.0, -1.0, false), -1.0);
+        assert_eq!(octave.wheel(3.0, -3.0, 3.0, 1.0, false), 3.0);
+        let names: &'static [&'static str] = &["Sine", "Saw", "Square", "Noise"];
+        assert_eq!(
+            ParamFormat::Names(names).wheel(1.0, 0.0, 3.0, 1.0, false),
+            2.0
+        );
+    }
+
+    #[test]
+    fn the_wheel_moves_a_frequency_by_a_ratio() {
+        let low = ParamFormat::Hertz.wheel(40.0, 20.0, 20_000.0, 1.0, false);
+        let high = ParamFormat::Hertz.wheel(10_000.0, 20.0, 20_000.0, 1.0, false);
+        assert!((low / 40.0 - high / 10_000.0).abs() < 1e-4, "{low} {high}");
+        assert!(
+            low > 40.0 && low < 43.0,
+            "a notch in the bass is a few hertz: {low}"
+        );
+        assert_eq!(
+            ParamFormat::Hertz.wheel(20_000.0, 20.0, 20_000.0, 1.0, false),
+            20_000.0
+        );
+    }
+
+    #[test]
+    fn the_wheel_reads_a_percentage_in_whole_points() {
+        let up = ParamFormat::Percent.wheel(0.5, 0.0, 1.0, 1.0, false);
+        assert!((up - 0.51).abs() < 1e-5, "{up}");
     }
 }

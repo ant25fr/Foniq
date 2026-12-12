@@ -30,8 +30,11 @@ pub(super) fn looped_note_clip(
     let sounding: Vec<_> = content
         .note_clips
         .iter()
+        // A Clip switched off played nothing, so adds no note to the pass.
         .filter(|clip| {
-            clip.position_beats < pass_beats && clip.position_beats + clip.duration_beats > 0.0
+            !clip.muted
+                && clip.position_beats < pass_beats
+                && clip.position_beats + clip.duration_beats > 0.0
         })
         .collect();
     let first = sounding.first()?;

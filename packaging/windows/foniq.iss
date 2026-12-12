@@ -45,6 +45,8 @@ Source: "..\..\assets\demo-meridian.foniq"; DestDir: "{app}"; Flags: ignoreversi
 Source: "..\..\assets\demo-lofi.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-psytrance.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\assets\demo-minimal.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-trap-bazaar.foniq"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\assets\demo-trap-minaret.foniq"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

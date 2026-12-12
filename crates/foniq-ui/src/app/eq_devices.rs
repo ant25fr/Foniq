@@ -60,6 +60,16 @@ impl App {
         Task::none()
     }
 
+    /// Sends a device's scope over the arrangement, or takes it back. Only one
+    /// is out at a time; a Parametric EQ's analyser follows the one sent.
+    pub(super) fn toggle_scope(&mut self, effect_id: EffectId) -> Task<Message> {
+        self.scope = (self.scope != Some(effect_id)).then_some(effect_id);
+        if self.scope.is_some() && self.state.has_effect(effect_id) {
+            self.eq_devices.focus = Some(effect_id);
+        }
+        Task::none()
+    }
+
     /// The device `parametric`'s analyser should listen to.
     fn wanted_eq_tap(&self, parametric: bool) -> Option<(TrackId, EffectId, SpectrumSide)> {
         if self.state.view.detail_panel_tab != DetailPanelTab::Devices {
@@ -90,6 +100,9 @@ impl App {
             .is_some_and(|id| !state.has_effect(id))
         {
             self.eq_devices.focus = None;
+        }
+        if self.scope.is_some_and(|id| !self.state.has_effect(id)) {
+            self.scope = None;
         }
         self.poll_analyser(false);
         self.poll_analyser(true);
@@ -261,10 +274,7 @@ mod tests {
             .unwrap()
             .id;
         app.poll_eq_devices();
-        assert_eq!(
-            app.eq_devices.native.target.map(|t| t.effect_id),
-            Some(eq)
-        );
+        assert_eq!(app.eq_devices.native.target.map(|t| t.effect_id), Some(eq));
         assert_eq!(
             app.eq_devices.parametric.target.map(|t| t.effect_id),
             Some(parametric)
@@ -286,6 +296,111 @@ mod tests {
         app.poll_eq_devices();
         assert!(!app.eq_devices.panels.contains(first));
         assert_eq!(app.eq_devices.focus, None);
+    }
+
+    fn app_with_two_parametric_eqs() -> (App, TrackId, EffectId, EffectId) {
+        let mut app = super::super::test_support::app();
+        let track = ProjectTrack::new(TrackId::new(), "Bus".into(), 2);
+        let id = track.id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        for _ in 0..2 {
+            let _ = app.update(Message::Devices(DevicesMsg::AddEffect(
+                id,
+                EffectType::ParametricEq,
+            )));
+        }
+        let effects = &app.state.find_track(id).unwrap().effects;
+        let (first, second) = (effects[0].id, effects[1].id);
+        app.state.arrangement.selected_track = Some(id);
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        (app, id, first, second)
+    }
+
+    #[test]
+    fn the_scope_goes_over_the_arrangement_and_back_one_eq_at_a_time() {
+        let (mut app, _, first, second) = app_with_two_parametric_eqs();
+        assert!(app.scope.is_none());
+        assert!(app.view_scope().is_none());
+
+        let _ = app.update(Message::ToggleScope(first));
+        assert_eq!(app.scope, Some(first));
+        assert!(app.view_scope().is_some());
+
+        // Sending another one takes the first one's place.
+        let _ = app.update(Message::ToggleScope(second));
+        assert_eq!(app.scope, Some(second));
+        // The analyser follows the scope that was last touched.
+        app.poll_eq_devices();
+        assert_eq!(
+            app.eq_devices.parametric.target.map(|t| t.effect_id),
+            Some(second)
+        );
+
+        let _ = app.update(Message::ToggleScope(second));
+        assert!(app.scope.is_none());
+        assert!(app.view_scope().is_none());
+    }
+
+    #[test]
+    fn the_scope_leaves_with_its_card_and_comes_back_with_it() {
+        let (mut app, track, first, _) = app_with_two_parametric_eqs();
+        let _ = app.update(Message::ToggleScope(first));
+        // Another tab or another track: no button would take it back.
+        app.state.view.detail_panel_tab = DetailPanelTab::Clip;
+        assert!(app.view_scope().is_none());
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        app.state.arrangement.selected_track = Some(TrackId::MASTER);
+        assert!(app.view_scope().is_none());
+        app.state.arrangement.selected_track = Some(track);
+        assert!(app.view_scope().is_some());
+    }
+
+    #[test]
+    fn removing_the_eq_whose_scope_is_out_takes_the_scope_back() {
+        let (mut app, track, first, _) = app_with_two_parametric_eqs();
+        let _ = app.update(Message::ToggleScope(first));
+        let _ = app.update(Message::Devices(DevicesMsg::RemoveEffect(track, first)));
+        // Not a frame is drawn for an effect that is gone.
+        assert!(app.view_scope().is_none());
+        app.poll_eq_devices();
+        assert!(app.scope.is_none());
+    }
+
+    #[test]
+    fn a_duck_and_a_multiband_dynamics_can_send_their_scope_out_too() {
+        let mut app = super::super::test_support::app();
+        let track = ProjectTrack::new(TrackId::new(), "Bus".into(), 2);
+        let id = track.id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        app.state.arrangement.selected_track = Some(id);
+        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+        for kind in [EffectType::Duck, EffectType::MultibandDynamics] {
+            let _ = app.update(Message::Devices(DevicesMsg::AddEffect(id, kind)));
+        }
+        let effects: Vec<EffectId> = app
+            .state
+            .find_track(id)
+            .unwrap()
+            .effects
+            .iter()
+            .map(|effect| effect.id)
+            .collect();
+        for effect in effects {
+            let _ = app.update(Message::ToggleScope(effect));
+            assert_eq!(app.scope, Some(effect));
+            assert!(app.view_scope().is_some());
+        }
+    }
+
+    #[test]
+    fn the_scope_of_a_plain_eq_is_not_offered() {
+        let (mut app, _, eq, _) = eq_app();
+        let _ = app.update(Message::ToggleScope(eq));
+        assert!(app.view_scope().is_none());
     }
 
     #[test]

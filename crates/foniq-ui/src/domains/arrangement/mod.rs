@@ -43,6 +43,7 @@ mod duplicate;
 mod fade_edits;
 mod slice_to_drum_rack;
 mod slicing;
+pub(crate) use fragment_geometry::visible_notes;
 pub(crate) use overwrite::lane_overwrite;
 pub(crate) use slicing::slice_region_count;
 
@@ -57,6 +58,7 @@ pub(crate) fn attach_channel_eq(engine: &mut impl EngineHandle, track: &mut Proj
     let descriptors = foniq_dsp::factory::create_effect(effect_type, 48_000.0).param_descriptors();
     let params: Vec<f32> = descriptors.iter().map(|d| d.default).collect();
     track.effects.push(crate::state::UiEffect {
+        grid: None,
         rack: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
@@ -672,16 +674,15 @@ impl TimelineEditorState {
                 if self.time_selection_active
                     && self.selection_end_beats > self.selection_start_beats
                 {
-                    return self.update(
-                        project_tracks,
-                        ArrangementMsg::SplitClipsAtRegion {
-                            start_beats: self.selection_start_beats,
-                            end_beats: self.selection_end_beats,
-                            track_id: self.time_selection_track,
-                        },
-                        engine,
-                        ctx,
-                    );
+                    let (start, end) = (self.selection_start_beats, self.selection_end_beats);
+                    let mut action = ArrangementAction::default();
+                    for lane in self.selection_lanes() {
+                        let split = self.op_split_clips_at_region(engine, ctx, start, end, lane);
+                        if split.mark_dirty {
+                            action = split;
+                        }
+                    }
+                    return action;
                 }
 
                 let clips: Vec<_> = self.selected_clips.iter().copied().collect();

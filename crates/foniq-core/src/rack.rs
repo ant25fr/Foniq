@@ -20,6 +20,19 @@ const INNER_BASE: usize = 1_000;
 const DEVICE_SPAN: usize = 100;
 const CHAIN_SPAN: usize = DEVICE_SPAN * MAX_CHAIN_DEVICES;
 
+/// Where what was at `at` is once the device at `from` has moved to `to`.
+pub fn index_after_move(at: usize, from: usize, to: usize) -> usize {
+    if at == from {
+        to
+    } else if from < at && at <= to {
+        at - 1
+    } else if to <= at && at < from {
+        at + 1
+    } else {
+        at
+    }
+}
+
 /// The index that sets `param` of the device at `device` in `chain`.
 pub fn inner_param(chain: usize, device: usize, param: usize) -> usize {
     INNER_BASE + chain * CHAIN_SPAN + device * DEVICE_SPAN + param
@@ -167,12 +180,44 @@ impl RackState {
     /// parameter that is not there.
     pub fn sanitized(mut self) -> Self {
         self.chains.truncate(MAX_CHAINS);
-        for chain in &mut self.chains {
-            chain
-                .devices
-                .retain(|device| device.effect_type != EffectType::Rack);
-            chain.devices.truncate(MAX_CHAIN_DEVICES);
-        }
+        // Where each device lands once the ones a rack cannot hold are gone:
+        // a mapping follows its device, it does not slide onto the next.
+        let places: Vec<Vec<Option<u8>>> = self
+            .chains
+            .iter_mut()
+            .map(|chain| {
+                let mut next = 0usize;
+                let places: Vec<Option<u8>> = chain
+                    .devices
+                    .iter()
+                    .map(|device| {
+                        let held =
+                            !matches!(device.effect_type, EffectType::Rack | EffectType::Grid)
+                                && next < MAX_CHAIN_DEVICES;
+                        held.then(|| {
+                            next += 1;
+                            (next - 1) as u8
+                        })
+                    })
+                    .collect();
+                let mut places_iter = places.iter();
+                chain
+                    .devices
+                    .retain(|_| places_iter.next().is_some_and(Option::is_some));
+                places
+            })
+            .collect();
+        self.mappings.retain_mut(|mapping| {
+            let place = places
+                .get(usize::from(mapping.chain))
+                .and_then(|chain| chain.get(usize::from(mapping.device)))
+                .copied()
+                .flatten();
+            if let Some(place) = place {
+                mapping.device = place;
+            }
+            place.is_some()
+        });
         let chains = &self.chains;
         self.mappings.retain(|mapping| {
             usize::from(mapping.macro_index) < MACROS
@@ -237,17 +282,7 @@ impl RackState {
             if usize::from(mapping.chain) != chain {
                 continue;
             }
-            let at = usize::from(mapping.device);
-            let at = if at == from {
-                to
-            } else if from < at && at <= to {
-                at - 1
-            } else if to <= at && at < from {
-                at + 1
-            } else {
-                at
-            };
-            mapping.device = at as u8;
+            mapping.device = index_after_move(usize::from(mapping.device), from, to) as u8;
         }
         true
     }
@@ -292,6 +327,49 @@ mod range_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mapping_follows_its_device_when_a_nested_rack_is_dropped() {
+        let device = |effect_type| RackDevice {
+            effect_type,
+            params: Vec::new(),
+            bypass: false,
+        };
+        let rack = RackState {
+            chains: vec![RackChain {
+                devices: vec![
+                    device(EffectType::Rack),
+                    device(EffectType::Saturator),
+                    device(EffectType::Reverb),
+                ],
+            }],
+            mappings: vec![
+                MacroMapping {
+                    macro_index: 0,
+                    chain: 0,
+                    device: 2,
+                    param: 0,
+                    min: 0.0,
+                    max: 1.0,
+                },
+                MacroMapping {
+                    macro_index: 1,
+                    chain: 0,
+                    device: 0,
+                    param: 0,
+                    min: 0.0,
+                    max: 1.0,
+                },
+            ],
+        }
+        .sanitized();
+        assert_eq!(rack.chains[0].devices.len(), 2);
+        assert_eq!(rack.chains[0].devices[1].effect_type, EffectType::Reverb);
+        // The reverb moved up to place 1, and its mapping with it; the
+        // dropped rack's mapping is gone.
+        assert_eq!(rack.mappings.len(), 1);
+        assert_eq!(rack.mappings[0].device, 1);
+    }
 
     fn device() -> RackDevice {
         RackDevice {

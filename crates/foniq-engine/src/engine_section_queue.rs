@@ -313,6 +313,10 @@ impl AudioEngine {
         while rendered_frames < frames && local_position < section.length_samples {
             let available = (section.length_samples - local_position) as usize;
             let mut segment_frames = available.min(frames - rendered_frames);
+            if self.has_modulators() {
+                segment_frames = segment_frames.min(super::tempo::SLICE_FRAMES);
+                self.hold_meters = rendered_frames + segment_frames < frames;
+            }
             let segment_performance_position = performance_position + rendered_frames as u64;
             if let Some(record) = self.active_section_record.filter(|record| {
                 record.replace_first_pass
@@ -384,6 +388,7 @@ impl AudioEngine {
             }
         }
 
+        self.hold_meters = false;
         if rendered_frames < frames {
             for track in &mut self.tracks {
                 track.flush_notes();

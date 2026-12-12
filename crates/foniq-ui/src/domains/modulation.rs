@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use foniq_core::automation::AutomationTarget;
-use foniq_core::id::TrackId;
+use foniq_core::id::{EffectId, TrackId};
 use foniq_core::modulation::{
     can_modulate, ModulationLink, Modulator, ModulatorKind, ModulatorSettings, MAX_ENVELOPE_MS,
     MAX_MODULATION_LINKS, MAX_MODULATORS, MAX_RATE_HZ, MIN_RATE_HZ,
@@ -66,6 +66,32 @@ impl ModField {
     pub fn value_at(self, position: f32) -> f32 {
         let (min, max, _) = self.range();
         min + position.clamp(0.0, 1.0).powi(3) * (max - min)
+    }
+
+    /// What the knob holds (the value, or the position on a curved control)
+    /// after `notches` of the wheel, moving by what the control shows: a
+    /// share of itself for rates and times (at least a millisecond), five
+    /// degrees of phase, a point of a percentage. `fine` slows it.
+    pub fn wheel(self, knob: f32, notches: f32, fine: bool) -> f32 {
+        use crate::domains::param_entry::ParamFormat;
+        let (min, max, _) = self.range();
+        let slow = if fine { 0.2 } else { 1.0 };
+        match self {
+            Self::Rate => {
+                let rate = self.value_at(knob);
+                let moved = rate * (notches * slow / 12.0).exp2();
+                self.position_of(moved.clamp(min, max))
+            }
+            Self::Attack | Self::Decay | Self::Release => {
+                let time = self.value_at(knob);
+                let step = (time * 0.06).max(1.0) * slow;
+                self.position_of((time + notches * step).clamp(min, max))
+            }
+            Self::Phase => (knob + notches * slow / 72.0).clamp(min, max),
+            Self::Smooth | Self::Sustain | Self::Amount(_) => {
+                ParamFormat::Percent.wheel(knob, min, max, notches, fine)
+            }
+        }
     }
 
     pub fn read(self, modulator: &Modulator) -> f32 {
@@ -276,6 +302,23 @@ pub fn sync_modulators(
             }
         }
     }
+}
+
+/// A removed effect has nothing left to move: unlink its parameters, so
+/// they free their places.
+pub fn drop_effect_links(
+    engine: &mut impl EngineHandle,
+    track: &mut ProjectTrack,
+    effect: EffectId,
+) {
+    let mut next = track.modulators.clone();
+    for modulator in &mut next {
+        modulator.links.retain(|link| {
+            !matches!(link.target, AutomationTarget::EffectParam { effect_id, .. } if effect_id == effect)
+        });
+    }
+    sync_modulators(engine, track.id, &track.modulators, &next);
+    track.modulators = next;
 }
 
 /// A replaced instrument's parameters are other parameters: unlink them.

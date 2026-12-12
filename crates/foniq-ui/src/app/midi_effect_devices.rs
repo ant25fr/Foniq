@@ -65,6 +65,11 @@ fn field_knob<'a>(
     let mut knob =
         EffectKnobWidget::for_instrument(track_id, 0, value, min, max, default, th::accent());
     knob.target = KnobTarget::MidiEffect(field);
+    // Whole numbers: velocity and milliseconds step one at a time.
+    knob.format = Some(crate::domains::param_entry::ParamFormat::Number {
+        decimals: 0,
+        unit: "",
+    });
     knob.bipolar = field == MidiEffectField::Drive;
     column![
         text(field.label()).size(9).color(th::text_dim()),

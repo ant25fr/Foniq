@@ -36,7 +36,11 @@ pub struct VelocityLaneWidget {
 }
 
 impl VelocityLaneWidget {
+    /// The height the lane opens with; its top edge drags it between the two
+    /// that follow.
     pub const HEIGHT: f32 = 64.0;
+    pub const MIN_HEIGHT: f32 = 40.0;
+    pub const MAX_HEIGHT: f32 = 240.0;
 
     pub fn from_clip(
         track_id: TrackId,

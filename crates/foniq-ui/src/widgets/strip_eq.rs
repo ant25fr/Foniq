@@ -162,6 +162,12 @@ fn band_items<'a>(track_id: TrackId, eq: &'a UiEffect, band: &Band) -> Vec<Eleme
             d.default,
             colour,
         )
+        .with_format(crate::domains::param_entry::wheel_format(
+            foniq_core::device_preset::DevicePresetKind::Effect(eq.effect_type),
+            index,
+            d,
+            None,
+        ))
         .with_cap(cap)
     };
     let gain_cap = if band.shelving { light } else { dark };

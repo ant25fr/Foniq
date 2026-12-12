@@ -357,6 +357,13 @@ pub enum InstrumentStateInfo {
     HybridSynth {
         params: Vec<f32>,
     },
+    GranularSynth {
+        params: Vec<f32>,
+    },
+    Grid {
+        params: Vec<f32>,
+        patch: crate::grid::GridPatch,
+    },
     Sampler {
         params: Vec<f32>,
         source: Option<MediaSourceRef>,
@@ -381,6 +388,41 @@ pub fn clamp_track_delay_ms(milliseconds: f32) -> f32 {
 
 fn is_no_delay(milliseconds: &f32) -> bool {
     *milliseconds == 0.0
+}
+
+impl TrackInfo {
+    /// The files the channel's Grid Samplers play, in its instrument and its
+    /// effects.
+    pub fn grid_samples(&self) -> impl Iterator<Item = &crate::grid::GridSample> {
+        let instrument = match &self.native_instrument {
+            Some(InstrumentStateInfo::Grid { patch, .. }) => Some(&patch.samples),
+            _ => None,
+        };
+        let effects = self
+            .effects
+            .iter()
+            .filter_map(|effect| effect.grid.as_ref());
+        instrument
+            .into_iter()
+            .flatten()
+            .chain(effects.flat_map(|patch| &patch.samples))
+    }
+
+    /// [`Self::grid_samples`], to be changed.
+    pub fn grid_samples_mut(&mut self) -> impl Iterator<Item = &mut crate::grid::GridSample> {
+        let instrument = match &mut self.native_instrument {
+            Some(InstrumentStateInfo::Grid { patch, .. }) => Some(&mut patch.samples),
+            _ => None,
+        };
+        let effects = self
+            .effects
+            .iter_mut()
+            .filter_map(|effect| effect.grid.as_mut());
+        instrument
+            .into_iter()
+            .flatten()
+            .chain(effects.flat_map(|patch| &mut patch.samples))
+    }
 }
 
 /// Serializable track metadata shared between engine and UI.
@@ -693,6 +735,17 @@ mod tests {
         };
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["kind"], "hybrid_synth");
+        let loaded: InstrumentStateInfo = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded, state);
+    }
+
+    #[test]
+    fn a_granular_synth_s_state_survives_a_save() {
+        let state = InstrumentStateInfo::GranularSynth {
+            params: vec![2.0, 0.45, -0.5, 0.2],
+        };
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(json["kind"], "granular_synth");
         let loaded: InstrumentStateInfo = serde_json::from_value(json).unwrap();
         assert_eq!(loaded, state);
     }

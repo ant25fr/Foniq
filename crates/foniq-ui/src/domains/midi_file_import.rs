@@ -6,7 +6,6 @@ use foniq_core::id::{ClipId, TrackId};
 use foniq_core::midi::MidiNote;
 use foniq_core::midi_file::MidiFile;
 use foniq_core::perform::GrooveGrid;
-use foniq_core::time::{MusicalTime, BEATS_PER_BAR};
 
 use crate::state::UiNoteClip;
 
@@ -92,14 +91,16 @@ impl MidiFileImport {
     }
 
     /// The Clips for a drop at `position_beats` on `onto`, or on new tracks
-    /// where there is no track to land on.
+    /// where there is no track to land on. They last whole bars of
+    /// `bar_beats`, the bar the drop lands in.
     pub fn plan(
         &self,
         onto: Option<TrackId>,
         position_beats: f64,
         layout: MidiFileLayout,
+        bar_beats: f64,
     ) -> Vec<PlannedMidiClip> {
-        let clip = |name: &str, notes| self.clip(name, notes, position_beats);
+        let clip = |name: &str, notes| self.clip(name, notes, position_beats, bar_beats);
         if layout == MidiFileLayout::TrackPerFileTrack && self.offers_layouts() {
             return self
                 .file
@@ -131,14 +132,21 @@ impl MidiFileImport {
     /// A Clip looping over the whole file in whole bars, as a new pattern
     /// does. Many files end their track on the last note-off, short of the
     /// bar, and would otherwise loop early.
-    fn clip(&self, name: &str, notes: Vec<MidiNote>, position_beats: f64) -> UiNoteClip {
+    fn clip(
+        &self,
+        name: &str,
+        notes: Vec<MidiNote>,
+        position_beats: f64,
+        bar_beats: f64,
+    ) -> UiNoteClip {
         // The slack is for late endings only: a note starting on or past a
         // bar line needs that bar, however short it is.
         let last_start = notes.iter().map(|note| note.start_beat).fold(0.0, f64::max);
-        let length = MusicalTime(self.file.length_beats)
-            .whole_bars_holding(BAR_LINE_SLACK_BEATS)
-            .0
-            .max(((last_start / BEATS_PER_BAR).floor() + 1.0) * BEATS_PER_BAR);
+        let ending = (self.file.length_beats - BAR_LINE_SLACK_BEATS).max(0.0);
+        let length = (ending / bar_beats)
+            .ceil()
+            .max((last_start / bar_beats).floor() + 1.0)
+            * bar_beats;
         UiNoteClip {
             muted: false,
             id: ClipId::new(),

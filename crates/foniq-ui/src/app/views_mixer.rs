@@ -142,6 +142,8 @@ impl App {
                 .into()
         }))
         .spacing(2);
+        let segments =
+            crate::widgets::help::help(segments, "Send bank · which returns the send knobs reach");
         Some(
             container(
                 row![
@@ -272,12 +274,20 @@ impl App {
         .on_press(Message::add_bus())
         .padding([12, 6])
         .style(control_style::style(None));
+        let add_bus_btn = crate::widgets::help::help(
+            add_bus_btn,
+            "Add a return · an effects channel the tracks send to",
+        );
         let group_btn = button(text("Group").size(9))
             .on_press(Message::Arrangement(
                 crate::domains::arrangement::ArrangementMsg::GroupSelectedTracks,
             ))
             .padding([8, 4])
             .style(control_style::style(None));
+        let group_btn = crate::widgets::help::help(
+            group_btn,
+            "Group · put the selected tracks under one fader",
+        );
         channels = channels.push(
             container(
                 column![add_bus_btn, group_btn]

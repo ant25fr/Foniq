@@ -7,9 +7,11 @@ use super::App;
 
 /// What the clip panel stacks around the piano roll and its velocity lane:
 /// the tabs, the clip's row, the toolbar and the paddings.
-const PANEL_CHROME: f32 = 145.0;
+const PANEL_CHROME: f32 = 125.0;
 /// The least height the piano roll is framed for: its ruler and a few keys.
 const LEAST_HEIGHT: f32 = 78.0;
+/// The strip above the lane that its height is dragged by.
+pub(super) const HANDLE_H: f32 = 4.0;
 /// The pitches of a Drum Rack's first bank.
 const FIRST_BANK: (u8, u8) = (36, 51);
 
@@ -17,13 +19,22 @@ impl App {
     /// Whether the clip panel has room for the velocity lane under a piano
     /// roll still showing a few keys. The notes come first.
     pub(super) fn velocity_lane_shown(&self) -> bool {
-        self.effective_detail_height() - PANEL_CHROME - VelocityLaneWidget::HEIGHT >= LEAST_HEIGHT
+        self.effective_detail_height() - PANEL_CHROME - VelocityLaneWidget::MIN_HEIGHT - HANDLE_H
+            >= LEAST_HEIGHT
+    }
+
+    /// The height the lane under the notes has: the one dragged to, kept to
+    /// what leaves the piano roll a few keys.
+    pub(super) fn velocity_lane_height(&self) -> f32 {
+        let room = self.effective_detail_height() - PANEL_CHROME - HANDLE_H - LEAST_HEIGHT;
+        crate::state::PianoRollState::clamped_lane_height(self.state.piano_roll.lane_height)
+            .min(room.max(VelocityLaneWidget::MIN_HEIGHT))
     }
 
     /// The height the piano roll has in the clip panel, ruler included.
     pub(super) fn piano_roll_canvas_height(&self) -> f32 {
         let lane = if self.velocity_lane_shown() {
-            VelocityLaneWidget::HEIGHT
+            self.velocity_lane_height() + HANDLE_H
         } else {
             0.0
         };

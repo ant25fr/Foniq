@@ -140,6 +140,53 @@ fn effects_recover_from_non_finite_input() {
 }
 
 #[test]
+fn filters_recover_from_a_bad_sample_without_a_reset() {
+    for kind in [
+        EffectType::Eq,
+        EffectType::Filter,
+        EffectType::MultibandDynamics,
+        EffectType::ParametricEq,
+    ] {
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut fx = create_effect(kind, 48_000.0);
+            for (index, descriptor) in fx.param_descriptors().iter().enumerate() {
+                if descriptor.name.contains("Enabled") || descriptor.name.ends_with(" On") {
+                    fx.set_param(index, descriptor.max);
+                }
+            }
+            let mut buffer = signal(256, 2, 48_000.0);
+            buffer[16] = poison;
+            buffer[17] = poison;
+            fx.process(&mut buffer, 2);
+            for _ in 0..4 {
+                let mut buffer = signal(512, 2, 48_000.0);
+                fx.process(&mut buffer, 2);
+                assert!(buffer.iter().all(|s| s.is_finite()), "{kind:?} {poison}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sample_near_the_largest_number_does_not_stay_in_a_loop() {
+    for kind in [EffectType::Echo, EffectType::Exciter] {
+        let mut fx = create_effect(kind, 8_000.0);
+        for (index, descriptor) in fx.param_descriptors().iter().enumerate() {
+            fx.set_param(index, descriptor.max);
+        }
+        let mut buffer = signal(256, 2, 8_000.0);
+        buffer[16] = f32::MAX;
+        buffer[17] = f32::MAX;
+        fx.process(&mut buffer, 2);
+        for _ in 0..80 {
+            let mut buffer = signal(512, 2, 8_000.0);
+            fx.process(&mut buffer, 2);
+            assert!(buffer.iter().all(|s| s.is_finite()), "{kind:?}");
+        }
+    }
+}
+
+#[test]
 fn effects_survive_a_ragged_buffer() {
     // A buffer whose length is not a multiple of the channel count must not
     // index past its end.

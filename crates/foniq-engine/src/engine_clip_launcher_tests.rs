@@ -1255,3 +1255,134 @@ fn a_row_launch_lands_play_clips_on_the_boundary_and_at_end_clips_at_their_end()
     assert_samples(&output[1..29], &[0.25; 28]);
     assert_samples(&output[29..], &[0.75]);
 }
+
+#[test]
+fn a_synced_lfo_keeps_moving_on_the_perform_clock() {
+    use foniq_core::automation::AutomationTarget;
+    use foniq_core::modulation::{ModDivision, ModShape, ModulationLink, ModulatorSettings};
+
+    let (mut engine, mut commands, _, a, _) = setup();
+    let modulation = &mut engine.tracks[0].modulation;
+    modulation.set_modulator(
+        0,
+        Some(ModulatorSettings {
+            shape: ModShape::Square,
+            division: ModDivision::Quarter,
+            ..Default::default()
+        }),
+    );
+    modulation.set_link(
+        0,
+        0,
+        Some(ModulationLink {
+            target: AutomationTarget::TrackGain,
+            amount: 0.25,
+        }),
+    );
+    launch(
+        &mut commands,
+        vec![clip(a, 1, &[0.2; 64], true)],
+        MusicalBoundary::Immediate,
+    );
+    // A beat lasts four samples: the square is high for two, then low for two.
+    let ends: Vec<f32> = (0..4)
+        .map(|_| {
+            let mut output = [0.0; 2];
+            engine.process(&mut output, 1);
+            output[1]
+        })
+        .collect();
+    assert!(ends[0] > ends[1] + 0.05, "{ends:?}");
+    assert!((ends[0] - ends[2]).abs() < 1e-5, "{ends:?}");
+    assert!((ends[1] - ends[3]).abs() < 1e-5, "{ends:?}");
+}
+
+#[test]
+fn an_at_end_launch_follows_an_edit_of_the_playing_clips_length() {
+    let (mut engine, mut commands, _, a, _) = setup();
+    let playing = clip(a, 1, &[0.1; 16], true);
+    let id = playing.clip_id;
+    launch(&mut commands, vec![playing], MusicalBoundary::Immediate);
+    engine.process(&mut [0.0; 2], 1);
+    let mut next = clip(a, 2, &[0.3; 16], true);
+    next.launch_mode = foniq_core::perform::ClipLaunchMode::AtEnd;
+    launch(&mut commands, vec![next], MusicalBoundary::Immediate);
+    engine.process(&mut [0.0; 2], 1);
+    // Halved while the other waits for its end, which now comes at 8.
+    let mut active = clip(a, 3, &[0.2; 8], true);
+    active.clip_id = id;
+    let mut queued = clip(a, 4, &[0.2; 8], true);
+    queued.clip_id = id;
+    commands
+        .push(EngineCommand::EditClip { active, queued })
+        .unwrap();
+    let mut output = [0.0; 6];
+    engine.process(&mut output, 1);
+    assert!((output[3] - 0.2).abs() < 1e-6, "{output:?}");
+    assert!((output[4] - 0.3).abs() < 1e-6, "{output:?}");
+}
+
+#[test]
+fn modulators_move_within_one_long_block_of_clips() {
+    use foniq_core::automation::AutomationTarget;
+    use foniq_core::modulation::{ModDivision, ModShape, ModulationLink, ModulatorSettings};
+
+    let (mut engine, mut commands, _, a, _) = setup();
+    // A beat lasts 128 samples.
+    commands.push(EngineCommand::SetSampleRate(256)).unwrap();
+    engine.process(&mut [], 1);
+    let modulation = &mut engine.tracks[0].modulation;
+    modulation.set_modulator(
+        0,
+        Some(ModulatorSettings {
+            shape: ModShape::Square,
+            division: ModDivision::Quarter,
+            ..Default::default()
+        }),
+    );
+    modulation.set_link(
+        0,
+        0,
+        Some(ModulationLink {
+            target: AutomationTarget::TrackGain,
+            amount: 0.25,
+        }),
+    );
+    launch(
+        &mut commands,
+        vec![clip(a, 1, &[0.2; 512], true)],
+        MusicalBoundary::Immediate,
+    );
+    let mut output = [0.0; 128];
+    engine.process(&mut output, 1);
+    assert!(output[63] > output[127] + 0.05, "{output:?}");
+}
+
+#[test]
+fn an_at_end_launch_follows_the_end_of_a_free_take() {
+    let (mut engine, mut commands, _, a, _) = setup();
+    let mut source = clip(a, 1, &[0.1; 32], false);
+    source.length_samples = u64::MAX / 4;
+    commands
+        .push(EngineCommand::ArmClipRecord {
+            prepared: source,
+            count_in_bars: 0,
+            free_length: true,
+        })
+        .unwrap();
+    engine.process(&mut [0.0; 4], 1);
+    launch(
+        &mut commands,
+        vec![at_end(clip(a, 2, &[0.3; 16], true))],
+        MusicalBoundary::Immediate,
+    );
+    engine.process(&mut [0.0; 2], 1);
+    commands
+        .push(EngineCommand::StopClipRecord { immediate: true })
+        .unwrap();
+    // The take is six samples long: the other follows one loop later.
+    let mut output = [0.0; 8];
+    engine.process(&mut output, 1);
+    assert!((output[5] - 0.1).abs() < 1e-6, "{output:?}");
+    assert!((output[6] - 0.3).abs() < 1e-6, "{output:?}");
+}

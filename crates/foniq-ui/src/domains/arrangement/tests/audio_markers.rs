@@ -1171,3 +1171,32 @@ fn split_outside_clip_bounds_is_a_noop() {
     assert_eq!(a.tracks[0].clips.len(), 1);
     assert!(engine.0.is_empty());
 }
+
+#[test]
+fn slicing_a_clip_switched_off_leaves_the_notes_switched_off() {
+    let mut arrangement = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 1_000);
+    let original = &mut arrangement.tracks[0].clips[0];
+    original.muted = true;
+    original.transient_markers.replace_suggestions([500]);
+    let audio = Arc::clone(&original.audio);
+    let source = original.source.clone();
+
+    let action = arrangement.update(
+        ArrangementMsg::SliceAudioClipToDrumRack {
+            track_id,
+            clip_id,
+            markers: AudioSliceMarkers::Transients,
+            source,
+            audio,
+        },
+        &mut RecordingEngine::default(),
+        ArrangementCtx {
+            samples_per_beat: 100.0,
+            ..ArrangementCtx::default()
+        },
+    );
+
+    let drum_track = action.replay_project_track.expect("new Project Track");
+    assert!(arrangement.find_track(drum_track).unwrap().note_clips[0].muted);
+}

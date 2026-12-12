@@ -141,7 +141,8 @@ fn no_effect_touches_the_heap_while_processing() {
 fn no_effect_touches_the_heap_inside_a_rack() {
     let mut failures = Vec::new();
     for &effect_type in EffectType::all() {
-        if effect_type == EffectType::Rack {
+        // Racks and Grids never sit inside a rack.
+        if matches!(effect_type, EffectType::Rack | EffectType::Grid) {
             continue;
         }
         let first = create_effect(effect_type, 48_000.0)

@@ -20,7 +20,7 @@ Structure et apparence des écrans. Dimensions en pixels logiques.
 
 - Posée directement sur le cadre, hauteur 52.
 - Commandes regroupées en **groupes de segments** : carte `bg_surface`, filet, rayon 8, retrait 2 ; segments rayon 6. Segment actif : fond `control`, encre colorée (lecture en `success`, boucle et aimant en `accent`).
-- Afficheur de position (hauteur 38) : mesure.temps.double-croche en grand Plex Mono, temps, tempo, signature (`SIG`), swing ; sous automation, le tempo est en lecture seule et sa légende `BPM AUTO` en accent ; légendes de 8 px en majuscules ; séparateurs d'un filet. Les valeurs éditables ressemblent à du texte jusqu'au focus (bordure `accent_dim`).
+- Afficheur de position (hauteur 38) : mesure.temps.double-croche en grand Plex Mono, temps, tempo, signature (`SIG`) ; sous automation, le tempo est en lecture seule et sa légende `BPM AUTO` en accent ; légendes de 8 px en majuscules ; séparateurs d'un filet. Les valeurs éditables ressemblent à du texte jusqu'au focus (bordure `accent_dim`).
 - Quantification d'enregistrement : le Q de FONIQ (15 px, `foniq_logo::q_sign`, tracé affiné d'environ 20 %) à la place d'une lettre, d'une seule encre comme les autres icônes : atténuée éteint, `accent` activé.
 - Les trois vues forment un `segment_group::switch` ; le choix actif passe en semi-gras condensé.
 - Sous 1730 px de large, la barre passe sur deux rangées.
@@ -58,7 +58,7 @@ Structure et apparence des écrans. Dimensions en pixels logiques.
 - Poignées de redimensionnement : 8 px (au plus 25 % du clip) ; fondu : rayon de prise 7.
 - Poignées visibles sur le clip sélectionné et sur le clip survolé : fondus (carrés arrondis d'accent de 7 aux deux extrémités, à partir de 28 px de large) et volume (pastille d'accent de 16 × 5 au centre, sous le titre, à partir de 48 px), rayon 2,5 et contour `bg_dark` de 1 px.
 - Volume : glisser vers le haut ou le bas (0,25 dB par pixel, Maj 5 fois plus fin), double-clic = 0 dB ; la valeur s'affiche sous la poignée dès qu'elle n'est pas nulle et la forme d'onde suit le gain.
-- Panneau Clip : inspecteur de 388 de large ; sous Loop Start et Loop End, une rangée FADE IN / FADE OUT (course cubique) puis une rangée GAIN / PITCH, avec saisie de la valeur. Sur ce panneau, la hauteur minimale est de 430 pour montrer tous les potards, sans dépasser la hauteur maximale que la fenêtre autorise ; l'inspecteur défile quand le panneau est plus bas.
+- Panneau Clip : inspecteur de 388 de large ; sous Loop Start et Loop End, une rangée FADE IN / FADE OUT (course cubique) puis une rangée GAIN / PITCH, avec saisie de la valeur. Sur ce panneau, la hauteur minimale est de 410 pour montrer tous les potards, sans dépasser la hauteur maximale que la fenêtre autorise ; l'inspecteur défile quand le panneau est plus bas.
 - Au-delà de la fin du clip : voile `bg_dark` à 60 %.
 
 ### Automation

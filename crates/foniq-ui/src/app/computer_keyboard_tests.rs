@@ -157,3 +157,31 @@ fn panic_has_a_shortcut_of_its_own() {
         Some(crate::shortcuts::ShortcutAction::Panic)
     );
 }
+
+#[test]
+fn a_key_released_over_the_quick_add_palette_lets_go() {
+    let (mut app, _) = app_with_midi_track();
+    let now = Instant::now();
+    let _ = app.update(Message::ToggleComputerKeyboard);
+    assert!(app.play_computer_keyboard(&key(Code::KeyA, true), now));
+    let _ = app.update(Message::OpenQuickAdd);
+
+    let _ = app.handle_keyboard_input(key(Code::KeyA, false), now);
+
+    assert!(
+        !app.play_computer_keyboard(&key(Code::KeyA, false), now),
+        "nothing is left held"
+    );
+}
+
+#[test]
+fn leaving_the_window_lets_go_of_step_input_keys() {
+    let (mut app, _) = app_with_midi_track();
+    app.state.piano_roll.step_keys.push(("a".into(), 60));
+
+    let _ = app.update(Message::Perform(
+        crate::domains::perform::PerformMsg::WindowUnfocused,
+    ));
+
+    assert!(app.state.piano_roll.step_keys.is_empty());
+}

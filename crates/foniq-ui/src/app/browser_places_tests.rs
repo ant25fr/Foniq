@@ -257,3 +257,70 @@ fn double_click_records_recent_and_targets_the_selected_track() {
         "import lands in Recent"
     );
 }
+
+#[test]
+fn tagging_a_mixed_selection_tags_every_file_of_it() {
+    let mut browser = BrowserState::default();
+    browser.update(BrowserMsg::NewTag {
+        apply_to: Vec::new(),
+        folder: None,
+    });
+    let tag_id = browser.tags.last().unwrap().id;
+    let (kick, snare) = (source("kick.wav"), source("snare.wav"));
+    browser.toggle_item_tag(&kick, tag_id);
+    browser.update(BrowserMsg::ToggleItemTag {
+        sources: vec![kick.clone(), snare.clone()],
+        tag_id,
+    });
+    assert!(browser.tags_of(&kick).contains(&tag_id));
+    assert!(browser.tags_of(&snare).contains(&tag_id));
+}
+
+#[test]
+fn opening_a_folder_leaves_the_pinned_list() {
+    let mut browser = BrowserState::default();
+    browser.select_special_place(Some(SpecialPlace::Pinned));
+    browser.update(BrowserMsg::ToggleLocalFolder(PathBuf::from("/samples")));
+    assert!(browser.special_place.is_none());
+}
+
+#[test]
+fn deleting_the_only_tag_of_the_place_shown_leaves_it() {
+    let mut browser = BrowserState::default();
+    browser.update(BrowserMsg::NewTag {
+        apply_to: Vec::new(),
+        folder: None,
+    });
+    let tag_id = browser.tags.last().unwrap().id;
+    browser.update(BrowserMsg::SelectTagPlace(vec![tag_id]));
+    browser.update(BrowserMsg::RemoveTag(tag_id));
+    assert!(browser.special_place.is_none());
+}
+
+#[test]
+fn the_search_narrows_the_recent_list() {
+    let mut browser = BrowserState::default();
+    browser.push_recent(source("kick.wav"));
+    browser.push_recent(source("snare.wav"));
+    browser.update(BrowserMsg::SampleBrowserSearchChanged("KIC".into()));
+    assert_eq!(
+        browser.special_place_results(&SpecialPlace::Recent),
+        vec![source("kick.wav")]
+    );
+}
+
+#[test]
+fn a_row_selected_by_right_click_or_ctrl_click_is_read() {
+    let mut app = app_with_entries(&["a.wav", "b.wav"]);
+    let _ = app.update(Message::BrowserEntryRightPressed(source("a.wav")));
+    assert!(app.state.browser.waveform_loading);
+
+    app.state.browser.clear_selection();
+    let _ = app.update(Message::BrowserEntryReleased {
+        source: source("b.wav"),
+        ctrl: true,
+        shift: false,
+    });
+    assert_eq!(app.state.browser.selected_source, Some(source("b.wav")));
+    assert!(app.state.browser.waveform_loading);
+}

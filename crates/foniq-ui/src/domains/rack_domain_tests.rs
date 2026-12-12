@@ -14,6 +14,7 @@ fn project() -> (Arc<ProjectTracksState>, TrackId, EffectId) {
     let effect_id = EffectId::new();
     let rack = RackState::default();
     track.effects.push(UiEffect {
+        grid: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
         inactive_sidechains: Default::default(),

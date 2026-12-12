@@ -24,7 +24,9 @@ fn widget() -> AudioClipDetailWidget {
         stretch: None,
         pitch: crate::state::PitchShown::Off,
         gain_envelope: Default::default(),
-        envelope_gesture: crate::shortcuts::envelope_gesture(&crate::shortcuts::Shortcuts::default()),
+        envelope_gesture: crate::shortcuts::envelope_gesture(
+            &crate::shortcuts::Shortcuts::default(),
+        ),
         wheel_zoom: Default::default(),
         location: foniq_project::TimelineLocation::Arrange,
         track_id: TrackId::new(),

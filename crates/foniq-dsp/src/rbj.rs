@@ -132,6 +132,11 @@ impl Biquad {
         let output = self.b[0] * input + self.b[1] * self.x[0] + self.b[2] * self.x[1]
             - self.a[0] * self.y[0]
             - self.a[1] * self.y[1];
+        // One bad sample from upstream would otherwise stay in the filter.
+        if !output.is_finite() {
+            self.clear();
+            return 0.0;
+        }
         self.x = [input, self.x[0]];
         // A tail this small is silence; denormal numbers would be slow.
         let output = if output.abs() < 1e-20 { 0.0 } else { output };

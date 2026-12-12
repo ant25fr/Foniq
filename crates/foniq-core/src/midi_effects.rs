@@ -172,7 +172,7 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 /// Events the Humanizer holds back at once: a note on and off for every
 /// key. Past it, the one due soonest goes out early to make room, so a note
 /// off never overtakes its note on.
-const DELAYED: usize = 256;
+const DELAYED: usize = 512;
 
 /// What Velocity and the Humanizer do to the notes sent on.
 #[derive(Debug, Clone)]

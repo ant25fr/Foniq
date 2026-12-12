@@ -57,6 +57,7 @@ pub(super) fn app() -> super::App {
         gate_panels: Default::default(),
         card_panels: Default::default(),
         multiband_panels: Default::default(),
+        scope: None,
         instrument_panels: Default::default(),
         gain_devices: Default::default(),
         eq_devices: Default::default(),

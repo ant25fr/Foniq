@@ -36,6 +36,31 @@ fn source(track_id: TrackId, pitch: u8, beats: f64) -> LauncherClip {
 }
 
 #[test]
+fn a_clip_switched_off_is_not_heard_when_launched_nor_once_captured() {
+    let track = TrackId::new();
+    let mut clip = source(track, 36, 4.0);
+    Arc::make_mut(&mut clip.timeline).ensure(track).note_clips[0].muted = true;
+
+    let prepared = clip.prepare(1, 4.0);
+    assert!(prepared.source.note_clips[0].muted);
+
+    let mut capture = CaptureState::default();
+    capture.update(CaptureMsg::Toggle);
+    capture.prepare(0, 8, 120.0);
+    capture.start(0, None);
+    capture.clip_transition(
+        track,
+        Some(CapturedTimelineSource::from_clip(&clip, 4.0)),
+        0,
+        0,
+    );
+    let take = capture.finish(32).unwrap().materialize();
+    let written = &take.by_track[&track].note_clips;
+    assert!(!written.is_empty());
+    assert!(written.iter().all(|clip| clip.muted));
+}
+
+#[test]
 fn independent_combinations_capture_mid_loop_replacements_and_silence() {
     let bass = TrackId::new();
     let hat = TrackId::new();

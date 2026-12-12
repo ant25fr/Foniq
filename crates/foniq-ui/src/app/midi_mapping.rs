@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use foniq_core::automation::AutomationTarget;
-use foniq_core::id::TrackId;
+use foniq_core::id::{EffectId, TrackId};
 use foniq_core::midi_map::{bind, MidiMapping};
 
 use crate::domains::arrangement::ArrangementMsg;
@@ -199,12 +199,71 @@ impl App {
             _ => UndoGestureId::new(),
         };
         self.midi_learn.gestures.insert(cc, (id, now));
+        // A controller moves the channel it is bound to, not the others
+        // selected with it as the mouse would.
+        let selected = self.state.arrangement.selected_channels.clone();
+        self.state
+            .arrangement
+            .selected_channels
+            .retain(|channel| *channel != mapping.track_id);
         self.midi_learn.applying = true;
         let _ = self.update_and_refresh_clips(Message::UndoGesture {
             id,
             edit: Box::new(edit),
         });
         self.midi_learn.applying = false;
+        self.state.arrangement.selected_channels = selected;
+    }
+}
+
+impl App {
+    /// Lets go of the controllers bound to a device that left its channel:
+    /// `effect`, or the instrument. They would otherwise stay taken, the
+    /// sustain pedal included, or move another instrument's parameter.
+    pub(super) fn forget_device_controls(&mut self, track_id: TrackId, effect: Option<EffectId>) {
+        Arc::make_mut(&mut self.state.project_tracks)
+            .midi_mappings
+            .retain(|mapping| {
+                mapping.track_id != track_id
+                    || !match (effect, mapping.target) {
+                        (Some(gone), AutomationTarget::EffectParam { effect_id, .. }) => {
+                            effect_id == gone
+                        }
+                        (None, AutomationTarget::InstrumentParam { .. }) => true,
+                        _ => false,
+                    }
+            });
+    }
+}
+
+impl App {
+    /// A plugin instrument loaded in the place of another instrument has other
+    /// parameters: free what moved the old ones. A project reloading its own
+    /// plugin keeps them.
+    pub(super) fn release_replaced_instrument(
+        &mut self,
+        track_id: TrackId,
+        incoming: &foniq_core::effect::PluginDeviceInfo,
+    ) {
+        let replaced = self.state.find_track(track_id).is_some_and(|track| {
+            track.instrument_kind.is_some()
+                || track
+                    .plugin_instrument_ref
+                    .as_ref()
+                    .is_some_and(|old| old.format != incoming.format || old.uid != incoming.uid)
+        });
+        if !replaced {
+            return;
+        }
+        self.forget_device_controls(track_id, None);
+        let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
+        if let Some(track) = Arc::make_mut(&mut self.state.project_tracks)
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+        {
+            crate::domains::modulation::drop_instrument_links(&mut engine, track);
+        }
     }
 }
 
@@ -213,6 +272,43 @@ mod tests {
     use super::*;
     use crate::domains::project::ProjectMsg;
     use crate::state::ProjectTrack;
+
+    #[test]
+    fn a_removed_instrument_or_return_frees_its_controllers() {
+        let (mut app, bass) = app_with_track();
+        let keys = ProjectTrack::new_instrument(
+            TrackId::new(),
+            "Keys".into(),
+            foniq_core::midi::TrackKind::Midi,
+            0,
+        );
+        let bus = ProjectTrack::new(TrackId::new(), "Return".into(), 1);
+        let (keys_id, bus_id) = (keys.id, bus.id);
+        let project = Arc::make_mut(&mut app.state.project_tracks);
+        project.tracks.push(keys);
+        project.buses.push(bus);
+        for (cc, track_id, target) in [
+            (
+                20,
+                keys_id,
+                AutomationTarget::InstrumentParam { param_index: 0 },
+            ),
+            (21, bass, AutomationTarget::Send { bus_id }),
+            (22, bass, AutomationTarget::TrackGain),
+        ] {
+            project.midi_mappings.push(MidiMapping {
+                cc,
+                track_id,
+                target,
+            });
+        }
+
+        let _ = app.update(Message::Devices(DevicesMsg::RemoveTrackInstrument(keys_id)));
+        let _ = app.update(Message::Arrangement(ArrangementMsg::RemoveBus(bus_id)));
+
+        let left = &app.state.project_tracks.midi_mappings;
+        assert_eq!(left.iter().map(|m| m.cc).collect::<Vec<_>>(), [22]);
+    }
 
     fn app_with_track() -> (App, TrackId) {
         let mut app = super::super::test_support::app();
@@ -253,6 +349,28 @@ mod tests {
     }
 
     #[test]
+    fn a_controller_leaves_the_other_selected_channels() {
+        let (mut app, first) = app_with_track();
+        let second = ProjectTrack::new(TrackId::new(), "Lead".into(), 1);
+        let second_id = second.id;
+        let project = Arc::make_mut(&mut app.state.project_tracks);
+        project.tracks.push(second);
+        project.midi_mappings.push(MidiMapping {
+            cc: 21,
+            track_id: first,
+            target: AutomationTarget::TrackGain,
+        });
+        app.state.arrangement.selected_channels = vec![first, second_id];
+        let before = app.state.find_track(second_id).unwrap().gain;
+
+        app.handle_controller(21, 127, Instant::now());
+
+        assert_eq!(app.state.find_track(first).unwrap().gain, 2.0);
+        assert_eq!(app.state.find_track(second_id).unwrap().gain, before);
+        assert_eq!(app.state.arrangement.selected_channels, [first, second_id]);
+    }
+
+    #[test]
     fn an_unbound_controller_and_a_removed_mapping_do_nothing() {
         let (mut app, track) = app_with_track();
         app.handle_controller(7, 0, Instant::now());
@@ -268,5 +386,33 @@ mod tests {
         let _ = app.update(Message::MidiMap(MidiMapMsg::Remove(7)));
         app.handle_controller(7, 127, Instant::now());
         assert_eq!(app.state.find_track(track).unwrap().pan, 0.0);
+    }
+
+    #[test]
+    fn only_another_instrument_releases_the_controllers() {
+        let (mut app, bass) = app_with_track();
+        let plugin = |uid: &str| foniq_core::effect::PluginDeviceInfo {
+            format: "clap".into(),
+            uid: uid.into(),
+            path: Default::default(),
+            name: uid.into(),
+            state_b64: None,
+        };
+        Arc::make_mut(&mut app.state.project_tracks).tracks[0].plugin_instrument_ref =
+            Some(plugin("one"));
+        let mapping = MidiMapping {
+            cc: 20,
+            track_id: bass,
+            target: AutomationTarget::InstrumentParam { param_index: 0 },
+        };
+        Arc::make_mut(&mut app.state.project_tracks)
+            .midi_mappings
+            .push(mapping);
+
+        app.release_replaced_instrument(bass, &plugin("one"));
+        assert_eq!(app.state.project_tracks.midi_mappings.len(), 1);
+
+        app.release_replaced_instrument(bass, &plugin("two"));
+        assert!(app.state.project_tracks.midi_mappings.is_empty());
     }
 }

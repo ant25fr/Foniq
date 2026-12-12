@@ -21,11 +21,13 @@ use crate::widgets::piano_roll::{PianoRollWidget, VelocityLaneWidget};
 use super::*;
 
 const DETAIL_CARD_PADDING: f32 = 10.0;
+/// Above the tabs and between them and what they show: a thin header.
+const DETAIL_HEADER_GAP: f32 = 4.0;
 const AUDIO_DETAIL_PANEL_PREFERRED_HEIGHT: f32 = 260.0;
 const MIDI_DETAIL_PANEL_PREFERRED_HEIGHT: f32 = 360.0;
 /// The shortest the panel gets over the audio Clip editor: its tabs and the
 /// whole inspector, down to the Gain and Pitch knobs.
-const AUDIO_CLIP_PANEL_MIN_HEIGHT: f32 = 430.0;
+const AUDIO_CLIP_PANEL_MIN_HEIGHT: f32 = 410.0;
 // The chrome row above the work column, the status bar below it and the
 // frame gaps around them, which a dragged detail panel always leaves alone.
 const APP_CHROME_AND_GAPS_HEIGHT: f32 = super::views_control_bar_style::BAR_HEIGHT
@@ -41,6 +43,11 @@ const WORKSPACE_MIN_HEIGHT: f32 = 440.0;
 // a dragged height may use all the room the window has, so the rack can be
 // enlarged past it in Arrange.
 const DETAIL_PANEL_MAX_WINDOW_FRACTION: f32 = 0.35;
+
+/// The detail card's padding, thinner above its header row.
+fn detail_card_padding() -> iced::Padding {
+    iced::Padding::new(DETAIL_CARD_PADDING).top(DETAIL_HEADER_GAP)
+}
 
 pub(super) fn resolved_detail_playhead_samples(
     editing_perform: bool,
@@ -361,7 +368,7 @@ impl App {
                     on_press: Message::View(ViewMsg::SwitchDetailTab(choice)),
                 });
         crate::widgets::help::help(
-            crate::widgets::segment_group::switch(tabs),
+            crate::widgets::segment_group::compact_switch(tabs),
             "Clip edits the selected clip; Devices shows the track's rack; Visual Mix places every channel by pan and level",
         )
     }
@@ -413,7 +420,7 @@ impl App {
         .width(Length::Fill)
         .height(Length::Fill);
         column![self.detail_tabs(), stage]
-            .spacing(DETAIL_CARD_PADDING)
+            .spacing(DETAIL_HEADER_GAP)
             .height(Length::Fill)
             .into()
     }
@@ -423,7 +430,7 @@ impl App {
             && self.state.view.workspace == crate::state::Workspace::Mix
         {
             return crate::widgets::shell_card::shell_card(
-                container(self.view_visual_mix()).padding(DETAIL_CARD_PADDING),
+                container(self.view_visual_mix()).padding(detail_card_padding()),
             )
             .height(Length::Fill)
             .into();
@@ -485,7 +492,7 @@ impl App {
             };
 
             column![tab_bar, tab_content]
-                .spacing(DETAIL_CARD_PADDING)
+                .spacing(DETAIL_HEADER_GAP)
                 .height(Length::Fill)
                 .into()
         } else {
@@ -504,7 +511,7 @@ impl App {
             Length::Fixed(self.effective_detail_height())
         };
         crate::widgets::shell_card::shell_card(
-            container(detail_content).padding(DETAIL_CARD_PADDING),
+            container(detail_content).padding(detail_card_padding()),
         )
         .height(height)
         .into()
@@ -734,10 +741,27 @@ impl App {
         let piano_canvas = crate::widgets::help::help(piano_canvas, super::area_help::PIANO_ROLL);
         let velocity_canvas: Element<'_, Message> = canvas(velocity_widget)
             .width(Length::Fill)
-            .height(Length::Fixed(VelocityLaneWidget::HEIGHT))
+            .height(Length::Fixed(self.velocity_lane_height()))
             .into();
         let velocity_canvas =
             crate::widgets::help::help(velocity_canvas, super::area_help::VELOCITY_LANE);
+        // The lane's top edge, which a drag makes taller or shorter.
+        let resizing = self.state.piano_roll.lane_resize.is_some();
+        let velocity_handle: Element<'_, Message> = iced::widget::mouse_area(
+            container(text(""))
+                .width(Length::Fill)
+                .height(Length::Fixed(super::piano_roll_framing::HANDLE_H))
+                .style(move |_theme: &Theme| container::Style {
+                    background: resizing.then(|| th::accent_dim().into()),
+                    ..Default::default()
+                }),
+        )
+        .on_press(Message::PianoRoll(PianoRollMsg::BeginLaneResize {
+            y: self.state.view.cursor_y,
+            height: self.velocity_lane_height(),
+        }))
+        .interaction(iced::mouse::Interaction::ResizingVertically)
+        .into();
 
         // ── Clip properties bar (shown when a clip is selected) ──
         let mut content_col = column![].spacing(2).padding(4);
@@ -939,6 +963,7 @@ impl App {
         content_col = content_col
             .push(header_row)
             .push(piano_canvas)
+            .push_maybe(self.velocity_lane_shown().then_some(velocity_handle))
             .push_maybe(self.velocity_lane_shown().then_some(velocity_canvas));
 
         container(content_col.height(Length::Fill))

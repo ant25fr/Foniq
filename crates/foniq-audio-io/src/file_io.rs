@@ -133,6 +133,10 @@ pub fn decode_audio_file_head(path: &Path, seconds: f64) -> Result<DecodedAudio,
 /// How long the audio file at `path` lasts, in seconds, from its header
 /// alone; `None` when it cannot be read or does not say.
 pub fn probe_seconds(path: &Path) -> Option<f64> {
+    contained(|| Ok(probe_unguarded(path))).ok().flatten()
+}
+
+fn probe_unguarded(path: &Path) -> Option<f64> {
     let file = File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let probed = symphonia::default::get_probe()
@@ -207,11 +211,31 @@ fn decode_media_source(
     decode_media_source_for(mss, hint, label, None)
 }
 
+/// Runs a read of a foreign file. The format library panics on some damaged
+/// headers (a WAV naming a sample rate of 0): that file is refused, and the
+/// application goes on.
+fn contained<T>(read: impl FnOnce() -> Result<T, FileIoError>) -> Result<T, FileIoError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).unwrap_or_else(|_| {
+        Err(FileIoError::InvalidAudioMetadata(
+            "the file is damaged and cannot be read".into(),
+        ))
+    })
+}
+
 /// The same, stopping once `seconds` of audio are decoded when it is given:
 /// the first part of a file is there in a fraction of the time the whole of
 /// it takes. What is said of frames that could not be decoded is left to the
 /// whole decode.
 fn decode_media_source_for(
+    mss: MediaSourceStream,
+    hint: Hint,
+    label: &str,
+    seconds: Option<f64>,
+) -> Result<DecodedAudio, FileIoError> {
+    contained(|| decode_unguarded(mss, hint, label, seconds))
+}
+
+fn decode_unguarded(
     mss: MediaSourceStream,
     hint: Hint,
     label: &str,
@@ -413,7 +437,9 @@ pub fn resample_audio(
 
     let mut resampler = SincFixedIn::<f32>::new(ratio, 1.1, params, chunk_size, num_channels)?;
 
-    let total_input_frames = audio.num_frames();
+    // Channels of unequal length (a damaged or hand-built buffer) are
+    // resampled over the frames they all have, not sliced past their end.
+    let total_input_frames = audio.channels.iter().map(Vec::len).min().unwrap_or(0);
     let wanted = foniq_core::time::frames_at_rate(
         total_input_frames as u64,
         audio.sample_rate,
@@ -462,6 +488,36 @@ pub fn resample_audio(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_wav_naming_no_sample_rate_is_refused_without_a_panic() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("no-rate.wav");
+        let audio = super::DecodedAudio {
+            channels: vec![vec![0.5; 64]],
+            sample_rate: 44_100,
+        };
+        super::write_wav_file(&path, &audio).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        // The rate of the `fmt ` chunk.
+        let at = bytes.windows(4).position(|four| four == b"fmt ").unwrap() + 12;
+        bytes[at..at + 4].fill(0);
+        std::fs::write(&path, bytes).unwrap();
+
+        assert!(super::decode_audio_file(&path).is_err());
+        assert_eq!(super::probe_seconds(&path), None);
+    }
+
+    #[test]
+    fn resampling_channels_of_unequal_length_does_not_panic() {
+        let audio = DecodedAudio {
+            channels: vec![vec![0.25; 4_000], vec![0.25; 1_500]],
+            sample_rate: 44_100,
+        };
+        let out = resample_audio(&audio, 48_000).expect("resamples");
+        assert_eq!(out.channels.len(), 2);
+        assert_eq!(out.channels[0].len(), out.channels[1].len());
+    }
+
     use super::*;
     use std::io::Write;
     use tempfile::NamedTempFile;

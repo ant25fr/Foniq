@@ -52,6 +52,9 @@ impl DecodedAudio {
     }
 
     pub fn duration_seconds(&self) -> f64 {
+        if self.sample_rate == 0 {
+            return 0.0;
+        }
         self.num_frames() as f64 / self.sample_rate as f64
     }
 
@@ -131,6 +134,15 @@ mod tests {
         assert_eq!(audio.num_channels(), 2);
         assert_eq!(audio.num_frames(), 4);
         assert!((audio.duration_seconds() - 4.0 / 44_100.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn a_zero_sample_rate_has_no_duration() {
+        let audio = DecodedAudio {
+            channels: vec![vec![0.0; 10]],
+            sample_rate: 0,
+        };
+        assert_eq!(audio.duration_seconds(), 0.0);
     }
 
     #[test]

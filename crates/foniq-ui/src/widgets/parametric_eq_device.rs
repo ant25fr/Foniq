@@ -3,7 +3,8 @@
 
 use foniq_core::id::TrackId;
 use foniq_dsp::parametric_eq::{
-    band_param, band_response_db, field, response_db, spectral_param, BANDS, CHANNELS, KINDS, MODES, OUTPUT,
+    band_param, band_response_db, field, response_db, spectral_param, BANDS, CHANNELS, KINDS,
+    MODES, OUTPUT,
 };
 use iced::alignment::Horizontal;
 use iced::mouse;
@@ -114,15 +115,14 @@ impl<'a> ParametricEqView<'a> {
         self.panel.plot.min(BANDS - 1)
     }
 
-    pub fn view(self, size: Size) -> Element<'a, Message> {
-        let selected = self.selected();
-        let controls_h = CONTROLS_H.min((size.height - TABLE_H - PLOT_MIN_H).max(0.0));
-        let plot = canvas(EqPlot {
+    /// The plot of the bands over the spectrum, as a canvas that fills its space.
+    fn plot(&self) -> canvas::Canvas<EqPlot<'a>, Message> {
+        canvas(EqPlot {
             edit: Some((self.track_id, self.effect.id)),
             effect_id: self.effect.id,
             params: &self.effect.params,
             accent: self.accent(),
-            selected,
+            selected: self.selected(),
             spectrum: self
                 .spectrum
                 .filter(|spectrum| spectrum.active)
@@ -130,7 +130,19 @@ impl<'a> ParametricEqView<'a> {
                 .unwrap_or_default(),
         })
         .width(Length::Fill)
-        .height(Length::Fill);
+        .height(Length::Fill)
+    }
+
+    /// Only the plot, for the scope sent over the arrangement: its points are
+    /// dragged as on the card, whose table and controls follow the band taken.
+    pub fn scope(self) -> Element<'a, Message> {
+        self.plot().into()
+    }
+
+    pub fn view(self, size: Size) -> Element<'a, Message> {
+        let selected = self.selected();
+        let controls_h = CONTROLS_H.min((size.height - TABLE_H - PLOT_MIN_H).max(0.0));
+        let plot = self.plot();
         let meters = row![
             level_column("In", self.eq.input),
             level_column("Out", self.eq.output),
@@ -167,11 +179,11 @@ impl<'a> ParametricEqView<'a> {
             let ink = if on { th::text() } else { th::text_muted() };
             let dim = if on { th::text_dim() } else { th::text_muted() };
             let accent = self.accent();
-            let badge = container(
-                text(format!("{}", band + 1))
-                    .size(10)
-                    .color(if on { th::bg_dark() } else { th::text_muted() }),
-            )
+            let badge = container(text(format!("{}", band + 1)).size(10).color(if on {
+                th::bg_dark()
+            } else {
+                th::text_muted()
+            }))
             .width(16.0)
             .height(16.0)
             .center_x(16.0)
@@ -244,10 +256,7 @@ impl<'a> ParametricEqView<'a> {
                     }),
             );
         }
-        container(line)
-            .padding([2.0, PAD])
-            .height(TABLE_H)
-            .into()
+        container(line).padding([2.0, PAD]).height(TABLE_H).into()
     }
 
     /// What the analyser listens to, and its freeze, as the other EQ has them.
@@ -454,7 +463,10 @@ impl canvas::Program<Message> for EqPlot<'_> {
                 .dragging()
                 .and_then(|index| self.enabled().get(index).copied())
             {
-                return (status, Some(Message::Card(CardMsg::ShowPlot(self.effect_id, band))));
+                return (
+                    status,
+                    Some(Message::Card(CardMsg::ShowPlot(self.effect_id, band))),
+                );
             }
         }
         (status, message)

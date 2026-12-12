@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use foniq_core::automation::AutomationLane;
 use foniq_core::id::{ClipId, TrackId};
-use foniq_core::midi::{MidiNote, NoteClipInfo, TrackKind};
+use foniq_core::midi::{MidiNote, NoteClipInfo, TrackKind, NOTE_CONTENT_END_BEATS};
 use foniq_core::track::{ClipInfo, MediaSourceRef, TrackInfo};
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -29,6 +29,11 @@ const LAUNCH_COMMENT: &str = "foniq-launch=";
 /// What the comment of the Clip holding an audio file starts with when the
 /// Clip has a gain envelope, which the format has no place for.
 const GAIN_COMMENT: &str = "foniq-gain=";
+/// What the comment of the master track starts with when it holds the
+/// project's key, which the format has no place for.
+const KEY_COMMENT: &str = "foniq-key=";
+/// The format's mark of a Clip switched off (`enable`, true by default).
+const DISABLED: &str = " enable=\"false\"";
 
 /// The most scenes read from a file, so a hostile one cannot fill memory.
 const MAX_SCENES: usize = 512;
@@ -80,7 +85,11 @@ fn escape(text: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            c if (c as u32) < 0x20 && c != '\n' && c != '\t' => {}
+            // A reader folds a raw line break or tab in an attribute into a
+            // space: written as references, they come back as they were.
+            '\n' => out.push_str("&#10;"),
+            '\t' => out.push_str("&#9;"),
+            c if (c as u32) < 0x20 => {}
             c => out.push(c),
         }
     }
@@ -241,8 +250,16 @@ pub fn export_with(
             "<Volume max=\"2\" min=\"0\" unit=\"linear\" value=\"{}\"/>\
              <Pan max=\"1\" min=\"0\" unit=\"normalized\" value=\"{}\"/>\
              <Mute value=\"{}\"/>",
-            track.gain.clamp(0.0, 2.0),
-            track.pan.clamp(0.0, 1.0),
+            if track.gain.is_finite() {
+                track.gain.clamp(0.0, 2.0)
+            } else {
+                1.0
+            },
+            if track.pan.is_finite() {
+                track.pan.clamp(0.0, 1.0)
+            } else {
+                0.5
+            },
             track.mute
         );
         let sends: Vec<_> = track
@@ -317,17 +334,22 @@ pub fn export_with(
             ),
         );
     }
+    let key = project
+        .key
+        .and_then(|key| serde_json::to_string(&key).ok())
+        .map(|json| format!(" comment=\"{KEY_COMMENT}{}\"", escape(&json)))
+        .unwrap_or_default();
     if let Some(master) = &project.master {
         let _ = write!(
             structure,
-            "<Track contentType=\"audio notes\" loaded=\"true\" id=\"{}\" name=\"Master\">{}</Track>",
+            "<Track contentType=\"audio notes\" loaded=\"true\" id=\"{}\" name=\"Master\"{key}>{}</Track>",
             ids.next(),
             channel_xml(master, &master_id, "master", None),
         );
     } else {
         let _ = write!(
             structure,
-            "<Track contentType=\"audio notes\" loaded=\"true\" id=\"{}\" name=\"Master\">\
+            "<Track contentType=\"audio notes\" loaded=\"true\" id=\"{}\" name=\"Master\"{key}>\
              <Channel audioChannels=\"2\" role=\"master\" id=\"{master_id}\"/></Track>",
             ids.next(),
         );
@@ -358,6 +380,9 @@ pub fn export_with(
             // plays from.
             if let Some(start) = clip.start_marker_beats.filter(|_| !drawn) {
                 let _ = write!(clips, " playStart=\"{start}\"");
+            }
+            if clip.muted {
+                clips.push_str(DISABLED);
             }
             if clip.loop_enabled && !drawn {
                 let _ = write!(
@@ -462,9 +487,10 @@ pub fn export_with(
                 };
                 (path, rate, channels, frames, play_start, loop_attributes)
             };
+            let enable = if clip.muted { DISABLED } else { "" };
             let _ = write!(
                 clips,
-                "<Clip time=\"{}\" duration=\"{}\" name=\"{}\">\
+                "<Clip time=\"{}\" duration=\"{}\" name=\"{}\"{enable}>\
                  <Clips><Clip time=\"0\" duration=\"{}\" contentTimeUnit=\"seconds\" playStart=\"{}\"{loop_attributes}>\
                  <Audio algorithm=\"raw\" channels=\"{channels}\" duration=\"{}\" sampleRate=\"{rate}\">\
                  <File path=\"{}\"/></Audio></Clip></Clips></Clip>",
@@ -721,6 +747,11 @@ struct XmlNode {
     children: Vec<XmlNode>,
 }
 
+/// Whether a Clip is switched off.
+fn disabled(clip: &XmlNode) -> bool {
+    clip.attr("enable") == Some("false")
+}
+
 impl XmlNode {
     fn attr(&self, key: &str) -> Option<&str> {
         self.attrs.get(key).map(String::as_str)
@@ -815,8 +846,40 @@ fn parse_color(hex: &str) -> u8 {
         .map_or(0, |(i, _)| i as u8)
 }
 
+/// Whether `group` plays, through the groups it plays into, into `member`:
+/// then `member` playing into `group` would close a circle.
+fn leads_back(buses: &[TrackInfo], group: TrackId, member: TrackId) -> bool {
+    let mut at = Some(group);
+    for _ in 0..=buses.len() {
+        let Some(id) = at else {
+            return false;
+        };
+        if id == member {
+            return true;
+        }
+        at = buses
+            .iter()
+            .find(|bus| bus.id == id)
+            .and_then(|bus| bus.output);
+    }
+    // A longer walk than there are groups is a circle already.
+    true
+}
+
+/// A time in beats a file gave, as one the project can hold.
+fn finite_beats(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, NOTE_CONTENT_END_BEATS)
+    } else {
+        0.0
+    }
+}
+
 fn value_of(node: Option<&XmlNode>, default: f64) -> f64 {
-    node.and_then(|n| n.num("value")).unwrap_or(default)
+    // "NaN" and "inf" read as numbers, and no clamp takes a NaN back.
+    node.and_then(|n| n.num("value"))
+        .filter(|value| value.is_finite())
+        .unwrap_or(default)
 }
 
 /// Reads a `.dawproject`. Audio is handed to `stage` (archive path, file
@@ -908,10 +971,19 @@ fn import_with(
         let channel = node.child("Channel");
         let role = channel.and_then(|c| c.attr("role")).unwrap_or("regular");
         if role == "master" {
+            project.key = node
+                .attr("comment")
+                .and_then(|comment| comment.strip_prefix(KEY_COMMENT))
+                .and_then(|json| serde_json::from_str(json).ok());
             if let Some(channel) = channel {
                 let mut master = TrackInfo::new("Master");
                 master.gain = value_of(channel.child("Volume"), 1.0).clamp(0.0, 2.0) as f32;
                 master.pan = value_of(channel.child("Pan"), 0.5).clamp(0.0, 1.0) as f32;
+                // The master's mute is written with its volume: it is read too.
+                master.mute = channel
+                    .child("Mute")
+                    .and_then(|m| m.attr("value"))
+                    .is_some_and(|v| v == "true");
                 project.master = Some(master);
             }
             continue;
@@ -978,6 +1050,11 @@ fn import_with(
             .iter()
             .any(|bus| bus.id == group && bus.is_group)
         {
+            continue;
+        }
+        // Groups that play into each other in a circle lose the link that
+        // would close it, as the returns do.
+        if leads_back(&project.buses, group, member) {
             continue;
         }
         if let Some(channel) = project
@@ -1129,9 +1206,14 @@ fn import_with(
             .and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default();
         for clip in clip_nodes {
-            let time = clip.num("time").unwrap_or(0.0) * to_beats;
-            let duration = clip.num("duration").unwrap_or(0.0) * to_beats;
+            // A file's times are no promise: none is negative or not a number.
+            let time = finite_beats(clip.num("time").unwrap_or(0.0) * to_beats);
+            let duration = finite_beats(clip.num("duration").unwrap_or(0.0) * to_beats);
             let name = clip.attr("name").unwrap_or("Clip").to_string();
+            // A Clip with no length holds nothing that can be seen or edited.
+            if duration <= 0.0 {
+                continue;
+            }
             if let Some(notes) = clip.child("Notes") {
                 let notes: Vec<MidiNote> = notes
                     .all("Note")
@@ -1141,14 +1223,22 @@ fn import_with(
                             velocity: (n.num("vel").unwrap_or(0.8) * 127.0)
                                 .round()
                                 .clamp(1.0, 127.0) as u8,
-                            start_beat: n.num("time")?,
-                            duration_beats: n.num("duration")?.max(0.0),
+                            start_beat: finite_beats(
+                                n.num("time").filter(|time| time.is_finite())?,
+                            ),
+                            duration_beats: finite_beats(n.num("duration")?),
                             play: Default::default(),
                         })
                     })
+                    .filter(|note: &MidiNote| note.duration_beats > 0.0)
                     .collect();
+                // A loop with no length plays nothing: it is no loop.
+                let loop_start = finite_beats(clip.num("loopStart").unwrap_or(0.0));
+                let loop_end = clip
+                    .num("loopEnd")
+                    .filter(|end| end.is_finite() && *end > loop_start);
                 target.note_clips.push(NoteClipInfo {
-                    muted: false,
+                    muted: disabled(clip),
                     id: ClipId::new(),
                     track_id,
                     name,
@@ -1156,9 +1246,9 @@ fn import_with(
                     duration_beats: duration,
                     notes,
                     start_marker_beats: clip.num("playStart").filter(|start| *start > 0.0),
-                    loop_enabled: clip.num("loopEnd").is_some(),
-                    loop_start_beats: clip.num("loopStart").unwrap_or(0.0),
-                    loop_end_beats: clip.num("loopEnd").unwrap_or(0.0),
+                    loop_enabled: loop_end.is_some(),
+                    loop_start_beats: loop_start,
+                    loop_end_beats: loop_end.unwrap_or(0.0),
                     groove_grid: Default::default(),
                     scale: None,
                     color_index: None,
@@ -1244,6 +1334,7 @@ fn import_with(
                 .unwrap_or_default();
             let value = serde_json::json!({
                 "gain_envelope": gain_envelope,
+                "muted": disabled(clip) || disabled(window),
                 "id": ClipId::new(),
                 "track_id": track_id,
                 "name": name,
@@ -1292,6 +1383,102 @@ pub fn stage_imported_audio(archive: &Path, name: &str, bytes: &[u8]) -> Option<
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn values_that_are_no_numbers_are_not_imported() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("bad.dawproject");
+        let xml = r#"<Project><Structure><Track id="t" name="T" contentType="notes">
+            <Channel><Volume value="NaN"/><Pan value="inf"/></Channel></Track></Structure>
+            <Arrangement><Lanes><Lanes track="t"><Clips>
+            <Clip time="0" duration="NaN"/>
+            <Clip time="1e300" duration="4"><Notes>
+            <Note time="-1" duration="1" key="60"/><Note time="1" duration="0" key="62"/>
+            </Notes></Clip></Clips></Lanes></Lanes></Arrangement></Project>"#;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.start_file("project.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, xml.as_bytes()).unwrap();
+        zip.finish().unwrap();
+
+        let project = super::preview(&path, 48_000).unwrap().project;
+
+        assert_eq!((project.tracks[0].gain, project.tracks[0].pan), (1.0, 0.5));
+        let [clip] = &project.arrange.note_clips[..] else {
+            panic!("the Clip with no length is left out");
+        };
+        assert_eq!(clip.position_beats, super::NOTE_CONTENT_END_BEATS);
+        let [note] = &clip.notes[..] else {
+            panic!("the note with no length is left out");
+        };
+        assert_eq!((note.start_beat, note.duration_beats), (0.0, 1.0));
+    }
+
+    #[test]
+    fn groups_that_play_into_each_other_are_found_before_they_close_a_circle() {
+        let mut first = TrackInfo::new("A");
+        let second = TrackInfo::new("B");
+        let third = TrackInfo::new("C");
+        first.output = Some(second.id);
+        let (a, b, c) = (first.id, second.id, third.id);
+        let buses = [first, second, third];
+        // B into A would close A -> B -> A.
+        assert!(super::leads_back(&buses, a, b));
+        // C into A is a plain chain.
+        assert!(!super::leads_back(&buses, a, c));
+    }
+
+    #[test]
+    fn a_note_loop_with_no_length_is_no_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let track = TrackInfo::new("Keys");
+        let mut project = Project::default();
+        project.arrange.note_clips.push(NoteClipInfo {
+            muted: false,
+            id: ClipId::new(),
+            track_id: track.id,
+            name: "Empty loop".into(),
+            position_beats: 0.0,
+            duration_beats: 4.0,
+            notes: Vec::new(),
+            start_marker_beats: None,
+            loop_enabled: true,
+            loop_start_beats: 2.0,
+            loop_end_beats: 2.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        });
+        project.tracks = vec![track];
+        let out = dir.path().join("loop.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, _| None).unwrap().project;
+        assert!(!back.arrange.note_clips[0].loop_enabled);
+    }
+
+    #[test]
+    fn a_muted_master_is_still_muted_after_the_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut master = TrackInfo::new("Master");
+        master.mute = true;
+        let project = Project {
+            tracks: vec![TrackInfo::new("Audio")],
+            master: Some(master),
+            ..Project::default()
+        };
+        let out = dir.path().join("master.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, _| None).unwrap().project;
+        assert!(back.master.is_some_and(|master| master.mute));
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_or_a_tab_comes_back_as_written() {
+        let name = "Lead\nTake\t2 & <more>";
+        let xml = format!("<Project name=\"{}\"/>", super::escape(name));
+        let node = super::parse_xml(&xml).unwrap();
+        assert_eq!(node.attr("name"), Some(name));
+    }
+
     use super::*;
 
     fn wav(frames: u32) -> Vec<u8> {
@@ -1317,6 +1504,88 @@ mod tests {
     fn wav_header_is_read() {
         assert_eq!(wav_format(&wav(480)), Some((48_000, 2, 480)));
         assert_eq!(wav_format(b"nope"), None);
+    }
+
+    #[test]
+    fn the_project_key_comes_back_from_dawproject() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = foniq_core::scale::Scale {
+            root: 9,
+            kind: Default::default(),
+        };
+        let project = Project {
+            bpm: 120.0,
+            sample_rate: 48_000,
+            key: Some(key),
+            tracks: vec![TrackInfo::new("Keys")],
+            ..Project::default()
+        };
+        let out = dir.path().join("key.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, _| None).unwrap().project;
+        assert_eq!(back.key, Some(key));
+    }
+
+    #[test]
+    fn clips_switched_off_stay_off_through_dawproject() {
+        let dir = tempfile::tempdir().unwrap();
+        let sample = dir.path().join("kick.wav");
+        std::fs::write(&sample, wav(48_000)).unwrap();
+        let mut midi = TrackInfo::new("Lead");
+        midi.kind = TrackKind::Midi;
+        let audio = TrackInfo::new("Drums");
+        let mut project = Project {
+            bpm: 120.0,
+            sample_rate: 48_000,
+            ..Project::default()
+        };
+        for muted in [true, false] {
+            let name = if muted { "off" } else { "on" };
+            let position = if muted { 0.0 } else { 8.0 };
+            project.arrange.note_clips.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": ClipId::new(),
+                    "track_id": midi.id,
+                    "name": name,
+                    "position_beats": position,
+                    "duration_beats": 4.0,
+                    "notes": [],
+                    "muted": muted,
+                }))
+                .unwrap(),
+            );
+            project.arrange.clips.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": ClipId::new(),
+                    "track_id": audio.id,
+                    "name": name,
+                    "position": if muted { 0 } else { 96_000 },
+                    "source_offset": 0,
+                    "duration": 48_000,
+                    "source": MediaSourceRef::LocalFile { path: sample.clone() },
+                    "muted": muted,
+                }))
+                .unwrap(),
+            );
+        }
+        project.tracks = vec![midi, audio];
+        let out = dir.path().join("muted.dawproject");
+        export(&project, None, &out).unwrap();
+        let back = import(&out, 48_000, |_, bytes| {
+            let path = dir.path().join("staged.wav");
+            std::fs::write(&path, bytes).ok()?;
+            Some(MediaSourceRef::LocalFile { path })
+        })
+        .unwrap()
+        .project;
+        for clip in &back.arrange.note_clips {
+            assert_eq!(clip.muted, clip.name == "off", "notes {}", clip.name);
+        }
+        for clip in &back.arrange.clips {
+            assert_eq!(clip.muted, clip.name == "off", "audio {}", clip.name);
+        }
+        assert_eq!(back.arrange.note_clips.len(), 2);
+        assert_eq!(back.arrange.clips.len(), 2);
     }
 
     #[test]

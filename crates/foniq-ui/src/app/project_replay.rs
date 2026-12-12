@@ -127,6 +127,7 @@ impl App {
     }
 
     pub(super) fn apply_snapshot(&mut self, snapshot: crate::state::ProjectSnapshot) {
+        self.state.automation_ui.picked_clip = None;
         self.stop_take_audition();
         self.restart_device_metering();
         self.cancel_device_preset_load();
@@ -324,6 +325,8 @@ impl App {
     /// Everything but the Project Tracks follows the snapshot, and the engine
     /// gets its tempo and loop; channels and their content are the caller's.
     fn restore_snapshot_state(&mut self, snapshot: crate::state::ProjectSnapshot) {
+        // Undo lays automation Clips out anew: a place held may name another.
+        self.state.automation_ui.picked_clip = None;
         self.state.arrangement.timeline = snapshot.arrange_timeline;
         self.state.perform.sections = snapshot.sections;
         self.state.perform.clips = snapshot.launcher_clips;
@@ -431,6 +434,9 @@ impl App {
 
         if let Some(kind) = track.instrument_kind {
             self.set_built_in_instrument(track.id, kind);
+            if let Some(patch) = &track.grid {
+                self.send_grid_instrument(track.id, patch, &track.instrument_params);
+            }
             for (idx, value) in track.instrument_params.iter().copied().enumerate() {
                 self.send_command(EngineCommand::SetInstrumentParam {
                     track_id: track.id,
@@ -471,7 +477,9 @@ impl App {
                 | InstrumentKind::PluckedString
                 | InstrumentKind::AnalogDrums
                 | InstrumentKind::Mallets
-                | InstrumentKind::HybridSynth => {}
+                | InstrumentKind::HybridSynth
+                | InstrumentKind::GranularSynth
+                | InstrumentKind::Grid => {}
             }
         }
 
@@ -574,6 +582,20 @@ impl App {
     /// Put a built-in effect at the end of a channel's chain, racks with
     /// their chains.
     pub(super) fn insert_ui_effect(&mut self, track_id: TrackId, effect: &crate::state::UiEffect) {
+        if let Some(patch) = &effect.grid {
+            let sample_rate = self.state.transport.sample_rate as f32;
+            self.send_command(EngineCommand::InsertEffect {
+                track_id,
+                effect_id: effect.id,
+                effect: Box::new(foniq_dsp::grid::GridEffect::new(
+                    patch,
+                    sample_rate,
+                    &effect.params,
+                )),
+                position: None,
+            });
+            return;
+        }
         match &effect.rack {
             Some(rack) => {
                 let (command, _) = crate::domains::rack::insert_command(

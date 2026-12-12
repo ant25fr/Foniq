@@ -9,8 +9,8 @@ use super::*;
 use crate::domains::perform::{Section, SectionTimelineEditor};
 use crate::domains::test_support::RecordingEngine;
 use crate::state::{
-    new_master_track, ClipClipboard, ProjectTrack, ProjectTracksState, TimelineEditorState, UiClip,
-    UiNoteClip,
+    new_master_track, ClipClipboard, ClipboardClip, ProjectTrack, ProjectTracksState,
+    TimelineEditorState, UiClip, UiNoteClip,
 };
 
 fn project_tracks(kinds: &[TrackKind]) -> ProjectTracksState {
@@ -636,4 +636,43 @@ fn a_muted_clip_stays_muted_when_copied_and_pasted() {
     assert!(audio_clips.iter().all(|clip| clip.muted));
     assert!(note_clips.iter().all(|clip| clip.muted));
     let _ = engine;
+}
+
+#[test]
+fn a_copied_time_range_takes_its_own_part_of_the_gain_envelope() {
+    use foniq_core::track::gain_envelope::{EnvelopePoint, GainEnvelope};
+    let project = project_tracks(&[TrackKind::Audio]);
+    let track = project.tracks[0].id;
+    let mut clip = audio_clip(600);
+    clip.gain_envelope = GainEnvelope::new(vec![
+        EnvelopePoint::new(0.0, -24.0, 0),
+        EnvelopePoint::new(1.0, 0.0, 0),
+    ]);
+    let expected = clip.gain_envelope.segment(0.5, 1.0);
+    let mut editor = TimelineEditorState {
+        time_selection_active: true,
+        selection_start_beats: 7.0,
+        selection_end_beats: 8.0,
+        time_selection_track: Some(track),
+        ..Default::default()
+    };
+    Arc::make_mut(&mut editor.timeline)
+        .ensure(track)
+        .clips
+        .push(clip);
+    let mut clipboard = ClipClipboard::default();
+    let ctx = ArrangementCtx {
+        samples_per_beat: 100.0,
+        playhead_samples: 9_000,
+        playhead_beats: 90.0,
+        meter: foniq_core::meter::MeterMap::FOUR_FOUR,
+    };
+
+    copy(&mut editor, &project, &mut clipboard, ctx);
+
+    let ClipboardClip::Audio { clip, .. } = &clipboard.clips[0] else {
+        panic!("an audio fragment");
+    };
+    assert_eq!((clip.duration, clip.source_offset), (100, 100));
+    assert_eq!(clip.gain_envelope, expected);
 }

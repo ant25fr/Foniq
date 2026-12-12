@@ -80,6 +80,10 @@ pub struct UiSettings {
     /// a lane's bottom edge.
     #[serde(default)]
     pub automation_lane_heights: Vec<(foniq_core::id::LaneId, f32)>,
+    /// The height of the lane under the piano roll's notes (velocity, chance,
+    /// repeats), set by dragging its top edge; absent means the default.
+    #[serde(default)]
+    pub note_lane_height: Option<f32>,
     /// Key bindings the user rebound in Settings → Shortcuts, keyed by
     /// action id. Absent means the action uses its defaults.
     #[serde(default, deserialize_with = "crate::shortcuts::known_overrides")]
@@ -287,6 +291,7 @@ impl Default for UiSettings {
             perform_surface_width: default_perform_surface_width(),
             detail_panel_height: None,
             automation_lane_heights: Vec::new(),
+            note_lane_height: None,
             shortcut_overrides: Default::default(),
             session_mixer_hidden: false,
             arrange_lower: Default::default(),

@@ -41,15 +41,15 @@ fn import(tracks: Vec<Vec<MidiNote>>, length_beats: f64) -> MidiFileImport {
 }
 
 fn preview(notes: Vec<MidiNote>, length_beats: f64) -> MidiPreview {
-    MidiPreview::of(source(), &import(vec![notes], length_beats))
+    MidiPreview::of(source(), &import(vec![notes], length_beats), 4.0)
 }
 
 #[test]
 fn a_preview_plays_every_track_of_the_file_over_the_clip_a_drop_lands() {
     let file = import(vec![vec![hit(36, 1.0, 0.5)], vec![hit(48, 0.0, 1.0)]], 8.0);
-    let landed = &file.plan(None, 0.0, MidiFileLayout::OneClip)[0].clip;
+    let landed = &file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0)[0].clip;
 
-    let preview = MidiPreview::of(source(), &file);
+    let preview = MidiPreview::of(source(), &file, 4.0);
 
     assert_eq!(preview.source, source());
     assert_eq!(preview.pattern.notes(), landed.notes.as_slice());

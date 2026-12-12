@@ -305,6 +305,7 @@ impl App {
         let mut name = None;
         if self.state.record_overdub {
             // The clips under the take hand it their notes, then make way.
+            // A muted one is not heard, so its notes stay out of the take.
             let end = landing.position_beats + landing.duration_beats;
             let under: Vec<UiNoteClip> = self
                 .state
@@ -312,7 +313,8 @@ impl App {
                 .map_or(&[][..], |content| &content.note_clips[..])
                 .iter()
                 .filter(|clip| {
-                    clip.position_beats < end
+                    !clip.muted
+                        && clip.position_beats < end
                         && clip.position_beats + clip.duration_beats > landing.position_beats
                 })
                 .cloned()

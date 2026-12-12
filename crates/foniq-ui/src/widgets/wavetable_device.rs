@@ -466,6 +466,87 @@ mod tests {
         }
     }
 
+    /// The card as pictures, to look at the scopes without a window:
+    /// `FONIQ_CARD_SHOTS=<folder> cargo test -p foniq-ui wavetable_pictures -- --ignored`
+    #[test]
+    #[ignore = "writes pictures for a person to look at"]
+    fn wavetable_pictures() {
+        let Some(folder) = std::env::var_os("FONIQ_CARD_SHOTS") else {
+            return;
+        };
+        for (width, height) in [(1_100u32, 330u32), (760, 250), (440, 250), (1_100, 250)] {
+            picture(&folder, width, height, None);
+        }
+        use foniq_instruments::wavetables::table;
+        for table in [table::STEPS, table::TRAPEZOID, table::WAVEFOLD] {
+            picture(&folder, 760, 250, Some(table));
+        }
+    }
+
+    fn picture(folder: &std::ffi::OsStr, width: u32, height: u32, table: Option<usize>) {
+        use iced::widget::container;
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let mut track = crate::state::ProjectTrack::new(TrackId::new(), "Pads".into(), 0);
+        track.has_instrument = true;
+        track.instrument_kind = Some(foniq_core::midi::InstrumentKind::WavetableSynth);
+        track.instrument_params = foniq_instruments::wavetable::WAVETABLE_PARAMS
+            .iter()
+            .map(|d| d.default)
+            .collect();
+        if let Some(table) = table {
+            track.instrument_params[param::of(0, osc::TABLE)] = table as f32;
+        }
+        let device = DeviceParams::instrument(&track).unwrap();
+        let size = Size::new(width as f32, height as f32);
+        let view: Element<'_, Message> = container(
+            WavetableView {
+                track_id: track.id,
+                device,
+                accent: Color::from_rgb8(0x4f, 0xb3, 0xff),
+                panel: InstrumentPanel::default(),
+                entry: None,
+            }
+            .view(size),
+        )
+        .style(|_| container::Style {
+            background: Some(crate::theme::bg_surface().into()),
+            ..Default::default()
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
+        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+        ));
+        let mut interface = UserInterface::build(view, size, Cache::default(), &mut renderer);
+        interface.draw(
+            &mut renderer,
+            &iced::Theme::Dark,
+            &iced::advanced::renderer::Style {
+                text_color: crate::theme::text(),
+            },
+            iced::mouse::Cursor::Unavailable,
+        );
+        let iced::Renderer::Secondary(software) = &mut renderer else {
+            panic!("the software renderer");
+        };
+        let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
+        software.draw::<&str>(
+            &mut pixmap.as_mut(),
+            &mut tiny_skia::Mask::new(width, height).unwrap(),
+            &iced_tiny_skia::graphics::Viewport::with_physical_size(Size::new(width, height), 1.0),
+            &[iced::Rectangle::with_size(size)],
+            Color::BLACK,
+            &[],
+        );
+        let path = std::path::Path::new(folder).join(match table {
+            Some(table) => format!("wavetable-table{table}.png"),
+            None => format!("wavetable-{width}x{height}.png"),
+        });
+        pixmap.save_png(path).unwrap();
+    }
+
     #[test]
     fn every_supported_size_fits_without_scrolling() {
         for width in [COMPACT_W, MEDIUM_W, FULL_W, MAX_W] {

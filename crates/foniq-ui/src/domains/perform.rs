@@ -193,7 +193,6 @@ pub struct PerformState {
     pub instrument_target_overlay: bool,
     instrument: InstrumentPerformanceState,
     project_swing: SwingAmount,
-    project_swing_input: String,
     target_swing_input: String,
     target_swing_input_track: Option<TrackId>,
     note_repeat_rate: NoteRepeatRate,
@@ -273,12 +272,10 @@ pub enum PerformMsg {
     SetSixteenLevelsMinimum(i16),
     SetSixteenLevelsMaximum(i16),
     ChooseSixteenLevelsSource,
-    SetProjectSwing(f32),
     SetTrackSwingOffset {
         track_id: TrackId,
         value: Option<f32>,
     },
-    ProjectSwingInput(String),
     TargetSwingInput {
         track_id: TrackId,
         value: String,
@@ -320,7 +317,6 @@ impl PerformMsg {
                 | Self::SetSectionLaunchQuantization(..)
                 | Self::ToggleSectionLoop(_)
                 | Self::RemoveTrackContent { .. }
-                | Self::SetProjectSwing(_)
                 | Self::SetTrackSwingOffset { .. }
         )
     }
@@ -813,14 +809,8 @@ impl PerformState {
                     self.begin_choosing_sixteen_levels_source();
                 }
             }
-            PerformMsg::SetProjectSwing(value) => {
-                self.update_project_swing(value, engine);
-            }
             PerformMsg::SetTrackSwingOffset { track_id, value } => {
                 return self.update_track_swing(track_id, value, engine, ctx);
-            }
-            PerformMsg::ProjectSwingInput(value) => {
-                self.project_swing_input = value;
             }
             PerformMsg::TargetSwingInput { track_id, value } => {
                 self.target_swing_input_track = Some(track_id);

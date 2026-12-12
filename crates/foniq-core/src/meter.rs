@@ -261,6 +261,11 @@ impl MeterMap {
         }
     }
 
+    /// Length in quarter notes of the bar holding `beat`.
+    pub fn bar_length_at(&self, beat: f64) -> f64 {
+        self.position_at(beat).signature.bar_length()
+    }
+
     /// Whether `beat` is a bar line.
     pub fn is_bar_line(&self, beat: f64) -> bool {
         (beat - self.position_at(beat).start_beat).abs() < 1e-4

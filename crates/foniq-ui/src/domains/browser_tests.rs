@@ -481,7 +481,8 @@ fn drag_preview_reports_exact_raw_and_warp_musical_lengths() {
 
     browser.selected_source = Some(source);
     browser.audition_mode = crate::state::AuditionMode::Warp;
-    assert_eq!(browser.drag_preview_beats(60.0), Some(4.0));
+    // At 60 BPM the loop is read at 60: two beats, as long as it is in Raw.
+    assert_eq!(browser.drag_preview_beats(60.0), Some(2.0));
 }
 
 #[test]
@@ -1358,10 +1359,55 @@ fn warp_reads_an_ambiguous_loop_at_the_octave_of_the_project() {
         phrase.nearest_reading("a_86bpm.wav", 174.0).source_bpm,
         172.0
     );
-    // A 1-bar loop has no reading at half its tempo, and 240 is no tempo.
+    // Neither the number of bars nor the usual tempo range stops a reading:
+    // sixteen bars at 87 are thirty-two at 174, not twice Raw's speed.
+    let long = LoopGridFit {
+        bars: 16,
+        source_bpm: 87.0,
+    };
+    assert_eq!(long.nearest_reading("loop.wav", 174.0).source_bpm, 174.0);
     let one_bar = LoopGridFit {
         bars: 1,
         source_bpm: 120.0,
     };
-    assert_eq!(one_bar.nearest_reading("loop.wav", 60.0), one_bar);
+    assert_eq!(one_bar.nearest_reading("loop.wav", 60.0).source_bpm, 60.0);
+    // Whatever the loop and the project, Warp stays near Raw's speed.
+    for project in [40.0, 87.0, 124.0, 174.0, 300.0] {
+        for source_bpm in [60.0, 87.0, 105.0, 150.0, 200.0] {
+            let fit = LoopGridFit {
+                bars: 4,
+                source_bpm,
+            };
+            let speed = project / fit.nearest_reading("l.wav", project).source_bpm;
+            assert!(
+                (0.7..=1.42).contains(&speed),
+                "{source_bpm} in {project}: {speed}"
+            );
+        }
+    }
+    // The drag ghost is as long as the clip the drop makes: one bar at 87
+    // lands as two bars of a 174 project.
+    let half = LoopGridFit {
+        bars: 1,
+        source_bpm: 87.0,
+    };
+    let seconds = 4.0 * 60.0 / 87.0;
+    let beats = crate::state::AuditionMode::Warp
+        .imported_beats(seconds, Some(half), 174.0)
+        .unwrap();
+    assert!((beats - 8.0).abs() < 0.01, "{beats}");
+}
+
+#[test]
+fn a_new_tag_folder_ends_the_tag_rename_in_progress() {
+    let mut browser = BrowserState::default();
+    browser.update(BrowserMsg::NewTag {
+        apply_to: Vec::new(),
+        folder: None,
+    });
+    let tag = browser.renaming_tag.expect("a new tag is renamed inline");
+    browser.update(BrowserMsg::NewTagFolder { parent: None });
+    browser.update(BrowserMsg::RenameTextChanged("Drums".into()));
+    browser.update(BrowserMsg::CommitRename);
+    assert_ne!(browser.tag(tag).unwrap().name, "Drums");
 }

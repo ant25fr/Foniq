@@ -76,7 +76,7 @@ pub fn write_audio_file_dithered(
             std::fs::create_dir_all(parent)?;
         }
     }
-    std::fs::write(path, bytes)?;
+    foniq_core::saved_file::replace_file(path, &bytes)?;
     Ok(())
 }
 
@@ -219,7 +219,9 @@ fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoErro
         Mp3Rate::Kbps128 => Bitrate::Kbps128,
         Mp3Rate::Kbps192 => Bitrate::Kbps192,
         Mp3Rate::Kbps256 => Bitrate::Kbps256,
-        Mp3Rate::Kbps320 | Mp3Rate::V0 | Mp3Rate::V2 => Bitrate::Kbps320,
+        Mp3Rate::Kbps320 | Mp3Rate::V0 | Mp3Rate::V2 | Mp3Rate::V4 | Mp3Rate::V6 => {
+            Bitrate::Kbps320
+        }
     };
     let channels = heard(audio);
     let failed = |error: &dyn std::fmt::Debug| invalid(format!("MP3 encoding: {error:?}"));
@@ -236,10 +238,11 @@ fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoErro
             builder
                 .set_vbr_mode(VbrMode::Mtrh)
                 .map_err(|error| failed(&error))?;
-            let quality = if quality == 0 {
-                Quality::Best
-            } else {
-                Quality::NearBest
+            let quality = match quality {
+                0 => Quality::Best,
+                2 => Quality::NearBest,
+                4 => Quality::Nice,
+                _ => Quality::Decent,
             };
             builder
                 .set_vbr_quality(quality)

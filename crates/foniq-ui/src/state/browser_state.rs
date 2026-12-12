@@ -70,15 +70,6 @@ impl BrowserCategory {
     }
 }
 
-/// What the results pane shows for the current sample browsing scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BrowserResultsView {
-    #[default]
-    List,
-    /// The sample map: one coloured point per sample, on a grid.
-    SampleMap,
-}
-
 /// A special sidebar place, shown in the results pane like a folder but
 /// listing the library's pins or recent items instead of a folder's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -284,10 +275,6 @@ pub struct BrowserState {
     pub item_tags: std::collections::HashMap<String, Vec<u32>>,
     /// Active footer-dot tag filters (any-of); empty shows everything.
     pub tag_filters: Vec<u32>,
-    /// Whether the results pane shows the list or the sample map.
-    pub results_view: BrowserResultsView,
-    /// The sample map's legend filter: `Some(kind)` dims every other kind.
-    pub sample_map_kind_filter: Option<SampleMapKind>,
     /// Expanded tag folders in the sidebar.
     pub expanded_tag_folders: std::collections::HashSet<u32>,
     /// Inline rename shown inside a tag context menu (transient).
@@ -479,8 +466,6 @@ impl Default for BrowserState {
             retired_tag_id: 0,
             item_tags: std::collections::HashMap::new(),
             tag_filters: Vec::new(),
-            results_view: BrowserResultsView::List,
-            sample_map_kind_filter: None,
             expanded_tag_folders: std::collections::HashSet::new(),
             renaming_tag: None,
             renaming_folder: None,
@@ -816,7 +801,6 @@ impl BrowserState {
         if place.is_some() {
             self.current_folder = None;
             self.category = None;
-            self.results_view = BrowserResultsView::List;
         }
         self.special_place = place;
     }
@@ -838,6 +822,17 @@ impl BrowserState {
             SpecialPlace::Recent => self.recent.clone(),
             SpecialPlace::Tags(ids) => self.items_with_any_tags(ids),
         }
+    }
+
+    /// What a special place lists under the search box: the files whose name
+    /// holds the query.
+    pub fn special_place_results(&self, place: &SpecialPlace) -> Vec<MediaSourceRef> {
+        let query = self.search.trim().to_lowercase();
+        let mut sources = self.special_place_sources(place);
+        if !query.is_empty() {
+            sources.retain(|source| source.display_name().to_lowercase().contains(&query));
+        }
+        sources
     }
 
     /// Resolve a special-place source against the catalog: the indexed

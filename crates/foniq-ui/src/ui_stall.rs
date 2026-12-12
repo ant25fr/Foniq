@@ -190,14 +190,23 @@ fn run(log: PathBuf) {
     }
 }
 
+/// The lines of `text` from about its middle on. A line with accents can
+/// straddle the middle byte, which is no place to cut a string.
+fn second_half(text: &str) -> &str {
+    let mut half = text.len() / 2;
+    while !text.is_char_boundary(half) {
+        half += 1;
+    }
+    let cut = text[half..]
+        .find('\n')
+        .map_or(text.len(), |at| half + at + 1);
+    &text[cut..]
+}
+
 fn write_lines(log: &std::path::Path, lines: &[String]) {
     if std::fs::metadata(log).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
         if let Ok(text) = std::fs::read_to_string(log) {
-            let half = text.len() / 2;
-            let cut = text[half..]
-                .find('\n')
-                .map_or(text.len(), |at| half + at + 1);
-            let _ = std::fs::write(log, &text[cut..]);
+            let _ = std::fs::write(log, second_half(&text));
         }
     }
     let stamp = std::time::SystemTime::now()
@@ -220,6 +229,14 @@ fn write_lines(log: &std::path::Path, lines: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_is_cut_at_a_line_even_when_a_letter_straddles_its_middle() {
+        // Six two-byte letters a line: the middle byte falls inside one.
+        let text = "ééé\nééé\nééé\n";
+        assert_eq!(second_half(text), "ééé\n");
+        assert_eq!(second_half("é"), "");
+    }
 
     #[test]
     fn a_label_keeps_its_start_and_stops_formatting_a_long_message() {

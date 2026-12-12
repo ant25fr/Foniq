@@ -61,7 +61,7 @@ impl App {
     pub(super) fn visible_browser_results(&self) -> Vec<MediaSourceRef> {
         let browser = &self.state.browser;
         if let Some(place) = &browser.special_place {
-            return browser.special_place_sources(place);
+            return browser.special_place_results(place);
         }
         let query = browser.search.trim().to_lowercase();
         let mut entries: Vec<&crate::state::SampleBrowserEntry> = browser
@@ -95,7 +95,7 @@ impl App {
         let searching = !query.is_empty();
         let mode = browser.mode;
         let results: Vec<BrowserNavigableResult> = if let Some(place) = &browser.special_place {
-            let sources = browser.special_place_sources(place);
+            let sources = browser.special_place_results(place);
             let visible_rows = sources.len().min(browser.results_visible_limit);
             sources
                 .into_iter()
@@ -467,6 +467,12 @@ impl App {
     ) -> Task<Message> {
         let project_bpm = self.state.transport.bpm;
         let sample_rate = self.state.transport.sample_rate;
+        // A file dropped without having been previewed is read at the same
+        // octave as its preview would have been.
+        let mut analysed = analysed;
+        analysed.loop_fit = analysed
+            .loop_fit
+            .map(|fit| fit.nearest_reading(&name, project_bpm));
         let treatment = match treatment.resolve_for_analysis(&analysed) {
             Ok(treatment) => treatment,
             Err(error) => {

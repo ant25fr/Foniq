@@ -17,9 +17,10 @@ use crate::factory::create_effect_with_params;
 const BLOCK_SAMPLES: usize = 8_192;
 const CHANNELS: usize = 2;
 /// Channels past the first pair that wait as long as it, so a track of more
-/// than two channels stays in time: up to eight in all, like Tape or the
-/// Maximizer. They pass otherwise untouched; the rack works the first pair.
-const PASSED: usize = 6;
+/// than two channels stays in time: up to 32 in all, as many as the plugin
+/// bridge carries. They pass otherwise untouched; the rack works the first
+/// pair.
+const PASSED: usize = 30;
 
 struct Chain {
     devices: Vec<(Box<dyn AudioEffect>, bool)>,

@@ -67,7 +67,8 @@ fn ready_and_abandoned_note_values_return_complete_array_bundles_from_audio_work
         let (engine, output) = on_audio_thread(fixture.engine, true);
         fixture.engine = engine;
         assert_signal(&output);
-        assert_eq!(fixture.engine.transport().position(), 16);
+        // The playhead kept its beat through the change to 137 BPM.
+        assert_eq!(fixture.engine.transport().position(), 15);
         let owner = received.completed.pop().unwrap();
         drop(received);
         let old_arrays = if outcome == ClipInsertionOutcome::Applied {

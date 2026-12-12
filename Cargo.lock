@@ -1610,7 +1610,7 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "foniq"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "foniq-plugin-host",
  "foniq-ui",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-audio-io"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -1641,7 +1641,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-core"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "midly",
  "rustfft",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-dsp"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "foniq-core",
  "rustfft",
@@ -1661,7 +1661,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-engine"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "audio_thread_priority",
  "foniq-core",
@@ -1672,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-instruments"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "foniq-core",
  "rustfft",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-plugin-host"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "audio_thread_priority",
  "clap-sys",
@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-project"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "foniq-core",
  "quick-xml",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-stem-worker"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "foniq-audio-io",
  "foniq-core",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-ui"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",

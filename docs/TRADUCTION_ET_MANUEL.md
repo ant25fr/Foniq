@@ -1,0 +1,73 @@
+# Traduction et manuel illustré (plan du 10/12/2026)
+
+Fluent et le manuel Word sont validés. La traduction n'est pas encore codée.
+
+## État actuel
+
+- Aucune traduction : les textes de l'interface sont en anglais, écrits dans le
+  code. Compte approximatif (recherche par motif dans `foniq-ui`, hors tests) :
+  2 200 chaînes distinctes dans 268 fichiers, dont environ 375 lignes à
+  paramètres.
+- Aucun manuel utilisateur.
+
+## 1. Traduction
+
+### Choix proposés
+
+- **Outil** : Fluent (`fluent-bundle`, licence MIT/Apache), qui gère les pluriels
+  et les paramètres. Un fichier par langue, `locales/<langue>.ftl`, embarqué dans
+  le binaire.
+- **Langues** : anglais (référence) et français d'abord ; puis espagnol et
+  allemand ; japonais et chinois ensuite. Pas d'écriture de droite à gauche pour
+  l'instant.
+- **Réglage** : Settings > langue, « Système » par défaut, repli sur l'anglais
+  pour toute clé absente.
+- **Termes de métier** (Clip, Warp, Send, Sidechain…) : un glossaire par langue,
+  pour suivre l'usage des autres DAW dans cette langue.
+
+### Points de vigilance
+
+- Ne jamais traduire ce qui est enregistré ou comparé : clés de projet, de preset
+  et de raccourci, noms de fichiers, noms donnés par l'utilisateur.
+- Largeurs fixes : l'allemand et le français sont plus longs que l'anglais ;
+  cartes d'appareils, barre de contrôle et menus sont à vérifier en images.
+- Polices : le texte à mise en forme simple n'a pas de police de repli
+  (`typography.rs`) ; les écritures absentes d'IBM Plex donneraient des carrés.
+- Thread audio : aucune traduction côté moteur ; il renvoie des codes, l'interface
+  les met en phrases.
+
+### Étapes
+
+1. Socle : module `i18n`, réglage de langue, tests (mêmes clés dans toutes les
+   langues, mêmes paramètres).
+2. Pilote : menus, Settings, écran d'accueil et aide au survol (`area_help.rs`),
+   en anglais et en français.
+3. Le reste, une zone à la fois : transport, Arrange, Mix, Perform, éditeurs,
+   appareils.
+4. Autres langues, avec relecture par quelqu'un qui les parle.
+
+## 2. Manuel utilisateur illustré
+
+- **Format** (choix d'Antonin) : Word, `docs/manuel/Manuel_FONIQ.docx`, pour y
+  insérer les images puis l'exporter en PDF.
+- **Fait** (10/12/2026) : chapitres 1 à 12 et 20 captures, rédigés d'après le
+  code et l'écran ; les gestes n'ont pas tous été essayés.
+- **Fait** (10/12/2026) : les 20 captures sont en pleine résolution.
+- **Fait** (10/12/2026) : ajout des chapitres Browser, Enregistrement et prises,
+  Gérer son projet, Glossaire, et des parties Sampler, Drum Rack et presets
+  (16 chapitres).
+- **Fait** (10/12/2026) : captures des prises, du Sampler et du Drum Rack
+  (24 images) ; prises et montage essayés dans l'application.
+- **Fait** (11/12/2026) : synthétiseurs, corde, maillets, boîte à rythmes,
+  effets MIDI, Grid et Grid FX, Effect Rack, modulateurs et clips d'automation
+  (40 figures). Captures prises dans l'application ; mise en page vérifiée sur un
+  rendu LibreOffice, pas dans Word.
+- **Fait** (12/12/2026) : page de garde pleine page (mot-symbole et fond de la
+  fenêtre About, image dessinée d'après `about_banner.rs`), modules Wavetable,
+  Sampler et les sept qui manquaient à Grid, listes déroulantes, interrupteur
+  du clavier d'ordinateur, limite de 64 modules (et non 32). Vérifié sur un
+  rendu LibreOffice, pas dans Word.
+- **Reste** : refaire la capture de l'éditeur de Grid (sans la vue 3D ni les
+  nouveaux modules), relecture dans Word, refaire la capture des listes d'instruments et
+  d'effets (Grid et Grid FX y manquent), puis les traductions.
+- Textes et images propres à FONIQ : rien de repris d'autres manuels.

@@ -56,7 +56,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "1.1.1"
+version = "1.2.0"
 edition = "2021"
 # ort (the stem separator) needs 1.92; as_chunks, used in foniq-dsp, 1.88.
 rust-version = "1.92"
@@ -162,6 +162,9 @@ assets = [
     ["assets/demo-lofi.foniq", "usr/share/foniq/demo-lofi.foniq", "644"],
     ["assets/demo-psytrance.foniq", "usr/share/foniq/demo-psytrance.foniq", "644"],
     ["assets/demo-minimal.foniq", "usr/share/foniq/demo-minimal.foniq", "644"],
+    ["assets/demo-trap-bazaar.foniq", "usr/share/foniq/demo-trap-bazaar.foniq", "644"],
+    ["assets/demo-trap-minaret.foniq", "usr/share/foniq/demo-trap-minaret.foniq", "644"],
+    ["assets/demo-throne.foniq", "usr/share/foniq/demo-throne.foniq", "644"],
 ]
 
 # CPAL 0.16 with its ALSA underruns counted: see the copy's VENDORED.md.

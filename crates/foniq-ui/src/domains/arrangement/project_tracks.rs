@@ -5,7 +5,7 @@ use super::*;
 impl ArrangementState {
     /// The channels an edit on `track_id` reaches: the selected set when the
     /// channel is part of it, otherwise the channel alone.
-    fn channel_group(&self, track_id: TrackId) -> Vec<TrackId> {
+    pub(crate) fn channel_group(&self, track_id: TrackId) -> Vec<TrackId> {
         if self.selected_channels.contains(&track_id) {
             self.selected_channels.clone()
         } else {
@@ -462,7 +462,15 @@ impl ArrangementState {
                     action.status = Some(super::PROJECT_BUSES_FULL.to_string());
                     return action;
                 }
-                let letter = (b'A' + (project_tracks.buses.len() % 26) as u8) as char;
+                // The first letter no Return carries: counting the buses
+                // would repeat one after a removal, and skip one for a group.
+                let letter = (b'A'..=b'Z')
+                    .map(char::from)
+                    .find(|letter| {
+                        let name = format!("{letter} Return");
+                        !project_tracks.buses.iter().any(|bus| bus.name == name)
+                    })
+                    .unwrap_or('Z');
                 let id = TrackId::new();
                 let name = format!("{letter} Return");
                 engine.send(EngineCommand::add_bus(id));
@@ -506,9 +514,12 @@ impl ArrangementState {
                         lane.target != foniq_core::automation::AutomationTarget::Send { bus_id }
                     });
                 }
-                project_tracks
-                    .midi_mappings
-                    .retain(|mapping| mapping.track_id != bus_id);
+                // The sends to it are gone too, with their controllers.
+                project_tracks.midi_mappings.retain(|mapping| {
+                    mapping.track_id != bus_id
+                        && mapping.target
+                            != foniq_core::automation::AutomationTarget::Send { bus_id }
+                });
                 self.selected_channels.retain(|id| *id != bus_id);
                 if self.selected_track == Some(bus_id) {
                     self.selected_track = project_tracks.tracks.first().map(|track| track.id);

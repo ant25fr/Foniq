@@ -5,7 +5,7 @@ use std::path::Path;
 use foniq_engine::render::BounceMode;
 
 /// The demos laid out in Arrange.
-const ARRANGED: [&str; 9] = [
+const ARRANGED: [&str; 11] = [
     "demo.foniq",
     "demo-dnb.foniq",
     "demo-liquid.foniq",
@@ -15,9 +15,14 @@ const ARRANGED: [&str; 9] = [
     "demo-lofi.foniq",
     "demo-psytrance.foniq",
     "demo-minimal.foniq",
+    "demo-trap-bazaar.foniq",
+    "demo-trap-minaret.foniq",
 ];
-/// The demo played from Perform's launcher.
-const LIVE: &str = "demo-perform.foniq";
+/// The demos played from Perform's launcher, with their tempo and buses.
+const LIVE: [(&str, f64, usize); 2] = [
+    ("demo-perform.foniq", 174.0, 2),
+    ("demo-throne.foniq", 140.0, 3),
+];
 
 #[tokio::test]
 async fn every_track_of_the_demo_projects_is_heard() {
@@ -69,7 +74,7 @@ async fn assert_every_track_is_heard(file: &str) {
 /// Opening a demonstration never lets a save, automatic or not, write over it.
 #[tokio::test]
 async fn a_demo_project_opens_as_a_new_one() {
-    for file in ARRANGED.into_iter().chain([LIVE]) {
+    for file in ARRANGED.into_iter().chain(LIVE.map(|(file, ..)| file)) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets")
             .join(file);
@@ -84,10 +89,16 @@ async fn a_demo_project_opens_as_a_new_one() {
 }
 
 #[tokio::test]
-async fn the_perform_demo_opens_on_named_scenes_with_a_clip_for_every_track() {
+async fn the_perform_demos_open_on_named_scenes_with_a_clip_for_every_track() {
+    for (file, tempo, buses) in LIVE {
+        assert_a_playable_set(file, tempo, buses).await;
+    }
+}
+
+async fn assert_a_playable_set(file: &str, tempo: f64, buses: usize) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets")
-        .join(LIVE);
+        .join(file);
     let loaded = super::load_project_async(path, 48_000).await.unwrap();
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let mut app = super::test_support::app();
@@ -113,8 +124,8 @@ async fn the_perform_demo_opens_on_named_scenes_with_a_clip_for_every_track() {
             .scene(clip.row)
             .is_some_and(|scene| !scene.name.is_empty()));
     }
-    assert_eq!(clips.scene(0).and_then(|scene| scene.tempo), Some(174.0));
-    assert_eq!(app.state.project_tracks.buses.len(), 2);
+    assert_eq!(clips.scene(0).and_then(|scene| scene.tempo), Some(tempo));
+    assert_eq!(app.state.project_tracks.buses.len(), buses);
 }
 
 /// Opening a project shows the whole of it in Arrange: its last clip ends

@@ -45,7 +45,11 @@ impl App {
         true
     }
 
-    fn read_midi_preview(&mut self, source: MediaSourceRef, play: bool) -> Task<Message> {
+    pub(super) fn read_midi_preview(
+        &mut self,
+        source: MediaSourceRef,
+        play: bool,
+    ) -> Task<Message> {
         let MediaSourceRef::LocalFile { path } = source.clone() else {
             return Task::none();
         };
@@ -75,7 +79,8 @@ impl App {
         let play = play && self.state.browser.audition_request_is_current(generation);
         let installed = match result {
             Ok(import) => {
-                let preview = MidiPreview::of(source, &import);
+                let bar_beats = self.state.transport.meter.bar_length_at(0.0);
+                let preview = MidiPreview::of(source, &import, bar_beats);
                 self.state
                     .browser
                     .install_midi_preview(preview.clone())

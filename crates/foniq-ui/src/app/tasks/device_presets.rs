@@ -54,13 +54,11 @@ pub(in crate::app) async fn save_device_preset_dialog(
 }
 
 pub(in crate::app) async fn save_device_preset_at(
-    mut path: PathBuf,
+    path: PathBuf,
     preset: DevicePreset,
 ) -> Result<DevicePreset, String> {
     run_off_ui_thread("Save device preset", move || {
-        if path.extension().is_none() {
-            path.set_extension("vzpreset");
-        }
+        let path = foniq_core::saved_file::with_file_extension(path, "vzpreset", &[]);
         let name = path
             .file_stem()
             .and_then(|stem| stem.to_str())

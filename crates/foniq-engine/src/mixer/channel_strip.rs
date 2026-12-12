@@ -409,6 +409,9 @@ impl EngineTrack {
                 (self.gain / 2.0).clamp(0.0, 1.0)
             }
             foniq_core::automation::AutomationTarget::TrackPan => self.pan.clamp(0.0, 1.0),
+            foniq_core::automation::AutomationTarget::Send { bus_id } => {
+                self.static_send_amount(bus_id).clamp(0.0, 1.0)
+            }
             foniq_core::automation::AutomationTarget::TrackMute => {
                 if self.effective_muted() {
                     1.0
@@ -433,6 +436,17 @@ impl EngineTrack {
                     let span = descriptor.max - descriptor.min;
                     (span.abs() > f32::EPSILON)
                         .then(|| (slot.effect.get_param(param_index) - descriptor.min) / span)
+                })
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0),
+            foniq_core::automation::AutomationTarget::InstrumentParam { param_index } => self
+                .instrument
+                .as_ref()
+                .and_then(|instrument| {
+                    let descriptor = instrument.param_descriptors().get(param_index)?;
+                    let span = descriptor.max - descriptor.min;
+                    (span.abs() > f32::EPSILON)
+                        .then(|| (instrument.get_param(param_index) - descriptor.min) / span)
                 })
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0),

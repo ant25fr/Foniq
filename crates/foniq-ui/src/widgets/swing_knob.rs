@@ -1,4 +1,4 @@
-//! Compact, undo-grouped Swing knobs for Project and contextual Track Swing.
+//! Compact, undo-grouped Swing knob for contextual Track Swing.
 
 use iced::keyboard;
 use iced::mouse;
@@ -9,7 +9,7 @@ use crate::domains::perform::PerformMsg;
 use crate::message::Message;
 use crate::state::UndoGestureId;
 use crate::theme;
-use crate::widgets::drag::ValueDrag;
+use crate::widgets::drag::{ValueDrag, WheelSteps};
 use foniq_core::id::TrackId;
 use foniq_core::perform::{SwingAmount, SwingOffset};
 
@@ -24,6 +24,7 @@ pub(crate) fn parse_swing_percent(input: &str) -> Option<SwingAmount> {
         .trim()
         .trim_end_matches('%')
         .trim()
+        .replace(',', ".")
         .parse::<f32>()
         .ok()?;
     let value = percent / 100.0;
@@ -38,34 +39,14 @@ pub(crate) fn offset_for_effective_percent(
     parse_swing_percent(input).map(|effective| SwingOffset::new(effective.get() - project.get()))
 }
 
-#[derive(Debug, Clone, Copy)]
-enum SwingTarget {
-    Project,
-    Track {
-        track_id: TrackId,
-        project: SwingAmount,
-    },
-}
-
 pub struct SwingKnobWidget {
-    target: SwingTarget,
+    track_id: TrackId,
+    project: SwingAmount,
     effective_value: f32,
     automated: bool,
 }
 
 impl SwingKnobWidget {
-    pub fn project(value: SwingAmount) -> Self {
-        Self::project_locked(value, false)
-    }
-
-    pub fn project_locked(value: SwingAmount, locked: bool) -> Self {
-        Self {
-            target: SwingTarget::Project,
-            effective_value: value.get(),
-            automated: locked,
-        }
-    }
-
     pub fn track(
         track_id: TrackId,
         project: SwingAmount,
@@ -73,7 +54,8 @@ impl SwingKnobWidget {
         automated: bool,
     ) -> Self {
         Self {
-            target: SwingTarget::Track { track_id, project },
+            track_id,
+            project,
             effective_value: effective.get(),
             automated,
         }
@@ -87,14 +69,10 @@ impl SwingKnobWidget {
     fn edit_message(&self, effective_value: f32, gesture: Option<UndoGestureId>) -> Message {
         let effective_value =
             ((effective_value * 100.0).round() / 100.0).clamp(SwingAmount::MIN, SwingAmount::MAX);
-        let edit = match self.target {
-            SwingTarget::Project => PerformMsg::SetProjectSwing(effective_value),
-            SwingTarget::Track { track_id, project } => PerformMsg::SetTrackSwingOffset {
-                track_id,
-                value: Some(SwingOffset::new(effective_value - project.get()).get()),
-            },
-        };
-        let message = Message::Perform(edit);
+        let message = Message::Perform(PerformMsg::SetTrackSwingOffset {
+            track_id: self.track_id,
+            value: Some(SwingOffset::new(effective_value - self.project.get()).get()),
+        });
         match gesture {
             Some(gesture) => message.in_undo_gesture(gesture),
             None => message,
@@ -106,6 +84,8 @@ impl SwingKnobWidget {
 pub struct SwingKnobState {
     drag: ValueDrag,
     undo_gesture: Option<UndoGestureId>,
+    wheel: WheelSteps,
+    wheel_undo: crate::widgets::wheel_undo::WheelUndo,
     shift_held: bool,
 }
 
@@ -206,6 +186,7 @@ impl canvas::Program<Message> for SwingKnobWidget {
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if state.drag.grab(cursor, bounds, self.effective_value) {
                     state.undo_gesture = Some(UndoGestureId::new());
+                    state.wheel_undo.end();
                     return (canvas::event::Status::Captured, None);
                 }
             }
@@ -237,14 +218,12 @@ impl canvas::Program<Message> for SwingKnobWidget {
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if cursor.is_over(bounds) =>
             {
-                let direction = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y.signum(),
-                    mouse::ScrollDelta::Pixels { y, .. } => y.signum(),
-                };
-                return (
-                    canvas::event::Status::Captured,
-                    Some(self.edit_message(self.effective_value + direction * STEP, None)),
-                );
+                let range = SwingAmount::MIN..=SwingAmount::MAX;
+                let message = state
+                    .wheel
+                    .turn(delta, self.effective_value, STEP, range)
+                    .map(|value| self.edit_message(value, Some(state.wheel_undo.notch())));
+                return (canvas::event::Status::Captured, message);
             }
             _ => {}
         }
@@ -284,9 +263,18 @@ mod tests {
         }
     }
 
+    fn straight_knob() -> SwingKnobWidget {
+        SwingKnobWidget::track(
+            TrackId::new(),
+            SwingAmount::STRAIGHT,
+            SwingAmount::STRAIGHT,
+            false,
+        )
+    }
+
     #[test]
-    fn project_drag_reaches_exact_native_percentages() {
-        let widget = SwingKnobWidget::project(SwingAmount::STRAIGHT);
+    fn drag_reaches_exact_native_percentages() {
+        let widget = straight_knob();
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(40.0, 40.0));
         let mut state = SwingKnobState::default();
         let at = |y| mouse::Cursor::Available(Point::new(20.0, y));
@@ -308,7 +296,8 @@ mod tests {
             .1;
         assert!(matches!(
             perform_edit(message),
-            Some(PerformMsg::SetProjectSwing(value)) if (value - 0.59).abs() < f32::EPSILON
+            Some(PerformMsg::SetTrackSwingOffset { value: Some(value), .. })
+                if (value - 0.09).abs() < 1.0e-6
         ));
     }
 
@@ -331,7 +320,7 @@ mod tests {
 
     #[test]
     fn one_pointer_drag_reuses_one_undo_gesture() {
-        let widget = SwingKnobWidget::project(SwingAmount::STRAIGHT);
+        let widget = straight_knob();
         let bounds = Rectangle::new(Point::ORIGIN, Size::new(40.0, 40.0));
         let mut state = SwingKnobState::default();
         let at = |y| mouse::Cursor::Available(Point::new(20.0, y));

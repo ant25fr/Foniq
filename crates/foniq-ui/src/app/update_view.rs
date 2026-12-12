@@ -221,6 +221,15 @@ impl App {
                 _ => {}
             }
         }
+        if self.state.piano_roll.lane_resize.is_some() {
+            match &msg {
+                ViewMsg::CursorMoved(_, y) => self.state.piano_roll.resize_lane_to(*y),
+                ViewMsg::MouseReleased if self.state.piano_roll.end_lane_resize() => {
+                    self.persist_ui_settings();
+                }
+                _ => {}
+            }
+        }
         if self.state.automation_ui.resizing().is_some() {
             let edit = match &msg {
                 ViewMsg::CursorMoved(_, y) => self.state.automation_ui.resize_to(*y),

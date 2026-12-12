@@ -94,11 +94,9 @@ impl App {
         let request_id = self.section_residency_request.begin();
         let task = Task::perform(
             async move {
-                let prepared = tokio::task::spawn_blocking(move || {
-                    section.prepare_playback_source_for_tracks(&track_ids)
-                })
-                .await
-                .expect("Section Record residency worker panicked");
+                let prepared = section
+                    .prepare_playback_source_in_background(track_ids)
+                    .await;
                 ResidentSection::new(Box::new(prepared))
             },
             move |resident| Message::SectionRecordResidencyReady {

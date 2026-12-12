@@ -114,7 +114,7 @@ fn a_browser_drag_asks_for_its_file_to_be_read_when_it_starts_moving() {
 
 #[test]
 fn a_midi_ghost_waits_on_the_lane_at_the_hovered_beat_for_the_whole_bars_the_drop_makes() {
-    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
     let track_id = TrackId::new();
 
     browser.update(lane(track_id, 8.0, true));
@@ -127,7 +127,7 @@ fn a_midi_ghost_waits_on_the_lane_at_the_hovered_beat_for_the_whole_bars_the_dro
             beat: 8.0
         }
     );
-    let landed = drum_phrase().plan(Some(track_id), 8.0, MidiFileLayout::OneClip);
+    let landed = drum_phrase().plan(Some(track_id), 8.0, MidiFileLayout::OneClip, 4.0);
     assert_eq!(ghost.length_beats, landed[0].clip.duration_beats);
     assert_eq!(ghost.length_beats, 4.0);
     assert!(browser.lane_drop_ghost(track_id, BPM).is_some());
@@ -136,7 +136,7 @@ fn a_midi_ghost_waits_on_the_lane_at_the_hovered_beat_for_the_whole_bars_the_dro
 
 #[test]
 fn the_ghost_follows_the_pointer_from_beat_to_beat_and_lane_to_lane() {
-    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
     let (first, second) = (TrackId::new(), TrackId::new());
     browser.update(lane(first, 8.0, true));
 
@@ -186,7 +186,7 @@ fn a_warp_audio_ghost_lasts_the_whole_bars_its_loop_fits() {
 
 #[test]
 fn empty_space_shows_the_ghost_on_the_new_track_the_drop_makes() {
-    let mut midi = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+    let mut midi = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
     let mut audio = dragging("loop.wav", tone(1.0, None));
 
     for browser in [&mut midi, &mut audio] {
@@ -218,7 +218,7 @@ fn new_tracks_say_what_kind_they_will_be() {
 
 #[test]
 fn a_lane_that_turns_the_drag_away_shows_no_ghost_and_keeps_its_refusal() {
-    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
 
     let action = browser.update(lane(TrackId::new(), 4.0, false));
 
@@ -246,7 +246,10 @@ fn a_read_that_finishes_after_its_drag_ended_shows_nothing() {
     browser.update(BrowserMsg::DesktopDragLeft);
     browser.update(BrowserMsg::DesktopFileHovered(path("other.mid")));
 
-    browser.update(read("Rebeater P3.mid", GhostMedia::midi(&drum_phrase())));
+    browser.update(read(
+        "Rebeater P3.mid",
+        GhostMedia::midi(&drum_phrase(), 4.0),
+    ));
     browser.update(lane(TrackId::new(), 4.0, true));
 
     assert!(browser.drop_ghost(BPM).is_none());
@@ -265,7 +268,7 @@ fn a_failed_read_shows_no_ghost() {
 
 #[test]
 fn leaving_the_target_takes_the_ghost_away_until_the_next_one() {
-    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+    let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
     let track_id = TrackId::new();
     browser.update(lane(track_id, 4.0, true));
 
@@ -301,7 +304,7 @@ fn cancelling_or_dropping_ends_the_ghost_with_its_drag() {
         },
     ];
     for cancel in cancels {
-        let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase()));
+        let mut browser = dragging("Rebeater P3.mid", GhostMedia::midi(&drum_phrase(), 4.0));
         browser.update(lane(TrackId::new(), 4.0, true));
 
         cancel(&mut browser);

@@ -1,6 +1,6 @@
 //! "Separate Stems to New Tracks", as Live 12.3 offers it on an Audio Clip:
 //! the Clip's drums, bass, vocals and the rest each go to a new audio track
-//! below it, and its own track is muted so the stems play in its place.
+//! below it, and the Clip is muted so the stems play in its place.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
@@ -33,6 +33,8 @@ pub struct StemJob {
     cancel: AtomicBool,
     /// The Clip being separated, for the status bar.
     pub clip: String,
+    /// The Clip as it was heard when the separation started.
+    heard: Option<UiClip>,
 }
 
 impl StemJob {
@@ -291,12 +293,28 @@ fn file_stem(name: &str) -> String {
             }
         })
         .collect();
+    // Stays inside a file name's 255 bytes with the stem's suffix.
+    let mut safe: String = safe.trim().chars().take(100).collect();
+    // Counted in bytes: 100 Japanese characters are 300 of them.
+    while safe.len() > 220 {
+        safe.pop();
+    }
     let safe = safe.trim();
     if safe.is_empty() {
         "Clip".into()
     } else {
         safe.into()
     }
+}
+
+/// Whether `now` still sounds as `then` did, wherever it was moved to.
+fn sounds_alike(then: &UiClip, now: &UiClip) -> bool {
+    let mut then = then.clone();
+    then.position = now.position;
+    then.name = now.name.clone();
+    then.color_index = now.color_index;
+    then.muted = now.muted;
+    then == *now
 }
 
 impl App {
@@ -339,7 +357,9 @@ impl App {
             None => format!("Separating the stems of '{}'…", clip.name),
         };
         let source = Arc::clone(&clip.audio);
-        let job = Arc::new(StemJob::new(clip.name.clone()));
+        let mut job = StemJob::new(clip.name.clone());
+        job.heard = Some(clip.clone());
+        let job = Arc::new(job);
         self.stem_job = Some(Arc::clone(&job));
         Task::perform(
             async move {
@@ -406,7 +426,7 @@ impl App {
     }
 
     /// The stems are written: each goes to a new audio track below the
-    /// Clip's, in one undo step, and the Clip's track is muted.
+    /// Clip's, in one undo step, and the Clip is muted.
     pub(super) fn on_stems_separated(
         &mut self,
         track_id: TrackId,
@@ -414,7 +434,7 @@ impl App {
         source: &Arc<DecodedAudio>,
         stems: Result<Separated, String>,
     ) {
-        self.stem_job = None;
+        let job = self.stem_job.take();
         let Separated {
             files: stems,
             method,
@@ -434,11 +454,17 @@ impl App {
             .arrange_content(track_id)
             .and_then(|content| content.clips.iter().find(|clip| clip.id == clip_id))
             .filter(|clip| Arc::ptr_eq(&clip.audio, source))
+            // Trimmed or reshaped since, its stems would not line up.
+            .filter(|clip| {
+                job.as_ref()
+                    .and_then(|job| job.heard.as_ref())
+                    .is_none_or(|heard| sounds_alike(heard, clip))
+            })
         else {
             self.state.status_text = "The Clip changed: nothing was separated".into();
             return;
         };
-        let (name, position) = (clip.name.clone(), clip.position);
+        let (name, position, source_clip) = (clip.name.clone(), clip.position, clip_id);
         if !self.state.project_tracks.has_room_for(stems.len()) {
             self.state.status_text = crate::domains::arrangement::PROJECT_TRACKS_FULL.into();
             return;
@@ -518,11 +544,22 @@ impl App {
                 self.send_command(EngineCommand::ReorderTracks(order));
             }
         }
-        // The stems add up to the Clip: its track would double them.
-        if let Some(track) = Arc::make_mut(&mut self.state.project_tracks).find_mut(track_id) {
-            track.mute = true;
+        // The stems add up to the Clip, which would double them. The rest of
+        // its track keeps playing.
+        if let Some(clip) = self
+            .state
+            .arrange_content_mut(track_id)
+            .clips
+            .iter_mut()
+            .find(|clip| clip.id == source_clip)
+        {
+            clip.muted = true;
         }
-        self.send_command(EngineCommand::SetTrackMute(track_id, true));
+        self.send_command(EngineCommand::SetClipMuted {
+            track_id,
+            clip_id: source_clip,
+            muted: true,
+        });
         self.state
             .perform
             .sync_project_tracks(&self.state.project_tracks.tracks);
@@ -538,13 +575,19 @@ impl App {
             })
             .collect();
         self.state.status_text = format!(
-            "'{name}' separated into Drums, Bass, Vocals and Other · its track is muted · one undo step{method}"
+            "'{name}' separated into Drums, Bass, Vocals and Other · the clip is muted · one undo step{method}"
         );
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_name_in_wide_characters_stays_a_file_name() {
+        let stem = super::file_stem(&"夜".repeat(200));
+        assert!(!stem.is_empty() && stem.len() <= 220, "{}", stem.len());
+    }
+
     use super::*;
     use crate::state::ProjectTrack;
 
@@ -599,13 +642,24 @@ mod tests {
             let made = &app.state.arrange_content(track.id).unwrap().clips[0];
             assert_eq!(made.position, clip.position);
         }
-        assert!(app.state.find_track(source).unwrap().mute);
+        assert!(!app.state.find_track(source).unwrap().mute);
+        assert!(app.state.arrange_content(source).unwrap().clips[0].muted);
         assert!(app.state.status_text.ends_with(" · with test.onnx"));
         assert_eq!(app.state.project.history.undo.len(), undo_before + 1);
 
         let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
         assert_eq!(app.state.project_tracks.tracks.len(), 2);
-        assert!(!app.state.find_track(source).unwrap().mute);
+        assert!(!app.state.arrange_content(source).unwrap().clips[0].muted);
+    }
+
+    #[test]
+    fn only_a_move_leaves_a_clip_sounding_alike() {
+        let then = UiClip::test_clip(0, 1_000);
+        let mut now = then.clone();
+        now.position = 500;
+        assert!(sounds_alike(&then, &now));
+        now.duration = 800;
+        assert!(!sounds_alike(&then, &now));
     }
 
     #[test]

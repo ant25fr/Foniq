@@ -64,12 +64,6 @@ impl App {
         undo_gesture: Option<UndoGestureId>,
         message: &Message,
     ) -> bool {
-        if self.state.perform.capture.is_active()
-            && matches!(message, Message::Perform(PerformMsg::SetProjectSwing(_)))
-        {
-            self.state.status_text = "Project Swing is locked while Capture records".to_string();
-            return true;
-        }
         if matches!(message, Message::View(ViewMsg::MouseReleased)) {
             self.end_capture_automation_gesture();
         }
@@ -121,18 +115,50 @@ impl App {
 
     fn capture_automation_values(&self, message: &Message) -> Vec<CaptureAutomationValue> {
         match message {
+            // The other selected faders follow, as the Arrangement moves them.
             Message::Arrangement(ArrangementMsg::SetTrackGain(track_id, gain)) => {
-                vec![CaptureAutomationValue {
-                    track_id: *track_id,
-                    target: AutomationTarget::TrackGain,
-                    normalized: (*gain / 2.0).clamp(0.0, 1.0),
-                }]
+                let gain = gain.clamp(0.0, 2.0);
+                let floor = foniq_core::level::db_to_amplitude(-60.0);
+                self.follower_values(*track_id, AutomationTarget::TrackGain, |moved, track| {
+                    let ratio = gain.max(floor) / moved.gain.max(floor);
+                    let value = if track.id == moved.id {
+                        gain
+                    } else {
+                        track.gain * ratio
+                    };
+                    (value / 2.0).clamp(0.0, 1.0)
+                })
             }
             Message::Arrangement(ArrangementMsg::SetTrackPan(track_id, pan)) => {
+                let pan = pan.clamp(0.0, 1.0);
+                self.follower_values(*track_id, AutomationTarget::TrackPan, |moved, track| {
+                    let value = if track.id == moved.id {
+                        pan
+                    } else {
+                        track.pan + pan - moved.pan
+                    };
+                    value.clamp(0.0, 1.0)
+                })
+            }
+            Message::Devices(DevicesMsg::SetInstrumentParam(track_id, param_index, value)) => self
+                .normalize_instrument_value(*track_id, *param_index, *value)
+                .into_iter()
+                .collect(),
+            Message::Devices(DevicesMsg::SetInstrumentParams(track_id, updates)) => updates
+                .iter()
+                .filter_map(|(param_index, value)| {
+                    self.normalize_instrument_value(*track_id, *param_index, *value)
+                })
+                .collect(),
+            Message::Arrangement(ArrangementMsg::SetSend {
+                track_id,
+                bus_id,
+                amount,
+            }) => {
                 vec![CaptureAutomationValue {
                     track_id: *track_id,
-                    target: AutomationTarget::TrackPan,
-                    normalized: (*pan).clamp(0.0, 1.0),
+                    target: AutomationTarget::Send { bus_id: *bus_id },
+                    normalized: (*amount).clamp(0.0, 1.0),
                 }]
             }
             Message::Devices(DevicesMsg::SetEffectParam(
@@ -159,6 +185,52 @@ impl App {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// `value` of every channel an edit on `track_id` moves.
+    fn follower_values(
+        &self,
+        track_id: TrackId,
+        target: AutomationTarget,
+        value: impl Fn(&crate::state::ProjectTrack, &crate::state::ProjectTrack) -> f32,
+    ) -> Vec<CaptureAutomationValue> {
+        let tracks = &self.state.project_tracks;
+        let Some(moved) = tracks.find(track_id) else {
+            return Vec::new();
+        };
+        self.state
+            .arrangement
+            .channel_group(track_id)
+            .into_iter()
+            .filter_map(|id| tracks.find(id))
+            .map(|track| CaptureAutomationValue {
+                track_id: track.id,
+                target,
+                normalized: value(moved, track),
+            })
+            .collect()
+    }
+
+    /// A built-in instrument's knob; a plugin reports its own moves.
+    fn normalize_instrument_value(
+        &self,
+        track_id: TrackId,
+        param_index: usize,
+        value: f32,
+    ) -> Option<CaptureAutomationValue> {
+        let track = self.state.project_tracks.find(track_id)?;
+        let device = crate::domains::device_params::DeviceParams::instrument(track)?;
+        let descriptor = device.descriptors.get(param_index)?;
+        let span = descriptor.max - descriptor.min;
+        Some(CaptureAutomationValue {
+            track_id,
+            target: AutomationTarget::InstrumentParam { param_index },
+            normalized: if span.abs() > f32::EPSILON {
+                ((value - descriptor.min) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+        })
     }
 
     fn normalize_effect_value(
@@ -485,6 +557,21 @@ fn replace_automation_interval(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_hears_a_send_knob() {
+        let app = crate::app::test_support::app();
+        let (track_id, bus_id) = (
+            foniq_core::id::TrackId::new(),
+            foniq_core::id::TrackId::new(),
+        );
+
+        let values = app
+            .capture_automation_values(&crate::message::Message::set_send(track_id, bus_id, 0.4));
+
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].normalized, 0.4);
+    }
+
     use super::*;
     use crate::domains::{DiscardingEngine, EngineCommandQueue, EngineHandle};
     use crate::state::{AppState, ArrangementTimeline, ProjectSnapshot, UiNoteClip};
@@ -1212,5 +1299,55 @@ mod tests {
             meter_with_capture(MeterMap::FOUR_FOUR, &[], 16.0),
             MeterMap::FOUR_FOUR
         );
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::*;
+    use foniq_core::midi::{InstrumentKind, TrackKind};
+
+    fn app_with_two_tracks() -> (App, TrackId, TrackId) {
+        let mut app = super::super::test_support::app();
+        let ids = [TrackId::new(), TrackId::new()];
+        for id in ids {
+            let mut track = crate::state::ProjectTrack::new(id, "Keys".into(), 2);
+            track.kind = TrackKind::Midi;
+            track.gain = 0.5;
+            Arc::make_mut(&mut app.state.project_tracks)
+                .tracks
+                .push(track);
+        }
+        (app, ids[0], ids[1])
+    }
+
+    #[test]
+    fn capture_reads_an_instrument_knob() {
+        let (mut app, track, _) = app_with_two_tracks();
+        let _ = app.update(Message::set_track_instrument(track, InstrumentKind::Grid));
+        let values = app.capture_automation_values(&Message::set_instrument_param(track, 1, 36.0));
+        assert!(matches!(
+            values.as_slice(),
+            [value] if value.target == AutomationTarget::InstrumentParam { param_index: 1 }
+                && value.normalized == 1.0
+        ));
+    }
+
+    #[test]
+    fn capture_reads_the_faders_that_follow_the_one_moved() {
+        let (mut app, first, second) = app_with_two_tracks();
+        app.state.arrangement.selected_channels = vec![first, second];
+        let moved = Message::Arrangement(ArrangementMsg::SetTrackGain(first, 1.0));
+        let values = app.capture_automation_values(&moved);
+        let read: Vec<_> = values.iter().map(|v| (v.track_id, v.normalized)).collect();
+        assert_eq!(read, vec![(first, 0.5), (second, 0.5)]);
+    }
+
+    #[test]
+    fn choosing_a_track_forgets_the_automation_clip_pressed() {
+        let (mut app, first, _) = app_with_two_tracks();
+        app.state.automation_ui.picked_clip = Some((first, foniq_core::id::LaneId::new(), 0));
+        let _ = app.update(Message::Arrangement(ArrangementMsg::SelectTrack(first)));
+        assert_eq!(app.state.automation_ui.picked_clip, None);
     }
 }

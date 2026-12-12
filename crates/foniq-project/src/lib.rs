@@ -256,6 +256,12 @@ impl Project {
                     }
                     _ => false,
                 })
+            || self
+                .tracks
+                .iter()
+                .chain(&self.buses)
+                .chain(&self.master)
+                .any(|track| track.grid_samples().next().is_some())
     }
 
     pub fn timelines(&self) -> impl Iterator<Item = (TimelineLocation, &TimelineInfo)> + '_ {
@@ -494,6 +500,7 @@ mod tests {
         let mut receiver = TrackInfo::new("Bass");
         let deleted_source = serde_json::from_str::<TrackId>("999999").unwrap();
         receiver.effects.push(EffectInfo {
+            grid: None,
             rack: None,
             id: EffectId::new(),
             effect_type: EffectType::Compressor,
@@ -611,6 +618,7 @@ mod tests {
         };
         let mut track = TrackInfo::new("FX");
         track.effects.push(EffectInfo {
+            grid: None,
             rack: None,
             inactive_sidechains: Default::default(),
             sidechains: Default::default(),
@@ -1037,6 +1045,7 @@ mod tests {
 
         let mut track = TrackInfo::new("FX Track");
         track.effects.push(EffectInfo {
+            grid: None,
             rack: None,
             inactive_sidechains: Default::default(),
             sidechains: Default::default(),

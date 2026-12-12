@@ -671,7 +671,7 @@ fn effect_extras(effect_type: EffectType) -> &'static [Extra] {
             "Choir Tuning",
             &[("tuning", 432.0), ("auto_tune", 0.0), ("memory", 25.0)],
         )],
-        EffectType::Rack | EffectType::ParametricEq => &[],
+        EffectType::Rack | EffectType::ParametricEq | EffectType::Grid => &[],
     }
 }
 

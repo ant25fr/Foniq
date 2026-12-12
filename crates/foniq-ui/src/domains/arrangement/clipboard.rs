@@ -24,7 +24,8 @@ impl TimelineEditorState {
             ArrangementMsg::CutSelectedClips => {
                 let start = self.selection_start_beats;
                 let end = self.selection_end_beats;
-                let track_id = self.time_selection_track;
+                // Read before the copy and the cuts change the selection.
+                let lanes = self.selection_lanes();
                 let ranged = self.time_selection_active && end > start;
                 let copy = self.op_copy_selected_clips(project_tracks, clipboard, ctx);
                 if copy.status.as_deref() == Some("Nothing to copy") {
@@ -32,7 +33,11 @@ impl TimelineEditorState {
                 }
 
                 let mut action = if ranged {
-                    self.op_delete_clips_in_region(engine, ctx, start, end, track_id)
+                    let mut action = ArrangementAction::default();
+                    for lane in lanes {
+                        action = self.op_delete_clips_in_region(engine, ctx, start, end, lane);
+                    }
+                    action
                 } else {
                     self.remove_selected_clips(engine)
                 };
@@ -81,9 +86,9 @@ impl TimelineEditorState {
         clipboard: &mut ClipClipboard,
         ctx: ArrangementCtx,
     ) -> ArrangementAction {
+        let lanes = self.selection_lanes();
         let copied = self.collect_selected_clips(project_tracks, ctx.samples_per_beat, |lane| {
-            self.time_selection_track
-                .is_none_or(|target| lane == target)
+            lanes.contains(&None) || lanes.contains(&Some(lane))
         });
         let count = copied.len();
         if count > 0 {

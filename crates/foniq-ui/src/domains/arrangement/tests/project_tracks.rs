@@ -246,6 +246,36 @@ fn swapping_controls_back_restores_the_engine_track_delay() {
 }
 
 #[test]
+fn swapping_controls_reaches_settings_a_shorter_list_left_at_their_defaults() {
+    use foniq_core::midi::InstrumentKind;
+    use foniq_instruments::grid::param;
+    let a = arrangement_with_tracks(1);
+    // As a Grid saved with its volume alone.
+    let mut saved = a.tracks[0].clone();
+    saved.instrument_kind = Some(InstrumentKind::Grid);
+    saved.instrument_params = vec![1.0];
+    let mut turned = saved.clone();
+    turned.instrument_params = foniq_instruments::descriptors_for(InstrumentKind::Grid)
+        .iter()
+        .map(|d| d.default)
+        .collect();
+    turned.instrument_params[param::PITCH] = 7.0;
+    for (current, target, value) in [(&turned, &saved, 0.0), (&saved, &turned, 7.0)] {
+        let mut engine = RecordingEngine::default();
+        crate::domains::arrangement::swap_changed_controls(&mut engine, current, target, None);
+        assert!(
+            matches!(
+                engine.0.as_slice(),
+                [EngineCommand::SetInstrumentParam { param_index, value: sent, .. }]
+                    if *param_index == param::PITCH && *sent == value
+            ),
+            "{} commands",
+            engine.0.len()
+        );
+    }
+}
+
+#[test]
 fn renames_audio_midi_and_bus_channels() {
     let mut a = arrangement_with_tracks(1);
     let audio_id = a.tracks[0].id;
@@ -345,4 +375,32 @@ fn a_full_project_refuses_another_track_or_return_without_reaching_the_engine() 
     }
     assert!(engine.0.is_empty());
     assert_eq!(a.tracks.len(), foniq_engine::mixer::CHANNEL_CAPACITY);
+}
+
+#[test]
+fn a_new_return_takes_the_first_free_letter() {
+    let mut a = arrangement_with_tracks(1);
+    let mut engine = RecordingEngine::default();
+    for _ in 0..2 {
+        a.update(
+            ArrangementMsg::AddBus,
+            &mut engine,
+            ArrangementCtx::default(),
+        );
+    }
+    let first = a.buses[0].id;
+    a.update(
+        ArrangementMsg::RemoveBus(first),
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    a.update(
+        ArrangementMsg::AddBus,
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    let names: Vec<&str> = a.buses.iter().map(|bus| bus.name.as_str()).collect();
+    assert_eq!(names, ["B Return", "A Return"]);
 }

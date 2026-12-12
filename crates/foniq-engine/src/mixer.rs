@@ -7,6 +7,17 @@ use foniq_instruments::Instrument;
 use crate::note_repeat::{NoteRepeatTrigger, TrackNoteRepeats};
 use crate::playback_source::PreparedPlaybackSource;
 pub use crate::playback_source::{EngineClip, EngineNoteClip};
+/// A fader gain the mix can be multiplied by. A damaged project file can hold
+/// any number; +36 dB is far past every fader.
+pub(crate) fn safe_gain(gain: f32) -> f32 {
+    const CEILING: f32 = 64.0;
+    if gain.is_finite() {
+        gain.clamp(-CEILING, CEILING)
+    } else {
+        1.0
+    }
+}
+
 mod channel_strip;
 mod clip_launch;
 #[cfg(test)]
@@ -1281,6 +1292,37 @@ mod tests {
                 (got - expected).abs() < 1e-6,
                 "frame {f}: expected {expected}, got {got}",
             );
+        }
+    }
+
+    #[test]
+    fn audio_past_the_arrangement_loop_plays_where_it_is() {
+        // A playhead started past the loop end plays on: what it reads is
+        // there, not wrapped back into the loop.
+        let mut track = EngineTrack::new(TrackId::new());
+        track.playback_source.push_audio_clip(EngineClip {
+            gain_envelope: Default::default(),
+            muted: false,
+            tempo_rate: 1.0,
+            follows_tempo: false,
+            audition: false,
+            id: ClipId::new(),
+            audio: make_test_audio(64, 0.5),
+            position: 200,
+            source_offset: 0,
+            start_marker: 0,
+            duration: 64,
+            loop_enabled: false,
+            loop_start: 0,
+            loop_end: 0,
+            linear_gain: 1.0,
+            fades: Default::default(),
+            playback_direction: Default::default(),
+            warp_markers: Default::default(),
+        });
+        for loop_end in [100, 200] {
+            assert!(track.render(200, 8, 2, Some((0, loop_end))));
+            assert_eq!(&track.mix_buffer[..16], &[0.5; 16]);
         }
     }
 }

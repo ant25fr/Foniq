@@ -137,7 +137,7 @@ fn a_rack_on_more_than_two_channels_works_the_first_pair_and_keeps_the_rest_in_t
         ],
         mappings: Vec::new(),
     };
-    let channels = 4;
+    let channels = 12;
     let mut rack = RackEffect::new(&state, 48_000.0, &[]);
     let latency = rack.latency_samples() as usize;
     assert!(latency > 0);
@@ -181,7 +181,7 @@ fn a_rack_on_more_than_two_channels_works_the_first_pair_and_keeps_the_rest_in_t
 }
 
 #[test]
-fn a_rack_on_many_channels_never_crashes_and_leaves_those_past_eight() {
+fn a_rack_on_many_channels_never_crashes_and_leaves_those_past_the_pair() {
     let mut rack = RackEffect::new(&two_chains(), 48_000.0, &[]);
     for channels in [3, 5, 8, 12, 32] {
         let mut buffer = vec![0.5f32; 1_000 * channels + 3];

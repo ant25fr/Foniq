@@ -1,32 +1,39 @@
-//! The Wavetable Synth's table plot, as the concept draws it: every frame a
-//! thin wave of two cycles across the full width, stacked down the plot
-//! from the first to the last, the frame Position plays drawn bold where it
-//! sits in the stack as Warp bends it, and Position marked across with a
-//! dot where it meets that wave.
+//! The Wavetable Synth's table plot: the frames as thin waves of one cycle
+//! in an orthogonal (parallel) projection seen from above, the first frame
+//! in front and the last at the back, up and to the right, none shrinking
+//! with depth. The frame Position plays is drawn in the accent where it sits
+//! in the stack, as Warp bends it. Dragging in the plot moves Position.
 
 use foniq_instruments::wavetable::Warp;
-use foniq_instruments::wavetables::{tables, FRAMES, LEVELS};
-use iced::alignment::Horizontal;
+use foniq_instruments::wavetables::{tables, Wavetable};
 use iced::mouse;
 use iced::widget::canvas;
-use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 use crate::domains::device_params::DeviceSlot;
 use crate::message::Message;
 use crate::theme as th;
-use crate::widgets::device_controls::LABEL_SIZE;
 
-const LABEL_H: f32 = 14.0;
-/// Each wave swings this share of the plot's height either way of its
-/// place in the stack, enough for neighbours to cross.
-const SWING: f32 = 0.2;
-const CYCLES: f32 = 2.0;
-/// The stack behind the played frame reads from a level of few harmonics,
-/// so the hard edges of saws and squares do not line up into a wall; the
-/// played frame keeps every harmonic.
-const STACK_LEVEL: usize = LEVELS - 2;
-/// The thinnest the stack lines get apart before some are left out.
-const LINE_SPACING: f32 = 6.0;
+/// The share of the plot the stack may fill; the rest is air round it.
+const FILL: f32 = 0.9;
+/// The stack is at most this tall for its width and this wide for its
+/// height, so a tall plot does not tip it up nor a wide one flatten it.
+const TALLEST: f32 = 0.5;
+const LONGEST: f32 = 4.5;
+/// Of the stack's width, how far the back frame sits right of the front one.
+const DEPTH_ACROSS: f32 = 0.3;
+/// Of the stack's height, how far a wave falls from its start to its end,
+/// and how far it swings either way of that line.
+const TILT: f32 = 0.07;
+const SWING: f32 = 0.18;
+/// The stack reads from a level of fewer harmonics, so hard edges stay
+/// clean at this size; the played frame keeps every harmonic.
+const STACK_LEVEL: usize = 4;
+/// The room between the baselines of two stack lines, and how few and how
+/// many lines are drawn.
+const LINE_SPACING: f32 = 4.5;
+const FEWEST_LINES: usize = 12;
+const MOST_LINES: usize = 22;
 
 pub struct WavetablePlot {
     /// The track and the Position parameter a drag of the dot sets.
@@ -37,80 +44,201 @@ pub struct WavetablePlot {
     pub accent: Color,
 }
 
-fn table_area(size: Size) -> Rectangle {
-    let bottom = if size.height >= 80.0 { LABEL_H } else { 4.0 };
-    Rectangle::new(
-        Point::new(6.0, 6.0),
-        Size::new(
-            (size.width - 12.0).max(1.0),
-            (size.height - bottom - 10.0).max(1.0),
-        ),
-    )
+/// Where the stack sits on the plot. Every frame is the front one moved by
+/// a share of `depth`: parallel lines stay parallel.
+#[derive(Debug, Clone, Copy)]
+struct Projection {
+    /// The start of the front frame's baseline.
+    origin: Point,
+    /// From the start of a frame's baseline to its end.
+    along: Vector,
+    /// From the front frame to the back one.
+    depth: Vector,
+    swing: f32,
 }
 
-/// The dot where Position meets the played wave moves across, as Position
-/// turns.
-impl crate::widgets::plot_points::PlotPoints for WavetablePlot {
-    fn edit(&self) -> crate::widgets::plot_points::Edit {
-        None
+impl Projection {
+    fn of(size: Size) -> Self {
+        let room_w = (size.width - 12.0).max(1.0) * FILL;
+        let room_h = (size.height - 12.0).max(1.0) * FILL;
+        let height = room_h.min(room_w * TALLEST);
+        let width = room_w.min(height * LONGEST);
+        let across = width * DEPTH_ACROSS;
+        let tilt = height * TILT;
+        let swing = height * SWING;
+        let rise = height - tilt - 2.0 * swing;
+        Self {
+            origin: Point::new(
+                (size.width - width) / 2.0,
+                (size.height - height) / 2.0 + swing + rise,
+            ),
+            along: Vector::new(width - across, tilt),
+            depth: Vector::new(across, -rise),
+            swing,
+        }
     }
 
-    fn slot(&self) -> Option<(foniq_core::id::TrackId, DeviceSlot)> {
-        self.edit.map(|(track_id, slot, _)| (track_id, slot))
+    /// The point `across` the cycle (0 to 1) of the frame `through` the
+    /// table (0 to 1), at `sample` (-1 to 1; a band-limited level may
+    /// overshoot, and is held inside the stack).
+    fn at(&self, through: f32, across: f32, sample: f32) -> Point {
+        Point::new(
+            self.origin.x + self.depth.x * through + self.along.x * across,
+            self.origin.y + self.depth.y * through + self.along.y * across
+                - self.swing * sample.clamp(-1.0, 1.0),
+        )
     }
 
-    fn points(&self, size: Size) -> Vec<Point> {
-        let Some(table) = tables().get(self.table) else {
-            return Vec::new();
-        };
-        let plot = table_area(size);
-        let swing = plot.height * SWING;
-        let span = (plot.height - 2.0 * swing).max(1.0);
-        let position = self.position.clamp(0.0, 1.0);
-        let warp = Warp::new(self.warp);
-        let phase = warp.apply((position * CYCLES).fract()).min(0.9999);
-        let y = plot.y + swing + span * position - swing * table.read(position, phase, 0);
-        vec![Point::new(plot.x + plot.width * position, y)]
+    /// The share of the table a pointer move of `by` crosses, along the
+    /// depth.
+    fn crossed(&self, by: Vector) -> f32 {
+        let Vector { x, y } = self.depth;
+        (by.x * x + by.y * y) / (x * x + y * y).max(1.0)
     }
+}
 
-    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
-        let Some((_, _, index)) = self.edit else {
-            return Vec::new();
-        };
-        let plot = table_area(size);
-        vec![(index, crate::widgets::plot_points::fraction_x(plot, at.x))]
+/// The drag moving Position: where it began, the value there, and the undo
+/// step the gesture makes.
+#[derive(Debug, Default)]
+pub struct ScopeDrag {
+    from: Option<(Point, f32, crate::state::UndoGestureId)>,
+}
+
+impl WavetablePlot {
+    fn played(&self) -> f32 {
+        if self.position.is_finite() {
+            self.position.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     }
+}
+
+/// How a stack is inked: the played frame's colour, the widths of the other
+/// frames' lines and of the played one, and the fewest lines drawn.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stack {
+    pub accent: Color,
+    pub line: f32,
+    pub played: f32,
+    pub fewest: usize,
+}
+
+/// The frames of `table` in `area`, the one at `position` in the accent.
+/// `bend` moves the phase a column reads, as Warp does.
+pub(crate) fn draw_stack(
+    frame: &mut canvas::Frame,
+    area: Rectangle,
+    table: &Wavetable,
+    position: f32,
+    bend: &dyn Fn(f32) -> f32,
+    look: Stack,
+) {
+    let view = Projection::of(area.size());
+    let columns = (view.along.x as usize / 2).clamp(32, 256);
+    let wave = |through: f32, read: &dyn Fn(f32) -> f32| {
+        canvas::Path::new(|builder| {
+            for column in 0..=columns {
+                let across = column as f32 / columns as f32;
+                let sample = read(bend(across.min(0.9999)).min(0.9999));
+                let at = view.at(through, across, sample) + Vector::new(area.x, area.y);
+                if column == 0 {
+                    builder.move_to(at);
+                } else {
+                    builder.line_to(at);
+                }
+            }
+        })
+    };
+    // Back to front.
+    let shown = ((-view.depth.y / LINE_SPACING) as usize).clamp(look.fewest.max(2), MOST_LINES);
+    let line = canvas::Stroke::default()
+        .with_color(th::with_alpha(th::text(), 0.6))
+        .with_width(look.line);
+    for index in (0..shown).rev() {
+        let through = index as f32 / (shown - 1) as f32;
+        let frames = table.at(through, STACK_LEVEL);
+        let read = |phase: f32| frames.read(phase);
+        frame.stroke(&wave(through, &read), line);
+    }
+    let read = |phase: f32| table.read(position, phase, 0);
+    frame.stroke(
+        &wave(position, &read),
+        canvas::Stroke::default()
+            .with_color(look.accent)
+            .with_width(look.played),
+    );
 }
 
 impl canvas::Program<Message> for WavetablePlot {
-    type State = crate::widgets::plot_points::PointDrag;
+    type State = ScopeDrag;
 
     fn update(
         &self,
-        state: &mut crate::widgets::plot_points::PointDrag,
+        state: &mut ScopeDrag,
         event: canvas::Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> (canvas::event::Status, Option<Message>) {
-        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
+        let ignored = (canvas::event::Status::Ignored, None);
+        let Some((track_id, slot, index)) = self.edit else {
+            return ignored;
+        };
+        match event {
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let Some(at) = cursor.position_in(bounds) else {
+                    return ignored;
+                };
+                state.from = Some((at, self.played(), crate::state::UndoGestureId::new()));
+                (canvas::event::Status::Captured, None)
+            }
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (Some((from, start, gesture)), Some(at)) = (state.from, cursor.position())
+                else {
+                    return ignored;
+                };
+                let by = Point::new(at.x - bounds.x, at.y - bounds.y) - from;
+                let value = (start + Projection::of(bounds.size()).crossed(by)).clamp(0.0, 1.0);
+                if !value.is_finite() {
+                    return (canvas::event::Status::Captured, None);
+                }
+                let message = Message::Devices(slot.set_all(track_id, vec![(index, value)]));
+                (
+                    canvas::event::Status::Captured,
+                    Some(message.in_undo_gesture(gesture)),
+                )
+            }
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if state.from.take().is_some() =>
+            {
+                (canvas::event::Status::Captured, None)
+            }
+            _ => ignored,
+        }
     }
 
     fn mouse_interaction(
         &self,
-        state: &crate::widgets::plot_points::PointDrag,
+        state: &ScopeDrag,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
+        if state.from.is_some() {
+            mouse::Interaction::Grabbing
+        } else if self.edit.is_some() && cursor.is_over(bounds) {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::default()
+        }
     }
 
     fn draw(
         &self,
-        state: &crate::widgets::plot_points::PointDrag,
+        _state: &ScopeDrag,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
-        cursor: mouse::Cursor,
+        _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         frame.fill(
@@ -120,116 +248,25 @@ impl canvas::Program<Message> for WavetablePlot {
         let Some(table) = tables().get(self.table) else {
             return vec![frame.into_geometry()];
         };
-        let labels = bounds.height >= 80.0;
-        let bottom = if labels { LABEL_H } else { 4.0 };
-        let plot = Rectangle::new(
-            Point::new(6.0, 6.0),
-            Size::new(
-                (bounds.width - 12.0).max(1.0),
-                (bounds.height - bottom - 10.0).max(1.0),
-            ),
-        );
-        let grid = th::with_alpha(th::border(), 0.3);
-        for step in 1..4 {
-            let x = plot.x + plot.width * step as f32 / 4.0;
-            let y = plot.y + plot.height * step as f32 / 4.0;
-            frame.stroke(
-                &canvas::Path::line(Point::new(x, plot.y), Point::new(x, plot.y + plot.height)),
-                canvas::Stroke::default().with_color(grid).with_width(1.0),
-            );
-            frame.stroke(
-                &canvas::Path::line(Point::new(plot.x, y), Point::new(plot.x + plot.width, y)),
-                canvas::Stroke::default().with_color(grid).with_width(1.0),
-            );
-        }
-        // The stack runs from the first frame at the top to the last at
-        // the bottom, inset so the outer waves keep their swing inside.
-        let swing = plot.height * SWING;
-        let top = plot.y + swing;
-        let span = (plot.height - 2.0 * swing).max(1.0);
-        let place = |through: f32| top + span * through;
-        let columns = (plot.width as usize / 2).max(16);
         let warp = Warp::new(self.warp);
-        let phase_at = |across: f32| warp.apply((across * CYCLES).fract()).min(0.9999);
-        let wave = |through: f32, read: &dyn Fn(f32) -> f32| {
-            canvas::Path::new(|builder| {
-                for column in 0..=columns {
-                    let across = column as f32 / columns as f32;
-                    let at = Point::new(
-                        plot.x + plot.width * across,
-                        place(through) - swing * read(phase_at(across)),
-                    );
-                    if column == 0 {
-                        builder.move_to(at);
-                    } else {
-                        builder.line_to(at);
-                    }
-                }
-            })
+        let look = Stack {
+            accent: self.accent,
+            line: 1.2,
+            played: 2.2,
+            fewest: FEWEST_LINES,
         };
-        let shown = ((span / LINE_SPACING) as usize).clamp(2, FRAMES);
-        for line in 0..shown {
-            let through = line as f32 / (shown - 1) as f32;
-            let frames = table.at(through, STACK_LEVEL);
-            let read = |phase: f32| frames.read(phase);
-            frame.stroke(
-                &wave(through, &read),
-                canvas::Stroke::default()
-                    .with_color(th::with_alpha(self.accent, 0.28))
-                    .with_width(1.0),
-            );
-        }
-        let position = self.position.clamp(0.0, 1.0);
-        let read = |phase: f32| table.read(position, phase, 0);
-        let played = wave(position, &read);
-        frame.stroke(
-            &played,
-            canvas::Stroke::default()
-                .with_color(th::with_alpha(self.accent, 0.22))
-                .with_width(7.0),
+        draw_stack(
+            &mut frame,
+            Rectangle::with_size(bounds.size()),
+            table,
+            self.played(),
+            &|phase| warp.apply(phase),
+            look,
         );
-        frame.stroke(
-            &played,
-            canvas::Stroke::default()
-                .with_color(self.accent)
-                .with_width(2.5),
-        );
-        let across = plot.x + plot.width * position;
-        frame.stroke(
-            &canvas::Path::line(
-                Point::new(across, plot.y),
-                Point::new(across, plot.y + plot.height),
-            ),
-            canvas::Stroke::default()
-                .with_color(self.accent)
-                .with_width(1.5),
-        );
-        let meeting = place(position) - swing * read(phase_at(position));
-        if self.edit.is_none() {
-            frame.fill(
-                &canvas::Path::circle(Point::new(across, meeting), 4.5),
-                self.accent,
-            );
-        }
-        if labels {
-            let y = plot.y + plot.height + LABEL_H / 2.0 + 2.0;
-            for (text, x, align) in [
-                ("0%", plot.x, Horizontal::Left),
-                ("Position", plot.x + plot.width / 2.0, Horizontal::Center),
-                ("100%", plot.x + plot.width, Horizontal::Right),
-            ] {
-                frame.fill_text(canvas::Text {
-                    content: text.into(),
-                    position: Point::new(x, y),
-                    color: th::text_dim(),
-                    size: LABEL_SIZE.into(),
-                    horizontal_alignment: align,
-                    vertical_alignment: iced::alignment::Vertical::Center,
-                    ..canvas::Text::default()
-                });
-            }
-        }
-        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
 }
+
+#[cfg(test)]
+#[path = "wavetable_display_tests.rs"]
+mod tests;

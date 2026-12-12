@@ -87,6 +87,9 @@ pub struct EffectKnobWidget {
     /// How far modulators move the value, below and above it, as shares
     /// of the range (-1..1); drawn as a thin ring outside the value arc.
     pub modulation: Option<(f32, f32)>,
+    /// How the value reads. When known, the wheel moves it by what the
+    /// reading shows (a decibel, a whole step) instead of a share of the range.
+    pub format: Option<crate::domains::param_entry::ParamFormat>,
 }
 
 /// A knob body's own colour and the pointer drawn on it.
@@ -125,6 +128,7 @@ impl EffectKnobWidget {
                 crate::domains::device_params::DeviceSlot::Effect(effect_id),
                 param_index,
             ),
+            format: None,
         }
     }
 
@@ -152,6 +156,7 @@ impl EffectKnobWidget {
             bipolar: false,
             cap: None,
             modulation: None,
+            format: None,
         }
     }
 
@@ -171,6 +176,10 @@ impl EffectKnobWidget {
             bipolar: false,
             cap: None,
             modulation: None,
+            // A send is a level: the wheel moves it by decibels.
+            format: Some(crate::domains::param_entry::ParamFormat::Amplitude {
+                floor_db: crate::domains::gain::MIN_GAIN_DB,
+            }),
         }
     }
 
@@ -199,6 +208,16 @@ impl EffectKnobWidget {
             bipolar: false,
             cap: None,
             modulation: None,
+            format: Some(match field {
+                AudioClipRotaryField::Gain => crate::domains::param_entry::ParamFormat::Decibels,
+                AudioClipRotaryField::Transpose => {
+                    crate::domains::param_entry::ParamFormat::Stepped(1.0)
+                }
+                // A fade's knob position, 0..1.
+                AudioClipRotaryField::FadeIn | AudioClipRotaryField::FadeOut => {
+                    crate::domains::param_entry::ParamFormat::Percent
+                }
+            }),
         }
     }
 
@@ -336,6 +355,12 @@ impl EffectKnobWidget {
         self
     }
 
+    /// This knob moving by `format` under the wheel.
+    pub fn with_format(mut self, format: crate::domains::param_entry::ParamFormat) -> Self {
+        self.format = Some(format);
+        self
+    }
+
     /// This knob wearing `cap`.
     pub fn with_cap(mut self, cap: KnobCap) -> Self {
         self.cap = Some(cap);
@@ -442,6 +467,18 @@ pub struct EffectKnobState {
     /// or a click ends the adjustment, like Live's single undo step per
     /// parameter change.
     wheel_gesture: Option<(UndoGestureId, Instant)>,
+    /// Where the wheel has taken the knob in this gesture. The view lags the
+    /// notches, so several turns within one frame would all start from the
+    /// old value and the knob would lose the extra ones.
+    wheel_norm: Option<f32>,
+    /// The same, for a knob that moves by its reading, and the part of a
+    /// notch not yet taken (a touchpad sends many small ones).
+    wheel_value: Option<f32>,
+    wheel_carry: f32,
+    /// The value the knob showed at the last notch. Once it shows another,
+    /// the view has caught up, or an undo or a preset moved it: the next
+    /// notch starts from there.
+    wheel_shown: Option<f32>,
     shift_held: bool,
     double_click: DoubleClick,
 }
@@ -597,6 +634,9 @@ impl canvas::Program<Message> for EffectKnobWidget {
                     if state.drag.grab(cursor, bounds, self.normalized()) {
                         state.undo_gesture = Some(UndoGestureId::new());
                         state.wheel_gesture = None;
+                        state.wheel_norm = None;
+                        state.wheel_value = None;
+                        state.wheel_carry = 0.0;
                     }
                     return (canvas::event::Status::Captured, None);
                 }
@@ -670,20 +710,54 @@ impl canvas::Program<Message> for EffectKnobWidget {
                     mouse::ScrollDelta::Pixels { y, .. } => y / 20.0,
                 };
 
-                let step = if state.shift_held {
-                    SCROLL_STEP / FINE_DIVISOR
-                } else {
-                    SCROLL_STEP
-                };
-
-                let norm = self.normalized();
-                let new_norm = (norm + scroll_y * step).clamp(0.0, 1.0);
-                let new_value = self.denormalize(new_norm);
-
                 let gesture = match state.wheel_gesture {
-                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => gesture,
-                    _ => UndoGestureId::new(),
+                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => Some(gesture),
+                    _ => None,
                 };
+                if gesture.is_none() {
+                    state.wheel_norm = None;
+                    state.wheel_value = None;
+                    state.wheel_carry = 0.0;
+                }
+                if state.wheel_shown != Some(self.value) {
+                    state.wheel_norm = None;
+                    state.wheel_value = None;
+                    state.wheel_shown = Some(self.value);
+                }
+
+                let new_value = if let KnobTarget::Modulator { field, .. } = self.target {
+                    let base = state.wheel_value.unwrap_or(self.value);
+                    let value = field.wheel(base, scroll_y, state.shift_held);
+                    state.wheel_value = Some(value);
+                    value
+                } else if let Some(format) = self.format {
+                    // Carry on from the last notch, not from the value the
+                    // view has caught up with so far.
+                    let base = state.wheel_value.unwrap_or(self.value);
+                    let notches = if format.is_stepped() {
+                        let total = state.wheel_carry + scroll_y;
+                        state.wheel_carry = total.fract();
+                        total.trunc()
+                    } else {
+                        scroll_y
+                    };
+                    let value = format.wheel(base, self.min, self.max, notches, state.shift_held);
+                    state.wheel_value = Some(value);
+                    value
+                } else {
+                    let step = if state.shift_held {
+                        SCROLL_STEP / FINE_DIVISOR
+                    } else {
+                        SCROLL_STEP
+                    };
+                    let shown = self.normalized();
+                    let norm = state.wheel_norm.unwrap_or(shown);
+                    let new_norm = (norm + scroll_y * step).clamp(0.0, 1.0);
+                    state.wheel_norm = Some(new_norm);
+                    self.denormalize(new_norm)
+                };
+
+                let gesture = gesture.unwrap_or_else(UndoGestureId::new);
                 state.wheel_gesture = Some((gesture, Instant::now()));
 
                 return (
@@ -875,5 +949,92 @@ mod tests {
 
         let after_click = gesture_of(knob.update(&mut state, scroll(), bounds, cursor).1);
         assert_ne!(first, after_click, "a click ends the wheel adjustment");
+    }
+
+    #[test]
+    fn the_wheel_starts_from_a_value_changed_between_two_notches() {
+        // An undo right after a notch: the next one must not bring back what
+        // was undone.
+        let (track, effect) = (TrackId::new(), EffectId::new());
+        let knob =
+            |value| EffectKnobWidget::new(track, effect, 0, value, 0.0, 1.0, 0.5, Color::WHITE);
+        let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
+        let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
+        let mut state = EffectKnobState::default();
+        let mut turn = |shown: f32| {
+            let message = knob(shown)
+                .update(
+                    &mut state,
+                    canvas::Event::Mouse(mouse::Event::WheelScrolled {
+                        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+                    }),
+                    bounds,
+                    cursor,
+                )
+                .1;
+            let Some(Message::UndoGesture { edit, .. }) = message else {
+                panic!("a notch carries an undo gesture");
+            };
+            match *edit {
+                Message::Devices(crate::domains::devices::DevicesMsg::SetEffectParam(
+                    _,
+                    _,
+                    _,
+                    value,
+                )) => value,
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        turn(0.5);
+        let after = turn(0.2);
+        assert!((after - (0.2 + SCROLL_STEP)).abs() < 1e-5, "{after}");
+    }
+
+    #[test]
+    fn wheel_notches_before_the_view_catches_up_add_up() {
+        // The knob is drawn from the value the app last sent back; notches
+        // that arrive before the redraw must not start over from it.
+        let knob = EffectKnobWidget::new(
+            TrackId::new(),
+            EffectId::new(),
+            0,
+            0.5,
+            0.0,
+            1.0,
+            0.5,
+            Color::WHITE,
+        );
+        let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
+        let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
+        let mut state = EffectKnobState::default();
+        let mut last = 0.0;
+        for _ in 0..3 {
+            let message = knob
+                .update(
+                    &mut state,
+                    canvas::Event::Mouse(mouse::Event::WheelScrolled {
+                        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+                    }),
+                    bounds,
+                    cursor,
+                )
+                .1;
+            let Some(Message::UndoGesture { edit, .. }) = message else {
+                panic!("a notch carries an undo gesture");
+            };
+            last = match *edit {
+                Message::Devices(crate::domains::devices::DevicesMsg::SetEffectParam(
+                    _,
+                    _,
+                    _,
+                    value,
+                )) => value,
+                other => panic!("unexpected {other:?}"),
+            };
+        }
+        assert!(
+            (last - (0.5 + 3.0 * SCROLL_STEP)).abs() < 1e-5,
+            "three notches reach {last}"
+        );
     }
 }

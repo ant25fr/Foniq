@@ -7,7 +7,7 @@ use iced::{Rectangle, Renderer, Theme};
 
 use crate::message::Message;
 use crate::theme;
-use crate::widgets::drag::ValueDrag;
+use crate::widgets::drag::{ValueDrag, WheelSteps};
 
 const ARC_START: f32 = std::f32::consts::FRAC_PI_4 * 3.0;
 const ARC_END: f32 = ARC_START + std::f32::consts::FRAC_PI_2 * 3.0;
@@ -33,6 +33,7 @@ impl TransientSensitivityKnob {
 #[derive(Debug, Default)]
 pub struct TransientSensitivityKnobState {
     drag: ValueDrag,
+    wheel: WheelSteps,
     shift_held: bool,
 }
 
@@ -121,6 +122,7 @@ impl canvas::Program<Message> for TransientSensitivityKnob {
             }
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if state.drag.grab(cursor, bounds, self.percent as f32) {
+                    state.wheel.reset();
                     (canvas::event::Status::Captured, None)
                 } else {
                     (canvas::event::Status::Ignored, None)
@@ -153,15 +155,12 @@ impl canvas::Program<Message> for TransientSensitivityKnob {
             canvas::Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if cursor.is_over(bounds) =>
             {
-                let direction = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y.signum(),
-                    mouse::ScrollDelta::Pixels { y, .. } => y.signum(),
-                };
-                let step = if state.shift_held { 1.0 } else { 5.0 };
-                (
-                    canvas::event::Status::Captured,
-                    Some(Self::message(self.percent as f32 + direction * step)),
-                )
+                // One point a notch, as the reading shows.
+                let message = state
+                    .wheel
+                    .turn(delta, f32::from(self.percent), 1.0, 0.0..=100.0)
+                    .map(Self::message);
+                (canvas::event::Status::Captured, message)
             }
             _ => (canvas::event::Status::Ignored, None),
         }

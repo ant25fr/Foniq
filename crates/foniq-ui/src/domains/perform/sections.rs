@@ -198,6 +198,23 @@ impl Section {
             .collect();
         PreparedSectionPlaybackSource::new(self.id, self.length_beats, self.looping, tracks)
     }
+
+    /// [`Self::prepare_playback_source_for_tracks`] on a worker thread. A
+    /// worker that panics leaves the Section without audio sources rather
+    /// than taking the interface task down with it.
+    pub async fn prepare_playback_source_in_background(
+        self,
+        project_track_ids: Vec<TrackId>,
+    ) -> PreparedSectionPlaybackSource {
+        let (id, length_beats, looping) = (self.id, self.length_beats, self.looping);
+        tokio::task::spawn_blocking(move || {
+            self.prepare_playback_source_for_tracks(&project_track_ids)
+        })
+        .await
+        .unwrap_or_else(|_| {
+            PreparedSectionPlaybackSource::new(id, length_beats, looping, Vec::new())
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -297,7 +314,7 @@ pub(super) fn prepare_track_source(
         .flat_map(|content| content.clips.iter())
         .map(|clip| EngineClip {
             gain_envelope: clip.gain_envelope.clone(),
-            muted: false,
+            muted: clip.muted,
             tempo_rate: samples_per_beat.map_or(1.0, |spb| stale_stretch_rate(clip, spb)),
             follows_tempo: samples_per_beat.is_some() && clip.warped,
             audition: false,
@@ -320,7 +337,7 @@ pub(super) fn prepare_track_source(
         .into_iter()
         .flat_map(|content| content.note_clips.iter())
         .map(|clip| {
-            EngineNoteClip::new(
+            let mut prepared = EngineNoteClip::new(
                 clip.id,
                 clip.position_beats,
                 clip.duration_beats,
@@ -330,7 +347,9 @@ pub(super) fn prepare_track_source(
                 clip.loop_start_beats,
                 clip.loop_end_beats,
                 clip.groove_grid,
-            )
+            );
+            prepared.muted = clip.muted;
+            prepared
         })
         .collect();
     let automation = content

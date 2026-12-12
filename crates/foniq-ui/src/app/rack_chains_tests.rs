@@ -2,7 +2,7 @@ use foniq_core::automation::AutomationTarget;
 use foniq_core::effect::EffectType;
 use foniq_core::midi_map::MidiMapping;
 use foniq_core::modulation::{ModulationLink, Modulator, ModulatorSettings};
-use foniq_core::rack::{RackChain, RackState, CHAIN_VOLUME, RACK_PARAMS};
+use foniq_core::rack::{inner_param, RackChain, RackState, CHAIN_VOLUME, RACK_PARAMS};
 
 use super::*;
 use crate::domains::rack::{RackEdit, RackMsg};
@@ -18,6 +18,7 @@ fn removing_a_chain_moves_what_pointed_at_the_later_ones() {
         param_index: CHAIN_VOLUME + chain,
     };
     track.effects.push(UiEffect {
+        grid: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
         inactive_sidechains: Default::default(),
@@ -96,6 +97,7 @@ fn removing_a_chain_moves_manual_automation_overrides_too() {
         param_index: CHAIN_VOLUME + chain,
     };
     track.effects.push(UiEffect {
+        grid: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
         inactive_sidechains: Default::default(),
@@ -166,6 +168,7 @@ fn removing_a_chain_refreshes_the_playing_launcher_clips_automation() {
         param_index: CHAIN_VOLUME + chain,
     };
     track.effects.push(UiEffect {
+        grid: None,
         reconfiguration_failed: false,
         latency_samples: Some(0),
         inactive_sidechains: Default::default(),
@@ -248,6 +251,7 @@ fn a_playing_clip_hears_its_lanes_moved_when_a_chain_goes() {
         param_index: CHAIN_VOLUME + chain,
     };
     let mut rack = UiEffect::unavailable_plugin(&foniq_core::effect::EffectInfo {
+        grid: None,
         id: effect_id,
         effect_type: EffectType::Rack,
         bypass: false,
@@ -301,4 +305,36 @@ fn a_playing_clip_hears_its_lanes_moved_when_a_chain_goes() {
         _ => None,
     });
     assert_eq!(heard, Some(vec![volume(1)]));
+}
+
+#[test]
+fn automation_follows_a_rack_device_that_is_moved_or_loses_its_neighbour() {
+    use crate::domains::rack::target_after_rack_edit;
+
+    let effect_id = EffectId::new();
+    let at = |chain, device| AutomationTarget::EffectParam {
+        effect_id,
+        param_index: inner_param(chain, device, 2),
+    };
+    let after = |target, edit| target_after_rack_edit(target, effect_id, edit);
+
+    let removed = RackEdit::RemoveDevice {
+        chain: 0,
+        device: 1,
+    };
+    assert_eq!(after(at(0, 0), removed), Some(at(0, 0)));
+    assert_eq!(after(at(0, 1), removed), None);
+    assert_eq!(after(at(0, 2), removed), Some(at(0, 1)));
+    assert_eq!(after(at(1, 2), removed), Some(at(1, 2)));
+
+    let moved = RackEdit::MoveDevice {
+        chain: 0,
+        from: 0,
+        to: 2,
+    };
+    assert_eq!(after(at(0, 0), moved), Some(at(0, 2)));
+    assert_eq!(after(at(0, 2), moved), Some(at(0, 1)));
+
+    assert_eq!(after(at(1, 0), RackEdit::RemoveChain(1)), None);
+    assert_eq!(after(at(2, 0), RackEdit::RemoveChain(1)), Some(at(1, 0)));
 }

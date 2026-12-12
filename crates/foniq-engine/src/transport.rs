@@ -70,9 +70,12 @@ impl Transport {
         self.position = pos;
     }
 
-    /// Set the tempo, clamped to `[MIN_BPM, MAX_BPM]`.
+    /// Set the tempo, clamped to `[MIN_BPM, MAX_BPM]`. A value that is not
+    /// a number is ignored: every position is counted from the tempo.
     pub fn set_bpm(&mut self, bpm: f64) {
-        self.bpm = bpm.clamp(MIN_BPM, MAX_BPM);
+        if !bpm.is_nan() {
+            self.bpm = bpm.clamp(MIN_BPM, MAX_BPM);
+        }
     }
 
     /// Set the total audio length used for automatic stopping. Passing
@@ -138,12 +141,16 @@ impl Transport {
         let before = self.position;
         self.position = self.position.saturating_add(frames);
 
-        // Arrangement loop takes priority over audio_length auto-stop
-        if self.loop_enabled && self.loop_end > self.loop_start && self.position >= self.loop_end {
-            let overshoot = self.position - self.loop_end;
-            let loop_len = self.loop_end - self.loop_start;
-            self.position = self.loop_start + (overshoot % loop_len);
-            return self.position;
+        // Arrangement loop takes priority over audio_length auto-stop: a
+        // playhead that has the loop end ahead plays up to it, past the
+        // content too, and wraps. One already past it plays on.
+        if let Some((start, end)) = self.active_loop_region() {
+            if before < end {
+                if self.position >= end {
+                    self.position = start + (self.position - end) % (end - start);
+                }
+                return self.position;
+            }
         }
 
         if let Some(len) = self.audio_length {
@@ -343,6 +350,18 @@ mod tests {
     }
 
     #[test]
+    fn a_playhead_past_the_loop_end_plays_on() {
+        let mut t = Transport::new();
+        t.set_loop_enabled(true);
+        t.set_loop_region(1000, 2000);
+        for start in [2000, 5000] {
+            t.seek(start);
+            t.play();
+            assert_eq!(t.advance(200), start + 200);
+        }
+    }
+
+    #[test]
     fn loop_priority_over_audio_length() {
         let mut t = Transport::new();
         t.set_audio_length(Some(2000));
@@ -368,5 +387,26 @@ mod tests {
         assert!(t.loop_enabled());
         assert_eq!(t.loop_start(), 100);
         assert_eq!(t.loop_end(), 500);
+    }
+
+    #[test]
+    fn a_tempo_that_is_no_number_is_ignored() {
+        let mut t = Transport::new();
+        t.set_bpm(140.0);
+        t.set_bpm(f64::NAN);
+        assert_eq!(t.bpm(), 140.0);
+    }
+
+    #[test]
+    fn a_loop_reaching_past_the_content_end_still_loops() {
+        let mut t = Transport::new();
+        t.set_audio_length(Some(1000));
+        t.set_loop_enabled(true);
+        t.set_loop_region(0, 2000);
+        t.play();
+        assert_eq!(t.advance(1200), 1200);
+        assert!(t.is_playing());
+        assert_eq!(t.advance(1000), 200);
+        assert!(t.is_playing());
     }
 }

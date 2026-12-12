@@ -1,12 +1,13 @@
 //! Copies of selected Clips, collected with their lane offsets and placed
 //! at a new start over whatever lies there.
 
+use super::media_ops::SHORTEST_PIECE_BEATS;
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
-use foniq_core::midi::MidiNote;
 
+use super::fragment_geometry::{audio_fragment, visible_notes};
 use super::EngineHandle;
 use crate::state::{ArrangementSelection, ClipboardClip, ProjectTracksState, TimelineEditorState};
 
@@ -74,18 +75,11 @@ impl TimelineEditorState {
                     }
                     let delta = ((overlap_start - clip_start) * spb).round() as u64;
                     let duration = ((overlap_end - overlap_start) * spb).round() as u64;
-                    let mut fragment = clip.clone();
-                    fragment.fades = fragment.fades.unlinked();
+                    // Cut as a split cuts it, gain envelope included.
+                    let mut fragment =
+                        audio_fragment(clip, clip.name.clone(), delta, duration.max(1));
+                    fragment.id = clip.id;
                     fragment.position = 0;
-                    fragment.duration = duration.max(1);
-                    fragment.fades =
-                        clip.fades
-                            .for_fragment(clip.duration, delta, fragment.duration);
-                    (
-                        fragment.source_offset,
-                        fragment.start_marker,
-                        fragment.warp_markers,
-                    ) = clip.warp_geometry_for_fragment(delta, fragment.duration);
                     copied.push(ClipboardClip::Audio {
                         track_id: *track_id,
                         track_offset: 0,
@@ -98,25 +92,12 @@ impl TimelineEditorState {
                     let clip_end = clip.position_beats + clip.duration_beats;
                     let overlap_start = clip.position_beats.max(start);
                     let overlap_end = clip_end.min(end);
-                    if overlap_end <= overlap_start {
+                    if overlap_end - overlap_start <= SHORTEST_PIECE_BEATS {
                         continue;
                     }
                     let local_start = overlap_start - clip.position_beats;
                     let local_end = overlap_end - clip.position_beats;
-                    let mut notes = Vec::new();
-                    for note in &clip.notes {
-                        for occurrence in clip.note_occurrences(note.start_beat) {
-                            let kept_start = occurrence.max(local_start);
-                            let kept_end = (occurrence + note.duration_beats).min(local_end);
-                            if kept_end > kept_start {
-                                notes.push(MidiNote {
-                                    start_beat: kept_start - local_start,
-                                    duration_beats: kept_end - kept_start,
-                                    ..*note
-                                });
-                            }
-                        }
-                    }
+                    let notes = visible_notes(clip, local_start, local_end);
                     let mut fragment = clip.clone();
                     fragment.position_beats = 0.0;
                     fragment.duration_beats = overlap_end - overlap_start;

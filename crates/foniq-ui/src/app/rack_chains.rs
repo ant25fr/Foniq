@@ -1,5 +1,6 @@
-//! What points at a rack's chains follows them when one is removed:
-//! automation in every timeline, modulation links and MIDI mappings.
+//! What points at a rack's chains and devices follows them when one is
+//! removed or moved: automation in every timeline, modulation links and MIDI
+//! mappings.
 
 use std::sync::Arc;
 
@@ -7,23 +8,23 @@ use foniq_core::automation::AutomationLane;
 use foniq_core::id::{EffectId, TrackId};
 use foniq_engine::clip_insertion::PreparedAutomationLaneInsertion;
 
-use crate::domains::rack::target_after_chain_removal;
+use crate::domains::rack::{target_after_rack_edit, RackEdit};
 use crate::state::ArrangementTimeline;
 
 use super::*;
 
-/// The lanes of `track_id` in `timeline` after the removal, when any moves.
+/// The lanes of `track_id` in `timeline` after the edit, when any moves.
 fn retargeted(
     timeline: &ArrangementTimeline,
     track_id: TrackId,
     effect_id: EffectId,
-    removed: usize,
+    edit: RackEdit,
 ) -> Option<Vec<AutomationLane>> {
     let lanes = &timeline.get(track_id)?.automation;
     let next: Vec<_> = lanes
         .iter()
         .filter_map(|lane| {
-            let target = target_after_chain_removal(lane.target, effect_id, removed)?;
+            let target = target_after_rack_edit(lane.target, effect_id, edit)?;
             Some(AutomationLane {
                 target,
                 ..lane.clone()
@@ -34,14 +35,9 @@ fn retargeted(
 }
 
 impl App {
-    pub(super) fn retarget_rack_chains(
-        &mut self,
-        track_id: TrackId,
-        effect_id: EffectId,
-        removed: usize,
-    ) {
-        self.retarget_arrange_lanes(track_id, effect_id, removed);
-        self.retarget_perform_lanes(track_id, effect_id, removed);
+    pub(super) fn retarget_rack(&mut self, track_id: TrackId, effect_id: EffectId, edit: RackEdit) {
+        self.retarget_arrange_lanes(track_id, effect_id, edit);
+        self.retarget_perform_lanes(track_id, effect_id, edit);
 
         // Manual overrides keep their own copies of the targets.
         let overridden = std::mem::take(&mut self.state.automation_ui.overridden);
@@ -51,7 +47,7 @@ impl App {
                 if track != track_id {
                     return Some((track, target));
                 }
-                target_after_chain_removal(target, effect_id, removed).map(|target| (track, target))
+                target_after_rack_edit(target, effect_id, edit).map(|target| (track, target))
             })
             .collect();
 
@@ -60,7 +56,7 @@ impl App {
             if mapping.track_id != track_id {
                 return true;
             }
-            let target = target_after_chain_removal(mapping.target, effect_id, removed);
+            let target = target_after_rack_edit(mapping.target, effect_id, edit);
             target.map(|target| mapping.target = target).is_some()
         });
         let Some(track) = project.find_mut(track_id) else {
@@ -69,7 +65,7 @@ impl App {
         let mut modulators = track.modulators.clone();
         for modulator in &mut modulators {
             modulator.links.retain_mut(|link| {
-                let target = target_after_chain_removal(link.target, effect_id, removed);
+                let target = target_after_rack_edit(link.target, effect_id, edit);
                 target.map(|target| link.target = target).is_some()
             });
         }
@@ -82,13 +78,9 @@ impl App {
         track.modulators = modulators;
     }
 
-    fn retarget_arrange_lanes(&mut self, track_id: TrackId, effect_id: EffectId, removed: usize) {
-        let Some(next) = retargeted(
-            &self.state.arrangement.timeline,
-            track_id,
-            effect_id,
-            removed,
-        ) else {
+    fn retarget_arrange_lanes(&mut self, track_id: TrackId, effect_id: EffectId, edit: RackEdit) {
+        let Some(next) = retargeted(&self.state.arrangement.timeline, track_id, effect_id, edit)
+        else {
             return;
         };
         let current = std::mem::replace(
@@ -115,7 +107,7 @@ impl App {
         self.state.automation_ui.selected = None;
     }
 
-    fn retarget_perform_lanes(&mut self, track_id: TrackId, effect_id: EffectId, removed: usize) {
+    fn retarget_perform_lanes(&mut self, track_id: TrackId, effect_id: EffectId, edit: RackEdit) {
         let sections: Vec<_> = self
             .state
             .perform
@@ -123,7 +115,7 @@ impl App {
             .sections
             .iter()
             .filter_map(|section| {
-                retargeted(&section.timeline, track_id, effect_id, removed)
+                retargeted(&section.timeline, track_id, effect_id, edit)
                     .map(|lanes| (section.id, lanes))
             })
             .collect();
@@ -134,8 +126,7 @@ impl App {
             .clips
             .iter()
             .filter_map(|clip| {
-                retargeted(&clip.timeline, track_id, effect_id, removed)
-                    .map(|lanes| (clip.id, lanes))
+                retargeted(&clip.timeline, track_id, effect_id, edit).map(|lanes| (clip.id, lanes))
             })
             .collect();
         if sections.is_empty() && clips.is_empty() {

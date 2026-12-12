@@ -211,3 +211,34 @@ fn the_q_button_quantizes_the_next_take_on_its_grid() {
     let clip = &app.state.arrange_content(track).unwrap().note_clips[0];
     assert_eq!(clip.position_beats + clip.notes[0].start_beat, 2.0);
 }
+
+#[test]
+fn overdub_leaves_a_muted_clip_s_notes_out_of_the_take() {
+    let (mut app, track) = armed_app();
+    app.state.record_overdub = true;
+    let note = |pitch| foniq_core::midi::MidiNote {
+        play: Default::default(),
+        pitch,
+        velocity: 100,
+        start_beat: 0.0,
+        duration_beats: 1.0,
+    };
+    let landing = |pitch| crate::domains::midi_recording::Landing {
+        track,
+        position_beats: 0.0,
+        duration_beats: 4.0,
+        notes: vec![note(pitch)],
+    };
+    app.land_midi_take(landing(48));
+    app.state.arrange_content_mut(track).note_clips[0].muted = true;
+
+    app.land_midi_take(landing(60));
+
+    let clips = &app.state.arrange_content(track).unwrap().note_clips;
+    let heard: Vec<u8> = clips
+        .iter()
+        .filter(|clip| !clip.muted)
+        .flat_map(|clip| clip.notes.iter().map(|note| note.pitch))
+        .collect();
+    assert_eq!(heard, [60]);
+}

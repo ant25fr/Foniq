@@ -876,12 +876,9 @@ impl canvas::Program<Message> for AudioClipDetailWidget {
                     state.modifiers,
                     cfg!(target_os = "macos"),
                 );
-                if let Some(message) = self.press_envelope(
-                    &mut state.envelope,
-                    position,
-                    &bounds,
-                    envelope_gesture,
-                ) {
+                if let Some(message) =
+                    self.press_envelope(&mut state.envelope, position, &bounds, envelope_gesture)
+                {
                     state.double_click.clear();
                     return (canvas::event::Status::Captured, message);
                 }

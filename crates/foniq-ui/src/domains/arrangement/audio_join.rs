@@ -33,6 +33,7 @@ impl PartialEq for AudioJoinRequest {
 fn unchanged_since(clip: &UiClip, original: &UiClip) -> bool {
     clip.id == original.id
         && clip.position == original.position
+        && clip.muted == original.muted
         && clip.has_same_audible_geometry(original)
 }
 
@@ -49,12 +50,15 @@ pub struct JoinedAudio {
     pub position: u64,
     pub duration: u64,
     pub loop_enabled: bool,
+    /// Every Clip joined was switched off, so the result is too.
+    pub muted: bool,
     pub audio: Arc<DecodedAudio>,
 }
 
 /// Consolidates `clips` (sorted by position) into one buffer, including
 /// gain, fades and source wrapping for Clips whose visible duration exceeds
-/// their loop.
+/// their loop. A Clip switched off adds nothing, as it plays nothing; when
+/// all of them are, their audio is kept and the result stays switched off.
 pub fn render_joined_audio(clips: &[UiClip]) -> JoinedAudio {
     let position = clips[0].position;
     let end = clips
@@ -63,22 +67,35 @@ pub fn render_joined_audio(clips: &[UiClip]) -> JoinedAudio {
         .max()
         .unwrap_or(position);
     let duration = end - position;
-    let channels = clips[0].audio.num_channels();
+    // As wide as the widest Clip: a narrower one plays its last channel on
+    // the others, as playback does.
+    let channels = clips
+        .iter()
+        .map(|clip| clip.audio.num_channels())
+        .max()
+        .unwrap_or(0);
     let mut joined: Vec<Vec<f32>> = (0..channels)
         .map(|_| vec![0.0f32; duration as usize])
         .collect();
-    for clip in clips {
+    let muted = clips.iter().all(|clip| clip.muted);
+    for clip in clips.iter().filter(|clip| muted || !clip.muted) {
         let offset = (clip.position - position) as usize;
-        let channel_count = channels.min(clip.audio.num_channels());
-        for (channel, dst) in joined.iter_mut().enumerate().take(channel_count) {
+        let Some(last_channel) = clip.audio.num_channels().checked_sub(1) else {
+            continue;
+        };
+        for (channel, dst) in joined.iter_mut().enumerate() {
             for local in 0..clip.duration {
                 let Some(frame) = dst.get_mut(offset + local as usize) else {
                     break;
                 };
                 let source_frame = clip.source_frame_at(local) as usize;
-                if let Some(sample) = clip.audio.channels[channel].get(source_frame) {
-                    *frame +=
-                        *sample * clip.gain_db.linear() * clip.fades.gain_at(local, clip.duration);
+                if let Some(sample) =
+                    clip.audio.channels[channel.min(last_channel)].get(source_frame)
+                {
+                    *frame += *sample
+                        * clip.gain_db.linear()
+                        * clip.fades.gain_at(local, clip.duration)
+                        * clip.gain_envelope.gain_at(local, clip.duration);
                 }
             }
         }
@@ -87,6 +104,7 @@ pub fn render_joined_audio(clips: &[UiClip]) -> JoinedAudio {
         position,
         duration,
         loop_enabled: clips.iter().any(|clip| clip.loop_enabled),
+        muted,
         audio: Arc::new(DecodedAudio {
             channels: joined,
             sample_rate: clips[0].audio.sample_rate,
@@ -113,6 +131,18 @@ impl TimelineEditorState {
         if clips.len() < 2 {
             return None;
         }
+        // As for note clips: what lies between is joined, not buried.
+        let end = |clip: &UiClip| clip.position.saturating_add(clip.duration);
+        let from = clips.iter().map(|clip| clip.position).min().unwrap_or(0);
+        let to = clips.iter().map(end).max().unwrap_or(0);
+        let between: Vec<UiClip> = track
+            .clips
+            .iter()
+            .filter(|clip| clip.position >= from && end(clip) <= to)
+            .filter(|clip| clips.iter().all(|chosen| chosen.id != clip.id))
+            .cloned()
+            .collect();
+        clips.extend(between);
         clips.sort_by_key(|clip| clip.position);
         Some(AudioJoinRequest { track_id, clips })
     }
@@ -156,6 +186,11 @@ impl TimelineEditorState {
         prepared: PreparedAudioJoin,
     ) {
         let PreparedAudioJoin { joined, source } = prepared;
+        // The first Clip's colour carries over.
+        let color_index = originals.first().and_then(|first| {
+            let track = self.find_content(track_id)?;
+            track.clips.iter().find(|c| c.id == *first)?.color_index
+        });
         for clip_id in originals {
             self.unlink_crossfades_for_clip(engine, track_id, *clip_id);
             engine.send(EngineCommand::RemoveClip(track_id, *clip_id));
@@ -167,7 +202,8 @@ impl TimelineEditorState {
         let new_id = ClipId::new();
         engine.send(EngineCommand::AddClip {
             gain_envelope: Default::default(),
-            insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new(),
+            insertion: foniq_engine::clip_insertion::PreparedClipInsertion::new()
+                .with_muted(joined.muted),
             track_id,
             clip_id: new_id,
             audio: Arc::clone(&joined.audio),
@@ -186,9 +222,9 @@ impl TimelineEditorState {
         if let Some(track) = self.find_content_mut(track_id) {
             track.clips.push(UiClip {
                 gain_envelope: Default::default(),
-                muted: false,
+                muted: joined.muted,
                 stretch: Default::default(),
-                color_index: None,
+                color_index,
                 id: new_id,
                 name: "Joined".to_string(),
                 audio: joined.audio,

@@ -429,7 +429,7 @@ impl canvas::Program<Message> for PluckedStrings {
             let path = match pointer.filter(|_| active) {
                 // A plucked string bows towards the pointer.
                 Some(p) => {
-                    let px = p.x.clamp(x0 + 1.0, x1 - 1.0);
+                    let px = super::within::within(p.x, x0 + 1.0, x1 - 1.0);
                     let pull = ((p.y - y) * 0.6).clamp(-sh * 0.45, sh * 0.45);
                     canvas::Path::new(|b| {
                         b.move_to(Point::new(x0, y));

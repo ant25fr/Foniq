@@ -10,7 +10,7 @@ use foniq_core::midi::InstrumentKind;
 
 use crate::create_instrument;
 
-const KINDS: [InstrumentKind; 9] = [
+const KINDS: [InstrumentKind; 10] = [
     InstrumentKind::SubtractiveSynth,
     InstrumentKind::WavetableSynth,
     InstrumentKind::FmSynth,
@@ -18,6 +18,7 @@ const KINDS: [InstrumentKind; 9] = [
     InstrumentKind::AnalogDrums,
     InstrumentKind::Mallets,
     InstrumentKind::HybridSynth,
+    InstrumentKind::GranularSynth,
     InstrumentKind::Sampler,
     InstrumentKind::DrumRack,
 ];

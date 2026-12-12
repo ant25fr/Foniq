@@ -170,7 +170,7 @@ impl TransportState {
                 TransportMsg::BpmSubmit | TransportMsg::NudgeBpm(_) | TransportMsg::TapTempo(_)
             )
         {
-            self.bpm_text = format!("{:.0}", self.bpm);
+            self.bpm_text = tempo_text(self.bpm);
             self.taps.clear();
             return TransportAction::TempoAutomated;
         }
@@ -267,22 +267,26 @@ impl TransportState {
                 self.bpm_text = text;
                 TransportAction::None
             }
-            TransportMsg::BpmSubmit => match self.bpm_text.parse::<f64>() {
-                Ok(_) if ctx.perform_tempo_locked => {
-                    self.bpm_text = format!("{:.0}", self.bpm);
-                    TransportAction::TempoRejected
+            TransportMsg::BpmSubmit => {
+                // "nan" parses as a number, and would reach every position.
+                let typed = self.bpm_text.trim().replace(',', ".");
+                match typed.parse::<f64>().ok().filter(|bpm| !bpm.is_nan()) {
+                    Some(_) if ctx.perform_tempo_locked => {
+                        self.bpm_text = tempo_text(self.bpm);
+                        TransportAction::TempoRejected
+                    }
+                    Some(bpm) => self.set_bpm(bpm, engine),
+                    None => {
+                        self.bpm_text = tempo_text(self.bpm);
+                        TransportAction::None
+                    }
                 }
-                Ok(bpm) => self.set_bpm(bpm, engine),
-                Err(_) => {
-                    self.bpm_text = format!("{:.0}", self.bpm);
-                    TransportAction::None
-                }
-            },
+            }
             // A wheel turned less than a notch moves nothing.
             TransportMsg::NudgeBpm(0.0) => TransportAction::None,
             TransportMsg::NudgeBpm(delta) => {
                 if ctx.perform_tempo_locked {
-                    self.bpm_text = format!("{:.0}", self.bpm);
+                    self.bpm_text = tempo_text(self.bpm);
                     return TransportAction::TempoRejected;
                 }
                 let bpm = self.bpm + delta;
@@ -411,7 +415,7 @@ impl TransportState {
     pub fn retempo(&mut self, bpm: f64, engine: &mut impl EngineHandle) {
         let beat = self.position_beats();
         self.bpm = bpm;
-        self.bpm_text = format!("{bpm:.0}");
+        self.bpm_text = tempo_text(bpm);
         engine.send(EngineCommand::SetBpm(bpm));
         if !self.will_play() {
             self.position_samples = self.beats_to_samples(beat);
@@ -443,6 +447,12 @@ impl TransportState {
         let end = self.beats_to_samples(self.loop_end_beats);
         engine.send(EngineCommand::SetArrangementLoopRegion { start, end });
     }
+}
+
+/// A tempo as the transport field shows it: decimals only when it has some.
+pub(crate) fn tempo_text(bpm: f64) -> String {
+    let text = format!("{bpm:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 #[cfg(test)]
@@ -931,6 +941,21 @@ mod tests {
             }
         );
         assert!(matches!(engine.0[0], EngineCommand::SetBpm(b) if (b - 999.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_tempo_reads_as_typed_and_nan_is_refused() {
+        let mut t = transport();
+        let mut engine = RecordingEngine::default();
+        for (typed, bpm, shown) in [("87,5", 87.5, "87.5"), ("nan", 87.5, "87.5")] {
+            t.bpm_text = typed.into();
+            t.update(
+                TransportMsg::BpmSubmit,
+                &mut engine,
+                TransportCtx::default(),
+            );
+            assert_eq!((t.bpm, t.bpm_text.as_str()), (bpm, shown));
+        }
     }
 
     #[test]

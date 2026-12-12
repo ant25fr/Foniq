@@ -336,6 +336,8 @@ pub struct Voice {
     amp: Envelope,
     filter_envelope: Envelope,
     svf: [Svf; 3],
+    /// The Vowel's formants on what differs between the two sides.
+    vowel_side: [Svf; 3],
     svf_coefficients: [Coefficients; 3],
     ladder: [f32; 4],
     ladder_g: f32,
@@ -366,6 +368,7 @@ impl Voice {
             amp: Envelope::default(),
             filter_envelope: Envelope::default(),
             svf: [Svf::default(); 3],
+            vowel_side: [Svf::default(); 3],
             svf_coefficients: [flat; 3],
             ladder: [0.0; 4],
             ladder_g: 0.0,
@@ -382,6 +385,7 @@ impl Voice {
         self.amp = Envelope::default();
         self.filter_envelope = Envelope::default();
         self.svf = [Svf::default(); 3];
+        self.vowel_side = [Svf::default(); 3];
         self.ladder = [0.0; 4];
         self.comb.fill(0.0);
         self.comb_low = 0.0;
@@ -425,6 +429,7 @@ impl Voice {
             self.phase = 0.0;
             self.sub_phase = 0.0;
             self.svf = [Svf::default(); 3];
+            self.vowel_side = [Svf::default(); 3];
             self.ladder = [0.0; 4];
             self.comb.fill(0.0);
             self.comb_low = 0.0;
@@ -497,9 +502,10 @@ impl Voice {
             oscillator::SINES => Some(sines(t, dt, c.shape, c.timbre)),
             oscillator::WAVETABLE => {
                 let tables = crate::wavetables::tables();
-                let table = (c.timbre.clamp(0.0, 1.0) * (tables.len() - 1) as f32).round() as usize;
+                let last = crate::wavetables::table::CLASSIC - 1;
+                let table = (c.timbre.clamp(0.0, 1.0) * last as f32).round() as usize;
                 let level = crate::wavetables::level_for(f64::from(dt));
-                Some(tables[table.min(tables.len() - 1)].read(c.shape, t, level))
+                Some(tables[table.min(last)].read(c.shape, t, level))
             }
             _ => Some(classic(t, dt, c.shape, c.timbre)),
         };
@@ -555,8 +561,8 @@ impl Voice {
         }
     }
 
-    /// The filter module on the voice's two sides; the Ladder, the Comb and
-    /// the Vowel work on their sum, the SVF on each side.
+    /// The filter module on the voice's two sides; the Ladder and the Comb
+    /// work on their sum, the SVF and the Vowel keep the width.
     fn filter(&mut self, c: &Controls, [left, right]: [f32; 2]) -> [f32; 2] {
         match c.filter {
             filter::OFF => [left, right],
@@ -598,17 +604,22 @@ impl Voice {
                 [level + side, level - side]
             }
             _ => {
+                // The filter is linear: sum and difference filtered apart
+                // are the two sides filtered.
                 let mid = 0.5 * (left + right);
-                let mut out = 0.0;
+                let side = 0.5 * (left - right);
+                let (mut out, mut width) = (0.0, 0.0);
                 let formants = self
                     .svf
                     .iter_mut()
+                    .zip(&mut self.vowel_side)
                     .zip(&self.svf_coefficients)
                     .zip(&VOWEL_GAINS);
-                for ((svf, &coefficients), &gain) in formants {
+                for (((svf, other), &coefficients), &gain) in formants {
                     out += svf.process(mid, coefficients).band * gain;
+                    width += other.process(side, coefficients).band * gain;
                 }
-                [out, out]
+                [out + width, out - width]
             }
         }
     }
@@ -637,6 +648,7 @@ impl Voice {
             // Never let a broken sample through, nor keep the state that
             // made it.
             self.svf = [Svf::default(); 3];
+            self.vowel_side = [Svf::default(); 3];
             self.ladder = [0.0; 4];
             self.comb.fill(0.0);
             self.comb_low = 0.0;

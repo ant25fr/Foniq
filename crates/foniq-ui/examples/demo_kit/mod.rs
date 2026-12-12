@@ -86,6 +86,7 @@ pub fn values(descriptors: &[ParamDescriptor], edits: &[(usize, f32)]) -> Vec<f3
 pub fn effect(effect_type: EffectType, edits: &[(usize, f32)]) -> EffectInfo {
     let device = foniq_dsp::factory::create_effect(effect_type, 48_000.0);
     EffectInfo {
+        grid: None,
         id: EffectId::new(),
         effect_type,
         bypass: false,

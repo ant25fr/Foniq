@@ -207,7 +207,7 @@ fn swing_edits_are_project_dirty_engine_commands_with_track_inheritance() {
         selected_project_track: Some(tracks[0].id),
     };
 
-    state.update(PerformMsg::SetProjectSwing(0.60), &mut engine, ctx);
+    state.set_project_swing(SwingAmount::new(0.60));
     let action = state.update(
         PerformMsg::SetTrackSwingOffset {
             track_id: tracks[0].id,
@@ -224,7 +224,6 @@ fn swing_edits_are_project_dirty_engine_commands_with_track_inheritance() {
             swing_offset: Some(SwingOffset::new(-0.04)),
         })
     );
-    assert!(PerformMsg::SetProjectSwing(0.60).marks_dirty());
     assert!(PerformMsg::SetTrackSwingOffset {
         track_id: tracks[0].id,
         value: None,
@@ -233,20 +232,17 @@ fn swing_edits_are_project_dirty_engine_commands_with_track_inheritance() {
     assert!(matches!(
         engine.0.as_slice(),
         [
-            foniq_engine::commands::EngineCommand::SetProjectSwing(amount),
             foniq_engine::commands::EngineCommand::SetTrackSwingOffset(
                 track_id,
                 Some(offset),
             ),
-        ] if *amount == SwingAmount::new(0.60)
-            && *track_id == tracks[0].id
+        ] if *track_id == tracks[0].id
             && *offset == SwingOffset::new(-0.04)
     ));
 }
 
 #[test]
 fn swing_numeric_input_buffers_are_not_project_edits() {
-    assert!(!PerformMsg::ProjectSwingInput("59".into()).marks_dirty());
     assert!(!PerformMsg::TargetSwingInput {
         track_id: TrackId::new(),
         value: "63".into(),

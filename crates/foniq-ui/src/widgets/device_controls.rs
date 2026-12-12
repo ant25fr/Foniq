@@ -286,6 +286,16 @@ impl<'a> Param<'a> {
             knob.target = target;
         }
         knob.modulation = modulation_range(self.track_id, self.device.slot, self.index);
+        // A gain knob has its own curve, which the wheel follows by position.
+        let own_curve = matches!(knob.target, KnobTarget::GainDb(_));
+        knob.format = self.descriptor().filter(|_| !own_curve).map(|d| {
+            crate::domains::param_entry::wheel_format(
+                self.device.kind,
+                self.index,
+                d,
+                self.host_rate,
+            )
+        });
         knob
     }
 

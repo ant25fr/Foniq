@@ -67,7 +67,11 @@ impl CueMarkers {
         if !beat.is_finite() || beat < 0.0 || self.at(beat).is_some() {
             return None;
         }
-        let id = self.0.iter().map(|marker| marker.id).max().unwrap_or(0) + 1;
+        let highest = self.0.iter().map(|marker| marker.id).max().unwrap_or(0);
+        // A file may hold the last number there is: take the first free one.
+        let id = highest
+            .checked_add(1)
+            .or_else(|| (1..=u32::MAX).find(|id| self.get(*id).is_none()))?;
         let index = self.0.partition_point(|marker| marker.beat < beat);
         self.0.insert(
             index,

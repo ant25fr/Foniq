@@ -38,6 +38,15 @@ impl App {
     pub(super) fn release_computer_keyboard(&mut self) {
         self.state.computer_keyboard.forget_held();
         self.release_midi_port(COMPUTER_PORT, Instant::now());
+        // Step input's typed keys lose their release the same way.
+        for (_, pitch) in std::mem::take(&mut self.state.piano_roll.step_keys) {
+            let _ = self.update(Message::PianoRoll(
+                crate::domains::piano_roll::PianoRollMsg::StepNoteOff {
+                    pitch,
+                    audition: true,
+                },
+            ));
+        }
     }
 
     /// Plays `event` when it belongs to the computer keyboard; its keys then

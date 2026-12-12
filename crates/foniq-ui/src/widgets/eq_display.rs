@@ -3,6 +3,7 @@
 //! gain, scroll trims Q on the parametric mids, double-click zeroes
 //! the band).
 
+use crate::widgets::within::within;
 use std::time::{Duration, Instant};
 
 use iced::mouse;
@@ -77,6 +78,7 @@ pub struct EqDisplayWidget {
 pub struct EqDisplayState {
     drag: Option<usize>,
     undo_gesture: Option<UndoGestureId>,
+    wheel_undo: crate::widgets::wheel_undo::WheelUndo,
     hover: Option<usize>,
     double_click: DoubleClick,
 }
@@ -186,7 +188,7 @@ impl canvas::Program<Message> for EqDisplayWidget {
         // only crowd the band names.
         let labels = h >= 70.0;
         for (f, label) in labeled.into_iter().filter(|_| labels) {
-            let x = (freq_to_norm(f) * w).clamp(3.0, w - 3.0);
+            let x = within(freq_to_norm(f) * w, 3.0, w - 3.0);
             frame.fill_text(canvas::Text {
                 content: label.to_string(),
                 position: Point::new(x, h - 2.0),
@@ -370,7 +372,7 @@ impl canvas::Program<Message> for EqDisplayWidget {
                 frame.fill_text(canvas::Text {
                     content: readout,
                     position: Point::new(
-                        p.x.clamp(60.0, w - 80.0),
+                        within(p.x, 60.0, w - 80.0),
                         if above { p.y - 12.0 } else { p.y + 12.0 },
                     ),
                     color: th::text(),
@@ -449,6 +451,7 @@ impl canvas::Program<Message> for EqDisplayWidget {
                         }
                         state.drag = Some(band_idx);
                         state.undo_gesture = Some(UndoGestureId::new());
+                        state.wheel_undo.end();
                         return (
                             canvas::event::Status::Captured,
                             Some(Message::Eq(crate::domains::eq::EqMsg::SelectBand(
@@ -492,14 +495,11 @@ impl canvas::Program<Message> for EqDisplayWidget {
                             };
                             let d = &self.descriptors[q_i];
                             let q = (self.param(q_i) * 1.10f32.powf(scroll_y)).clamp(d.min, d.max);
+                            let set =
+                                Message::set_effect_param(self.track_id, self.effect_id, q_i, q);
                             return (
                                 canvas::event::Status::Captured,
-                                Some(Message::set_effect_param(
-                                    self.track_id,
-                                    self.effect_id,
-                                    q_i,
-                                    q,
-                                )),
+                                Some(set.in_undo_gesture(state.wheel_undo.notch())),
                             );
                         }
                         // Bands without a Q swallow the scroll so the
@@ -555,11 +555,14 @@ mod tests {
     fn the_wheel_sets_q_on_the_mid_bands_and_leaves_the_shelves_alone() {
         let widget = widget();
         for (band, q) in [(1, 5), (2, 8)] {
+            let Some(Message::UndoGesture { edit, .. }) = wheel_over_band(&widget, band) else {
+                panic!("a turn of the wheel is part of an undo gesture");
+            };
             assert!(matches!(
-                wheel_over_band(&widget, band),
-                Some(Message::Devices(crate::domains::devices::DevicesMsg::SetEffectParam(
+                *edit,
+                Message::Devices(crate::domains::devices::DevicesMsg::SetEffectParam(
                     _, _, index, _
-                ))) if index == q
+                )) if index == q
             ));
         }
         assert!(wheel_over_band(&widget, 0).is_none());

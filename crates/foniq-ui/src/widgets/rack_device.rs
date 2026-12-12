@@ -8,7 +8,9 @@ use iced::widget::{button, canvas, column, container, mouse_area, pick_list, row
 use iced::{Alignment, Color, Element, Length};
 
 use crate::domains::devices::DevicesMsg;
+use crate::domains::param_entry::ParamFormat;
 use crate::domains::rack::{descriptors, device_value, RackEdit, RackMsg};
+use crate::domains::rack_choices::rack_format;
 use crate::icons;
 use crate::message::Message;
 use crate::state::UiEffect;
@@ -49,7 +51,10 @@ impl std::fmt::Display for Insert {
     }
 }
 
-fn value_label(value: f32, descriptor: &ParamDescriptor) -> String {
+fn value_label(value: f32, descriptor: &ParamDescriptor, format: ParamFormat) -> String {
+    if matches!(format, ParamFormat::Names(_)) {
+        return format.format(value);
+    }
     let unit = descriptor.unit;
     // A share of one in percent reads out of a hundred, as on its own card.
     let value = if unit == "%" && descriptor.max <= 1.0 {
@@ -118,6 +123,15 @@ pub fn body<'a>(
         let mut knob =
             EffectKnobWidget::for_instrument(track_id, index, value, min, max, default, accent);
         knob.target = KnobTarget::Effect(effect_id);
+        // The macros run 0..1 and read in percent; a chain's volume goes
+        // above 1 and reads in decibels.
+        knob.format = Some(if max > 1.0 {
+            crate::domains::param_entry::ParamFormat::Amplitude {
+                floor_db: crate::domains::gain::MIN_GAIN_DB,
+            }
+        } else {
+            crate::domains::param_entry::ParamFormat::Percent
+        });
         canvas(knob)
             .width(Length::Fixed(size))
             .height(Length::Fixed(size))
@@ -243,7 +257,7 @@ pub fn body<'a>(
         let choices: Vec<Insert> = EffectType::all()
             .iter()
             .copied()
-            .filter(|effect_type| *effect_type != EffectType::Rack)
+            .filter(|effect_type| !matches!(effect_type, EffectType::Rack | EffectType::Grid))
             .map(Insert)
             .collect();
         devices = devices.push(
@@ -262,10 +276,13 @@ pub fn body<'a>(
     devices = devices.push(Space::with_width(Length::Fill));
     if let Some(slot) = held.get(device) {
         devices = devices
-            .push(small_button(
-                if slot.bypass { "Bypassed" } else { "Active" }.into(),
-                (!slot.bypass).then_some(accent),
-                message(RackEdit::ToggleDevice { chain, device }),
+            .push(crate::widgets::help::help(
+                small_button(
+                    if slot.bypass { "Bypassed" } else { "Active" }.into(),
+                    (!slot.bypass).then_some(accent),
+                    message(RackEdit::ToggleDevice { chain, device }),
+                ),
+                "Bypass this effect of the chain, or put it back",
             ))
             .push(hint::with_hint(
                 button(icons::icon(icons::X).size(11).color(th::text_dim()))
@@ -306,6 +323,7 @@ pub fn body<'a>(
                     chain,
                     device,
                 };
+                control.format = Some(rack_format(slot.effect_type, index, descriptor));
                 let choices: Vec<MacroChoice> = std::iter::once(MacroChoice(None))
                     .chain((0..MACROS).map(|index| MacroChoice(Some(index))))
                     .collect();
@@ -328,6 +346,7 @@ pub fn body<'a>(
                             device,
                             high,
                         };
+                        knob.format = Some(rack_format(slot.effect_type, index, descriptor));
                         hint::with_hint(
                             canvas(knob)
                                 .width(Length::Fixed(RANGE_KNOB))
@@ -355,10 +374,14 @@ pub fn body<'a>(
                         canvas(control)
                             .width(Length::Fixed(PARAM_KNOB))
                             .height(Length::Fixed(PARAM_KNOB)),
-                        text(value_label(value, descriptor))
-                            .font(typography::PERFORM_TECH)
-                            .size(9)
-                            .color(th::text()),
+                        text(value_label(
+                            value,
+                            descriptor,
+                            rack_format(slot.effect_type, index, descriptor),
+                        ))
+                        .font(typography::PERFORM_TECH)
+                        .size(9)
+                        .color(th::text()),
                         pick_list(choices, Some(MacroChoice(mapped)), move |choice| {
                             message(RackEdit::Map {
                                 chain,
@@ -409,7 +432,10 @@ mod tests {
             default: 1.0,
             unit: "%",
         };
-        assert_eq!(value_label(1.0, &mix(1.0)), "100 %");
-        assert_eq!(value_label(40.0, &mix(100.0)), "40.00 %");
+        assert_eq!(value_label(1.0, &mix(1.0), ParamFormat::Percent), "100 %");
+        assert_eq!(
+            value_label(40.0, &mix(100.0), ParamFormat::Percent),
+            "40.00 %"
+        );
     }
 }

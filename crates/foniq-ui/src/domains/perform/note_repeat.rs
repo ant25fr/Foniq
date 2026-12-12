@@ -3,16 +3,6 @@
 use super::*;
 
 impl PerformState {
-    pub(super) fn update_project_swing(&mut self, value: f32, engine: &mut impl EngineHandle) {
-        self.project_swing = SwingAmount::new(value);
-        self.project_swing_input = format!("{:.0}", self.project_swing.get() * 100.0);
-        self.target_swing_input.clear();
-        self.target_swing_input_track = None;
-        engine.send(foniq_engine::commands::EngineCommand::SetProjectSwing(
-            self.project_swing,
-        ));
-    }
-
     pub(super) fn update_track_swing(
         &mut self,
         track_id: TrackId,
@@ -114,14 +104,6 @@ impl PerformState {
         self.project_swing
     }
 
-    pub fn project_swing_input(&self) -> &str {
-        if self.project_swing_input.is_empty() {
-            "50"
-        } else {
-            &self.project_swing_input
-        }
-    }
-
     pub fn target_swing_input(&self, track_id: TrackId) -> &str {
         if self.target_swing_input_track == Some(track_id) {
             &self.target_swing_input
@@ -148,7 +130,6 @@ impl PerformState {
 
     pub fn set_project_swing(&mut self, swing: SwingAmount) {
         self.project_swing = swing;
-        self.project_swing_input = format!("{:.0}", swing.get() * 100.0);
         self.target_swing_input.clear();
         self.target_swing_input_track = None;
     }

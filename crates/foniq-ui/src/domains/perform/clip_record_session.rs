@@ -138,7 +138,7 @@ impl ClipRecordState {
         );
     }
 
-    pub fn preview(&mut self, now: u64) -> Option<LauncherClip> {
+    pub fn preview(&mut self, now: u64, bar_beats: f64) -> Option<LauncherClip> {
         self.advance_pass(now);
         let session = self
             .session
@@ -147,7 +147,7 @@ impl ClipRecordState {
         let spb = session.samples_per_beat();
         let local = session.local_position(now);
         let beats = session.length_samples.map_or_else(
-            || free_recording_beats(now.saturating_sub(session.start.unwrap()), spb),
+            || free_recording_beats(now.saturating_sub(session.start.unwrap()), spb, bar_beats),
             |length| length as f64 / spb,
         );
         let notes = self.notes.note_counts();
@@ -252,28 +252,28 @@ mod tests {
     fn unchanged_ticks_do_not_publish_but_held_notes_and_new_passes_do() {
         let mut record = recording(Some(400), LoopRecordMode::Overdub);
         let track = record.session.as_ref().unwrap().working.track_id;
-        assert!(record.preview(0).is_some());
+        assert!(record.preview(0, 4.0).is_some());
         for now in 1..100 {
-            assert!(record.preview(now).is_none());
+            assert!(record.preview(now, 4.0).is_none());
         }
         record.note_input(track, 60, 100, true, 100);
-        assert!(record.preview(125).is_some());
-        let held = record.preview(150).unwrap();
+        assert!(record.preview(125, 4.0).is_some());
+        let held = record.preview(150, 4.0).unwrap();
         assert_eq!(
             held.timeline.get(track).unwrap().note_clips[0].notes[0].duration_beats,
             0.5
         );
         record.note_input(track, 60, 0, false, 150);
-        assert!(record.preview(150).is_some());
-        assert!(record.preview(151).is_none());
-        let second_pass = record.preview(400).unwrap();
+        assert!(record.preview(150, 4.0).is_some());
+        assert!(record.preview(151, 4.0).is_none());
+        let second_pass = record.preview(400, 4.0).unwrap();
         assert_eq!(
             second_pass.timeline.get(track).unwrap().note_clips[0]
                 .notes
                 .len(),
             1
         );
-        assert!(record.preview(401).is_none());
+        assert!(record.preview(401, 4.0).is_none());
     }
 
     #[test]
@@ -292,17 +292,17 @@ mod tests {
                 start_beat: 1.0,
                 duration_beats: 0.5,
             });
-        assert!(record.preview(50).is_some());
-        assert!(record.preview(99).is_none());
-        let replaced = record.preview(101).unwrap();
+        assert!(record.preview(50, 4.0).is_some());
+        assert!(record.preview(99, 4.0).is_none());
+        let replaced = record.preview(101, 4.0).unwrap();
         assert!(replaced.timeline.get(track).unwrap().note_clips[0]
             .notes
             .is_empty());
-        assert!(record.preview(102).is_none());
+        assert!(record.preview(102, 4.0).is_none());
         let mut free = recording(None, LoopRecordMode::Overdub);
-        assert!(free.preview(1).is_some());
-        assert!(free.preview(400).is_none());
-        assert!(free.preview(402).is_some());
+        assert!(free.preview(1, 4.0).is_some());
+        assert!(free.preview(400, 4.0).is_none());
+        assert!(free.preview(402, 4.0).is_some());
     }
 
     #[test]

@@ -1,12 +1,9 @@
 //! The control bar's transport buttons and recessed position display.
 
-use iced::widget::{
-    button, canvas, column, container, mouse_area, pick_list, row, text, text_input,
-};
+use iced::widget::{button, column, container, mouse_area, pick_list, row, text, text_input};
 use iced::{Alignment, Element, Length, Size};
 
 use crate::domains::midi_recording::RecordGrid;
-use crate::domains::perform::PerformMsg;
 use crate::domains::transport::TransportMsg;
 
 use crate::icons;
@@ -14,7 +11,6 @@ use crate::message::Message;
 use crate::state::{AppState, Workspace};
 use crate::theme as th;
 use crate::typography;
-use crate::widgets::swing_knob::{parse_swing_percent, SwingKnobWidget};
 
 use super::views_control_bar_style as style;
 use super::*;
@@ -31,7 +27,6 @@ const METRONOME_BUTTON_WIDTH: f32 = 42.0;
 /// The compact transport's Click and Map buttons and record grid.
 const COMPACT_METRONOME_BUTTON_WIDTH: f32 = 34.0;
 const COMPACT_QUANTIZE_GRID_WIDTH: f32 = 50.0;
-const SWING_WIDTH: f32 = 86.0;
 const SIGNATURE_WIDTH: f32 = 36.0;
 const QUANTIZE_BUTTON_WIDTH: f32 = 28.0;
 /// Room for "1/16T" and the menu's arrow.
@@ -281,11 +276,6 @@ impl App {
                     self.view_key_field(),
                     "Key of the project, followed by the piano roll and Scale effects",
                 ),
-                style::display_divider(),
-                crate::widgets::help::help(
-                    self.view_swing_field(),
-                    "Swing applied to generated notes",
-                ),
             ])
             .height(Length::Fill)
             .align_y(Alignment::Center);
@@ -412,53 +402,6 @@ impl App {
             .align_y(Alignment::Center),
         )
         .padding([0, 6])
-        .center_y(Length::Fill)
-        .into()
-    }
-
-    fn view_swing_field(&self) -> Element<'_, Message> {
-        let project_swing = self.state.perform.project_swing();
-        let locked = self.state.perform.capture.is_active();
-        let submit = parse_swing_percent(self.state.perform.project_swing_input())
-            .map(|swing| Message::Perform(PerformMsg::SetProjectSwing(swing.get())))
-            .unwrap_or_else(|| {
-                Message::Perform(PerformMsg::ProjectSwingInput(format!(
-                    "{:.0}",
-                    project_swing.get() * 100.0
-                )))
-            });
-        let input = text_input("%", self.state.perform.project_swing_input())
-            .font(typography::PERFORM_TECH)
-            .size(14)
-            .padding([0, 2])
-            .width(Length::Fixed(34.0))
-            .style(style::display_input);
-        let input = if locked {
-            input
-        } else {
-            input
-                .on_input(|value| Message::Perform(PerformMsg::ProjectSwingInput(value)))
-                .on_submit(submit)
-        };
-        let knob: Element<'_, Message> =
-            canvas(SwingKnobWidget::project_locked(project_swing, locked))
-                .width(Length::Fixed(24.0))
-                .height(Length::Fixed(24.0))
-                .into();
-        let label = if locked {
-            style::display_label("CAPTURE LOCK", th::accent())
-        } else {
-            style::display_label("SWING", th::text_dim())
-        };
-
-        container(
-            column![
-                row![knob, input].spacing(4).align_y(Alignment::Center),
-                label
-            ]
-            .align_x(Alignment::Center),
-        )
-        .center_x(Length::Fixed(SWING_WIDTH))
         .center_y(Length::Fill)
         .into()
     }
@@ -593,7 +536,8 @@ mod wheel_tests {
     #[test]
     fn the_wheel_over_the_tempo_turns_it_a_bpm_a_notch() {
         let mut app = app();
-        app.state.view.window_width = 1_600.0;
+        // Narrow enough for two rows: the transport is on the second.
+        app.state.view.window_width = 1_500.0;
         app.state.view.window_height = 900.0;
         let up = wheel_over_the_bar(&app, 1.0).expect("the tempo hears the wheel");
         assert!(matches!(up, Message::Transport(TransportMsg::NudgeBpm(step)) if step == 1.0));

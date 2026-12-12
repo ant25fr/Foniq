@@ -73,6 +73,8 @@ impl App {
             let combos = self.shortcuts.combos_for(shortcut_action);
             let label = if is_capturing && shortcut_action.is_pointer() {
                 "Modifier + click…".to_string()
+            } else if is_capturing && shortcut_action.is_grid() {
+                "Turn the wheel…".to_string()
             } else if is_capturing {
                 "Press keys…".to_string()
             } else if combos.is_empty() {
@@ -86,19 +88,25 @@ impl App {
             };
             let is_custom = self.shortcuts.is_custom(shortcut_action);
             let control = row![
-                combo_button(
-                    label,
-                    is_capturing,
-                    Message::BeginShortcutCapture(shortcut_action),
+                crate::widgets::hint::with_hint(
+                    combo_button(
+                        label,
+                        is_capturing,
+                        Message::BeginShortcutCapture(shortcut_action),
+                    ),
+                    "Click, then press the new keys; Escape cancels",
                 ),
-                action(
-                    "Reset",
-                    if is_custom {
-                        Some(Message::ResetShortcut(shortcut_action))
-                    } else {
-                        None
-                    },
-                    false,
+                crate::widgets::hint::with_hint(
+                    action(
+                        "Reset",
+                        if is_custom {
+                            Some(Message::ResetShortcut(shortcut_action))
+                        } else {
+                            None
+                        },
+                        false,
+                    ),
+                    "Give this action its original keys back",
                 ),
             ]
             .spacing(8)

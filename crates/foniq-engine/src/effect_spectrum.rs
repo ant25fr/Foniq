@@ -41,16 +41,12 @@ pub(crate) struct EffectSpectrumTap {
 }
 
 impl EffectSpectrumTap {
-    pub(crate) fn new(
-        capacity: usize,
-    ) -> (Self, [Consumer<EffectSpectrumSample>; LISTENERS]) {
+    pub(crate) fn new(capacity: usize) -> (Self, [Consumer<EffectSpectrumSample>; LISTENERS]) {
         Self::with_side(capacity, false)
     }
 
     /// A tap that delivers the side signal, (L - R) / 2.
-    pub(crate) fn new_side(
-        capacity: usize,
-    ) -> (Self, [Consumer<EffectSpectrumSample>; LISTENERS]) {
+    pub(crate) fn new_side(capacity: usize) -> (Self, [Consumer<EffectSpectrumSample>; LISTENERS]) {
         Self::with_side(capacity, true)
     }
 

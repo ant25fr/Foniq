@@ -374,7 +374,8 @@ fn audio_reply_or_abandonment_preserves_complete_delta_and_waiting_fifo() {
             &callback(&mut engine, true),
             if applied { 0.125 } else { 0.0625 },
         );
-        assert_eq!(engine.transport().position(), 24);
+        // The playhead kept its beat through the change to 137 BPM.
+        assert_eq!(engine.transport().position(), 22);
         drop(returned);
         assert_eq!(incoming.audio.strong_count(), usize::from(applied));
         drop(engine);

@@ -153,3 +153,15 @@ fn a_clip_copied_into_another_lane_leaves_its_own_alone() {
     close(value(&other, 0.0), 0.9);
     assert!(!source.copy_clip_into(3, &mut other, 0.0));
 }
+
+#[test]
+fn a_clip_of_absurd_length_neither_hangs_nor_floods_the_lane() {
+    let mut lane = ramp();
+    assert!(lane.make_clip(0.0, 1.0));
+    assert!(lane.resize_clip(0, f64::INFINITY));
+    assert!(lane.clips[0].length_beats <= crate::midi::NOTE_CONTENT_END_BEATS);
+    assert!(lane.points.len() <= 200_000);
+    lane.clips[0].length_beats = 1e300;
+    lane.repeat_clips();
+    assert!(lane.points.len() <= 200_000);
+}

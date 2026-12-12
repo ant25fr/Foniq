@@ -55,6 +55,10 @@ impl App {
             Message::SelectSettingsTab(tab) => {
                 let opened = self.state.settings_tab != tab;
                 self.state.settings_tab = tab;
+                if opened {
+                    self.state.view.shortcut_capture = None;
+                    self.state.perform.key_rebind_target = None;
+                }
                 // The page lists the ports present as it opens.
                 if opened && tab == crate::state::SettingsTab::Midi {
                     return self.on_rescan_midi_inputs();
@@ -559,7 +563,6 @@ impl App {
                 return Task::none();
             }
             Message::PreviewLocalEntry(source) => return self.on_preview_local_entry(source),
-            Message::SampleMapHover(source) => return self.on_sample_map_hover(source),
             Message::StopBrowserPreview => return self.on_stop_browser_preview(),
             Message::SeekBrowserPreview(fraction) => return self.on_seek_browser_preview(fraction),
             Message::ToggleAuditionEnabled => return self.on_toggle_audition_enabled(),

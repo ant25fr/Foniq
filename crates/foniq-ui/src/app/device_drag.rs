@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use foniq_core::effect::FoldedDevice;
 use foniq_core::id::{EffectId, TrackId};
+use iced::widget::scrollable;
 
 use crate::domains::devices::DevicesMsg;
 use crate::domains::rack::{RackEdit, RackMsg};
@@ -13,6 +14,27 @@ use super::*;
 
 /// How close two presses on a title come to count as a double-click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+/// How near an end of the chain a dragged effect makes it scroll, and by how
+/// much each tick of the interface.
+const CHAIN_EDGE: f32 = 48.0;
+const CHAIN_STEP: f32 = 16.0;
+
+/// The scroll of the device chain.
+pub(super) fn device_chain_scroll_id() -> scrollable::Id {
+    scrollable::Id::new("device-chain")
+}
+
+/// How far a chain spanning `left` to `right` scrolls with the pointer at `x`.
+fn chain_scroll_step(x: f32, left: f32, right: f32) -> f32 {
+    if x >= right - CHAIN_EDGE {
+        CHAIN_STEP
+    } else if x <= left + CHAIN_EDGE {
+        -CHAIN_STEP
+    } else {
+        0.0
+    }
+}
 
 /// A device held down, and where it would land if released now.
 #[derive(Debug, Clone, Copy)]
@@ -156,6 +178,24 @@ impl App {
                 *to = None;
             }
         }
+    }
+
+    /// Scrolls the chain under an effect dragged to one of its ends. A still
+    /// pointer sends no events, so the tick asks.
+    pub(super) fn scroll_dragged_chain(&self) -> Task<Message> {
+        // Over a gap: a title merely pressed near an end moves nothing.
+        let Some(DeviceDrag::Chain { gap: Some(_), .. }) = self.dragged_device_card else {
+            return Task::none();
+        };
+        let span = self.workspace_span();
+        let x = chain_scroll_step(self.state.view.cursor_x, span.left, span.left + span.width);
+        if x == 0.0 {
+            return Task::none();
+        }
+        scrollable::scroll_by(
+            device_chain_scroll_id(),
+            scrollable::AbsoluteOffset { x, y: 0.0 },
+        )
     }
 
     /// Whether an effect of `track`'s chain is being dragged.

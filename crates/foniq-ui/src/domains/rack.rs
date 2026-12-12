@@ -7,8 +7,9 @@ use foniq_core::automation::AutomationTarget;
 use foniq_core::effect::{EffectInfo, EffectType, ParamDescriptor};
 use foniq_core::id::{EffectId, TrackId};
 use foniq_core::rack::{
-    inner_param, MacroMapping, RackChain, RackDevice, RackState, CHAIN_ON, CHAIN_VOLUME, MACROS,
-    MAX_CHAINS, MAX_CHAIN_DEVICES, MAX_MAPPINGS, RACK_PARAMS,
+    index_after_move, inner_param, range_param, split_inner_param, split_range_param, MacroMapping,
+    RackChain, RackDevice, RackState, CHAIN_ON, CHAIN_VOLUME, MACROS, MAX_CHAINS,
+    MAX_CHAIN_DEVICES, MAX_MAPPINGS, RACK_PARAMS,
 };
 use foniq_dsp::rack::RackEffect;
 use foniq_engine::commands::EngineCommand;
@@ -79,12 +80,12 @@ pub fn descriptors(effect_type: EffectType) -> &'static [ParamDescriptor] {
     foniq_dsp::factory::param_descriptors(effect_type)
 }
 
-/// Where `target` points once `removed` has left the rack `effect_id`: the
-/// later chains' volumes and switches move down, the removed chain's go.
-pub fn target_after_chain_removal(
+/// Where `target` points once `edit` has changed the rack `effect_id`: what
+/// moved is followed, what left is gone. Other edits leave it as it is.
+pub fn target_after_rack_edit(
     target: AutomationTarget,
     effect_id: EffectId,
-    removed: usize,
+    edit: RackEdit,
 ) -> Option<AutomationTarget> {
     let AutomationTarget::EffectParam {
         effect_id: of,
@@ -93,17 +94,48 @@ pub fn target_after_chain_removal(
     else {
         return Some(target);
     };
-    let chain = [CHAIN_VOLUME, CHAIN_ON]
-        .into_iter()
-        .find_map(|start| param_index.checked_sub(start).filter(|c| *c < MAX_CHAINS));
-    match chain {
-        Some(chain) if of == effect_id && chain == removed => None,
-        Some(chain) if of == effect_id && chain > removed => Some(AutomationTarget::EffectParam {
-            effect_id,
-            param_index: param_index - 1,
-        }),
-        _ => Some(target),
+    if of != effect_id {
+        return Some(target);
     }
+    // Where the device that was at `(chain, device)` is now.
+    let place = |chain: usize, device: usize| match edit {
+        RackEdit::RemoveChain(gone) => {
+            (chain != gone).then(|| (chain - usize::from(chain > gone), device))
+        }
+        RackEdit::RemoveDevice {
+            chain: of_chain,
+            device: gone,
+        } if chain == of_chain => {
+            (device != gone).then(|| (chain, device - usize::from(device > gone)))
+        }
+        RackEdit::MoveDevice {
+            chain: of_chain,
+            from,
+            to,
+        } if chain == of_chain => Some((chain, index_after_move(device, from, to))),
+        _ => Some((chain, device)),
+    };
+    let param_index = if let Some((chain, device, param)) = split_inner_param(param_index) {
+        let (chain, device) = place(chain, device)?;
+        inner_param(chain, device, param)
+    } else if let Some((chain, device, param, high)) = split_range_param(param_index) {
+        let (chain, device) = place(chain, device)?;
+        range_param(chain, device, param, high)
+    } else {
+        // A chain's volume and switch move down with the later chains.
+        let chain = [CHAIN_VOLUME, CHAIN_ON]
+            .into_iter()
+            .find_map(|start| param_index.checked_sub(start).filter(|c| *c < MAX_CHAINS));
+        match (edit, chain) {
+            (RackEdit::RemoveChain(gone), Some(chain)) if chain == gone => return None,
+            (RackEdit::RemoveChain(gone), Some(chain)) if chain > gone => param_index - 1,
+            _ => param_index,
+        }
+    };
+    Some(AutomationTarget::EffectParam {
+        effect_id,
+        param_index,
+    })
 }
 
 /// The rack of a saved effect, within the limits the card and engine expect.
@@ -176,7 +208,9 @@ impl RackMsg {
             }
             RackEdit::AddDevice { chain, effect_type } => {
                 let devices = &mut rack.chains.get_mut(chain)?.devices;
-                if devices.len() >= MAX_CHAIN_DEVICES || effect_type == EffectType::Rack {
+                if devices.len() >= MAX_CHAIN_DEVICES
+                    || matches!(effect_type, EffectType::Rack | EffectType::Grid)
+                {
                     return None;
                 }
                 devices.push(RackDevice {
@@ -424,6 +458,26 @@ impl RackUiState {
             RackEdit::AddChain => {
                 self.selected
                     .insert(msg.effect_id, (rack.chains.len() - 1, 0));
+            }
+            // What was shown stays shown when something before it goes.
+            RackEdit::RemoveChain(gone) => {
+                if let Some((chain, device)) = self.selected.get_mut(&msg.effect_id) {
+                    if *chain > gone {
+                        *chain -= 1;
+                    } else if *chain == gone {
+                        *device = 0;
+                    }
+                }
+            }
+            RackEdit::RemoveDevice {
+                chain: of_chain,
+                device: gone,
+            } => {
+                if let Some((chain, device)) = self.selected.get_mut(&msg.effect_id) {
+                    if *chain == of_chain && *device > gone {
+                        *device -= 1;
+                    }
+                }
             }
             RackEdit::AddDevice { chain, .. } => {
                 let device = rack.chains[chain].devices.len() - 1;

@@ -110,7 +110,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq target/release/foniq-plugin-scan target/release/foniq-plugin-bridge target/release/foniq-stem-worker target/onnxruntime/* "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq assets/linux/foniq.desktop "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq assets/demo-trap-bazaar.foniq assets/demo-trap-minaret.foniq assets/demo-throne.foniq assets/linux/foniq.desktop "stage/${PKG}/"
           cp assets/icon/foniq-icon.svg assets/icon/foniq-*.png assets/icon/foniq.ico "stage/${PKG}/icon/"
           tar -C stage -czf "${PKG}.tar.gz" "${PKG}"
 
@@ -149,7 +149,7 @@ jobs:
           cp "${BIN_DIR}/foniq" "${BIN_DIR}/foniq-plugin-scan" "${BIN_DIR}/foniq-plugin-bridge" "${BIN_DIR}/foniq-stem-worker" target/onnxruntime/* "${APP}/Contents/MacOS/"
           # The package holds what its label says.
           file "${APP}/Contents/MacOS/foniq"
-          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq "${APP}/Contents/Resources/"
+          cp assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq assets/demo-trap-bazaar.foniq assets/demo-trap-minaret.foniq assets/demo-throne.foniq "${APP}/Contents/Resources/"
           sed "s/__VERSION__/${{ steps.version.outputs.bare }}/g" packaging/macos/Info.plist \
             > "${APP}/Contents/Info.plist"
           # icns from the PNG set
@@ -186,7 +186,7 @@ jobs:
           PKG="foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}"
           mkdir -p "stage/${PKG}/icon"
           cp target/release/foniq.exe target/release/foniq-plugin-scan.exe target/release/foniq-plugin-bridge.exe target/release/foniq-stem-worker.exe target/onnxruntime/* "stage/${PKG}/"
-          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq "stage/${PKG}/"
+          cp README.md LICENSE assets/demo.foniq assets/demo-dnb.foniq assets/demo-liquid.foniq assets/demo-jumpup.foniq assets/demo-perform.foniq assets/demo-anthem.foniq assets/demo-meridian.foniq assets/demo-lofi.foniq assets/demo-psytrance.foniq assets/demo-minimal.foniq assets/demo-trap-bazaar.foniq assets/demo-trap-minaret.foniq assets/demo-throne.foniq "stage/${PKG}/"
           cp assets/icon/foniq.ico assets/icon/foniq-*.png "stage/${PKG}/icon/"
           cd stage && 7z a "../${PKG}.zip" "${PKG}" > /dev/null
 
@@ -248,12 +248,10 @@ jobs:
           fi
           umask 077
           key="$RUNNER_TEMP/signing-key.pem"
-          printf '%s
-' "$FONIQ_SIGNING_KEY" > "$key"
+          printf '%s\n' "$FONIQ_SIGNING_KEY" > "$key"
           # The key must be the one the app was built to trust.
           built_in=$(python3 scripts/signing_public_key.py)
-          held=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' 
-')
+          held=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
           if [ "$built_in" != "$held" ]; then
             rm -f "$key"
             echo "::error::FONIQ_SIGNING_KEY is not the key built into the app (update_install.rs)"

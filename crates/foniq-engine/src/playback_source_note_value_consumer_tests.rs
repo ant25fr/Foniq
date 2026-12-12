@@ -164,7 +164,8 @@ fn native_many_note_consumer_keeps_indices_equal_starts_and_ceil_audio_while_ser
         foniq_core::constants::RING_BUFFER_CAPACITY
     );
     assert!(!engine.transport().is_playing());
-    assert_eq!(engine.transport().position(), 24);
+    // The playhead kept its beat through the change to 137 BPM.
+    assert_eq!(engine.transport().position(), 21);
     assert_eq!(engine.transport().bpm(), 137.0);
     assert_eq!(
         engine.tracks()[0].playback_source.note_clips[0].notes,

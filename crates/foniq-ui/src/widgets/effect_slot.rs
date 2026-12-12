@@ -24,6 +24,8 @@ pub struct DeviceBody<'a> {
     pub preset: Option<Box<dyn FnOnce(f32) -> Element<'a, Message> + 'a>>,
     /// The device's Advanced switch, carried in the header.
     pub advanced: Option<Action>,
+    /// The button that sends the device's scope over the arrangement.
+    pub scope: Option<Action>,
 }
 
 /// Width of an effect card, including its sidechain column when present.
@@ -77,19 +79,23 @@ pub fn view_effect_slot<'a>(
         !is_bypassed,
         Message::toggle_effect_bypass(track_id, effect.id),
     );
-    let (custom_body, advanced) = match custom_body {
+    let (custom_body, advanced, scope) = match custom_body {
         Some(DeviceBody {
             content,
             padding,
             preset,
             advanced,
+            scope,
             ..
         }) => {
             header.preset = preset;
-            (Some((content, padding)), advanced)
+            (Some((content, padding)), advanced, scope)
         }
-        None => (None, None),
+        None => (None, None, None),
     };
+    if let Some(scope) = scope {
+        header = header.action(scope);
+    }
     if let Some(advanced) = advanced {
         header = header.action(advanced);
     }
@@ -148,7 +154,13 @@ pub fn view_effect_slot<'a>(
                 descriptor.max,
                 descriptor.default,
                 knob_color,
-            );
+            )
+            .with_format(crate::domains::param_entry::wheel_format(
+                foniq_core::device_preset::DevicePresetKind::Effect(effect.effect_type),
+                i,
+                descriptor,
+                None,
+            ));
             knob_row = knob_row.push(param_column(
                 knob,
                 descriptor.name.to_string(),

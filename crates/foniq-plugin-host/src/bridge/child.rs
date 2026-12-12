@@ -313,7 +313,11 @@ impl BridgeChild {
 
     fn mark_crashed(&self) {
         self.inner.crashed.store(true, Ordering::SeqCst);
-        let mut child = self.inner.child.lock().unwrap();
+        let mut child = self
+            .inner
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = child.kill();
     }
 
@@ -352,11 +356,19 @@ impl BridgeChild {
         req: BridgeRequest,
         timeout: Duration,
     ) -> Result<BridgeResponse, BridgeError> {
-        let _guard = self.inner.control_lock.lock().unwrap();
+        let _guard = self
+            .inner
+            .control_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let seq = self.inner.seq.fetch_add(1, Ordering::SeqCst);
         self.send_frame(encode_control(&ControlFrame::Request { seq, req }))?;
         let deadline = Instant::now() + timeout;
-        let rx = self.inner.control_rx.lock().unwrap();
+        let rx = self
+            .inner
+            .control_rx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {

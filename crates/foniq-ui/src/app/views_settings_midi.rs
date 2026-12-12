@@ -8,7 +8,7 @@ use crate::message::Message;
 use crate::theme as th;
 
 use super::midi_mapping::MidiMapMsg;
-use super::views_settings_rows::{action, group, hint, setting_row};
+use super::views_settings_rows::{action, group, hint, setting_row, switch};
 use super::*;
 
 impl App {
@@ -88,11 +88,7 @@ impl App {
                 )
                 .into(),
             ),
-            action(
-                if keyboard { "Turn off" } else { "Turn on" },
-                Some(Message::ToggleComputerKeyboard),
-                false,
-            ),
+            switch(keyboard, Message::ToggleComputerKeyboard),
         ));
         midi.push(setting_row(
             "Recording over clips",

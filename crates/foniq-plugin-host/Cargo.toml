@@ -4,6 +4,18 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+autobins = false
+
+# The helpers the app ships are the root package's. These two are the same
+# programs built for this crate's tests, under their own names: two binaries
+# of one name would be written to the same file.
+[[bin]]
+name = "foniq-host-bridge"
+path = "src/bin/foniq-plugin-bridge.rs"
+
+[[bin]]
+name = "foniq-host-scan"
+path = "src/bin/foniq-plugin-scan.rs"
 
 [dependencies]
 foniq-core = { workspace = true }

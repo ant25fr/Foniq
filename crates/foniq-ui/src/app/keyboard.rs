@@ -55,6 +55,16 @@ impl EdgeShortcutState {
     }
 }
 
+/// The shortcuts still heard while the Grid editor covers the view. Silencing
+/// a stuck note and playing the patch belong to editing it.
+pub(super) fn reaches_past_the_grid(action: Option<crate::shortcuts::ShortcutAction>) -> bool {
+    use crate::shortcuts::ShortcutAction as A;
+    matches!(
+        action,
+        Some(A::TogglePlayback | A::Undo | A::Redo | A::Save | A::Panic | A::ComputerKeyboard)
+    )
+}
+
 pub(crate) fn keyboard_input_message(
     event: iced::keyboard::Event,
     status: iced::event::Status,
@@ -147,10 +157,29 @@ fn is_note_repeat_release(
 impl super::App {
     /// Whether a dialog covers the project, which keys must not reach.
     pub(super) fn keys_are_covered(&self) -> bool {
+        // Settings takes keys itself while a binding waits for one.
+        let rebinding = self.state.view.shortcut_capture.is_some()
+            || self.state.perform.key_rebind_target.is_some();
         self.state.welcome.open
             || self.state.welcome.naming.is_some()
             || self.state.about_open
             || self.state.missing_files.open
+            || (self.state.settings_open && !rebinding)
+            || self.confirmation_open()
+    }
+
+    /// Whether a question about the project waits for its answer.
+    pub(super) fn confirmation_open(&self) -> bool {
+        self.state.project.close_confirm_open
+            || self
+                .state
+                .arrangement
+                .pending_project_track_deletion
+                .is_some()
+            || self.state.view.bounce_confirm.is_some()
+            || self.state.view.transient_analysis_dialog.is_some()
+            || self.state.view.drum_rack_slice_dialog.is_some()
+            || self.state.view.midi_file_layout_choice.is_some()
     }
 
     pub(super) fn handle_keyboard_input(
@@ -216,7 +245,7 @@ impl super::App {
                 } else if let Some(combo) =
                     crate::shortcuts::KeyCombo::from_event(&key, modifiers, ON_MACOS)
                         // A mouse gesture waits for a mouse button.
-                        .filter(|_| !action.is_pointer())
+                        .filter(|_| !action.is_pointer() && !action.is_grid())
                 {
                     self.finish_shortcut_capture(action, combo);
                 }
@@ -249,10 +278,38 @@ impl super::App {
                     _ => iced::Task::none(),
                 };
             }
+            // A key held since before the palette opened still lets go.
+            if matches!(event, iced::keyboard::Event::KeyReleased { .. })
+                && !self.play_computer_keyboard(&event, occurred_at)
+            {
+                if let Some(Some(message)) = self.step_input_typing(&event) {
+                    return self.update(message);
+                }
+            }
             return iced::Task::none();
         }
         if self.play_computer_keyboard(&event, occurred_at) {
             return iced::Task::none();
+        }
+        // An editor whose device is gone covers nothing.
+        if self.state.grid.open.is_some_and(|target| {
+            crate::domains::grid::patch_of(&self.state.project_tracks, target).is_none()
+        }) {
+            self.state.grid.open = None;
+        }
+        // The Grid editor covers the view: Escape closes it, and only the
+        // transport, undo, saving, Panic and the computer keyboard reach past it.
+        if self.state.grid.open.is_some() {
+            if let iced::keyboard::Event::KeyPressed {
+                ref key, modifiers, ..
+            } = event
+            {
+                let reaches = *key == iced::keyboard::Key::Named(Named::Escape)
+                    || reaches_past_the_grid(self.shortcuts.action_for(key, modifiers, ON_MACOS));
+                if !reaches {
+                    return iced::Task::none();
+                }
+            }
         }
         if let iced::keyboard::Event::KeyPressed {
             ref key, modifiers, ..

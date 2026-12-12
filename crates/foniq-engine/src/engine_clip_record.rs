@@ -5,6 +5,7 @@ use super::presentation_queue::PresentationAdmission;
 use super::*;
 use crate::playback_source::{PreparedClipPlayback, QueuedClipPlayback};
 use foniq_core::id::ClipId;
+use foniq_core::perform::ClipLaunchMode;
 
 pub(super) struct ClipRecordRuntime {
     free_length: bool,
@@ -272,6 +273,14 @@ impl AudioEngine {
                     };
                 }
                 refreshed = Some((track.id, active.position));
+                // A launch waiting for this Clip's end follows where the
+                // edit put it.
+                let end = self.performance_position + (active.length - active.position);
+                if let Some(queued) = track.queued_clip.as_mut().filter(|queued| {
+                    !queued.pending_batch && queued.prepared.launch_mode == ClipLaunchMode::AtEnd
+                }) {
+                    queued.effective_at = end;
+                }
             }
         }
         if let Some((track_id, position)) = refreshed {
@@ -313,6 +322,14 @@ fn finish_record_events(
                 active.length = now.saturating_sub(record.start).max(1);
                 active.position = 0;
                 active.looping = true;
+                // A launch waiting for the take's end was given none: the
+                // end is now the end of its first loop.
+                let end = now + active.length;
+                if let Some(queued) = track.queued_clip.as_mut().filter(|queued| {
+                    !queued.pending_batch && queued.prepared.launch_mode == ClipLaunchMode::AtEnd
+                }) {
+                    queued.effective_at = end;
+                }
                 track.flush_notes();
             }
         }

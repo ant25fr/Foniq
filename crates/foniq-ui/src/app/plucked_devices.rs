@@ -7,6 +7,7 @@ use iced::{Color, Element};
 use crate::message::Message;
 use crate::state::UiTrack;
 use crate::widgets::analog_drums_device::AnalogDrumsView;
+use crate::widgets::granular_device::GranularView;
 use crate::widgets::hybrid_device::HybridView;
 use crate::widgets::mallets_device::MalletsView;
 use crate::widgets::plucked_device::PluckedView;
@@ -82,6 +83,33 @@ impl App {
             width,
             move |device, panel, entry, size| {
                 HybridView {
+                    track_id,
+                    device,
+                    accent,
+                    panel: panel.clone(),
+                    entry,
+                }
+                .view(size)
+            },
+        )
+    }
+
+    /// The Granular Synth card at `width`.
+    pub(super) fn granular_card<'a>(
+        &'a self,
+        track_id: TrackId,
+        track: &'a UiTrack,
+        accent: Color,
+        width: f32,
+    ) -> Element<'a, Message> {
+        self.tabbed_instrument_card(
+            "Granular Synth",
+            track_id,
+            track,
+            accent,
+            width,
+            move |device, panel, entry, size| {
+                GranularView {
                     track_id,
                     device,
                     accent,

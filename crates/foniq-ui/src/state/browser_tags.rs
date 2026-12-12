@@ -405,6 +405,9 @@ impl BrowserState {
             .collect();
         if let Some(SpecialPlace::Tags(ids)) = &mut self.special_place {
             ids.retain(|t| *t != id);
+            if ids.is_empty() {
+                self.special_place = None;
+            }
         }
         self.tag_filters.retain(|t| *t != id);
         carriers

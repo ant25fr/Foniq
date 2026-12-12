@@ -121,6 +121,30 @@ impl<'a> DuckView<'a> {
         )
     }
 
+    /// The plot of the gain alone, for the scope sent over the arrangement:
+    /// its points are dragged as on the card.
+    pub fn scope(self) -> Element<'a, Message> {
+        let title = if self.value(param::TRIGGER) == trigger::SYNC {
+            "Gain over one cycle (%)"
+        } else {
+            "Gain after a hit (%)"
+        };
+        column![
+            heading(title),
+            iced::widget::canvas(DuckPlot {
+                edit: Some((self.track_id, self.effect.id)),
+                params: &self.effect.params,
+                bpm: self.bpm,
+                accent: self.accent(),
+                scope: self.panel.scope,
+            })
+            .width(Length::Fill)
+            .height(Length::Fill),
+        ]
+        .spacing(2)
+        .into()
+    }
+
     pub fn view(self, size: Size) -> Element<'a, Message> {
         let stack = arrange(size, self.panel.advanced);
         let mut body = column![];

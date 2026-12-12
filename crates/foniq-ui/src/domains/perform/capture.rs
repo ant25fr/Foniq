@@ -836,9 +836,15 @@ fn append_audio_window(
         let fragment_duration = overlap_end - overlap_start;
         let (fragment_start, fragment_start_marker, fragment_warp_markers) =
             clip.warp_geometry_for_fragment(delta, fragment_duration);
+        // The envelope is written over the Clip's own length, so a part of
+        // the Clip takes that part of it.
+        let whole = clip.duration.max(1) as f64;
         let mut fragment = UiClip {
-            gain_envelope: Default::default(),
-            muted: false,
+            gain_envelope: clip.gain_envelope.segment(
+                (delta as f64 / whole) as f32,
+                ((delta + fragment_duration) as f64 / whole) as f32,
+            ),
+            muted: clip.muted,
             color_index: None,
             id: ClipId::new(),
             name: captured_clip_name(source, &clip.name),
@@ -898,7 +904,7 @@ fn append_note_window(
         let position_beats = on_tick(destination_start_beats + overlap_start - window_start_beats);
         let end_beats = on_tick(destination_start_beats + overlap_end - window_start_beats);
         let fragment = UiNoteClip {
-            muted: false,
+            muted: clip.muted,
             id: ClipId::new(),
             name: captured_clip_name(source, &clip.name),
             position_beats,

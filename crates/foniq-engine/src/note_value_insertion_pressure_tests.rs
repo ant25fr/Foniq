@@ -194,7 +194,8 @@ fn full_retirement_store_blocks_note_value_before_pop_until_two_current_credits(
         retirement_allocation
     );
     assert_signal(&callback(&mut fixture.engine, true));
-    assert_eq!(fixture.engine.transport().position(), 48);
+    // The playhead kept its beat through the change to 137 BPM.
+    assert_eq!(fixture.engine.transport().position(), 43);
     received.drain(&mut fixture.events);
     received.assert_lanes(&expected);
     assert_eq!(received.completed.len(), 1);
@@ -296,7 +297,8 @@ fn ready_or_unfulfilled_note_value_waits_at_zero_then_returns_both_arrays_on_one
             Some((8.0_f64 * 44_100.0 * 60.0 / 137.0).round() as u64)
         );
         assert_signal(&callback(&mut fixture.engine, true));
-        assert_eq!(fixture.engine.transport().position(), 32);
+        // The playhead kept its beat through the change to 137 BPM.
+        assert_eq!(fixture.engine.transport().position(), 29);
         received.drain(&mut fixture.events);
         received.assert_lanes(&expected);
         assert_eq!(received.completed.len(), 1);

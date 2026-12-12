@@ -22,8 +22,6 @@ const ARC_CENTER: f32 = (ARC_START + ARC_END) / 2.0; // 270° = 3π/2
 const BASE_SENSITIVITY: f32 = 1.0 / 150.0;
 /// Shift modifier makes it 5x finer.
 const FINE_DIVISOR: f32 = 5.0;
-/// Scroll step per line tick.
-const SCROLL_STEP: f32 = 0.02;
 /// Double-click window in milliseconds.
 const DOUBLE_CLICK_MS: u64 = 300;
 
@@ -82,6 +80,15 @@ impl KnobWidget {
         }
     }
 
+    /// What one wheel notch moves, as a share of the sweep: two points of
+    /// pan, or a millisecond of delay.
+    fn wheel_step(&self) -> f32 {
+        match self.target {
+            TrackKnob::Pan => 0.01,
+            TrackKnob::Delay => 1.0 / foniq_core::track::MAX_TRACK_DELAY_MS,
+        }
+    }
+
     /// The value a double-click puts back: centre for pan, no delay.
     fn rest(&self) -> f32 {
         match self.target {
@@ -121,6 +128,12 @@ pub struct KnobState {
     /// or a click ends the adjustment, like Live's single undo step per
     /// parameter change.
     wheel_gesture: Option<(UndoGestureId, Instant)>,
+    /// Where the wheel has taken the knob in this gesture; the view lags the
+    /// notches, so turns within one frame would all start from the old value.
+    wheel_value: Option<f32>,
+    /// The value the knob showed at the last notch; another one since means
+    /// the view caught up or something else moved it.
+    wheel_shown: Option<f32>,
     shift_held: bool,
     double_click: DoubleClick,
 }
@@ -287,6 +300,7 @@ impl canvas::Program<Message> for KnobWidget {
                     if state.drag.grab(cursor, bounds, self.value) {
                         state.undo_gesture = Some(UndoGestureId::new());
                         state.wheel_gesture = None;
+                        state.wheel_value = None;
                     }
                     return (canvas::event::Status::Captured, None);
                 }
@@ -327,17 +341,23 @@ impl canvas::Program<Message> for KnobWidget {
                 };
 
                 let step = if state.shift_held {
-                    SCROLL_STEP / FINE_DIVISOR
+                    self.wheel_step() / FINE_DIVISOR
                 } else {
-                    SCROLL_STEP
+                    self.wheel_step()
                 };
-
-                let new_pan = (self.value + scroll_y * step).clamp(0.0, 1.0);
 
                 let gesture = match state.wheel_gesture {
-                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => gesture,
-                    _ => UndoGestureId::new(),
+                    Some((gesture, at)) if at.elapsed() < WHEEL_GESTURE_TIMEOUT => Some(gesture),
+                    _ => None,
                 };
+                let base = match (gesture, state.wheel_value) {
+                    (Some(_), Some(last)) if state.wheel_shown == Some(self.value) => last,
+                    _ => self.value,
+                };
+                state.wheel_shown = Some(self.value);
+                let new_pan = (base + scroll_y * step).clamp(0.0, 1.0);
+                state.wheel_value = Some(new_pan);
+                let gesture = gesture.unwrap_or_else(UndoGestureId::new);
                 state.wheel_gesture = Some((gesture, Instant::now()));
 
                 return (
@@ -406,6 +426,36 @@ mod tests {
             Message::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackPan(t, p))
                 if t == id && p == 0.5
         ));
+    }
+
+    #[test]
+    fn the_wheel_starts_from_a_pan_changed_between_two_notches() {
+        let id = TrackId::new();
+        let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
+        let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
+        let mut state = KnobState::default();
+        let mut turn = |shown: f32| {
+            let scroll = canvas::Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+            });
+            let knob = KnobWidget::new(id, shown, Color::WHITE);
+            let Some(Message::UndoGesture { edit, .. }) =
+                knob.update(&mut state, scroll, bounds, cursor).1
+            else {
+                panic!("a notch carries an undo gesture");
+            };
+            let Message::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackPan(
+                _,
+                pan,
+            )) = *edit
+            else {
+                panic!("a pan");
+            };
+            pan
+        };
+        turn(0.5);
+        let after = turn(0.2);
+        assert!((after - 0.21).abs() < 1e-5, "{after}");
     }
 
     #[test]

@@ -262,7 +262,8 @@ fn native_note_consumer_fulfills_stale_hints_and_preserves_first_duplicate_note_
         foniq_core::constants::RING_BUFFER_CAPACITY
     );
     assert!(!engine.transport().is_playing());
-    assert_eq!(engine.transport().position(), 16);
+    // The tempo changed while playing: the playhead keeps its beat.
+    assert_eq!(engine.transport().position(), 14);
     assert_eq!(engine.transport().bpm(), 137.0);
     let clips = &engine.tracks()[0].playback_source.note_clips;
     assert_eq!(clips.len(), 258);

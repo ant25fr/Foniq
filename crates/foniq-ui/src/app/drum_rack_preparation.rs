@@ -20,8 +20,11 @@ pub(super) async fn prepare_drum_rack_audio_async(
                 (0..clip.duration)
                     .map(|clip_frame| {
                         let source_frame = clip.source_frame_position_at(clip_frame);
-                        let fade_gain = clip.fades.gain_at(clip_frame, clip.duration);
-                        clip.audio.sample_linear(channel, source_frame) * fade_gain
+                        // The Clip's gain goes to the pads; the rest is
+                        // written into the slices.
+                        let level = clip.fades.gain_at(clip_frame, clip.duration)
+                            * clip.gain_envelope.gain_at(clip_frame, clip.duration);
+                        clip.audio.sample_linear(channel, source_frame) * level
                     })
                     .collect::<Vec<_>>()
             })
@@ -142,6 +145,29 @@ mod tests {
             prepared.source,
             MediaSourceRef::StagedProjectMedia { source_path: path, .. } if path == source_path
         ));
+    }
+
+    #[tokio::test]
+    async fn preparation_writes_the_gain_envelope_into_the_slices() {
+        use foniq_core::track::{EnvelopePoint, GainEnvelope};
+        let directory = tempfile::tempdir().unwrap();
+        let mut clip = crate::state::UiClip::test_clip(0, 8);
+        clip.audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.5; 8]],
+            sample_rate: 48_000,
+        });
+        clip.source = MediaSourceRef::LocalFile {
+            path: directory.path().join("flat.wav"),
+        };
+        clip.gain_envelope = GainEnvelope::new(vec![EnvelopePoint::new(
+            0.0,
+            foniq_core::track::gain_envelope::MIN_DB,
+            0,
+        )]);
+
+        let prepared = prepare_drum_rack_audio_async(clip).await.unwrap();
+
+        assert!(prepared.audio.channels[0].iter().all(|s| *s == 0.0));
     }
 
     #[tokio::test]

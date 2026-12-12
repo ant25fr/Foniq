@@ -118,7 +118,11 @@ impl App {
                 return;
             }
         };
-        let plan = import.plan(landing.onto(), landing.beat(), layout);
+        let bar_beats = match landing {
+            MidiLanding::Slot { .. } => self.state.perform.clip_editor.meter.signature.bar_length(),
+            _ => self.state.transport.meter.bar_length_at(landing.beat()),
+        };
+        let plan = import.plan(landing.onto(), landing.beat(), layout, bar_beats);
         let new_tracks = plan
             .iter()
             .filter(|planned| matches!(planned.track, MidiClipTrack::New { .. }))

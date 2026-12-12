@@ -119,10 +119,13 @@ impl TimelineEditorState {
                 }
             }
             if spb > 0.0 {
+                // The split cuts on whole samples: a piece may begin up to
+                // one sample before the range.
+                let sample = 1.0 / spb;
                 for clip in &track.clips {
                     let clip_start = clip.position as f64 / spb;
                     let clip_end = (clip.position + clip.duration) as f64 / spb;
-                    if clip_start >= start_beats - 1e-9 && clip_end <= end_beats + 1e-9 {
+                    if clip_start > start_beats - sample && clip_end < end_beats + sample {
                         audio_removals.push((*content_track_id, clip.id));
                     }
                 }
@@ -135,6 +138,8 @@ impl TimelineEditorState {
             }
         }
         for (tid, cid) in &audio_removals {
+            // A neighbour must not stay crossfaded with a removed clip.
+            self.unlink_crossfades_for_clip(engine, *tid, *cid);
             engine.send(EngineCommand::RemoveClip(*tid, *cid));
             if let Some(track) = self.find_content_mut(*tid) {
                 track.clips.retain(|c| c.id != *cid);
@@ -261,7 +266,7 @@ impl TimelineEditorState {
         &mut self,
         project_tracks: &ProjectTracksState,
         engine: &mut impl EngineHandle,
-        _ctx: ArrangementCtx,
+        ctx: ArrangementCtx,
         track_id: TrackId,
     ) -> ArrangementAction {
         let mut action = ArrangementAction::default();
@@ -312,6 +317,12 @@ impl TimelineEditorState {
         self.selected_clips.clear();
         self.selected_clips
             .insert(ArrangementSelection::NoteClip { track_id, clip_id });
+        // As any placed clip, it takes the place of what lay there.
+        self.overwrite_under(
+            engine,
+            &[ArrangementSelection::NoteClip { track_id, clip_id }],
+            ctx.samples_per_beat,
+        );
         action.status = Some("Created note clip from selection".to_string());
         action
     }
@@ -320,7 +331,7 @@ impl TimelineEditorState {
         &mut self,
         project_tracks: &ProjectTracksState,
         engine: &mut impl EngineHandle,
-        _ctx: ArrangementCtx,
+        ctx: ArrangementCtx,
         track_id: TrackId,
         position_beats: f64,
     ) -> ArrangementAction {
@@ -333,7 +344,7 @@ impl TimelineEditorState {
         }
         let clip_id = ClipId::new();
         let position_beats = position_beats.max(0.0);
-        let duration_beats = foniq_core::time::BEATS_PER_BAR;
+        let duration_beats = ctx.meter.bar_length_at(position_beats);
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {
             muted: false,
@@ -368,6 +379,11 @@ impl TimelineEditorState {
         self.selected_clips.clear();
         self.selected_clips
             .insert(ArrangementSelection::NoteClip { track_id, clip_id });
+        self.overwrite_under(
+            engine,
+            &[ArrangementSelection::NoteClip { track_id, clip_id }],
+            ctx.samples_per_beat,
+        );
         action.status = Some("Created pattern".to_string());
         action
     }

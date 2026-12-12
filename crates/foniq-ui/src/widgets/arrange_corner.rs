@@ -1,6 +1,6 @@
 //! Labelled cells in the header column beside a timeline's ruler and minimap.
 
-use foniq_core::time::BEATS_PER_BAR;
+use foniq_core::meter::MeterMap;
 use iced::widget::{container, horizontal_space, row, text};
 use iced::{Element, Length, Theme};
 
@@ -38,12 +38,12 @@ pub fn arrange_corner<'a>(
 
 /// Song length beside the minimap, in bars and minutes: `beats` long, which
 /// last `seconds` once the tempo lane has had its say.
-pub fn song_length_label(beats: f64, seconds: f64) -> String {
+pub fn song_length_label(beats: f64, seconds: f64, meter: &MeterMap) -> String {
     if beats <= 0.0 || seconds <= 0.0 {
         return "Empty".into();
     }
     // A hair over a bar line, from rounding to samples, starts no new bar.
-    let bars = (beats / BEATS_PER_BAR - 1e-6).ceil() as u64;
+    let bars = u64::from(meter.position_at(beats - 4e-6).bar) + 1;
     let whole_seconds = seconds.round() as u64;
     format!(
         "{}, {}:{:02}",
@@ -66,12 +66,17 @@ pub fn counted(count: usize, unit: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use foniq_core::meter::TimeSignature;
 
     #[test]
     fn the_song_length_reads_in_whole_bars_and_minutes() {
-        assert_eq!(song_length_label(280.0, 140.0), "70 bars, 2:20");
-        assert_eq!(song_length_label(122.0, 61.0), "31 bars, 1:01");
-        assert_eq!(song_length_label(4.0, 2.0), "1 bar, 0:02");
+        let meter = MeterMap::default();
+        assert_eq!(song_length_label(280.0, 140.0, &meter), "70 bars, 2:20");
+        assert_eq!(song_length_label(122.0, 61.0, &meter), "31 bars, 1:01");
+        assert_eq!(song_length_label(4.0, 2.0, &meter), "1 bar, 0:02");
+        let mut waltz = MeterMap::default();
+        assert!(waltz.set_change(0, TimeSignature::new(3, 4).unwrap()));
+        assert_eq!(song_length_label(12.0, 6.0, &waltz), "4 bars, 0:06");
     }
 
     #[test]
@@ -88,6 +93,6 @@ mod tests {
 
     #[test]
     fn an_empty_song_has_no_length() {
-        assert_eq!(song_length_label(0.0, 0.0), "Empty");
+        assert_eq!(song_length_label(0.0, 0.0, &MeterMap::default()), "Empty");
     }
 }

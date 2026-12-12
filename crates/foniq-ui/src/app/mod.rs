@@ -75,6 +75,8 @@ struct App {
     filter_panels: device_panels::DevicePanels<crate::domains::filter::FilterPanelState>,
     gate_panels: device_panels::DevicePanels<crate::domains::gate::GatePanelState>,
     card_panels: device_panels::DevicePanels<crate::domains::device_card::CardPanelState>,
+    /// The device whose scope is sent over the arrangement, if any.
+    scope: Option<foniq_core::id::EffectId>,
     multiband_panels:
         device_panels::DevicePanels<crate::domains::multiband_dynamics::MultibandPanelState>,
     instrument_panels: std::collections::HashMap<
@@ -265,6 +267,8 @@ pub(crate) use audio_tasks::*;
 use drum_rack_preparation::*;
 pub(crate) use keyboard::*;
 use tasks::*;
+#[cfg(test)]
+mod grid_tests;
 mod media;
 mod media_import;
 mod plugins;
@@ -303,7 +307,6 @@ mod views_browser;
 mod views_browser_audition;
 mod views_browser_category;
 mod views_browser_places;
-mod views_browser_sample_map;
 mod views_browser_style;
 mod views_clip_swing;
 mod views_close_confirm;
@@ -314,6 +317,7 @@ mod views_detail;
 mod views_devices;
 mod views_dialog;
 mod views_file_menu;
+mod views_grid;
 mod views_grid_menu;
 mod views_midi_file_layout;
 mod views_mixer;
@@ -326,6 +330,7 @@ mod views_perform_playhead;
 mod views_perform_record;
 mod views_perform_sections;
 mod views_quick_add;
+mod views_scope;
 mod views_settings;
 mod views_settings_appearance;
 mod views_settings_audio;
@@ -647,6 +652,14 @@ impl App {
                 automation_ui.set_saved_lane_heights(ui_settings.automation_lane_heights);
                 automation_ui
             },
+            piano_roll: crate::state::PianoRollState {
+                lane_height: crate::state::PianoRollState::clamped_lane_height(
+                    ui_settings
+                        .note_lane_height
+                        .unwrap_or(crate::widgets::piano_roll::VelocityLaneWidget::HEIGHT),
+                ),
+                ..Default::default()
+            },
             ..Default::default()
         };
         if let Some(status) = initial_audio_status {
@@ -725,6 +738,7 @@ impl App {
             gate_panels: Default::default(),
             card_panels: Default::default(),
             multiband_panels: Default::default(),
+            scope: None,
             instrument_panels: Default::default(),
             gain_devices: Default::default(),
             eq_devices: eq_devices::EqDevices {
@@ -946,6 +960,20 @@ impl App {
         crate::domains::EngineHandle::set_built_in_instrument(&mut self.cmd_tx, track_id, kind);
     }
 
+    /// Puts a Grid instrument playing `patch` on a track.
+    fn send_grid_instrument(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        patch: &foniq_core::grid::GridPatch,
+        params: &[f32],
+    ) {
+        let sample_rate = self.state.transport.sample_rate as f32;
+        self.send_command(foniq_engine::commands::EngineCommand::SetInstrument {
+            track_id,
+            instrument: foniq_instruments::create_grid(patch, sample_rate, params),
+        });
+    }
+
     fn mark_project_dirty(&mut self) {
         self.state.project.dirty = true;
         self.save_runtime.project_changed(
@@ -1060,6 +1088,7 @@ impl App {
         let hot = self.state.audio_recording.is_recording()
             || self.state.perform.clip_record.session.is_some()
             || self.state.arrangement.edit_drag.is_active()
+            || self.dragged_device_card.is_some()
             || (self.state.view.workspace == crate::state::Workspace::Perform
                 && self.state.perform.timeline_editor().edit_drag.is_active())
             || self.export_render_progress.is_some()

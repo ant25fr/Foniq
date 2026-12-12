@@ -47,7 +47,8 @@ fn context_menu_width(target: &ContextMenuTarget) -> f32 {
         | ContextMenuTarget::ArrangementLane { .. } => {
             super::views_grid_menu::TIMELINE_MENU_WIDTH + CONTEXT_MENU_CARD_PADDING
         }
-        ContextMenuTarget::AudioClipDetail { .. }
+        ContextMenuTarget::GridChoice { .. }
+        | ContextMenuTarget::AudioClipDetail { .. }
         | ContextMenuTarget::TrackHeader { .. }
         | ContextMenuTarget::LauncherScene { .. }
         | ContextMenuTarget::AutomationClip { .. }
@@ -508,6 +509,56 @@ impl App {
         ]
         .spacing(12);
         super::views_dialog::dialog_overlay(card, 440.0, Message::CancelDrumRackSlice)
+    }
+
+    /// Says what a bounce in place takes away from Perform before it runs.
+    pub(super) fn view_bounce_confirm_overlay(
+        &self,
+        track_id: foniq_core::id::TrackId,
+    ) -> Element<'_, Message> {
+        let name = self
+            .state
+            .project_tracks
+            .find(track_id)
+            .map_or("Missing Project Track", |track| track.name.as_str());
+        let (clips, sections) = self.perform_material(track_id);
+        let cancel = button(text("Cancel").size(12).color(th::text()))
+            .on_press(Message::CancelBounceInPlace)
+            .padding([7, 14]);
+        let bounce = button(text("Bounce In Place").size(12).color(th::bg_dark()))
+            .on_press(Message::ConfirmBounceInPlace)
+            .padding([7, 14])
+            .style(|_theme: &Theme, status| button::Style {
+                background: Some(
+                    if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                        th::blend(th::danger(), th::text(), 0.18)
+                    } else {
+                        th::danger()
+                    }
+                    .into(),
+                ),
+                text_color: th::bg_dark(),
+                border: iced::Border::default(),
+                ..Default::default()
+            });
+        let card = column![
+            text(format!("Bounce {name} in place?"))
+                .shaping(crate::typography::USER_TEXT_SHAPING)
+                .size(18)
+                .color(th::text()),
+            text("The audio track that replaces it holds the Arrange only. This removes:")
+                .size(11)
+                .color(th::text_dim()),
+            text(format!(
+                "Perform Clips: {clips}\nSections with this track: {sections}"
+            ))
+            .size(12)
+            .color(th::text()),
+            text("Undo restores them.").size(10).color(th::text_dim()),
+            row![horizontal_space(), cancel, bounce].spacing(8),
+        ]
+        .spacing(12);
+        super::views_dialog::dialog_overlay(card, 440.0, Message::CancelBounceInPlace)
     }
 
     pub(super) fn view_track_deletion_overlay(&self) -> Element<'_, Message> {
@@ -1529,6 +1580,37 @@ impl App {
                 ));
                 col.into()
             }
+            ContextMenuTarget::GridChoice {
+                target,
+                module,
+                param,
+            } => {
+                let (target, id, param) = (*target, *module, *param);
+                let mut col = column![].spacing(0).width(Length::Fixed(200.0));
+                let chosen = crate::domains::grid::patch_of(&self.state.project_tracks, target)
+                    .and_then(|patch| patch.module(id));
+                if let Some(module) = chosen {
+                    for (index, name) in
+                        module.kind.choices(param).into_iter().flatten().enumerate()
+                    {
+                        let icon = if module.params[param] as usize == index {
+                            icons::CHECK
+                        } else {
+                            ' '
+                        };
+                        let pick = crate::domains::grid::GridEdit::SetParams {
+                            id,
+                            values: vec![(param, index as f32)],
+                        };
+                        col = col.push(menu_btn(
+                            icon,
+                            (*name).to_string(),
+                            Message::Grid(crate::domains::grid::GridMsg::Edit(target, pick)),
+                        ));
+                    }
+                }
+                col.into()
+            }
             ContextMenuTarget::Metronome => {
                 let now = self.state.record_count_in;
                 let mut col = column![].spacing(0).width(Length::Fixed(200.0));
@@ -1566,15 +1648,17 @@ impl App {
                     .and_then(|content| content.automation.iter().find(|lane| lane.id == lane_id))
                     .map(|lane| lane.target);
                 if target.is_some_and(crate::domains::automation::copies_between_tracks) {
+                    // Every other track, scrolled past a dozen so that
+                    // Delete stays in the window.
+                    let mut tracks = column![].spacing(0);
                     for other in self
                         .state
                         .project_tracks
                         .tracks
                         .iter()
                         .filter(|other| other.id != track_id)
-                        .take(16)
                     {
-                        col = col.push(menu_btn(
+                        tracks = tracks.push(menu_btn(
                             icons::COPY,
                             format!("Copy to {}", other.name),
                             automation(AutomationMsg::CopyClipToTrack {
@@ -1585,6 +1669,10 @@ impl App {
                             }),
                         ));
                     }
+                    col = col.push(
+                        container(quiet_scroll::vertical(tracks).width(Length::Fill))
+                            .max_height(320.0),
+                    );
                 }
                 col = col.push(menu_btn(
                     icons::TRASH_2,

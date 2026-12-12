@@ -76,6 +76,11 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
             Box::new(crate::convolution::ConvolutionEffect::new(sample_rate))
         }
         EffectType::Vinyl => Box::new(crate::vinyl::VinylEffect::new(sample_rate)),
+        EffectType::Grid => Box::new(crate::grid::GridEffect::new(
+            &foniq_core::grid::GridPatch::effect(),
+            sample_rate,
+            &[],
+        )),
         EffectType::Rack => Box::new(crate::rack::RackEffect::new(
             &Default::default(),
             sample_rate,
@@ -110,9 +115,12 @@ pub fn create_effect_from_info(
     info: &foniq_core::effect::EffectInfo,
     sample_rate: f32,
 ) -> Box<dyn AudioEffect> {
-    match &info.rack {
-        Some(rack) if info.effect_type == EffectType::Rack => Box::new(
+    match (&info.rack, &info.grid) {
+        (Some(rack), _) if info.effect_type == EffectType::Rack => Box::new(
             crate::rack::RackEffect::new(rack, sample_rate, &info.params),
+        ),
+        (_, Some(patch)) if info.effect_type == EffectType::Grid => Box::new(
+            crate::grid::GridEffect::new(patch, sample_rate, &info.params),
         ),
         _ => create_effect_with_params(info.effect_type, sample_rate, &info.params),
     }

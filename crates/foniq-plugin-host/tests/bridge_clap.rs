@@ -44,7 +44,7 @@ fn home() -> String {
 
 /// Ask the sandboxed scanner for the plugin id of `path`.
 fn scan_uid(path: &std::path::Path) -> Option<String> {
-    let out = Command::new(env!("CARGO_BIN_EXE_foniq-plugin-scan"))
+    let out = Command::new(env!("CARGO_BIN_EXE_foniq-host-scan"))
         .arg("clap")
         .arg(path)
         .output()

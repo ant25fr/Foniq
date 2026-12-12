@@ -27,7 +27,7 @@ pub fn write_wav_file_as(
             std::fs::create_dir_all(parent)?;
         }
     }
-    std::fs::write(path, encode_wav_as(audio, depth))?;
+    foniq_core::saved_file::replace_file(path, &encode_wav_as(audio, depth))?;
     Ok(())
 }
 

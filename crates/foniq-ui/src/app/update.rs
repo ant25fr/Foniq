@@ -217,7 +217,7 @@ impl App {
             message
         };
         let (message, undo_gesture) = match message {
-            Message::UndoGesture { id, edit } => (*edit, Some(id)),
+            Message::UndoGesture { id, edit } => (peel_wrappers(*edit), Some(id)),
             message => (message, None),
         };
         if undo_gesture.is_some_and(|gesture| self.state.project.history.is_reverted(gesture)) {
@@ -399,6 +399,7 @@ impl App {
         if self.refuse_frozen_edit(&message) {
             return Task::none();
         }
+        self.forget_picked_automation_clip(&message);
         self.take_over_automation(&message);
         let owns_project_transaction = self.begin_project_track_deletion_transaction(&message);
         self.invalidate_device_preset_load(&message);
@@ -459,6 +460,8 @@ impl App {
                 || matches!(&message, Message::Rack(m)
                 if m.edited(&self.state.project_tracks)
                     .is_some())
+                || matches!(&message, Message::Grid(m)
+                if m.edited(&self.state.project_tracks).is_some())
                 || matches!(&message, Message::CueMarker(m)
                 if m.edited(
                     &self.state.project_tracks.cue_markers,
@@ -469,7 +472,11 @@ impl App {
                 .is_some())
                 || matches!(&message, Message::SetProjectKey(key)
                 if *key != self.state.project_tracks.key)
-                || matches!(&message, Message::Devices(m) if m.marks_dirty())
+                || matches!(&message, Message::Devices(m) if m.marks_dirty()
+                && !crate::domains::devices::restarts_a_measure(
+                    &self.state.project_tracks,
+                    m,
+                ))
                 || matches!(&message, Message::Arrangement(m) if m.marks_dirty())
                 || matches!(&message, Message::PianoRoll(m)
                 if m.marks_dirty() && !m.changes_nothing(
@@ -513,10 +520,6 @@ impl App {
                 &mut crate::domains::EngineTx(&mut self.cmd_tx),
             ),
             Message::Rack(message) => {
-                let removed_chain = match message.edit {
-                    crate::domains::rack::RackEdit::RemoveChain(chain) => Some(chain),
-                    _ => None,
-                };
                 let rebuilt = self.state.rack_ui.update(
                     message,
                     &mut crate::domains::EngineTx(&mut self.cmd_tx),
@@ -527,8 +530,25 @@ impl App {
                 if rebuilt {
                     self.state.devices.last_routing = None;
                 }
-                if let (true, Some(chain)) = (rebuilt, removed_chain) {
-                    self.retarget_rack_chains(message.track_id, message.effect_id, chain);
+                if rebuilt {
+                    self.retarget_rack(message.track_id, message.effect_id, message.edit);
+                }
+            }
+            Message::Grid(crate::domains::grid::GridMsg::PickSample(target, module)) => {
+                return self.on_pick_grid_sample(target, module);
+            }
+            Message::GridSampleDecoded(target, module, result) => {
+                return self.on_grid_sample_decoded(target, module, result);
+            }
+            Message::Grid(message) => {
+                let rebuilt = self.state.grid.update(
+                    message,
+                    &mut crate::domains::EngineTx(&mut self.cmd_tx),
+                    &mut self.state.project_tracks,
+                    self.state.transport.sample_rate,
+                );
+                if rebuilt {
+                    self.state.devices.last_routing = None;
                 }
             }
             Message::Modulation(message) => self.state.modulation_ui.update(
@@ -539,6 +559,7 @@ impl App {
             Message::MidiMap(message) => return self.update_midi_map(message),
             Message::GainControl(message) => return self.update_gain_control(message),
             Message::Eq(message) => return self.update_eq(message),
+            Message::ToggleScope(effect_id) => return self.toggle_scope(effect_id),
             Message::Compressor(message) => return self.update_compressor(message),
             Message::Filter(message) => return self.update_filter(message),
             Message::Gate(message) => return self.update_gate(message),
@@ -837,6 +858,16 @@ impl App {
                 });
             }
             Message::Arrangement(msg) => {
+                // A later choice of clips is what Delete means, not the
+                // automation point chosen before it.
+                if matches!(
+                    msg,
+                    ArrangementMsg::SelectArrangementClip { .. }
+                        | ArrangementMsg::MarqueeSelect { .. }
+                        | ArrangementMsg::SelectAllClips
+                ) {
+                    self.state.automation_ui.selected = None;
+                }
                 if matches!(msg, ArrangementMsg::DeleteSelectedClip) {
                     let location = self.active_timeline_location();
                     let deleted: std::collections::HashSet<_> = self
@@ -992,7 +1023,7 @@ impl App {
                 return self.apply_browser_action(action);
             }
             Message::Automation(msg) => {
-                // The bar pressed takes what Command+D duplicates from the Clips.
+                // The bar pressed takes Command+D and Delete from the Clips.
                 if matches!(
                     msg,
                     crate::domains::automation::AutomationMsg::PickClip { .. }
@@ -1317,7 +1348,6 @@ impl App {
             | Message::QuickAddSetKind(..)
             | Message::QuickAddSubmit
             | Message::QuickAddDevice(..)
-            | Message::SampleMapHover(..)
             | Message::BeginShortcutCapture(..)
             | Message::ResetShortcut(..)) => return self.update_services(message),
             Message::BounceSelectionToAudio => {
@@ -1423,7 +1453,13 @@ impl App {
                 );
             }
             Message::ToggleTrackFreeze(track) => return self.toggle_track_freeze(track),
-            Message::BounceTrackInPlace(track) => return self.render_track_in_place(track, true),
+            Message::BounceTrackInPlace(track) => return self.request_bounce_in_place(track),
+            Message::ConfirmBounceInPlace => {
+                if let Some(track) = self.state.view.bounce_confirm.take() {
+                    return self.render_track_in_place(track, true);
+                }
+            }
+            Message::CancelBounceInPlace => self.state.view.bounce_confirm = None,
             Message::AddSelectionToSelectedGroup => {
                 if let Some(group) = self.state.arrangement.selected_track {
                     return self.update(Message::Arrangement(
@@ -1435,6 +1471,7 @@ impl App {
             Message::HeaderDragOver(target) => self.drag_header_over(target),
             Message::HeaderDragLeft(row) => self.drag_header_off(row),
             Message::EndHeaderDrag => return self.drop_header(),
+            Message::HeaderAtEdge(edge) => self.drag_header_to_edge(edge),
             Message::DeviceGrabbed {
                 track_id,
                 effect_id,
@@ -1510,7 +1547,7 @@ impl App {
             }
             Message::BounceSelectedTrackInPlace => {
                 if let Some(track) = self.state.arrangement.selected_track {
-                    return self.render_track_in_place(track, true);
+                    return self.request_bounce_in_place(track);
                 }
             }
             Message::ExportStems => return super::stem_export::pick_stem_folder(),
@@ -1546,7 +1583,7 @@ impl App {
                     return Task::none();
                 };
                 if !foniq_project::dawproject::is_dawproject(&path) {
-                    path.set_extension("dawproject");
+                    path = foniq_core::saved_file::with_file_extension(path, "dawproject", &[]);
                 }
                 let project = self.project_for_save();
                 let container = self
@@ -1604,7 +1641,12 @@ impl App {
 
             // -- Engine events --
             Message::Tick => {
-                return self.handle_tick();
+                let tick = self.handle_tick();
+                return Task::batch([
+                    tick,
+                    self.scroll_dragged_chain(),
+                    self.scroll_dragged_header(),
+                ]);
             }
             Message::MidiArrived => self.poll_midi_input(),
             Message::DesktopPointerWindow { window, scale } => {
@@ -1800,6 +1842,32 @@ impl App {
             }
         }
         Task::none()
+    }
+}
+
+/// The message inside any wrappers left on it: one wrapped by a gesture and a
+/// section's timeline at once must reach its handler, not a dead end.
+fn peel_wrappers(mut message: Message) -> Message {
+    while let Message::UndoGesture { edit, .. } | Message::SectionTimeline(edit) = message {
+        message = *edit;
+    }
+    message
+}
+
+#[cfg(test)]
+mod peel_tests {
+    use super::*;
+
+    #[test]
+    fn a_gesture_inside_a_section_wrapper_inside_a_gesture_is_peeled_whole() {
+        let inner = Message::Tick;
+        let gesture = crate::state::UndoGestureId::new();
+        let wrapped = Message::SectionTimeline(Box::new(inner.clone().in_undo_gesture(gesture)))
+            .in_undo_gesture(gesture);
+        let Message::UndoGesture { edit, .. } = wrapped else {
+            panic!("wrapped by a gesture");
+        };
+        assert!(matches!(peel_wrappers(*edit), Message::Tick));
     }
 }
 

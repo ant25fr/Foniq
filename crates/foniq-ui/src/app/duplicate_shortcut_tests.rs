@@ -134,3 +134,18 @@ fn duplicate_notes_appends_copies_in_source_order_and_selects_them() {
     assert_eq!(clip.notes[3].pitch, 60);
     assert_eq!(clip.selected_notes, [2, 3].into_iter().collect());
 }
+
+#[test]
+fn choosing_a_clip_lets_go_of_the_automation_point() {
+    let (mut app, track_id, clip_id) = app_with_selected_notes();
+    app.state.automation_ui.selected = Some((track_id, foniq_core::id::LaneId::new(), 0));
+
+    let _ = app.update(Message::Arrangement(
+        crate::domains::arrangement::ArrangementMsg::SelectArrangementClip {
+            selection: crate::state::ArrangementSelection::NoteClip { track_id, clip_id },
+            shift_held: false,
+        },
+    ));
+
+    assert_eq!(app.state.automation_ui.selected, None);
+}

@@ -79,22 +79,24 @@ impl App {
     }
 
     /// Add one palette row to the project: a device lands on the selected
-    /// track of its kind (a new one is made when none fits), a sample is
-    /// imported at the playhead.
+    /// track (an instrument needs a MIDI one; a new track is made when none
+    /// fits), a sample is imported at the playhead.
     pub(super) fn quick_add_apply(&mut self, item: QuickAddItem) -> Task<Message> {
         match item {
-            QuickAddItem::Instrument(kind) => {
-                let track = self.selected_or_new_track(true);
-                self.update(Message::set_track_instrument(track, kind))
-            }
-            QuickAddItem::Effect(effect) => {
-                let track = self.selected_or_new_track(false);
-                self.update(Message::Devices(DevicesMsg::AddEffect(track, effect)))
-            }
+            QuickAddItem::Instrument(kind) => match self.selected_or_new_track(true) {
+                Some(track) => self.update(Message::set_track_instrument(track, kind)),
+                None => Task::none(),
+            },
+            QuickAddItem::Effect(effect) => match self.selected_or_new_track(false) {
+                Some(track) => self.update(Message::Devices(DevicesMsg::AddEffect(track, effect))),
+                None => Task::none(),
+            },
             QuickAddItem::Plugin(plugin) => {
                 let wants_midi = plugin.category.is_instrument() && !plugin.category.is_effect();
-                let track = self.selected_or_new_track(wants_midi);
-                self.update(Message::AddPluginToTrack(track, plugin.id))
+                match self.selected_or_new_track(wants_midi) {
+                    Some(track) => self.update(Message::AddPluginToTrack(track, plugin.id)),
+                    None => Task::none(),
+                }
             }
             QuickAddItem::Sample(source) => {
                 let position_samples = self.state.transport.position_samples;
@@ -121,9 +123,10 @@ impl App {
         }
     }
 
-    /// The selected track when it fits `midi`, else a fresh track of that
-    /// kind (which becomes the selected one).
-    fn selected_or_new_track(&mut self, midi: bool) -> TrackId {
+    /// The selected track when it fits, else a fresh track (which becomes the
+    /// selected one). An effect fits any channel, so only `midi` narrows it.
+    /// `None` when none fits and the project can take no more.
+    fn selected_or_new_track(&mut self, midi: bool) -> Option<TrackId> {
         let selected = self
             .state
             .active_timeline_editor()
@@ -131,20 +134,21 @@ impl App {
             .filter(|track_id| {
                 self.state
                     .find_track(*track_id)
-                    .is_some_and(|track| track.kind.is_midi() == midi)
+                    .is_some_and(|track| !midi || track.kind.is_midi())
             });
-        if let Some(track_id) = selected {
-            return track_id;
+        if selected.is_some() {
+            return selected;
         }
         let add = if midi {
             Message::Arrangement(ArrangementMsg::AddInstrumentTrack)
         } else {
             Message::Arrangement(ArrangementMsg::AddTrack)
         };
+        let tracks = self.state.project_tracks.tracks.len();
         let _ = self.update(add);
-        self.state
-            .active_timeline_editor()
-            .selected_track
-            .unwrap_or_default()
+        // A refused track leaves the old selection, which did not fit.
+        (self.state.project_tracks.tracks.len() > tracks)
+            .then(|| self.state.active_timeline_editor().selected_track)
+            .flatten()
     }
 }

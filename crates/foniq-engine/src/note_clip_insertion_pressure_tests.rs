@@ -434,7 +434,8 @@ fn full_retirement_store_blocks_note_clip_admission_until_two_current_credits() 
         retirement_allocation
     );
     assert_signal(&callback(&mut fixture.engine, true));
-    assert_eq!(fixture.engine.transport().position(), 48);
+    // The playhead kept its beat through the change to 137 BPM.
+    assert_eq!(fixture.engine.transport().position(), 43);
     received.drain(&mut fixture.events);
     received.assert_lanes(&expected);
     assert_eq!(received.completed.len(), 1);
@@ -540,7 +541,8 @@ fn ready_or_abandoned_note_clip_waits_at_zero_and_uses_only_the_last_completion_
             Some((end * 44_100.0 * 60.0 / 137.0).round() as u64)
         );
         assert_signal(&callback(&mut fixture.engine, true));
-        assert_eq!(fixture.engine.transport().position(), 32);
+        // The playhead kept its beat through the change to 137 BPM.
+        assert_eq!(fixture.engine.transport().position(), 29);
         received.drain(&mut fixture.events);
         received.assert_lanes(&expected);
         assert_eq!(received.completed.len(), 1);

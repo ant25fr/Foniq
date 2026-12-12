@@ -608,6 +608,7 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
             ghost.plugin_instrument = Some(identity(source_format, "Pulse"));
             let effect = EffectId::new();
             bass.effects.push(EffectInfo {
+                grid: None,
                 rack: None,
                 id: effect,
                 effect_type: EffectType::Gain,
@@ -708,14 +709,11 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
             .unwrap();
             assert_eq!(output.audio.num_frames(), 12);
             assert!(output.warnings.is_empty());
-            for frame in 0..12 {
-                let expected = if frame < 2 { 1.6 } else { 0.1 };
-                for channel in 0..2 {
+            for channel in &output.audio.channels[..2] {
+                for (frame, sample) in channel[..12].iter().enumerate() {
+                    let expected = if frame < 2 { 1.6 } else { 0.1 };
                     assert!(
-                        (output.audio.channels[channel][frame]
-                            - expected * std::f32::consts::FRAC_1_SQRT_2)
-                            .abs()
-                            < 1e-6,
+                        (sample - expected * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6,
                         "{source_format} -> {receiving_format} bounce frame {frame}"
                     );
                 }

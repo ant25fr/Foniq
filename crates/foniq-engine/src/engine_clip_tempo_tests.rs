@@ -537,3 +537,43 @@ fn a_replaced_stretch_plays_at_its_own_speed_again() {
     engine.process(&mut output, 2);
     assert_eq!(find(&engine), (1.0, 100));
 }
+
+#[test]
+fn a_playing_arrange_playhead_keeps_its_beat_when_the_tempo_changes() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    commands.push(EngineCommand::SetSampleRate(100)).unwrap();
+    commands.push(EngineCommand::SetBpm(60.0)).unwrap();
+    commands.push(EngineCommand::Play).unwrap();
+    let mut output = [0.0; 100];
+    for _ in 0..8 {
+        engine.process(&mut output, 2);
+        while events.pop().is_ok() {}
+    }
+    assert_eq!(engine.transport.position(), 400);
+
+    commands.push(EngineCommand::SetBpm(120.0)).unwrap();
+    engine.process(&mut [], 2);
+
+    // Four beats in, at fifty samples a beat.
+    assert_eq!(engine.transport.position(), 200);
+    assert_eq!(engine.performance_position, 200);
+}
+
+#[test]
+fn a_jump_one_sample_ahead_stays_ahead_when_the_tempo_rises() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    commands.push(EngineCommand::SetSampleRate(100)).unwrap();
+    commands.push(EngineCommand::SetBpm(60.0)).unwrap();
+    commands.push(EngineCommand::Play).unwrap();
+    engine.process(&mut [0.0; 18], 2);
+    while events.pop().is_ok() {}
+    assert_eq!(engine.transport.position(), 9);
+    engine.pending_jump = Some((10, 40));
+
+    commands.push(EngineCommand::SetBpm(120.0)).unwrap();
+    engine.process(&mut [], 2);
+
+    let (at, to) = engine.pending_jump.unwrap();
+    assert!(at > engine.transport.position());
+    assert_eq!(to, 20);
+}

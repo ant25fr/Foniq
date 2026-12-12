@@ -423,3 +423,18 @@ fn deleted_swing_changes_future_repeat_pairs_without_moving_the_inflight_pair() 
     }
     assert_eq!(at, [84, 128, 200, 256]);
 }
+
+#[test]
+fn a_send_gesture_ends_on_the_send_level() {
+    let bus = TrackId::new();
+    let mut track = crate::mixer::EngineTrack::new(TrackId::new());
+    track.set_send(bus, 0.4);
+
+    let value = track.normalized_target_value(
+        AutomationTarget::Send { bus_id: bus },
+        0.0,
+        crate::mixer::PlaybackTimeline::Arrange,
+    );
+
+    assert_eq!(value, 0.4);
+}

@@ -30,7 +30,7 @@ fn is_toggle(message: &Message) -> bool {
 #[test]
 fn the_button_is_the_last_control_of_the_bar_in_one_row_and_in_two() {
     let mut app = super::test_support::app();
-    for width in [1920.0, 1776.0, 1775.0, 1640.0, 1639.0, 1280.0, 960.0] {
+    for width in [1920.0, 1690.0, 1689.0, 1554.0, 1553.0, 1280.0, 960.0] {
         app.state.view.window_width = width;
         app.state.view.window_height = 900.0;
         // Scanning from the right edge, the first control met is it.

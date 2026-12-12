@@ -398,6 +398,7 @@ impl ViewState {
                 self.edit_menu_open = !self.edit_menu_open;
             }
             ViewMsg::StartEditingTrackName { track_id, name } => {
+                self.close_name_fields();
                 self.edit_name_text = name;
                 self.editing_track_name = Some(track_id);
                 self.editing_clip_name = None;
@@ -410,6 +411,7 @@ impl ViewState {
                     last == row && now.duration_since(at) < SCENE_DOUBLE_CLICK
                 });
                 if again {
+                    self.close_name_fields();
                     self.edit_name_text = name;
                     self.editing_scene = Some(row);
                     self.dragged_scene = None;
@@ -420,6 +422,7 @@ impl ViewState {
                 }
             }
             ViewMsg::StartEditingSceneName { row, name } => {
+                self.close_name_fields();
                 self.edit_name_text = name;
                 self.editing_scene = Some(row);
                 self.editing_track_name = None;
@@ -450,6 +453,7 @@ impl ViewState {
                         })
                 });
                 if let Some(name) = name {
+                    self.close_name_fields();
                     self.edit_name_text = name;
                     self.editing_clip_name = Some((track_id, clip_id));
                     self.editing_track_name = None;
@@ -460,7 +464,8 @@ impl ViewState {
                 self.edit_name_text = t;
             }
             ViewMsg::FinishEditing => {
-                let new_name = self.edit_name_text.clone();
+                // A name of spaces alone would leave nothing to read or click.
+                let new_name = self.edit_name_text.trim().to_string();
                 if let Some((track_id, lane)) = self.editing_take_lane.take() {
                     action.rename = Some(RenameRequest::TakeLane(track_id, lane, new_name));
                     return action;
@@ -499,6 +504,17 @@ impl ViewState {
             }
         }
         action
+    }
+}
+
+impl ViewState {
+    /// One name is typed at a time: a field left open would take the next
+    /// one's text on Enter.
+    fn close_name_fields(&mut self) {
+        self.editing_take_lane = None;
+        self.editing_track_name = None;
+        self.editing_clip_name = None;
+        self.editing_scene = None;
     }
 }
 
@@ -979,6 +995,55 @@ mod tests {
             Some(RenameRequest::Track(tid, "New".to_string()))
         );
         assert_eq!(v.editing_track_name, None);
+    }
+
+    #[test]
+    fn one_name_is_typed_at_a_time_and_spaces_alone_are_no_name() {
+        let mut v = ViewState::default();
+        let timeline = TimelineEditorState::default();
+        let track_id = TrackId::new();
+        v.update(
+            ViewMsg::StartEditingTakeLane {
+                track_id,
+                lane: 1,
+                name: "Take 1".to_string(),
+            },
+            &timeline,
+            ViewCtx::default(),
+        );
+        v.update(
+            ViewMsg::StartEditingTrackName {
+                track_id,
+                name: "Bass".to_string(),
+            },
+            &timeline,
+            ViewCtx::default(),
+        );
+        v.update(
+            ViewMsg::EditNameText("  Sub  ".to_string()),
+            &timeline,
+            ViewCtx::default(),
+        );
+        let action = v.update(ViewMsg::FinishEditing, &timeline, ViewCtx::default());
+        assert_eq!(
+            action.rename,
+            Some(RenameRequest::Track(track_id, "Sub".to_string()))
+        );
+        v.update(
+            ViewMsg::StartEditingTrackName {
+                track_id,
+                name: "Bass".to_string(),
+            },
+            &timeline,
+            ViewCtx::default(),
+        );
+        v.update(
+            ViewMsg::EditNameText("   ".to_string()),
+            &timeline,
+            ViewCtx::default(),
+        );
+        let action = v.update(ViewMsg::FinishEditing, &timeline, ViewCtx::default());
+        assert_eq!(action.rename, None);
     }
 
     #[test]

@@ -57,6 +57,8 @@ pub enum EffectType {
     /// Up to 24 bands, each bell, shelf, cut or notch, on one channel or the
     /// other, fixed or dynamic.
     ParametricEq,
+    /// A patch of modules wired by the user: see [`crate::grid`].
+    Grid,
 }
 
 impl EffectType {
@@ -100,6 +102,7 @@ impl EffectType {
             EffectType::Spyglass => "Spyglass",
             EffectType::Rack => "Effect Rack",
             EffectType::ParametricEq => "Parametric EQ",
+            EffectType::Grid => "Grid FX",
         }
     }
 
@@ -143,6 +146,7 @@ impl EffectType {
             EffectType::Spyglass,
             EffectType::KeyFinder,
             EffectType::Rack,
+            EffectType::Grid,
         ]
     }
 }
@@ -322,6 +326,9 @@ pub struct EffectInfo {
     /// The chains of an [`EffectType::Rack`] slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rack: Option<crate::rack::RackState>,
+    /// The patch of an [`EffectType::Grid`] slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<crate::grid::GridPatch>,
 }
 
 /// A device card shown folded to a narrow strip: an effect of a channel's
@@ -406,12 +413,13 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 38);
+        assert_eq!(all.len(), 39);
     }
 
     #[test]
     fn effect_info_serde_roundtrip() {
         let info = EffectInfo {
+            grid: None,
             rack: None,
             id: EffectId::new(),
             effect_type: EffectType::Delay,

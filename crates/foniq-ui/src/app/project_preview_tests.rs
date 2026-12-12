@@ -28,6 +28,25 @@ async fn a_demo_s_first_seconds_are_heard_and_no_longer() {
 }
 
 #[tokio::test]
+async fn a_scale_following_the_key_takes_it_in_the_preview() {
+    let (mut project, _) = demo("demo-meridian.foniq").await;
+    let key = foniq_core::scale::Scale {
+        root: 9,
+        kind: Default::default(),
+    };
+    project.key = Some(key);
+    project.tracks[0].midi_effects.follow_key = true;
+    let request = preview_request(
+        &project,
+        HashMap::new(),
+        Default::default(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(request.tracks[0].midi_effects.scale, Some(key));
+}
+
+#[tokio::test]
 async fn plugins_are_left_out_and_named() {
     let (mut project, _) = demo("demo-meridian.foniq").await;
     let plugin = PluginDeviceInfo {

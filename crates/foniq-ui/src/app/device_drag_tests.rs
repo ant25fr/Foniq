@@ -272,3 +272,10 @@ fn the_modulators_card_narrows_with_the_device_section_and_keeps_its_targets() {
     assert_eq!(medium, MODULATOR_WIDTHS.medium);
     assert_eq!(narrow, MODULATOR_WIDTHS.compact);
 }
+
+#[test]
+fn a_chain_scrolls_only_near_its_ends() {
+    assert!(super::chain_scroll_step(990.0, 200.0, 1_000.0) > 0.0);
+    assert!(super::chain_scroll_step(210.0, 200.0, 1_000.0) < 0.0);
+    assert_eq!(super::chain_scroll_step(600.0, 200.0, 1_000.0), 0.0);
+}

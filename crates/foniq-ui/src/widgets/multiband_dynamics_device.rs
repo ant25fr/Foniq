@@ -62,29 +62,14 @@ fn knobs_per_row(width: f32) -> usize {
 }
 
 impl<'a> MultibandDynamicsView<'a> {
-    pub fn view(&self, size: Size) -> Element<'a, Message> {
-        let knob_color = if self.effect.bypass {
-            th::text_muted()
+    /// The spectrum scope over, when there is height for both, the reduction
+    /// over time: all of `height`. Also what is sent over the arrangement.
+    pub fn scope(&self, height: f32) -> Element<'a, Message> {
+        let (spectrum_h, history_h) = if height >= HISTORY_SPLIT_H {
+            let spectrum = (height * 0.62).round();
+            (spectrum, height - spectrum - 6.0)
         } else {
-            self.accent
-        };
-
-        // Knobs wrap to as many rows as fit the card's width.
-        let per_row = knobs_per_row(size.width);
-        let row_count = self.effect.descriptors.len().div_ceil(per_row);
-        let knobs_h = row_count as f32 * KNOB_ROW_H + (row_count.saturating_sub(1)) as f32 * 6.0;
-        // The scope takes whatever height the rack leaves above the knobs,
-        // like the other DSPs' plots.
-        let scope_h = (size.height - PAD * 2.0 - 8.0 - knobs_h)
-            .clamp(SCOPE_MIN_H, SCOPE_MAX_H)
-            .max(0.0);
-        // The spectrum scope takes the top of the room; under it, when there
-        // is height for both, the reduction over time.
-        let (spectrum_h, history_h) = if scope_h >= HISTORY_SPLIT_H {
-            let spectrum = (scope_h * 0.62).round();
-            (spectrum, scope_h - spectrum - 6.0)
-        } else {
-            (scope_h, 0.0)
+            (height, 0.0)
         };
         let edit = Some((self.track_id, self.effect.id));
         let spectrum = container(
@@ -100,7 +85,7 @@ impl<'a> MultibandDynamicsView<'a> {
             .height(Length::Fill),
         )
         .width(Length::Fill)
-        .height(Length::Fixed(spectrum_h));
+        .height(Length::Fixed(spectrum_h.max(0.0)));
         let history = container(
             canvas(BandScope {
                 track_id: self.track_id,
@@ -121,6 +106,26 @@ impl<'a> MultibandDynamicsView<'a> {
         if history_h > 0.0 {
             scope = scope.push(history);
         }
+        scope.into()
+    }
+
+    pub fn view(&self, size: Size) -> Element<'a, Message> {
+        let knob_color = if self.effect.bypass {
+            th::text_muted()
+        } else {
+            self.accent
+        };
+
+        // Knobs wrap to as many rows as fit the card's width.
+        let per_row = knobs_per_row(size.width);
+        let row_count = self.effect.descriptors.len().div_ceil(per_row);
+        let knobs_h = row_count as f32 * KNOB_ROW_H + (row_count.saturating_sub(1)) as f32 * 6.0;
+        // The scope takes whatever height the rack leaves above the knobs,
+        // like the other DSPs' plots.
+        let scope_h = (size.height - PAD * 2.0 - 8.0 - knobs_h)
+            .clamp(SCOPE_MIN_H, SCOPE_MAX_H)
+            .max(0.0);
+        let scope = self.scope(scope_h);
 
         let mut knob_rows = column![].spacing(KNOB_GAP);
         for (chunk_index, chunk) in self.effect.descriptors.chunks(per_row).enumerate() {
@@ -143,7 +148,13 @@ impl<'a> MultibandDynamicsView<'a> {
                     descriptor.max,
                     descriptor.default,
                     knob_color,
-                );
+                )
+                .with_format(crate::domains::param_entry::wheel_format(
+                    foniq_core::device_preset::DevicePresetKind::Effect(self.effect.effect_type),
+                    index,
+                    descriptor,
+                    None,
+                ));
                 knob_row = knob_row.push(param_column(
                     knob,
                     descriptor.name.to_string(),

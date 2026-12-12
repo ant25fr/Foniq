@@ -36,7 +36,14 @@ fn file_stem(name: &str) -> String {
             }
         })
         .collect();
-    let cleaned = cleaned.trim().trim_end_matches('.').to_string();
+    // A file name holds 255 bytes; a long track name must not make the
+    // export fail, so keep well inside that (room for the number and copy).
+    let mut cleaned: String = cleaned.trim().chars().take(100).collect();
+    // Counted in bytes: 100 Japanese characters are 300 of them.
+    while cleaned.len() > 220 {
+        cleaned.pop();
+    }
+    let cleaned = cleaned.trim_end().trim_end_matches('.').to_string();
     if cleaned.is_empty() {
         "Track".into()
     } else {
@@ -176,7 +183,8 @@ impl App {
                     .arrange
                     .note_clips
                     .iter()
-                    .filter(|clip| clip.track_id == track.id)
+                    // A Clip switched off is silent in the file too.
+                    .filter(|clip| clip.track_id == track.id && !clip.muted)
                     .flat_map(timeline_notes)
                     .collect();
                 (!notes.is_empty()).then(|| MidiExportTrack {
@@ -308,7 +316,7 @@ impl App {
             return;
         };
         if !foniq_core::midi_file::is_midi_file_path(&path) {
-            path.set_extension("mid");
+            path = foniq_core::saved_file::with_file_extension(path, "mid", &[]);
         }
         let file = super::scene_midi::scene_midi(&self.project_for_save());
         let written = foniq_core::midi_file::write_marked(
@@ -318,7 +326,9 @@ impl App {
             &file.markers,
         )
         .map_err(|error| error.to_string())
-        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+        .and_then(|bytes| {
+            foniq_core::saved_file::replace_file(&path, &bytes).map_err(|e| e.to_string())
+        });
         self.state.status_text = match written {
             Ok(()) => format!("Exported scenes as MIDI: {}", path.display()),
             Err(error) => format!("Scene MIDI export failed: {error}"),
@@ -330,13 +340,15 @@ impl App {
             return;
         };
         if !foniq_core::midi_file::is_midi_file_path(&path) {
-            path.set_extension("mid");
+            path = foniq_core::saved_file::with_file_extension(path, "mid", &[]);
         }
         let tracks = self.midi_export_tracks();
         let (tempos, signatures) = self.midi_export_timing(&tracks);
         let written = foniq_core::midi_file::write_timed(&tracks, &tempos, &signatures)
             .map_err(|error| error.to_string())
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+            .and_then(|bytes| {
+                foniq_core::saved_file::replace_file(&path, &bytes).map_err(|e| e.to_string())
+            });
         self.state.status_text = match written {
             Ok(()) => format!("Exported MIDI: {}", path.display()),
             Err(error) => format!("MIDI export failed: {error}"),
@@ -346,12 +358,70 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_name_in_wide_characters_stays_a_file_name() {
+        let stem = super::file_stem(&"夜".repeat(200));
+        assert!(!stem.is_empty() && stem.len() <= 220, "{}", stem.len());
+    }
+
     use super::*;
+
+    #[test]
+    fn the_midi_file_leaves_out_a_clip_switched_off() {
+        let mut app = crate::app::test_support::app();
+        let mut track =
+            crate::state::ProjectTrack::new(foniq_core::id::TrackId::new(), "Lead".into(), 0);
+        track.kind = foniq_core::midi::TrackKind::Midi;
+        let track_id = track.id;
+        std::sync::Arc::make_mut(&mut app.state.project_tracks)
+            .tracks
+            .push(track);
+        let mut clip = crate::state::UiNoteClip {
+            muted: true,
+            id: foniq_core::id::ClipId::new(),
+            name: "Pattern".into(),
+            position_beats: 0.0,
+            duration_beats: 4.0,
+            notes: vec![foniq_core::midi::MidiNote {
+                pitch: 60,
+                velocity: 100,
+                start_beat: 0.0,
+                duration_beats: 1.0,
+                play: Default::default(),
+            }],
+            selected_notes: Default::default(),
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 0.0,
+            groove_grid: foniq_core::perform::GrooveGrid::Off,
+            scale: None,
+            color_index: None,
+        };
+        app.state
+            .arrange_content_mut(track_id)
+            .note_clips
+            .push(clip.clone());
+        assert!(app.midi_export_tracks().is_empty());
+        clip.muted = false;
+        clip.id = foniq_core::id::ClipId::new();
+        clip.position_beats = 4.0;
+        app.state
+            .arrange_content_mut(track_id)
+            .note_clips
+            .push(clip);
+        let tracks = app.midi_export_tracks();
+        assert_eq!(tracks[0].notes.len(), 1);
+        assert_eq!(tracks[0].notes[0].start_beat, 4.0);
+    }
 
     #[test]
     fn stem_files_have_safe_names_and_never_overwrite() {
         assert_eq!(file_stem("Kick/Snare: A?"), "Kick_Snare_ A_");
         assert_eq!(file_stem("  .. "), "Track");
+        let long = file_stem(&"é".repeat(300));
+        assert_eq!(long.chars().count(), 100);
+        assert!(long.len() < 240);
         let folder = std::env::temp_dir().join(format!("foniq-stems-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let first = free_path(&folder, "01 Bass", ExportFormat::Wav);

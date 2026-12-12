@@ -33,9 +33,34 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Copies a file that could not be read to `<name>.rejected`, and says where.
 pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
-    let copy = sibling(path, ".rejected");
-    std::fs::copy(path, &copy)?;
+    let contents = std::fs::read(path)?;
+    let mut copy = sibling(path, ".rejected");
+    let mut number = 2;
+    // An earlier copy may be the only one of something worth keeping.
+    while std::fs::read(&copy).is_ok_and(|held| held != contents) {
+        copy = sibling(path, &format!(".rejected-{number}"));
+        number += 1;
+    }
+    std::fs::write(&copy, contents)?;
     Ok(copy)
+}
+
+/// `path` saved as an `extension` file, the dots of its name kept: "Mix v1.2"
+/// is not "Mix v1". An extension listed in `replaced` gives way to it.
+pub fn with_file_extension(mut path: PathBuf, extension: &str, replaced: &[&str]) -> PathBuf {
+    let held = path.extension().and_then(|held| held.to_str());
+    let is = |wanted: &str| held.is_some_and(|held| held.eq_ignore_ascii_case(wanted));
+    if is(extension) {
+        return path;
+    }
+    if replaced.iter().any(|other| is(other)) {
+        path.set_extension(extension);
+        return path;
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(extension);
+    name.into()
 }
 
 /// `path` with `suffix` after its whole file name.
@@ -94,5 +119,29 @@ mod tests {
         assert_eq!(copy, folder.join("ui.json.rejected"));
         assert_eq!(std::fs::read_to_string(copy).unwrap(), "broken");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_second_rejected_file_keeps_the_first_copy() {
+        let folder = folder("twice");
+        let path = folder.join("ui.json");
+        std::fs::write(&path, "first").unwrap();
+        let first = set_aside(&path).unwrap();
+        std::fs::write(&path, "second").unwrap();
+
+        let second = set_aside(&path).unwrap();
+
+        assert_eq!(std::fs::read_to_string(first).unwrap(), "first");
+        assert_eq!(std::fs::read_to_string(second).unwrap(), "second");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_dot_in_a_name_is_not_an_extension() {
+        let saved = |name: &str| with_file_extension(name.into(), "foniq", &["vzp"]);
+        assert_eq!(saved("Mix v1.2"), PathBuf::from("Mix v1.2.foniq"));
+        assert_eq!(saved("Mix.FONIQ"), PathBuf::from("Mix.FONIQ"));
+        assert_eq!(saved("Old.vzp"), PathBuf::from("Old.foniq"));
+        assert_eq!(saved("Mix"), PathBuf::from("Mix.foniq"));
     }
 }

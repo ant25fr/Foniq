@@ -33,7 +33,17 @@ pub struct GroupLaneWidget {
     pub playhead_beats: f64,
     pub selected: bool,
     pub meter: foniq_core::meter::MeterMap,
+    /// The time selection, in beats, when it covers this group's tracks.
+    pub time_selection: Option<(f64, f64)>,
     pub wheel_zoom: crate::shortcuts::WheelZoom,
+}
+
+/// The left edge and width of what lies between `from` and `to` pixels in a
+/// lane `width` wide, if any of it shows.
+fn visible_span(from: f32, to: f32, width: f32) -> Option<(f32, f32)> {
+    let left = from.max(0.0);
+    let shown = to.min(width) - left;
+    (shown > 0.0).then_some((left, shown))
 }
 
 /// Top and height of each of `rows` strips in a lane `height` tall.
@@ -160,6 +170,20 @@ impl canvas::Program<Message> for GroupLaneWidget {
                 frame.fill_rectangle(Point::new(left, top), Size::new(width, height), clip.color);
             }
         }
+        // Tinted as on the track lanes.
+        if let Some((left, width)) = self.time_selection.and_then(|(start, end)| {
+            visible_span(
+                self.geometry.beat_to_x(start),
+                self.geometry.beat_to_x(end),
+                bounds.width,
+            )
+        }) {
+            frame.fill_rectangle(
+                Point::new(left, 0.0),
+                Size::new(width, bounds.height),
+                th::with_alpha(th::accent(), 0.04),
+            );
+        }
         frame.fill_rectangle(
             Point::new(0.0, bounds.height - 1.0),
             Size::new(bounds.width, 1.0),
@@ -179,6 +203,13 @@ impl canvas::Program<Message> for GroupLaneWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_selection_is_cut_to_the_lane() {
+        assert_eq!(visible_span(-10.0, 40.0, 100.0), Some((0.0, 40.0)));
+        assert_eq!(visible_span(80.0, 200.0, 100.0), Some((80.0, 20.0)));
+        assert_eq!(visible_span(120.0, 200.0, 100.0), None);
+    }
 
     #[test]
     fn strips_share_the_lane_without_leaving_it() {

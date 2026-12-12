@@ -48,7 +48,11 @@ impl AudioEngine {
             return;
         }
         if !self.clip_performance {
+            let old = self.transport.bpm();
             self.transport.set_bpm(bpm);
+            if self.transport.bpm() != old {
+                self.keep_arrange_beat(old / self.transport.bpm());
+            }
             self.recalculate_audio_length();
             self.reschedule_note_repeats();
             return;
@@ -61,6 +65,26 @@ impl AudioEngine {
         if self.transport.bpm() != old {
             self.rescale_clip_positions(old / self.transport.bpm());
         }
+    }
+
+    /// A playing Arrange playhead stays on its beat, as the warped clips, the
+    /// notes and the loop around it do. Stopped, the interface places it.
+    fn keep_arrange_beat(&mut self, ratio: f64) {
+        if !self.transport.is_playing()
+            || self.clock_domain != ClockDomain::Arrange
+            || self.arrangement_recording
+        {
+            return;
+        }
+        let moved = |position: u64| (position as f64 * ratio).round() as u64;
+        self.transport
+            .seek(moved_playhead(self.transport.position(), ratio));
+        let position = self.transport.position();
+        self.performance_position = position;
+        // A jump only fires ahead of the playhead, and the two round apart.
+        self.pending_jump = self
+            .pending_jump
+            .map(|(at, to)| (moved(at).max(position + 1), moved(to)));
     }
 
     /// Moves the Perform clock and everything counted on it by `ratio`, the

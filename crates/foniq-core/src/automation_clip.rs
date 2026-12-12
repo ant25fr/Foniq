@@ -12,6 +12,9 @@ use crate::automation::{AutomationLane, AutomationPoint};
 /// How far short of a pass's end its closing point sits, so that it does not
 /// meet the next pass's opening one.
 const SEAM: f64 = 1e-4;
+/// The most points repeating Clips may write into one lane: a file asking for
+/// more would freeze the editor.
+const MOST_REPEATED_POINTS: usize = 100_000;
 /// The shortest stretch a Clip holds, in beats.
 pub const SHORTEST_CLIP: f64 = 0.25;
 
@@ -179,7 +182,8 @@ impl AutomationLane {
         let Some(&clip) = self.clips.get(index) else {
             return false;
         };
-        let length = length.max(clip.cycle_beats);
+        let room = crate::midi::NOTE_CONTENT_END_BEATS - clip.start_beat;
+        let length = length.min(room).max(clip.cycle_beats);
         if (length - clip.length_beats).abs() < SEAM {
             return false;
         }
@@ -216,10 +220,10 @@ impl AutomationLane {
                 continue;
             }
             let pass = self.stretch(clip.start_beat, clip.start_beat + clip.cycle_beats);
-            let end = clip.end_beat();
+            let end = clip.end_beat().min(crate::midi::NOTE_CONTENT_END_BEATS);
             self.clear(clip.start_beat + clip.cycle_beats, end);
             let mut at = clip.start_beat + clip.cycle_beats;
-            while at < end - SEAM {
+            while at < end - SEAM && self.points.len() < MOST_REPEATED_POINTS {
                 let room = end - at;
                 let fitting: Vec<AutomationPoint> = pass
                     .iter()

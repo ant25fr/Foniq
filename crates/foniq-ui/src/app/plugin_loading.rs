@@ -90,6 +90,7 @@ impl App {
                     .map(|i| effect.get_param(i))
                     .collect();
                 let ui_effect = UiEffect {
+                    grid: None,
                     rack: None,
                     reconfiguration_failed: false,
                     latency_samples: Some(effect.latency_samples()),
@@ -195,6 +196,7 @@ impl App {
                 self.plugin_state_ptrs.insert(key, state_ptr);
             }
 
+            self.release_replaced_instrument(track_id, &result.device_ref);
             if let Some(track) = self.state.find_track_mut(track_id) {
                 track.has_instrument = true;
                 track.instrument_kind = None;

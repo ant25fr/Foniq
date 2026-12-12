@@ -183,11 +183,6 @@ pub enum BrowserMsg {
         id: u32,
         color: u8,
     },
-    /// Switch the results pane between the list and the sample map.
-    SetResultsView(crate::state::BrowserResultsView),
-    /// The sample map legend: show only this kind, or all when it is the
-    /// active one again.
-    ToggleSampleMapKindFilter(crate::state::SampleMapKind),
     /// Two-step removal: the first press arms the confirm, the second runs.
     RequestRemoveTag(u32),
     RequestRemoveTagFolder(u32),
@@ -528,6 +523,7 @@ impl BrowserState {
                     self.expanded_local_folders.insert(folder.clone());
                 }
                 self.mode = SampleBrowserMode::Local;
+                self.special_place = None;
                 self.select_local_folder(Some(folder.clone()));
                 if !should_expand {
                     self.expanded_local_folders.remove(&folder);
@@ -556,7 +552,6 @@ impl BrowserState {
             BrowserMsg::SetBrowserCategory(category) => {
                 self.category = category;
                 self.special_place = None;
-                self.results_view = crate::state::BrowserResultsView::List;
                 self.reset_results_window();
             }
             BrowserMsg::BeginPendingDrag {
@@ -959,17 +954,6 @@ impl BrowserState {
                 ));
                 action.persist_settings = true;
             }
-            BrowserMsg::SetResultsView(view) => {
-                self.results_view = view;
-                self.reset_results_window();
-            }
-            BrowserMsg::ToggleSampleMapKindFilter(kind) => {
-                self.sample_map_kind_filter = if self.sample_map_kind_filter == Some(kind) {
-                    None
-                } else {
-                    Some(kind)
-                };
-            }
             BrowserMsg::SelectTagPlace(ids) => {
                 self.select_tag_place(ids);
                 self.reset_results_window();
@@ -998,8 +982,11 @@ impl BrowserState {
                     let name = tag.name.clone();
                     let add = sources.iter().any(|s| !self.tags_of(s).contains(&tag_id));
                     for source in &sources {
-                        let now = self.toggle_item_tag(source, tag_id);
-                        debug_assert_eq!(now, add);
+                        // One already as wanted stays: toggling it would
+                        // take the tag from half of a mixed selection.
+                        if self.tags_of(source).contains(&tag_id) != add {
+                            self.toggle_item_tag(source, tag_id);
+                        }
                     }
                     action.status = Some(if add {
                         format!(
@@ -1032,6 +1019,7 @@ impl BrowserState {
                         if apply_to.is_empty() {
                             // Made from the sidebar: rename it inline.
                             self.renaming_tag = Some(id);
+                            self.renaming_folder = None;
                             self.rename_text = name.clone();
                         }
                         action.status = Some(format!(
@@ -1069,6 +1057,7 @@ impl BrowserState {
                         self.set_taggable_tag(&item, id);
                         // Made from a device row's menu: rename it inline.
                         self.renaming_tag = Some(id);
+                        self.renaming_folder = None;
                         self.rename_text = name.clone();
                         action.status = Some(format!("Made tag {name}, tagged {}", item.label()));
                         action.persist_settings = true;
@@ -1082,6 +1071,8 @@ impl BrowserState {
                     Ok(id) => {
                         self.expanded_tag_folders.insert(id);
                         self.renaming_folder = Some(id);
+                        // Or Enter would rename the tag being typed before.
+                        self.renaming_tag = None;
                         self.rename_text = name;
                         action.persist_settings = true;
                     }

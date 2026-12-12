@@ -18,6 +18,8 @@ pub mod param {
 }
 
 /// Four pairs, as the Maximizer; channels past them pass untouched.
+/// Far above anything meant to be heard, and far below where a filter overflows.
+const LOUDEST: f32 = 1.0e6;
 const CHANNELS: usize = 8;
 /// Leans the curve so that even harmonics appear beside the odd ones.
 const BIAS: f32 = 0.35;
@@ -162,7 +164,12 @@ impl AudioEffect for ExciterEffect {
         let coefficient = highpass_coefficient(frequency, self.sample_rate);
         for frame in buffer.chunks_exact_mut(channels) {
             for (channel, sample) in frame.iter_mut().take(CHANNELS).enumerate() {
-                let input = if sample.is_finite() { *sample } else { 0.0 };
+                // A finite sample near `f32::MAX` overflows the filters for good.
+                let input = if sample.is_finite() {
+                    sample.clamp(-LOUDEST, LOUDEST)
+                } else {
+                    0.0
+                };
                 let [first, second, cleanup] = &mut self.filters[channel];
                 let band = second.next(first.next(input, coefficient), coefficient);
                 let stage = &mut self.oversampling[channel / 2];

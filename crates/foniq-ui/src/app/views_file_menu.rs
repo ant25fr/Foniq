@@ -132,7 +132,7 @@ impl App {
         ]
         .spacing(2)
         .align_y(iced::Alignment::Center);
-        for rate in Mp3Rate::ALL.into_iter().chain(Mp3Rate::VARIABLE) {
+        for rate in Mp3Rate::ALL {
             rates = rates.push(toggle(
                 text(rate.label()).size(10).into(),
                 rate == self.state.export_mp3_rate,
@@ -141,6 +141,27 @@ impl App {
             ));
         }
         let rate_row = container(rates)
+            .padding([0, 16])
+            .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
+            .align_y(iced::Alignment::Center)
+            .width(Length::Fill);
+
+        // The variable rates have their own line: one would not hold both.
+        let mut variable = row![
+            text("VBR").size(11).color(th::text_dim()),
+            horizontal_space(),
+        ]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+        for rate in Mp3Rate::VARIABLE {
+            variable = variable.push(toggle(
+                text(rate.label()).size(10).into(),
+                rate == self.state.export_mp3_rate,
+                Message::SetExportMp3Rate(rate),
+                th::accent(),
+            ));
+        }
+        let variable_row = container(variable)
             .padding([0, 16])
             .height(Length::Fixed(FILE_MENU_ITEM_HEIGHT))
             .align_y(iced::Alignment::Center)
@@ -279,6 +300,7 @@ impl App {
             } else {
                 depth_row
             })
+            .push_maybe((self.state.export_format == ExportFormat::Mp3).then_some(variable_row))
             .push_maybe(integers.then_some(dither_row))
             .push(export_btn)
             .push(export_stems_btn)

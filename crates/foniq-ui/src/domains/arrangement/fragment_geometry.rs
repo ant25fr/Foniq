@@ -1,5 +1,6 @@
 //! Pure geometry shared by clip split, trim and join operations.
 
+use super::media_ops::SHORTEST_PIECE_BEATS;
 use foniq_core::automation::AutomationLane;
 use foniq_core::id::ClipId;
 use foniq_core::midi::MidiNote;
@@ -54,14 +55,14 @@ pub(super) fn audio_fragment(
     fragment
 }
 
-pub(super) fn visible_notes(clip: &UiNoteClip, local_start: f64, local_end: f64) -> Vec<MidiNote> {
+pub(crate) fn visible_notes(clip: &UiNoteClip, local_start: f64, local_end: f64) -> Vec<MidiNote> {
     let mut visible = Vec::new();
     for note in &clip.notes {
         for occurrence in clip.note_occurrences(note.start_beat) {
             let note_end = occurrence + note.duration_beats;
             let kept_start = occurrence.max(local_start);
             let kept_end = note_end.min(local_end);
-            if kept_end > kept_start {
+            if kept_end - kept_start > SHORTEST_PIECE_BEATS {
                 // The cut keeps the hits' length: the part left holds as
                 // many of them as fit it, not all of them squeezed in.
                 let kept = (kept_end - kept_start) / note.duration_beats;

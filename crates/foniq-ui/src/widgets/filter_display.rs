@@ -1,6 +1,7 @@
 //! The Filter's plots: its static response from the DSP with the cutoff as a
 //! node to drag, and the shape of its cutoff modulation.
 
+use crate::widgets::within::within;
 use foniq_core::id::{EffectId, TrackId};
 use foniq_dsp::filter::{param, response_magnitude, CUTOFF_MAX, CUTOFF_MIN};
 use iced::mouse;
@@ -223,7 +224,7 @@ impl canvas::Program<Message> for ResponsePlot<'_> {
             content: crate::domains::param_entry::ParamFormat::Hertz
                 .format(self.value(param::CUTOFF)),
             position: Point::new(
-                node.x.clamp(plot.x + 28.0, plot.x + plot.width - 28.0),
+                within(node.x, plot.x + 28.0, plot.x + plot.width - 28.0),
                 (node.y - 12.0).max(plot.y + 6.0),
             ),
             color: th::text(),

@@ -102,30 +102,39 @@ impl App {
                         "Click to rename this take",
                     ),
                     iced::widget::horizontal_space(),
-                    button(crate::icons::icon(crate::icons::HEADPHONES).size(10))
-                        .on_press(Message::Arrangement(ArrangementMsg::AuditionTake(
-                            track.id, lane.id
-                        )))
-                        .padding([1, 5])
-                        .style(crate::widgets::control_style::style(
-                            timeline
-                                .auditioned_take
-                                .as_ref()
-                                .is_some_and(|heard| {
-                                    heard.track_id == track.id && heard.lane == lane.id
-                                })
-                                .then(th::solo_active)
-                        )),
-                    chip(
-                        "Use",
-                        ArrangementMsg::CompFromTake {
-                            track_id: track.id,
-                            lane: lane.id,
-                            start: span.0,
-                            end: span.1,
-                        }
+                    crate::widgets::help::help(
+                        button(crate::icons::icon(crate::icons::HEADPHONES).size(10))
+                            .on_press(Message::Arrangement(ArrangementMsg::AuditionTake(
+                                track.id, lane.id
+                            )))
+                            .padding([1, 5])
+                            .style(crate::widgets::control_style::style(
+                                timeline
+                                    .auditioned_take
+                                    .as_ref()
+                                    .is_some_and(|heard| {
+                                        heard.track_id == track.id && heard.lane == lane.id
+                                    })
+                                    .then(th::solo_active)
+                            )),
+                        "Audition take · click to hear this take alone, again to stop",
                     ),
-                    chip("x", ArrangementMsg::DeleteTakeLane(track.id, lane.id)),
+                    crate::widgets::help::help(
+                        chip(
+                            "Use",
+                            ArrangementMsg::CompFromTake {
+                                track_id: track.id,
+                                lane: lane.id,
+                                start: span.0,
+                                end: span.1,
+                            }
+                        ),
+                        "Use take · puts all of this take into the track",
+                    ),
+                    crate::widgets::help::help(
+                        chip("x", ArrangementMsg::DeleteTakeLane(track.id, lane.id)),
+                        "Delete take · removes this lane",
+                    ),
                 ]
                 .spacing(4)
                 .align_y(iced::Alignment::Center),

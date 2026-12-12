@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use foniq_core::id::TrackId;
-use foniq_core::time::BEATS_PER_BAR;
 use foniq_core::track::MediaSourceRef;
 use foniq_engine::midi_audition::MidiAuditionPattern;
 
@@ -23,22 +22,22 @@ pub struct MidiPreview {
 impl MidiPreview {
     /// Previews the Clip a drop would land, so what the producer hears and
     /// sees is what landing gives them.
-    pub fn of(source: MediaSourceRef, import: &MidiFileImport) -> Self {
+    pub fn of(source: MediaSourceRef, import: &MidiFileImport, bar_beats: f64) -> Self {
         let clip = import
-            .plan(None, 0.0, MidiFileLayout::OneClip)
+            .plan(None, 0.0, MidiFileLayout::OneClip, bar_beats)
             .swap_remove(0)
             .clip;
         let pattern = MidiAuditionPattern::new(clip.notes, clip.duration_beats);
         Self {
             source,
-            strip: Arc::new(MidiStrip::of(&pattern)),
+            strip: Arc::new(MidiStrip::of(&pattern, bar_beats)),
             pattern: Arc::new(pattern),
         }
     }
 }
 
 impl MidiStrip {
-    fn of(pattern: &MidiAuditionPattern) -> Self {
+    fn of(pattern: &MidiAuditionPattern, bar_beats: f64) -> Self {
         let notes = pattern.notes();
         let length = pattern.length_beats();
         let rows = NoteRows::of(notes.iter().map(|note| note.pitch));
@@ -54,7 +53,7 @@ impl MidiStrip {
                 })
                 .collect(),
             bar_lines: (1..)
-                .map(|bar| f64::from(bar) * BEATS_PER_BAR)
+                .map(|bar| f64::from(bar) * bar_beats)
                 .take_while(|&beat| beat < length)
                 .map(across)
                 .collect(),

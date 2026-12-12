@@ -8,6 +8,23 @@ use super::{ArrangementAction, ArrangementCtx, EngineHandle};
 use crate::state::{ProjectTracksState, TimelineEditorState};
 
 impl TimelineEditorState {
+    /// The lanes a time selection edits, `None` standing for all of them. A
+    /// box over several lanes records only the lane it started on, but it
+    /// selected every clip it touched, so those clips name its other lanes.
+    pub(super) fn selection_lanes(&self) -> Vec<Option<TrackId>> {
+        let Some(anchor) = self.time_selection_track else {
+            return vec![None];
+        };
+        let mut lanes = vec![Some(anchor)];
+        for selection in &self.selected_clips {
+            let lane = Some(selection.track_id());
+            if !lanes.contains(&lane) {
+                lanes.push(lane);
+            }
+        }
+        lanes
+    }
+
     pub(super) fn op_duplicate_selection(
         &mut self,
         project_tracks: &ProjectTracksState,
@@ -21,16 +38,8 @@ impl TimelineEditorState {
                 ..Default::default()
             };
         }
-        // A box over several lanes records only the lane it started on, but
-        // it selected every clip it touched, so those clips name its lanes.
-        let in_selection = |lane: TrackId| {
-            self.time_selection_track
-                .is_none_or(|target| lane == target)
-                || self
-                    .selected_clips
-                    .iter()
-                    .any(|selection| selection.track_id() == lane)
-        };
+        let edited = self.selection_lanes();
+        let in_selection = |lane: TrackId| edited.contains(&None) || edited.contains(&Some(lane));
         let entries = self.collect_selected_clips(project_tracks, spb, in_selection);
         let lanes: Vec<TrackId> = project_tracks
             .tracks

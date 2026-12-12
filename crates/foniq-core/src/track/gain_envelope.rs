@@ -136,14 +136,21 @@ impl GainEnvelope {
         a + (b - a) * shaped
     }
 
-    /// This envelope with a point at `at`: a new one, or the one already
-    /// there moved to `db`. Returns the envelope and the point's index.
+    /// This envelope with a new point at `at`, and the point's index. A full
+    /// envelope stays as it is and answers with the index of the point
+    /// nearest `at`, so a caller that goes on to grab "the new point" grabs
+    /// the one under the pointer, not the first one.
     #[must_use]
     pub fn with_point(&self, at: f32, db: f32) -> (Self, usize) {
         let mut points = self.0.to_vec();
         let new = EnvelopePoint::new(at, db, 0);
         if points.len() >= MAX_POINTS {
-            return (self.clone(), 0);
+            let nearest = points
+                .iter()
+                .enumerate()
+                .min_by(|a, b| (a.1.at - new.at).abs().total_cmp(&(b.1.at - new.at).abs()))
+                .map_or(0, |(index, _)| index);
+            return (self.clone(), nearest);
         }
         let index = points.partition_point(|p| p.at <= new.at);
         points.insert(index, new);
@@ -193,7 +200,8 @@ impl GainEnvelope {
 
     /// The envelope of the part of the Clip from `from` to `to` (fractions of
     /// the Clip), as a Clip of its own: what a split or a trim leaves. The
-    /// level at both ends is kept with a point there.
+    /// level at an end is kept with a point there when points lie beyond it;
+    /// otherwise the envelope holds that level by itself.
     #[must_use]
     pub fn segment(&self, from: f32, to: f32) -> Self {
         if self.0.is_empty() || to.partial_cmp(&from) != Some(std::cmp::Ordering::Greater) {
@@ -207,22 +215,27 @@ impl GainEnvelope {
                 20.0 * amplitude.log10()
             }
         };
-        let mut kept = vec![EnvelopePoint::new(
-            0.0,
-            amplitude_to_db(self.gain_at_fraction(from)),
-            self.curve_at(from),
-        )];
+        let mut kept = Vec::new();
+        if self.0.first().is_some_and(|p| p.at <= from) {
+            kept.push(EnvelopePoint::new(
+                0.0,
+                amplitude_to_db(self.gain_at_fraction(from)),
+                self.curve_at(from),
+            ));
+        }
         kept.extend(
             self.0
                 .iter()
                 .filter(|p| p.at > from && p.at < to)
                 .map(|p| EnvelopePoint::new((p.at - from) / width, p.db, p.curve)),
         );
-        kept.push(EnvelopePoint::new(
-            1.0,
-            amplitude_to_db(self.gain_at_fraction(to)),
-            0,
-        ));
+        if self.0.last().is_some_and(|p| p.at >= to) {
+            kept.push(EnvelopePoint::new(
+                1.0,
+                amplitude_to_db(self.gain_at_fraction(to)),
+                0,
+            ));
+        }
         Self::new(kept)
     }
 
@@ -326,6 +339,18 @@ mod tests {
     }
 
     #[test]
+    fn a_full_envelope_answers_with_the_point_nearest_the_request() {
+        let mut envelope = GainEnvelope::default();
+        for step in 0..MAX_POINTS {
+            envelope = envelope.with_point(step as f32 / MAX_POINTS as f32, 0.0).0;
+        }
+        assert_eq!(envelope.points().len(), MAX_POINTS);
+        let (same, index) = envelope.with_point(0.9, -3.0);
+        assert_eq!(same, envelope);
+        assert!((envelope.points()[index].at - 0.9).abs() < 1.0 / MAX_POINTS as f32);
+    }
+
+    #[test]
     fn a_segment_keeps_the_level_the_clip_had_there() {
         let envelope = ramp();
         let right = envelope.segment(0.5, 1.0);
@@ -335,6 +360,19 @@ mod tests {
         let middle = envelope.segment(0.25, 0.75);
         assert!((middle.gain_at(0, 100) - 0.5).abs() < 1e-3);
         assert!((middle.gain_at(50, 100) - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_longer_segment_adds_no_point_and_keeps_the_levels() {
+        let mut envelope = ramp();
+        for _ in 0..10 {
+            envelope = envelope.segment(0.0, 1.1);
+        }
+        assert_eq!(envelope.points().len(), 3);
+        let held = GainEnvelope::new(vec![EnvelopePoint::new(0.5, -6.0, 0)]);
+        assert_eq!(held.segment(0.0, 2.0).points().len(), 1);
+        assert_eq!(held.segment(0.0, 0.25).points().len(), 1);
+        assert_eq!(held.segment(0.75, 1.0).points().len(), 1);
     }
 
     #[test]

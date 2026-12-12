@@ -186,7 +186,8 @@ impl App {
                 .audio_clip_inspector_edits
                 .get(&(clip.id, inspector_field))
                 .filter(|_| typed)
-                .and_then(|text| text.parse::<f32>().ok())
+                .and_then(|text| text.replace(',', ".").parse::<f32>().ok())
+                .filter(|value| value.is_finite())
                 .unwrap_or(current_value);
             let knob = canvas(EffectKnobWidget::for_audio_clip(
                 track_id,

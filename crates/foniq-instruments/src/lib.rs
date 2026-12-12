@@ -6,6 +6,10 @@ pub(crate) mod envelope;
 pub mod fm;
 pub mod fm_params;
 mod fm_voice;
+pub mod granular;
+mod granular_source;
+mod granular_voice;
+pub mod grid;
 pub mod hybrid;
 mod hybrid_voice;
 pub mod mallets;
@@ -29,7 +33,7 @@ mod synth_voice;
 pub mod wavetable;
 pub mod wavetable_params;
 mod wavetable_voice;
-pub mod wavetables;
+pub use foniq_core::wavetables;
 
 use std::sync::Arc;
 
@@ -57,6 +61,8 @@ pub fn descriptors_for(kind: InstrumentKind) -> &'static [ParamDescriptor] {
         InstrumentKind::AnalogDrums => analog_drums::ANALOG_DRUMS_PARAMS,
         InstrumentKind::Mallets => mallets::MALLETS_PARAMS,
         InstrumentKind::HybridSynth => hybrid::HYBRID_PARAMS,
+        InstrumentKind::GranularSynth => granular::GRANULAR_PARAMS,
+        InstrumentKind::Grid => grid::GRID_SYNTH_PARAMS,
         InstrumentKind::Sampler => sampler::SAMPLER_PARAMS,
         // The drum rack has per-pad state, no top-level params.
         InstrumentKind::DrumRack => &[],
@@ -203,9 +209,24 @@ pub fn create_instrument(kind: InstrumentKind, sample_rate: f32) -> Box<dyn Inst
         InstrumentKind::AnalogDrums => wrap(AnalogDrums::new(sample_rate)),
         InstrumentKind::Mallets => wrap(mallets::Mallets::new(sample_rate)),
         InstrumentKind::HybridSynth => wrap(hybrid::HybridSynth::new(sample_rate)),
+        InstrumentKind::GranularSynth => wrap(granular::GranularSynth::new(sample_rate)),
+        InstrumentKind::Grid => wrap(grid::GridSynth::new(sample_rate)),
         InstrumentKind::Sampler => wrap(Sampler::new(sample_rate)),
         InstrumentKind::DrumRack => wrap(DrumRack::new(sample_rate)),
     }
+}
+
+/// A Grid instrument playing `patch`, its volume already set.
+pub fn create_grid(
+    patch: &foniq_core::grid::GridPatch,
+    sample_rate: f32,
+    params: &[f32],
+) -> Box<dyn Instrument> {
+    let mut synth = grid::GridSynth::with_patch(patch, sample_rate);
+    for (index, &value) in params.iter().take(grid::param::COUNT).enumerate() {
+        synth.set_param(index, value);
+    }
+    wrap(synth)
 }
 
 fn wrap<T: Instrument + 'static>(instrument: T) -> Box<dyn Instrument> {

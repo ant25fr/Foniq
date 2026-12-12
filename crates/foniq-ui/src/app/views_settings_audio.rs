@@ -206,7 +206,9 @@ impl App {
             "Multi-core processing",
             Some(
                 hint(format!(
-                    "Tracks that depend on no other render side by side on {} more                      core{} beside the audio thread; groups, returns and the master                      follow. Exports always use every core.",
+                    "Tracks that depend on no other render side by side on {} more \
+                     core{} beside the audio thread; groups, returns and the master \
+                     follow. Exports always use every core.",
                     cores,
                     if cores == 1 { "" } else { "s" }
                 ))

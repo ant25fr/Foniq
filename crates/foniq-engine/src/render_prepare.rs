@@ -13,7 +13,7 @@ pub(super) fn channel(
     warnings: &mut Vec<String>,
 ) -> EngineTrack {
     let mut channel = EngineTrack::new(info.id);
-    channel.gain = info.gain;
+    channel.gain = crate::mixer::safe_gain(info.gain);
     channel.pan = info.pan;
     channel.swing_offset = info.swing_offset;
     channel.sends.extend_from_slice(&info.sends);
@@ -78,10 +78,16 @@ pub(super) fn channel(
                 | InstrumentStateInfo::PluckedString { params }
                 | InstrumentStateInfo::AnalogDrums { params }
                 | InstrumentStateInfo::Mallets { params }
-                | InstrumentStateInfo::HybridSynth { params } => {
+                | InstrumentStateInfo::HybridSynth { params }
+                | InstrumentStateInfo::GranularSynth { params } => {
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
                     }
+                }
+                // The patch makes a different instrument from the default.
+                InstrumentStateInfo::Grid { params, patch } => {
+                    instrument =
+                        foniq_instruments::create_grid(patch, req.sample_rate as f32, params);
                 }
                 InstrumentStateInfo::Sampler { params, .. } => {
                     for (index, value) in params.iter().enumerate() {

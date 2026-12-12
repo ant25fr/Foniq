@@ -54,6 +54,7 @@ impl App {
                 });
                 foniq_core::effect::EffectInfo {
                     rack: effect.rack.clone(),
+                    grid: effect.grid.clone(),
                     inactive_sidechains: effect.inactive_sidechains.clone(),
                     sidechains: effect.sidechains.clone(),
                     id: effect.id,
@@ -101,6 +102,16 @@ impl App {
             }),
             Some(InstrumentKind::HybridSynth) => Some(InstrumentStateInfo::HybridSynth {
                 params: track.instrument_params.clone(),
+            }),
+            Some(InstrumentKind::GranularSynth) => Some(InstrumentStateInfo::GranularSynth {
+                params: track.instrument_params.clone(),
+            }),
+            Some(InstrumentKind::Grid) => Some(InstrumentStateInfo::Grid {
+                params: track.instrument_params.clone(),
+                patch: track
+                    .grid
+                    .clone()
+                    .unwrap_or_else(foniq_core::grid::GridPatch::instrument),
             }),
             Some(InstrumentKind::Sampler) => Some(InstrumentStateInfo::Sampler {
                 params: track.instrument_params.clone(),

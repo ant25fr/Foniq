@@ -188,6 +188,9 @@ impl UpdateCheckState {
                 self.dismissed = false;
             }
             self.available = Some(version);
+        } else if ReleaseVersion::parse(&tag).is_some() {
+            // The release offered was withdrawn.
+            self.available = None;
         }
     }
 }
@@ -375,6 +378,17 @@ mod tests {
             ..Default::default()
         };
         state.record_result(Some("9.9.9".to_string()), 1_000_000);
+        assert_eq!(state.notice(), None);
+    }
+
+    #[test]
+    fn a_withdrawn_release_is_no_longer_offered() {
+        let mut state = UpdateCheckState::default();
+        state.record_result(Some("v999.0.0".into()), 1);
+        assert!(state.notice().is_some());
+        state.record_result(None, 2);
+        assert!(state.notice().is_some(), "no answer says nothing");
+        state.record_result(Some("v0.0.1".into()), 3);
         assert_eq!(state.notice(), None);
     }
 }

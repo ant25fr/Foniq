@@ -90,3 +90,37 @@ fn curved_knobs_round_trip_their_values() {
         assert!((field.value_at(field.position_of(value)) - value).abs() < 1e-2);
     }
 }
+
+#[test]
+fn the_wheel_moves_a_rate_by_a_share_of_itself_on_the_curved_knob() {
+    let slow = ModField::Rate.position_of(0.5);
+    let fast = ModField::Rate.position_of(10.0);
+    let slower = ModField::Rate.value_at(ModField::Rate.wheel(slow, 1.0, false));
+    let faster = ModField::Rate.value_at(ModField::Rate.wheel(fast, 1.0, false));
+    assert!(
+        (slower / 0.5 - faster / 10.0).abs() < 1e-3,
+        "{slower} {faster}"
+    );
+    assert!(
+        slower > 0.5 && slower < 0.6,
+        "one notch of a slow rate: {slower}"
+    );
+}
+
+#[test]
+fn the_wheel_leaves_zero_milliseconds_by_a_millisecond() {
+    let from_zero = ModField::Attack.value_at(ModField::Attack.wheel(0.0, 1.0, false));
+    assert!((from_zero - 1.0).abs() < 1e-3, "{from_zero}");
+    let back = ModField::Attack.wheel(ModField::Attack.position_of(1.0), -1.0, false);
+    assert!(ModField::Attack.value_at(back) < 1e-3);
+}
+
+#[test]
+fn the_wheel_moves_phase_by_degrees_and_amounts_by_points() {
+    let phase = ModField::Phase.wheel(0.0, 1.0, false);
+    assert!((phase * 360.0 - 5.0).abs() < 1e-3, "{phase}");
+    let fine = ModField::Phase.wheel(0.0, 1.0, true);
+    assert!((fine * 360.0 - 1.0).abs() < 1e-3, "{fine}");
+    let amount = ModField::Amount(0).wheel(0.0, 1.0, false);
+    assert!((amount * 100.0 - 2.0).abs() < 1e-3, "{amount}");
+}

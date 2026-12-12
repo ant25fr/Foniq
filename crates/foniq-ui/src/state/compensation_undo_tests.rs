@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 fn effect() -> UiEffect {
     UiEffect {
+        grid: None,
         rack: None,
         id: EffectId::new(),
         effect_type: EffectType::Gain,

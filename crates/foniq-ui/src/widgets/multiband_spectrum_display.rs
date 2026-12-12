@@ -4,6 +4,7 @@
 //! its threshold is a dashed line, and the points move with the mouse: a
 //! crossover's handle sets its frequency, a threshold's handle its level.
 
+use crate::widgets::within::within;
 use foniq_core::effect::{
     band_spectrum_edge, BandSpectraMeter, BAND_SPECTRUM_BINS, BAND_SPECTRUM_FLOOR_DB,
     BAND_SPECTRUM_HIGH_HZ, BAND_SPECTRUM_LOW_HZ,
@@ -289,7 +290,7 @@ impl canvas::Program<Message> for SpectrumScope<'_> {
                     content,
                     Point::new(
                         point.x + if right_half { -9.0 } else { 9.0 },
-                        point.y.clamp(plot.y + 6.0, bottom - 6.0),
+                        within(point.y, plot.y + 6.0, bottom - 6.0),
                     ),
                     if right_half {
                         Horizontal::Right

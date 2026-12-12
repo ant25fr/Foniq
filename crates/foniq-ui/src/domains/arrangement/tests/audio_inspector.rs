@@ -938,3 +938,37 @@ fn a_warp_for_a_removed_or_edited_clip_changes_nothing() {
     let action = a.apply_clip_warp_success(&mut engine, tid, cid, success);
     assert!(!action.mark_dirty && engine.0.is_empty());
 }
+
+#[test]
+fn typing_the_source_start_keeps_the_gain_envelope_on_the_sound() {
+    use foniq_core::track::gain_envelope::MIN_DB;
+    use foniq_core::track::{EnvelopePoint, GainEnvelope};
+    let mut a = arrangement_with_tracks(1);
+    let (track_id, clip_id) = add_audio_clip(&mut a, 0, 0, 44_100);
+    a.tracks[0].clips[0].gain_envelope = GainEnvelope::new(vec![
+        EnvelopePoint::new(0.0, 0.0, 0),
+        EnvelopePoint::new(1.0, MIN_DB, 0),
+    ]);
+    let mut engine = RecordingEngine::default();
+    a.audio_clip_inspector_edits.insert(
+        (clip_id, AudioClipInspectorField::SourceStart),
+        "0.500".into(),
+    );
+
+    a.update(
+        ArrangementMsg::SubmitAudioClipInspectorField {
+            track_id,
+            clip_id,
+            field: AudioClipInspectorField::SourceStart,
+        },
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+
+    let clip = &a.tracks[0].clips[0];
+    assert!((clip.gain_envelope.gain_at(0, clip.duration) - 0.5).abs() < 0.01);
+    assert!(engine
+        .0
+        .iter()
+        .any(|command| matches!(command, EngineCommand::SetClipGainEnvelope { .. })));
+}

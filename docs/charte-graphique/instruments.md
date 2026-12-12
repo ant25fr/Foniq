@@ -63,8 +63,8 @@ Une rangée de potards avec noms et valeurs fait 74.
 
 - Onglets : Oscillators, Filter, Envelopes, Modulation. Vue d'ensemble à deux bandes en largeur complète sur Oscillators.
 - Mise en page à bandes (`instrument_bands.rs`) : potards 38 en colonnes de 60, menus de 110.
-- Graphe signature : toutes les images de la table empilées en fines ondes de deux cycles ; l'image jouée en gras, à sa place, déformée par Warp ; Position marquée d'un point.
-- Tables : Basic Shapes, Harmonic, Formant, Pulse, Sync.
+- Graphe signature : la table en relief, projection orthogonale vue d'en haut (première image devant, dernière au fond vers la droite) ; fines ondes claires d'un cycle, l'image jouée dans la couleur de la piste, déformée par Warp ; ni grille, ni point, ni repère. Glisser dans le graphe règle Position.
+- Tables : Basic Shapes, Harmonic, Formant, Pulse, Sync, Organ, Resonance, Comb, FM, Wavefold, Trapezoid, Steps.
 
 ## FM Synth
 
@@ -162,14 +162,14 @@ Valeurs telles que l'interface les formate (hôte à 48 kHz). Le Drum Rack n'a p
 
 | Paramètre | Plage ou choix | Défaut |
 |---|---|---|
-| Osc A Table | Basic Shapes / Harmonic / Formant / Pulse / Sync | Harmonic |
+| Osc A Table | Basic Shapes / Harmonic / Formant / Pulse / Sync / Organ / Resonance / Comb / FM / Wavefold / Trapezoid / Steps | Harmonic |
 | Osc A Position | 0 % à 100 % | 66 % |
 | Osc A Warp | 0 % à 100 % | 0 % |
 | Osc A Detune | 0 ct à 50 ct | 0 ct |
 | Osc A Unison | 1 à 8 | 1 |
 | Osc A Level | 0 % à 100 % | 80 % |
 | Osc A Octave | -3 oct à 3 oct | 0 oct |
-| Osc B Table | Basic Shapes / Harmonic / Formant / Pulse / Sync | Harmonic |
+| Osc B Table | Basic Shapes / Harmonic / Formant / Pulse / Sync / Organ / Resonance / Comb / FM / Wavefold / Trapezoid / Steps | Harmonic |
 | Osc B Position | 0 % à 100 % | 30 % |
 | Osc B Warp | 0 % à 100 % | 0 % |
 | Osc B Detune | 0 ct à 50 ct | 0 ct |

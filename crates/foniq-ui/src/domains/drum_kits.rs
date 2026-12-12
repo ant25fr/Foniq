@@ -181,6 +181,15 @@ pub fn rack_pads(kit: &DrumKit, samples: &[KitSample]) -> Vec<UiDrumPad> {
 pub type SampleToWrite = (String, Arc<DecodedAudio>);
 
 /// A plain file name for a pad's sample, unique within the kit.
+/// `name` as a kit may hold it: no control characters, 128 bytes at most.
+fn kit_name(name: &str) -> Option<String> {
+    let mut name: String = name.chars().filter(|c| !c.is_control()).collect();
+    while name.len() > 128 {
+        name.pop();
+    }
+    (!name.trim().is_empty()).then_some(name)
+}
+
 fn sample_file(index: usize, name: &str) -> String {
     let stem: String = name
         .chars()
@@ -196,10 +205,11 @@ fn sample_file(index: usize, name: &str) -> String {
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("-");
+    let stem = &stem[..stem.len().min(100)];
     format!(
         "{:02}-{}.wav",
         index + 1,
-        if stem.is_empty() { "pad" } else { &stem }
+        if stem.is_empty() { "pad" } else { stem }
     )
 }
 
@@ -217,7 +227,8 @@ pub fn kit_from_rack(
         };
         let pad_name = pad
             .name
-            .clone()
+            .as_deref()
+            .and_then(kit_name)
             .unwrap_or_else(|| format!("Pad {}", index + 1));
         let file = sample_file(index, &pad_name);
         samples.push((file.clone(), Arc::clone(audio)));
@@ -311,5 +322,20 @@ mod tests {
         assert_eq!(kit.pads[1].name, "Pad 6");
         assert_eq!(samples.len(), 2);
         assert_eq!(rack_pads(&kit, &[]).len(), DRUM_RACK_PAD_COUNT);
+    }
+
+    #[test]
+    fn a_long_sample_name_does_not_stop_a_kit_from_being_saved() {
+        let mut pads = crate::state::default_drum_rack_pads();
+        pads[0].name = Some("é".repeat(300));
+        pads[0].audio = Some(tone(10));
+        pads[1].name = Some("\u{7}".into());
+        pads[1].audio = Some(tone(10));
+
+        let (kit, _) = kit_from_rack("My Kit", &pads).unwrap();
+
+        assert!(kit.pads[0].name.len() <= 128);
+        assert!(kit.pads[0].sample.len() <= 120);
+        assert_eq!(kit.pads[1].name, "Pad 2");
     }
 }

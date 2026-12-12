@@ -377,42 +377,28 @@ impl App {
             }
         };
 
-        let sample_map_active = self.state.browser.results_view
-            == crate::state::BrowserResultsView::SampleMap
-            && self.state.browser.category.is_none()
-            && self.state.browser.special_place.is_none();
-
         container(
             column![
                 row![
                     browser_caption("RESULTS"),
-                    self.view_results_view_chips(),
                     horizontal_space(),
                     text(count).size(9).color(th::text_dim())
                 ]
                 .align_y(iced::Alignment::Center),
                 self.view_tag_filter_dots(),
-                if sample_map_active {
-                    self.view_browser_sample_map(&search_lower)
-                } else {
-                    column![
-                        table_header,
-                        crate::widgets::quiet_scroll::vertical(
-                            container(entries_col)
-                                .width(Length::Fill)
-                                .padding(iced::Padding {
-                                    right: 8.0,
-                                    ..Default::default()
-                                })
-                        )
-                        .id(super::media::browser_results_scroll_id(
-                            SampleBrowserMode::Local,
-                        ))
-                        .height(Length::Fill)
-                    ]
-                    .spacing(0)
-                    .into()
-                }
+                table_header,
+                crate::widgets::quiet_scroll::vertical(
+                    container(entries_col)
+                        .width(Length::Fill)
+                        .padding(iced::Padding {
+                            right: 8.0,
+                            ..Default::default()
+                        })
+                )
+                .id(super::media::browser_results_scroll_id(
+                    SampleBrowserMode::Local,
+                ))
+                .height(Length::Fill),
             ]
             .spacing(0)
             .padding(iced::Padding {
@@ -624,7 +610,7 @@ impl App {
         &self,
         place: &crate::state::SpecialPlace,
     ) -> Element<'_, Message> {
-        let sources = self.state.browser.special_place_sources(place);
+        let sources = self.state.browser.special_place_results(place);
         let wide_columns = self
             .state
             .browser
@@ -643,7 +629,16 @@ impl App {
                 }
             }
         }
-        if total == 0 {
+        if total == 0 && !self.state.browser.search.trim().is_empty() {
+            entries_col = entries_col.push(
+                container(
+                    text("Nothing here matches the search")
+                        .size(11)
+                        .color(th::text_dim()),
+                )
+                .padding([8, 4]),
+            );
+        } else if total == 0 {
             let hint = match place {
                 crate::state::SpecialPlace::Pinned => {
                     "Pin a sample with its right-click menu to find it here"

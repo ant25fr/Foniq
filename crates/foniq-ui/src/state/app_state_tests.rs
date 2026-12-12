@@ -348,3 +348,43 @@ fn groups_move_as_one_block() {
     assert!(project.move_among_siblings(group_id, true));
     assert_eq!(order(project), [ids[1], ids[0], ids[2]]);
 }
+
+#[test]
+fn the_clip_grid_counts_in_the_signature_where_the_clip_begins() {
+    use foniq_core::meter::TimeSignature;
+    let mut state = AppState::default();
+    let waltz = TimeSignature::new(3, 4).unwrap();
+    state.view.workspace = Workspace::Arrange;
+    state.transport.meter.set_change(4, waltz);
+    let track_id = foniq_core::id::TrackId::new();
+    let clip_id = foniq_core::id::ClipId::new();
+    state
+        .arrange_content_mut(track_id)
+        .note_clips
+        .push(crate::state::UiNoteClip {
+            muted: false,
+            id: clip_id,
+            name: "Waltz".into(),
+            position_beats: 16.0,
+            duration_beats: 6.0,
+            notes: Vec::new(),
+            selected_notes: Default::default(),
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 0.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        });
+
+    state.sync_grid_meter();
+    assert_eq!(
+        state.view.clip_grid.meter.signature_at_bar(0),
+        TimeSignature::FOUR_FOUR
+    );
+
+    state.arrangement.selected_note_clip = Some((track_id, clip_id));
+    state.sync_grid_meter();
+    assert_eq!(state.view.clip_grid.meter.signature_at_bar(0), waltz);
+}

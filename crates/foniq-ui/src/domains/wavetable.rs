@@ -3,7 +3,7 @@
 pub use crate::domains::synth::{FILTER_NAMES, LFO_SHAPE_NAMES};
 
 /// Index-aligned with `foniq_instruments::wavetables::table`.
-pub const TABLE_NAMES: [&str; 5] = ["Basic Shapes", "Harmonic", "Formant", "Pulse", "Sync"];
+pub use foniq_core::wavetables::TABLE_NAMES;
 /// Index-aligned with `foniq_instruments::wavetable::dest`.
 pub const DEST_NAMES: [&str; 7] = [
     "Osc A Position",

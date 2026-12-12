@@ -406,7 +406,13 @@ impl TickTrack {
                 // End of Track is not part of the track.
                 midly::TrackEventKind::Meta(midly::MetaMessage::EndOfTrack) => break,
                 midly::TrackEventKind::Meta(midly::MetaMessage::TrackName(name)) => {
-                    reader.name = Some(String::from_utf8_lossy(name).trim().to_string())
+                    let name: String = String::from_utf8_lossy(name)
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .collect();
+                    // A blank name is no name: the file's is used instead.
+                    reader.name = Some(name.trim().to_string())
+                        .filter(|name| !name.is_empty())
                         .filter(|name| !name.is_empty());
                 }
                 _ => {}

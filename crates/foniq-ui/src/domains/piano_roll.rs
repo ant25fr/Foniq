@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
-use foniq_core::midi::MidiNote;
+use foniq_core::midi::{MidiNote, NOTE_CONTENT_END_BEATS};
 use foniq_core::note_play::NotePlay;
 use foniq_core::perform::GrooveGrid;
 use foniq_core::scale::Scale;
@@ -155,6 +155,12 @@ pub enum PianoRollMsg {
     },
     HalveNoteClip(TrackId, ClipId),
     ToggleEditMode,
+    /// Takes the top edge of the lane under the notes, the pointer at `y`
+    /// and the lane `height` tall on screen.
+    BeginLaneResize {
+        y: f32,
+        height: f32,
+    },
     QuantizeNoteClip {
         track_id: TrackId,
         clip_id: ClipId,
@@ -174,6 +180,7 @@ impl PianoRollMsg {
                 | PianoRollMsg::ToggleEditMode
                 | PianoRollMsg::ToggleScaleSnap
                 | PianoRollMsg::ShowLane(_)
+                | PianoRollMsg::BeginLaneResize { .. }
                 | PianoRollMsg::SetChord(_)
                 | PianoRollMsg::ToggleStepInput(..)
                 | PianoRollMsg::StepNoteOff { .. }
@@ -304,6 +311,36 @@ fn edit_notes<T>(
     }
 }
 
+/// The most notes a doubling may leave in one Clip: each press doubles them,
+/// and a few presses past this the application would stall.
+const MOST_DOUBLED_NOTES: usize = 20_000;
+
+/// Notes of one pitch never play over each other: of two starting together the
+/// longer stays, and an earlier one stops where the next begins.
+fn without_overlaps(notes: &mut Vec<MidiNote>) {
+    notes.sort_by(|a, b| {
+        a.pitch
+            .cmp(&b.pitch)
+            .then(a.start_beat.total_cmp(&b.start_beat))
+            .then(b.duration_beats.total_cmp(&a.duration_beats))
+    });
+    notes.dedup_by(|later, first| {
+        later.pitch == first.pitch && (later.start_beat - first.start_beat).abs() < 1e-9
+    });
+    for index in 1..notes.len() {
+        let (pitch, start) = (notes[index].pitch, notes[index].start_beat);
+        let earlier = &mut notes[index - 1];
+        if earlier.pitch == pitch {
+            earlier.duration_beats = earlier.duration_beats.min(start - earlier.start_beat);
+        }
+    }
+    notes.sort_by(|a, b| {
+        a.start_beat
+            .total_cmp(&b.start_beat)
+            .then(a.pitch.cmp(&b.pitch))
+    });
+}
+
 /// Snap every note start to the grid and sync changed notes to the
 /// engine.
 fn quantize_note_clip(
@@ -321,14 +358,42 @@ fn quantize_note_clip(
     let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) else {
         return;
     };
+    let end = if clip.loop_enabled {
+        clip.loop_end_beats
+    } else {
+        clip.duration_beats
+    };
+    let chosen = clip.selected_notes.clone();
     for (idx, note) in clip.notes.iter_mut().enumerate() {
-        let snapped = grid.snap_beat(note.start_beat).max(0.0);
+        // As Live: the selected notes, or all of them when none is.
+        if !chosen.is_empty() && !chosen.contains(&idx) {
+            continue;
+        }
+        let mut snapped = grid.snap_beat(note.start_beat).max(0.0);
+        // A note that played must not be rounded past the end.
+        if note.start_beat < end && snapped >= end - 1e-9 {
+            snapped = (snapped - grid.beat_size()).max(0.0);
+        }
         if (snapped - note.start_beat).abs() > f64::EPSILON {
             note.start_beat = snapped;
             changes.push((idx, *note));
         }
     }
     let count = changes.len();
+    let mut notes = clip.notes.clone();
+    without_overlaps(&mut notes);
+    // Two hits rounded onto one step would sound twice as loud: the Clip is
+    // then sent again, its notes no longer where the engine counts them.
+    let stacked = notes.len() != clip.notes.len()
+        || notes.iter().map(|note| note.duration_beats).sum::<f64>()
+            < clip.notes.iter().map(|note| note.duration_beats).sum();
+    if count > 0 && stacked {
+        clip.notes = notes;
+        clip.selected_notes.clear();
+        engine.send(EngineCommand::RemoveNoteClip(track_id, clip_id));
+        engine.send(clip.add_command(track_id));
+        changes.clear();
+    }
     for (idx, note) in changes {
         engine.send(EngineCommand::EditNote {
             track_id,
@@ -341,6 +406,29 @@ fn quantize_note_clip(
 }
 
 impl PianoRollState {
+    /// A lane height kept between its least and its most.
+    pub fn clamped_lane_height(height: f32) -> f32 {
+        use crate::widgets::piano_roll::VelocityLaneWidget as Lane;
+        if height.is_finite() {
+            height.clamp(Lane::MIN_HEIGHT, Lane::MAX_HEIGHT)
+        } else {
+            Lane::HEIGHT
+        }
+    }
+
+    /// Follows the pointer while the lane's top edge is held: dragging up
+    /// makes the lane taller.
+    pub fn resize_lane_to(&mut self, y: f32) {
+        if let Some((from, height)) = self.lane_resize {
+            self.lane_height = Self::clamped_lane_height(height + (from - y));
+        }
+    }
+
+    /// Lets go of the lane's edge; true when it was held.
+    pub fn end_lane_resize(&mut self) -> bool {
+        self.lane_resize.take().is_some()
+    }
+
     /// Adds the note, or the chord it stands for, kept to the scale.
     fn add_notes(
         &self,
@@ -362,7 +450,7 @@ impl PianoRollState {
         // The drawn note comes first: the draw gesture goes on to size the
         // first note added.
         let (pitches, count) = self.chord.notes(pitch, scale);
-        for (index, &pitch) in pitches[..count].iter().enumerate() {
+        for &pitch in &pitches[..count] {
             let note = MidiNote {
                 pitch,
                 velocity,
@@ -376,7 +464,7 @@ impl PianoRollState {
                     .notes
                     .iter()
                     .any(|n| n.pitch == pitch && n.start_beat == start_beat);
-                if index > 0 && there {
+                if there {
                     continue;
                 }
                 clip.notes.push(note);
@@ -443,9 +531,12 @@ impl PianoRollState {
             }
             PianoRollMsg::AddNoteClipToTrack(track_id) => {
                 let clip_id = ClipId::new();
-                let position_beats = 0.0;
                 let duration_beats = 16.0;
                 let track = tracks.ensure(track_id);
+                // After the lane's last Clip, never on top of one.
+                let position_beats = track.note_clips.iter().fold(0.0_f64, |end, clip| {
+                    end.max(clip.position_beats + clip.duration_beats)
+                });
                 track.note_clips.push(UiNoteClip {
                     muted: false,
                     id: clip_id,
@@ -583,6 +674,9 @@ impl PianoRollState {
                 });
             }
             PianoRollMsg::ShowLane(lane) => self.lane = lane,
+            // From the height on screen: a short panel shows less than the
+            // one kept, and the edge must follow the pointer at once.
+            PianoRollMsg::BeginLaneResize { y, height } => self.lane_resize = Some((y, height)),
             PianoRollMsg::SetNoteLaneValues {
                 track_id,
                 clip_id,
@@ -736,14 +830,25 @@ impl PianoRollState {
                         let scale = clip.scale.or(ctx.project_key).filter(|_| {
                             self.snap_to_scale && delta_semitones.unsigned_abs() % 12 != 0
                         });
+                        // The selection moves as one block: it stops at the
+                        // clip's start and at the ends of the keyboard
+                        // instead of folding onto itself.
+                        let earliest = indices
+                            .iter()
+                            .map(|&i| clip.notes[i].start_beat)
+                            .fold(f64::INFINITY, f64::min);
+                        let delta_beats = delta_beats.max(-earliest.max(0.0));
+                        let fits = indices.iter().all(|&i| {
+                            let moved = clip.notes[i].pitch as i16 + delta_semitones as i16;
+                            (0..=127).contains(&moved)
+                        });
                         for &idx in &indices {
                             let note = &mut clip.notes[idx];
                             note.start_beat = (note.start_beat + delta_beats).max(0.0);
                             note.pitch = match scale {
                                 Some(scale) => scale.shift(note.pitch, delta_semitones.into()),
-                                None => {
-                                    (note.pitch as i16 + delta_semitones as i16).clamp(0, 127) as u8
-                                }
+                                None if fits => (note.pitch as i16 + delta_semitones as i16) as u8,
+                                None => note.pitch,
                             };
                             updates.push((idx, *note));
                         }
@@ -842,32 +947,66 @@ impl PianoRollState {
                 };
                 if source_indices.is_empty() {
                     action.status = Some("No notes selected".to_string());
-                } else {
-                    return self.update(
-                        PianoRollMsg::DuplicateNotes {
-                            track_id,
-                            clip_id,
-                            source_indices,
-                        },
-                        engine,
-                        editor,
-                        ctx,
-                    );
+                    return action;
                 }
+                return self.update(
+                    PianoRollMsg::DuplicateNotes {
+                        track_id,
+                        clip_id,
+                        source_indices,
+                    },
+                    engine,
+                    editor,
+                    ctx,
+                );
             }
             PianoRollMsg::DoubleNoteClip(track_id, clip_id) => {
                 let mut sync_data = None;
                 if let Some(track) = find_track_mut(tracks, track_id) {
                     if let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) {
                         let orig_dur = clip.duration_beats;
+                        if clip.notes.len() > MOST_DOUBLED_NOTES / 2
+                            || orig_dur * 2.0 > NOTE_CONTENT_END_BEATS
+                        {
+                            action.status = Some("The clip is too long to double".to_string());
+                            return action;
+                        }
+                        // Notes hidden past the end, as a halved Clip keeps
+                        // them, would play on top of the copies: the copies
+                        // take their place.
+                        let from_its_start = clip.start_marker_beats == 0.0
+                            && (!clip.loop_enabled
+                                || (clip.loop_start_beats == 0.0
+                                    && clip.loop_end_beats >= orig_dur - 1e-9));
+                        if from_its_start {
+                            let before = clip.notes.len();
+                            clip.notes
+                                .retain(|n| !(orig_dur..orig_dur * 2.0).contains(&n.start_beat));
+                            if clip.notes.len() != before {
+                                clip.selected_notes.clear();
+                            }
+                        }
                         let cloned_notes: Vec<MidiNote> = clip
                             .notes
                             .iter()
+                            .filter(|n| !from_its_start || n.start_beat < orig_dur)
                             .map(|n| MidiNote {
                                 start_beat: n.start_beat + orig_dur,
                                 ..*n
                             })
                             .collect();
+                        // A note held past the end stops where its copy
+                        // begins.
+                        for note in &mut clip.notes {
+                            for copy in &cloned_notes {
+                                if copy.pitch == note.pitch
+                                    && copy.start_beat > note.start_beat
+                                    && copy.start_beat < note.start_beat + note.duration_beats
+                                {
+                                    note.duration_beats = copy.start_beat - note.start_beat;
+                                }
+                            }
+                        }
                         clip.notes.extend_from_slice(&cloned_notes);
                         let was_full_clip_loop = clip.loop_enabled
                             && clip.loop_start_beats == clip.start_marker_beats
@@ -882,29 +1021,36 @@ impl PianoRollState {
                 if let Some(clip) = sync_data {
                     engine.send(EngineCommand::RemoveNoteClip(track_id, clip_id));
                     engine.send(clip.add_command(track_id));
+                    action.status = Some("Doubled clip length".to_string());
                 }
-                action.status = Some("Doubled clip length".to_string());
             }
             PianoRollMsg::CropNoteClip(track_id, clip_id) => {
                 let mut sync_data = None;
                 if let Some(track) = find_track_mut(tracks, track_id) {
                     if let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) {
-                        if !clip.notes.is_empty() {
-                            let min_beat = clip
-                                .notes
+                        // What the clip plays: the loop written out, nothing
+                        // hidden before its start or past its end.
+                        let played = crate::domains::arrangement::visible_notes(
+                            clip,
+                            0.0,
+                            clip.duration_beats,
+                        );
+                        if !played.is_empty() {
+                            let min_beat = played
                                 .iter()
                                 .map(|n| n.start_beat)
                                 .fold(f64::INFINITY, f64::min);
-                            let max_beat = clip
-                                .notes
+                            let max_beat = played
                                 .iter()
                                 .map(|n| n.start_beat + n.duration_beats)
                                 .fold(f64::NEG_INFINITY, f64::max);
 
                             // Shift notes so first note starts at 0
+                            clip.notes = played;
                             for note in &mut clip.notes {
                                 note.start_beat -= min_beat;
                             }
+                            clip.selected_notes.clear();
                             clip.position_beats += min_beat;
                             clip.duration_beats = max_beat - min_beat;
                             clip.start_marker_beats = 0.0;
@@ -948,7 +1094,9 @@ impl PianoRollState {
                 if let Some(clip) = find_track_mut(tracks, track_id)
                     .and_then(|track| track.note_clips.iter_mut().find(|c| c.id == clip_id))
                 {
-                    clip.resize((clip.duration_beats / 2.0).max(0.25));
+                    // Never longer than it was, however short.
+                    let shortest = clip.duration_beats.min(0.25);
+                    clip.resize((clip.duration_beats / 2.0).max(shortest));
                     engine.send(clip.bounds_command(track_id));
                 }
                 action.status = Some("Halved clip duration".to_string());

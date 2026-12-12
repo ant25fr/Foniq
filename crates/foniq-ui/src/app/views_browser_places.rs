@@ -138,7 +138,7 @@ fn place_action<'a>(
     label: &'static str,
     message: Option<Message>,
 ) -> Element<'a, Message> {
-    button(
+    let action = button(
         row![
             icons::icon(icon)
                 .size(PLACE_ICON_SIZE)
@@ -156,8 +156,8 @@ fn place_action<'a>(
         left: 7.0 + TOGGLE_W + 2.0,
     })
     .width(Length::Fill)
-    .style(|_theme: &Theme, status| browser_place_button_style(false, status))
-    .into()
+    .style(|_theme: &Theme, status| browser_place_button_style(false, status));
+    crate::widgets::help::help(action, format!("{label} · click to run it"))
 }
 
 impl App {
@@ -165,7 +165,7 @@ impl App {
     /// clicking toggles the section.
     fn places_section_header(&self, title: &'static str) -> Element<'_, Message> {
         let open = self.state.browser.section_open(title);
-        button(
+        let header = button(
             row![
                 icons::icon(if open {
                     icons::CHEVRON_DOWN
@@ -193,8 +193,11 @@ impl App {
             left: 8.0,
         })
         .width(Length::Fill)
-        .style(|_theme: &Theme, status| browser_place_button_style(false, status))
-        .into()
+        .style(|_theme: &Theme, status| browser_place_button_style(false, status));
+        crate::widgets::help::help(
+            header,
+            "Section of the Browser · click to fold or unfold it",
+        )
     }
 
     pub(super) fn view_browser_places(&self) -> Element<'_, Message> {
@@ -388,7 +391,10 @@ impl App {
                 {
                     trailing.push(marker);
                 }
-                trailing.push(remove.into());
+                trailing.push(crate::widgets::help::help(
+                    remove,
+                    "Remove this folder from the Browser · its files stay on disk",
+                ));
                 local_tree_rows.push(
                     PlaceRow {
                         indent: BROWSER_TREE_INDENT_STEP,

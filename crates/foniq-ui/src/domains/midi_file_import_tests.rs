@@ -53,7 +53,7 @@ fn a_file_on_a_track_is_one_clip_there_at_the_drop_spanning_the_file() {
     let onto = TrackId::new();
     let file = drum_phrase();
 
-    let plan = file.plan(Some(onto), 8.0, MidiFileLayout::OneClip);
+    let plan = file.plan(Some(onto), 8.0, MidiFileLayout::OneClip, 4.0);
 
     assert_eq!(plan.len(), 1);
     assert_eq!(plan[0].track, MidiClipTrack::Existing(onto));
@@ -70,7 +70,7 @@ fn a_file_on_a_track_is_one_clip_there_at_the_drop_spanning_the_file() {
 
 #[test]
 fn drums_without_a_track_land_on_a_new_drum_rack_track_named_for_the_file() {
-    let plan = drum_phrase().plan(None, 0.0, MidiFileLayout::OneClip);
+    let plan = drum_phrase().plan(None, 0.0, MidiFileLayout::OneClip, 4.0);
 
     assert_eq!(
         plan[0].track,
@@ -85,7 +85,7 @@ fn drums_without_a_track_land_on_a_new_drum_rack_track_named_for_the_file() {
 fn melodic_notes_without_a_track_land_on_a_new_track_without_a_drum_rack() {
     let file = import(vec![track(None, vec![hit(60, 0.0)], false)]);
 
-    let plan = file.plan(None, 0.0, MidiFileLayout::OneClip);
+    let plan = file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0);
 
     assert_eq!(
         plan[0].track,
@@ -106,7 +106,7 @@ fn only_a_file_with_several_playing_tracks_offers_layouts() {
 fn one_clip_merges_every_file_track_in_time() {
     let onto = TrackId::new();
 
-    let plan = split_phrase().plan(Some(onto), 0.0, MidiFileLayout::OneClip);
+    let plan = split_phrase().plan(Some(onto), 0.0, MidiFileLayout::OneClip, 4.0);
 
     assert_eq!(plan.len(), 1);
     let starts: Vec<_> = plan[0]
@@ -120,7 +120,12 @@ fn one_clip_merges_every_file_track_in_time() {
 
 #[test]
 fn a_track_per_file_track_names_each_new_track_and_clip_after_its_file_track() {
-    let plan = split_phrase().plan(Some(TrackId::new()), 4.0, MidiFileLayout::TrackPerFileTrack);
+    let plan = split_phrase().plan(
+        Some(TrackId::new()),
+        4.0,
+        MidiFileLayout::TrackPerFileTrack,
+        4.0,
+    );
 
     let tracks: Vec<_> = plan.iter().map(|planned| planned.track.clone()).collect();
     assert_eq!(
@@ -153,7 +158,7 @@ fn a_track_per_file_track_names_each_new_track_and_clip_after_its_file_track() {
 
 #[test]
 fn every_planned_clip_has_its_own_identity() {
-    let plan = split_phrase().plan(None, 0.0, MidiFileLayout::TrackPerFileTrack);
+    let plan = split_phrase().plan(None, 0.0, MidiFileLayout::TrackPerFileTrack, 4.0);
 
     let ids: HashSet<_> = plan.iter().map(|planned| planned.clip.id).collect();
     assert_eq!(ids.len(), plan.len());
@@ -194,7 +199,7 @@ fn a_file_ending_mid_bar_lands_as_whole_bars() {
     // Sample-pack files often end their track on the last note-off.
     file.file.length_beats = 15.885;
 
-    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip)[0].clip;
+    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0)[0].clip;
 
     assert_eq!(clip.duration_beats, 16.0);
     assert_eq!((clip.loop_start_beats, clip.loop_end_beats), (0.0, 16.0));
@@ -205,7 +210,7 @@ fn a_file_shorter_than_a_bar_lands_as_one_bar() {
     let mut file = drum_phrase();
     file.file.length_beats = 1.5;
 
-    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip)[0].clip;
+    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0)[0].clip;
 
     assert_eq!(clip.duration_beats, 4.0);
 }
@@ -216,7 +221,7 @@ fn a_file_overshooting_its_last_bar_by_a_tick_keeps_that_bar() {
     // One tick at 96 PPQ past four bars.
     file.file.length_beats = 16.0 + 1.0 / 96.0;
 
-    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip)[0].clip;
+    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0)[0].clip;
 
     assert_eq!(clip.duration_beats, 16.0);
 }
@@ -229,7 +234,17 @@ fn a_short_hit_on_the_next_downbeat_keeps_its_bar() {
     file.file.tracks[0].notes.push(downbeat);
     file.file.length_beats = 16.0 + 1.0 / 96.0;
 
-    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip)[0].clip;
+    let clip = &file.plan(None, 0.0, MidiFileLayout::OneClip, 4.0)[0].clip;
 
     assert_eq!(clip.duration_beats, 20.0);
+}
+
+#[test]
+fn a_file_lands_in_whole_bars_of_the_signature_it_is_dropped_in() {
+    let clip = &drum_phrase().plan(None, 0.0, MidiFileLayout::OneClip, 3.0)[0].clip;
+    let bars = clip.duration_beats / 3.0;
+    assert_eq!(bars, bars.round());
+    assert!(clip.duration_beats >= drum_phrase().file.length_beats - 1.0 / 32.0);
+    assert!(clip.duration_beats < drum_phrase().file.length_beats + 3.0);
+    assert_eq!(clip.loop_end_beats, clip.duration_beats);
 }

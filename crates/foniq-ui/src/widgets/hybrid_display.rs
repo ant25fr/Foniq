@@ -17,12 +17,12 @@ use crate::spectrum::{freq_to_norm, norm_to_freq};
 use crate::state::UndoGestureId;
 use crate::theme as th;
 
-const FLOOR_DB: f32 = -48.0;
-const DISPLAY_RATE: f32 = 48_000.0;
-const LABEL_W: f32 = 26.0;
-const LABEL_H: f32 = 14.0;
+pub(crate) const FLOOR_DB: f32 = -48.0;
+pub(crate) const DISPLAY_RATE: f32 = 48_000.0;
+pub(crate) const LABEL_W: f32 = 26.0;
+pub(crate) const LABEL_H: f32 = 14.0;
 /// Axis labels need this much height to sit apart.
-const LABELS_MIN_H: f32 = 80.0;
+pub(crate) const LABELS_MIN_H: f32 = 80.0;
 
 fn value(params: &[f32], index: usize) -> f32 {
     params
@@ -32,13 +32,13 @@ fn value(params: &[f32], index: usize) -> f32 {
         .unwrap_or(HYBRID_PARAMS[index].default)
 }
 
-fn grid() -> Color {
+pub(crate) fn grid() -> Color {
     th::with_alpha(th::border(), 0.35)
 }
 
 /// The plot's area, with room for axis labels when asked for and tall
 /// enough for them.
-fn area(size: Size, axes: bool) -> (Rectangle, bool) {
+pub(crate) fn area(size: Size, axes: bool) -> (Rectangle, bool) {
     let labels = axes && size.height >= LABELS_MIN_H;
     let left = if labels { LABEL_W } else { 4.0 };
     let bottom = if labels { LABEL_H } else { 4.0 };
@@ -54,7 +54,7 @@ fn area(size: Size, axes: bool) -> (Rectangle, bool) {
     )
 }
 
-fn label(
+pub(crate) fn label(
     frame: &mut canvas::Frame,
     text: String,
     at: Point,
@@ -73,7 +73,7 @@ fn label(
 
 /// The top of the filter's axis: 0 dB unless a resonant peak rises above
 /// it, then the next 6 dB up.
-fn axis_top_db(peak_db: f32) -> f32 {
+pub(crate) fn axis_top_db(peak_db: f32) -> f32 {
     if peak_db <= 0.25 {
         0.0
     } else {
@@ -327,15 +327,15 @@ fn wave_y(plot: Rectangle, sample: f32) -> f32 {
     plot.y + plot.height * 0.5 * (1.0 - sample.clamp(-1.1, 1.1) / 1.1 * 0.92)
 }
 
-fn db_y(plot: Rectangle, db: f32, top_db: f32) -> f32 {
+pub(crate) fn db_y(plot: Rectangle, db: f32, top_db: f32) -> f32 {
     plot.y + plot.height * (top_db - db.clamp(FLOOR_DB, top_db)) / (top_db - FLOOR_DB)
 }
 
-fn curve(frame: &mut canvas::Frame, points: &[Point], color: Color) {
+pub(crate) fn curve(frame: &mut canvas::Frame, points: &[Point], color: Color) {
     curve_width(frame, points, color, 2.0);
 }
 
-fn curve_width(frame: &mut canvas::Frame, points: &[Point], color: Color, width: f32) {
+pub(crate) fn curve_width(frame: &mut canvas::Frame, points: &[Point], color: Color, width: f32) {
     let path = canvas::Path::new(|builder| {
         builder.move_to(points[0]);
         for point in &points[1..] {

@@ -84,6 +84,7 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         plugin_instrument_descriptors: _,
         has_plugin_instrument_gui: _,
         instrument_latency_samples: _,
+        grid,
     } = track;
     *id == other.id
         && *audio_input_route == other.audio_input_route
@@ -98,6 +99,7 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         && *is_group == other.is_group
         && *has_instrument == other.has_instrument
         && *instrument_kind == other.instrument_kind
+        && same_grid(grid, &other.grid)
         && *sample_name == other.sample_name
         && *sample_source == other.sample_source
         && same_audio(sample_audio, &other.sample_audio)
@@ -123,6 +125,7 @@ fn same_effect(effect: &UiEffect, other: &UiEffect) -> bool {
         sidechains,
         inactive_sidechains,
         external_inputs,
+        grid,
     } = effect;
     // Inner knob values are sent as controls; anything else rebuilds.
     let same_rack = match (rack, &other.rack) {
@@ -131,6 +134,7 @@ fn same_effect(effect: &UiEffect, other: &UiEffect) -> bool {
         _ => false,
     };
     same_rack
+        && same_grid(grid, &other.grid)
         && *reconfiguration_failed == other.reconfiguration_failed
         && *id == other.id
         && *effect_type == other.effect_type
@@ -140,6 +144,18 @@ fn same_effect(effect: &UiEffect, other: &UiEffect) -> bool {
         && *sidechains == other.sidechains
         && *inactive_sidechains == other.inactive_sidechains
         && *external_inputs == other.external_inputs
+}
+
+/// Knobs and places travel as controls; new wiring rebuilds.
+fn same_grid(
+    grid: &Option<foniq_core::grid::GridPatch>,
+    other: &Option<foniq_core::grid::GridPatch>,
+) -> bool {
+    match (grid, other) {
+        (Some(grid), Some(other)) => grid.same_wiring(other),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 fn same_pad(pad: &UiDrumPad, other: &UiDrumPad) -> bool {

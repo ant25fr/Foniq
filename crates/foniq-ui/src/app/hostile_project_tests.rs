@@ -39,6 +39,7 @@ fn hostile_project() -> foniq_project::Project {
     synth.effects = EffectType::all()
         .iter()
         .map(|&effect_type| EffectInfo {
+            grid: None,
             id: EffectId::new(),
             effect_type,
             bypass: false,

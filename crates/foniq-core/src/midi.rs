@@ -122,6 +122,9 @@ pub enum InstrumentKind {
     AnalogDrums,
     Mallets,
     HybridSynth,
+    GranularSynth,
+    /// A patch of modules wired by the user: see [`crate::grid`].
+    Grid,
 }
 
 impl InstrumentKind {
@@ -136,6 +139,8 @@ impl InstrumentKind {
             InstrumentKind::AnalogDrums => "Analog Drums",
             InstrumentKind::Mallets => "Mallets",
             InstrumentKind::HybridSynth => "Hybrid Synth",
+            InstrumentKind::GranularSynth => "Granular Synth",
+            InstrumentKind::Grid => "Grid",
         }
     }
 
@@ -150,6 +155,8 @@ impl InstrumentKind {
             InstrumentKind::AnalogDrums,
             InstrumentKind::Mallets,
             InstrumentKind::HybridSynth,
+            InstrumentKind::GranularSynth,
+            InstrumentKind::Grid,
         ]
     }
 }
@@ -377,7 +384,7 @@ mod tests {
     #[test]
     fn instrument_kind_all() {
         let all = InstrumentKind::all();
-        assert_eq!(all.len(), 9);
+        assert_eq!(all.len(), 11);
         assert_eq!(all[0], InstrumentKind::SubtractiveSynth);
         assert_eq!(all[1], InstrumentKind::WavetableSynth);
         assert_eq!(all[2], InstrumentKind::FmSynth);
@@ -387,6 +394,7 @@ mod tests {
         assert_eq!(all[6], InstrumentKind::AnalogDrums);
         assert_eq!(all[7], InstrumentKind::Mallets);
         assert_eq!(all[8], InstrumentKind::HybridSynth);
+        assert_eq!(all[9], InstrumentKind::GranularSynth);
     }
 }
 
