@@ -165,8 +165,13 @@ jobs:
           cp assets/icon/foniq-512.png  foniq.iconset/icon_512x512.png
           iconutil -c icns foniq.iconset -o "${APP}/Contents/Resources/foniq.icns"
           ln -s /Applications stage/Applications
-          hdiutil create -volname "FONIQ" -srcfolder stage -ov -format UDZO \
-            "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.dmg"
+          # hdiutil now and then finds the folder busy on GitHub's runners.
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname "FONIQ" -srcfolder stage -ov -format UDZO \
+              "foniq-${{ steps.version.outputs.version }}-${{ matrix.label }}.dmg" && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep 15
+          done
 
       # ---------- Windows: installer + portable zip ----------
       - name: Package installer (Windows)
