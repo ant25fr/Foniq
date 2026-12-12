@@ -32,7 +32,8 @@ code ; sinon « Probable ».
 | Effet | Piste | Statut |
 |---|---|---|
 | `Test (macos-15-intel)` a échoué une fois sur `ddbda1c8` (12/12/2026) alors que le même code passait au commit précédent ; test non identifié (journal réservé aux comptes connectés) | [run 48986785582](https://github.com/ant25fr/Foniq/actions/runs/48986785582) | Probablement instable, à lire |
-| v1.2.0 : l'empaquetage macOS arm64 a échoué à « Package .dmg », les sommes signées ont été sautées | [run 48988517982](https://github.com/ant25fr/Foniq/actions/runs/48988517982) ; « Re-run failed jobs ». `hdiutil` est désormais réessayé | Version incomplète tant que la relance n'est pas faite |
+| v1.2.0 : l'empaquetage macOS arm64 a échoué à « Package .dmg », les sommes signées ont été sautées | [run 48988517982](https://github.com/ant25fr/Foniq/actions/runs/48988517982) ; « Re-run failed jobs ». `hdiutil` est désormais réessayé | Paquets réussis à la relance |
+| v1.2.0 : la signature des sommes échouait, l'étape « Package sums » n'ayant pas téléchargé le dépôt | `release.yml` | Corrigé sur `main` ; l'étiquette v1.2.0 désigne encore l'ancien workflow |
 | `Test (windows-latest)` s'est arrêté une fois sur une violation d'accès (0xc0000005) pendant les tests de `foniq-ui` (fbbca889), sans nommer le test. La même erreur a été reproduite ici le 30/11/2026 : la bibliothèque d'étirement lisait au-delà d'un son court, ce qui est corrigé | [run 46406415903](https://github.com/ant25fr/Foniq/actions/runs/46406415903) ; au prochain arrêt, lire la pièce jointe `windows-crash-dumps` | Probablement corrigé : tests Windows réussis sur `0c2afd30` et `0f2d6a1d` (01/12/2026) |
 | Des tâches macOS arm64 sont annulées faute d'exécuteur chez GitHub | « Re-run failed jobs » ; rien à changer dans le dépôt | Manque de capacité de GitHub |
 
