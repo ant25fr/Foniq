@@ -446,25 +446,6 @@ impl TrackClipCanvas {
 
         self.draw_drag_guide(frame, w, h);
 
-        // A playing Section has an engine-owned playback marker in addition
-        // to its runtime edit cursor. Draw it first and in the accent colour
-        // so overlapping markers remain recognisable.
-        if let Some(playback_beat) = self.playback_playhead_beats {
-            let playback_x = self.beat_to_x(playback_beat);
-            if playback_x >= 0.0 && playback_x <= w {
-                let playback_line = canvas::Path::line(
-                    iced::Point::new(playback_x, 0.0),
-                    iced::Point::new(playback_x, h),
-                );
-                frame.stroke(
-                    &playback_line,
-                    canvas::Stroke::default()
-                        .with_color(theme::with_alpha(theme::accent(), 0.8))
-                        .with_width(3.0),
-                );
-            }
-        }
-
         // Edit cursor overlay (Arrange uses its shared transport/edit cursor).
         let playhead_x = self.beat_to_x(self.playhead_beats);
         if playhead_x >= 0.0 && playhead_x <= w {
@@ -642,8 +623,7 @@ impl TrackClipCanvas {
             let stripe_color = theme::with_alpha(theme::meter_yellow(), 0.22);
             let stripe_spacing = 8.0f32;
             let stripe_stroke = 1.5f32;
-            let mut offset = -clip_h;
-            while offset < clip_w {
+            for offset in stripe_offsets(clip_x, clip_w, clip_h, w, stripe_spacing) {
                 let x0 = clip_x + offset;
                 let x1 = clip_x + offset + clip_h;
                 let a_x = x0.clamp(clip_x, body.x + body.width);
@@ -670,7 +650,6 @@ impl TrackClipCanvas {
                             .with_width(stripe_stroke),
                     );
                 }
-                offset += stripe_spacing;
             }
         }
     }
@@ -738,6 +717,23 @@ impl TrackClipCanvas {
             draw_muted_veil(frame, body);
         }
     }
+}
+
+/// Where the diagonal stripes of a Clip `clip_w` wide start, measured from
+/// its left edge: only those in sight, as a long Clip zoomed in is millions of
+/// pixels wide. A stripe leans `clip_h` to the right.
+fn stripe_offsets(
+    clip_x: f32,
+    clip_w: f32,
+    clip_h: f32,
+    view_w: f32,
+    spacing: f32,
+) -> impl Iterator<Item = f32> {
+    let skipped = ((-clip_x - clip_h).max(-clip_h) + clip_h) / spacing;
+    let first = skipped.floor() * spacing - clip_h;
+    let end = clip_w.min(view_w - clip_x);
+    let count = ((end - first) / spacing).ceil().max(0.0) as usize;
+    (0..count).map(move |index| first + index as f32 * spacing)
 }
 
 /// A muted clip is veiled with the lane's dark, so it reads as switched off.
@@ -850,8 +846,21 @@ fn draw_gain_readout(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_warp_stripes_in_sight_are_drawn() {
+        // A Clip two million pixels wide, seen a million pixels in.
+        let shown: Vec<f32> = stripe_offsets(-1_000_000.0, 2_000_000.0, 40.0, 800.0, 8.0).collect();
+        assert!(shown.len() < 120, "{}", shown.len());
+        assert!(shown[0] <= 1_000_000.0 - 40.0);
+        assert!(shown[shown.len() - 1] >= 1_000_800.0 - 8.0);
+        // One wholly in sight keeps every stripe, from the one leaning in.
+        let whole: Vec<f32> = stripe_offsets(10.0, 16.0, 8.0, 800.0, 8.0).collect();
+        assert_eq!(whole, vec![-8.0, 0.0, 8.0]);
+    }
+
     use super::{
-        title_icon, visible_pixel_columns, waveform_peak_for_pixel, whole_pixel_offset, PeakScale,
+        stripe_offsets, title_icon, visible_pixel_columns, waveform_peak_for_pixel,
+        whole_pixel_offset, PeakScale,
     };
     use crate::icons;
 

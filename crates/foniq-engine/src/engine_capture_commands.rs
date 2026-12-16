@@ -17,16 +17,11 @@ impl AudioEngine {
         if self.clip_performance {
             self.apply_clip_boundaries(self.performance_position);
         }
-        let context = self.presentation_context(self.mix_latency());
-        let section_id = context.section_id;
-        let section_position_samples = context.section;
         self.capture_lifecycle.begin();
         self.present_event(
             EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
                 offsets: self.capture_offsets(),
                 effective_at_samples: self.heard_capture_position(),
-                section_id,
-                section_position_samples,
             }),
             allowance,
         );
@@ -51,7 +46,7 @@ impl AudioEngine {
                 }
             }
         }
-        self.replay_early_section_capture();
+        self.replay_clip_capture();
     }
 
     pub(super) fn command_stop_performance_capture(&mut self, allowance: &mut RetirementAllowance) {
@@ -76,6 +71,7 @@ impl AudioEngine {
                 instrument.note_on(pitch, velocity);
             }
             track.hold_live_key(pitch);
+            track.push_hardware_note(BlockNote::on(0, pitch, velocity));
         }
         self.present_live_input(track_id, BlockNote::on(0, pitch, velocity), allowance);
     }
@@ -91,6 +87,7 @@ impl AudioEngine {
                 instrument.note_off(pitch);
             }
             track.release_live_key(pitch);
+            track.push_hardware_note(BlockNote::off(0, pitch));
         }
         self.present_live_input(track_id, BlockNote::off(0, pitch), allowance);
     }
@@ -110,10 +107,6 @@ impl AudioEngine {
             self.source_recording_position(),
             crate::events::HeardNotePosition {
                 effective_at_samples: context.perform,
-                canonical_at_samples: context.perform,
-                section_id: context.section_id,
-                section_position_samples: context.section,
-                canonical_section_position_samples: context.section,
             },
         );
         self.present_event(source, allowance);

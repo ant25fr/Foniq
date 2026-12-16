@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Resident request scans preserve channel order, local recovery and owned-gate suppression.
 
 use super::*;

@@ -1,16 +1,13 @@
 //! Places a live note played inside the rendering block on the recording and heard clocks.
 
-use super::*;
 use crate::compensation_clock::{PresentationHistory, PresentationPosition};
-use crate::events::{HeardNotePosition, SourceRecordingPosition, SourceSectionClock};
+use crate::events::{HeardNotePosition, SourceRecordingPosition};
 
 /// Live notes carry Perform samples inside the block being rendered.
 #[derive(Clone, Copy)]
 pub(super) struct LiveNoteClock<'a> {
     pub(super) arrange: u64,
-    pub(super) local: u64,
     pub(super) perform: u64,
-    pub(super) section: Option<ActiveSectionPlayback>,
     pub(super) presentation: &'a PresentationHistory,
     pub(super) omitted: u32,
     pub(super) path: u32,
@@ -24,28 +21,16 @@ pub(super) struct LiveNoteClock<'a> {
 
 impl LiveNoteClock<'_> {
     pub(super) fn source(&self, effective: u64, canonical: u64) -> SourceRecordingPosition {
-        SourceRecordingPosition::at(
-            effective,
-            canonical,
-            self.section.map(|active| SourceSectionClock {
-                id: active.section_id,
-                local_sample: self.local,
-                performance_sample: self.perform,
-                length: active.length_samples,
-            }),
-        )
+        SourceRecordingPosition {
+            effective_at_samples: effective,
+            canonical_at_samples: canonical,
+        }
     }
 
-    pub(super) fn heard(&self, effective: u64, canonical: u64) -> HeardNotePosition {
+    pub(super) fn heard(&self, effective: u64) -> HeardNotePosition {
         let effective_context = self.context(effective);
-        let canonical_context = self.context(canonical);
         HeardNotePosition {
             effective_at_samples: self.heard_sample(effective, effective_context),
-            canonical_at_samples: self.heard_sample(canonical, canonical_context),
-            section_id: effective_context.and_then(|context| context.section_id),
-            section_position_samples: effective_context.and_then(|context| context.section),
-            canonical_section_position_samples: canonical_context
-                .and_then(|context| context.section),
         }
     }
 
@@ -105,15 +90,6 @@ impl LiveNoteClock<'_> {
         Some(PresentationPosition {
             arrange: self.arrange.saturating_add(delta),
             perform: self.perform.saturating_add(delta),
-            section_id: self.section.map(|active| active.section_id),
-            section: self.section.map(|active| {
-                section_record::section_sample_for_performance(
-                    self.local,
-                    self.perform,
-                    sample.saturating_sub(self.positions_for(u64::from(self.omitted))),
-                    active.length_samples,
-                )
-            }),
             ..Default::default()
         })
     }

@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Lane admission and completion retain complete owners under bounded retirement pressure.
 
 use super::*;

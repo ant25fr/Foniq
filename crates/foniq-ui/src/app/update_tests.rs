@@ -28,7 +28,6 @@ fn stop_space_and_shift_space_finalize_an_active_audio_recording() {
 #[test]
 fn recording_blocks_seek_loop_and_tempo_changes_before_the_transport_domain() {
     for message in [
-        TransportMsg::Seek(0.5),
         TransportMsg::SeekToBeat(8.0),
         TransportMsg::ToggleArrangementLoop,
         TransportMsg::SetArrangementLoopRegion {

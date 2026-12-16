@@ -2,12 +2,7 @@
 
 use super::terminal_notifications::TerminalNotifications;
 use super::*;
-use crate::events::{PerformanceCaptureStartedEvent, SectionTransitionedEvent};
-
-pub(super) enum CancelableStop {
-    Section { effective_at_samples: u64 },
-    Performance { effective_at_samples: u64 },
-}
+use crate::events::PerformanceCaptureStartedEvent;
 
 pub(super) struct ScheduledPresentation {
     pub(super) due: u64,
@@ -16,42 +11,31 @@ pub(super) struct ScheduledPresentation {
 
 pub(super) const PRESENTATION_EVENT_CAPACITY: usize = 2048;
 // Track-sized cleanup pauses before consuming the slots needed by the remaining
-// fixed command body (recording, Section, Capture and transport acknowledgements).
+// fixed command body (recording, Capture and transport acknowledgements).
 pub(super) const COMMAND_PRESENTATION_RESERVE: usize = 16;
 
 fn cancelled_event(event: EngineEvent) -> EngineEvent {
     match event {
-        EngineEvent::SectionTransitioned(SectionTransitionedEvent { retired, .. }) => {
-            EngineEvent::SectionQueueCancelled {
-                retired: retired.take(),
-            }
-        }
         EngineEvent::ClipTransitioned {
             retired: Some(retired),
             ..
         } => EngineEvent::ClipRequestRetired(retired),
-        EngineEvent::SectionCaptureSource { offsets, .. }
-        | EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
+        EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
             offsets, ..
         }) => EngineEvent::CaptureTimingRetired(offsets),
         EngineEvent::PlaybackStarted
         | EngineEvent::ClipTransitioned { .. }
         | EngineEvent::ClipSourceRefreshed { .. }
         | EngineEvent::ClipCaptureSource { .. }
-        | EngineEvent::SectionCaptureStopped { .. }
         | EngineEvent::PerformanceCaptureStopped { .. }
         | EngineEvent::InstrumentNoteInput(_)
-        | EngineEvent::NoteRepeated(_)
         | EngineEvent::AutomationGestureChanged(_) => EngineEvent::PresentationCancelled,
         event => event,
     }
 }
 
 fn source_feed(event: &EngineEvent) -> bool {
-    matches!(
-        event,
-        EngineEvent::SourceNoteInput(_) | EngineEvent::SourceNoteRepeated(_)
-    )
+    matches!(event, EngineEvent::SourceNoteInput(_))
 }
 
 fn capture_feed(event: &EngineEvent) -> bool {
@@ -60,11 +44,8 @@ fn capture_feed(event: &EngineEvent) -> bool {
         EngineEvent::PerformanceCaptureStarted(_)
             | EngineEvent::PerformanceCaptureStopped { .. }
             | EngineEvent::InstrumentNoteInput(_)
-            | EngineEvent::NoteRepeated(_)
             | EngineEvent::AutomationGestureChanged(_)
             | EngineEvent::TrackMuteChanged(_)
-            | EngineEvent::SectionCaptureSource { .. }
-            | EngineEvent::SectionCaptureStopped { .. }
             | EngineEvent::ClipCaptureSource { .. }
     )
 }
@@ -296,53 +277,7 @@ impl<'a, const N: usize> PresentationAdmission<'a, N> {
     }
 }
 
-impl<'a> PresentationAdmission<'a, 3> {
-    pub(super) fn advance(
-        mut self,
-        pending: Option<ScheduledPresentation>,
-        source_now: u64,
-        heard_now: u64,
-    ) -> PresentationAdmission<'a, 2> {
-        if let Some(pending) = pending {
-            self.publish_one(pending, source_now, heard_now);
-        }
-        PresentationAdmission {
-            events: self.events,
-            scheduled: self.scheduled,
-            terminals: self.terminals,
-        }
-    }
-}
-
-impl<'a> PresentationAdmission<'a, 2> {
-    pub(super) fn advance(
-        mut self,
-        pending: Option<ScheduledPresentation>,
-        source_now: u64,
-        heard_now: u64,
-    ) -> PresentationAdmission<'a, 1> {
-        if let Some(pending) = pending {
-            self.publish_one(pending, source_now, heard_now);
-        }
-        PresentationAdmission {
-            events: self.events,
-            scheduled: self.scheduled,
-            terminals: self.terminals,
-        }
-    }
-}
-
 impl AudioEngine {
-    pub(super) fn presentation_return_has_room(&self) -> bool {
-        self.event_tx.slots() > 0
-            || self.scheduled_presentation.len() < self.scheduled_presentation.capacity()
-            || self
-                .presentation_state
-                .terminals
-                .can_retain_overflow_owner()
-            || self.pending_retirements.available() > 0
-    }
-
     pub(super) fn present_natural_playback_stop_after(&mut self, delay: u32) {
         let now = self.output_position + self.rendered_callback_frames as u64;
         // Only the original literal can come back. Natural completion and the
@@ -354,29 +289,6 @@ impl AudioEngine {
             self.presentation_state.terminals.request_playback_stop();
             self.flush_presentation();
         }
-    }
-
-    pub(super) fn present_cancelable_stop_after(&mut self, stopped: CancelableStop, delay: u32) {
-        let event = match stopped {
-            CancelableStop::Section {
-                effective_at_samples,
-            } => EngineEvent::SectionCaptureStopped {
-                effective_at_samples,
-            },
-            CancelableStop::Performance {
-                effective_at_samples,
-            } => EngineEvent::PerformanceCaptureStopped {
-                effective_at_samples,
-            },
-        };
-        let now = self.output_position + self.rendered_callback_frames as u64;
-        // Both literal variants cancel to a tombstone; Capture also has its
-        // existing reliable fault-entry terminal route. Neither can return an owner.
-        let result = self.try_present_event_at(event, now.saturating_add(delay as u64));
-        debug_assert!(
-            result.is_ok(),
-            "closed cancelable stop cannot return an owner"
-        );
     }
 
     pub(super) fn present_event(
@@ -542,13 +454,11 @@ impl AudioEngine {
             let event = std::mem::replace(&mut pending.event, EngineEvent::PresentationCancelled);
             pending.event = match event {
                 event if pending.due <= self.output_position && capture_feed(&event) => event,
-                EngineEvent::SectionCaptureSource { offsets, .. }
-                | EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
+                EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
                     offsets,
                     ..
                 }) => EngineEvent::CaptureTimingRetired(offsets),
                 EngineEvent::ClipCaptureSource { .. }
-                | EngineEvent::SectionCaptureStopped { .. }
                 | EngineEvent::PerformanceCaptureStopped { .. }
                 | EngineEvent::AutomationGestureChanged(_) => EngineEvent::PresentationCancelled,
                 event => event,

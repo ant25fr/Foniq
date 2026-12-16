@@ -150,15 +150,15 @@ impl AuditionBus {
                 // Prefer a free slot; when a rapid retrigger burst has
                 // every slot fading, replace the voice closest to done
                 // (the smallest possible click).
-                let slot = self
-                    .outgoing
-                    .iter_mut()
-                    .min_by_key(|slot| {
-                        slot.as_ref()
-                            .map_or(0, |voice| voice.fade_out_remaining.unwrap_or(0))
-                    })
-                    .expect("outgoing slots are non-empty");
-                *slot = Some(active);
+                let slot = self.outgoing.iter_mut().min_by_key(|slot| {
+                    slot.as_ref()
+                        .map_or(0, |voice| voice.fade_out_remaining.unwrap_or(0))
+                });
+                // The slots are a fixed, non-empty array; with none, the new
+                // voice is let go rather than the audio thread stopped.
+                if let Some(slot) = slot {
+                    *slot = Some(active);
+                }
             }
         }
     }

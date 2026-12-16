@@ -9,6 +9,30 @@ pub(super) enum ClockDomain {
 }
 
 impl AudioEngine {
+    /// Samples spanned by `beats` at the current tempo, at least one.
+    pub(super) fn beats_to_samples(&self, beats: f64) -> u64 {
+        if self.transport.bpm() > 0.0 {
+            (beats * self.sample_rate as f64 * 60.0 / self.transport.bpm())
+                .round()
+                .max(1.0) as u64
+        } else {
+            1
+        }
+    }
+
+    pub(super) fn next_grid_boundary(&self, now: u64, beats: f64) -> u64 {
+        if self.transport.bpm() <= 0.0 {
+            return now;
+        }
+        let grid_samples = beats * self.sample_rate as f64 * 60.0 / self.transport.bpm();
+        if grid_samples <= 0.0 {
+            return now;
+        }
+        ((now as f64 / grid_samples).ceil() * grid_samples)
+            .round()
+            .max(now as f64) as u64
+    }
+
     pub(super) fn begin_performance_clock(&mut self, allowance: &mut RetirementAllowance) {
         if self.clock_domain == ClockDomain::Perform {
             return;
@@ -52,11 +76,6 @@ impl AudioEngine {
         crate::events::SourceRecordingPosition {
             effective_at_samples: self.performance_position,
             canonical_at_samples: self.performance_position,
-            section_id: self.active_section.map(|section| section.section_id),
-            section_position_samples: self.active_section.map(|section| section.position_samples),
-            canonical_section_position_samples: self
-                .active_section
-                .map(|section| section.position_samples),
         }
     }
 
@@ -78,7 +97,6 @@ impl AudioEngine {
             &self.transport,
             self.clock_domain,
             self.performance_position,
-            self.active_section,
             track_id,
             target,
         )
@@ -103,7 +121,6 @@ pub(super) fn target_automation_position_fields(
     transport: &Transport,
     clock_domain: ClockDomain,
     performance_position: u64,
-    active_section: Option<ActiveSectionPlayback>,
     track_id: TrackId,
     target: foniq_core::automation::AutomationTarget,
 ) -> u64 {
@@ -122,7 +139,6 @@ pub(super) fn target_automation_position_fields(
         routing,
         transport,
         performance_position,
-        active_section,
         routing.compensation.node_input_latency[node].saturating_add(omitted),
     );
     if clock_domain == ClockDomain::Perform {

@@ -67,7 +67,13 @@ Fluent et le manuel Word sont validés. La traduction n'est pas encore codée.
   Sampler et les sept qui manquaient à Grid, listes déroulantes, interrupteur
   du clavier d'ordinateur, limite de 64 modules (et non 32). Vérifié sur un
   rendu LibreOffice, pas dans Word.
-- **Reste** : refaire la capture de l'éditeur de Grid (sans la vue 3D ni les
+- **Fait** (12/12/2026) : modulation des réglages de Grid, couverture en
+  « Version 1.2 », retrait de la bascule LIST / MAP du texte, et version anglaise
+  `docs/manuel/Manuel_FONIQ_EN.docx` (35 pages, mêmes figures). Les deux
+  fichiers se modifient ensemble. Vérifié sur un rendu LibreOffice, pas dans Word.
+  La modulation n'est pas dans la 1.2.0 publiée.
+- **Reste** : la figure du Browser montre encore LIST / MAP ;
+  refaire la capture de l'éditeur de Grid (sans la vue 3D ni les
   nouveaux modules), relecture dans Word, refaire la capture des listes d'instruments et
   d'effets (Grid et Grid FX y manquent), puis les traductions.
 - Textes et images propres à FONIQ : rien de repris d'autres manuels.

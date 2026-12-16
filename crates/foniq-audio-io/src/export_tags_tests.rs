@@ -86,8 +86,10 @@ fn nothing_to_say_leaves_a_file_untouched() {
 #[test]
 fn the_bit_rate_sets_the_size() {
     let folder = tempfile::tempdir().unwrap();
+    // `Mp3Rate::ALL`, each with its kbit/s.
+    let kbps = [128.0, 192.0, 256.0, 320.0];
     let sizes = Mp3Rate::ALL.map(|mp3_rate| {
-        let path = folder.path().join(format!("{}.mp3", mp3_rate.kbps()));
+        let path = folder.path().join(format!("{mp3_rate:?}.mp3"));
         let settings = ExportSettings {
             mp3_rate,
             ..Default::default()
@@ -95,9 +97,9 @@ fn the_bit_rate_sets_the_size() {
         write_audio_file_dithered(&path, &second(), ExportFormat::Mp3, settings, "").unwrap();
         std::fs::metadata(path).unwrap().len() as f64
     });
-    for (size, rate) in sizes.into_iter().zip(Mp3Rate::ALL) {
+    for ((size, rate), kbps) in sizes.into_iter().zip(Mp3Rate::ALL).zip(kbps) {
         // About a second of sound, with the encoder's few frames of padding.
-        let seconds = size * 8.0 / (f64::from(rate.kbps()) * 1_000.0);
+        let seconds = size * 8.0 / (kbps * 1_000.0);
         assert!((0.98..1.2).contains(&seconds), "{rate:?}: {seconds}");
     }
 }

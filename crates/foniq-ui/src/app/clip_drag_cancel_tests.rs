@@ -47,6 +47,7 @@ fn song() -> Song {
         .arrange_content_mut(track.id)
         .note_clips
         .push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             name: "Pattern".into(),

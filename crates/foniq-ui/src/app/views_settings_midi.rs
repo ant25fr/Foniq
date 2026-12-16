@@ -194,6 +194,7 @@ impl App {
             );
         }
 
-        column![group(midi)].spacing(16).into()
+        let out = self.view_midi_out_section();
+        column![group(midi), group(out)].spacing(16).into()
     }
 }

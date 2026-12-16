@@ -76,6 +76,11 @@ impl CompensationPlan {
     }
 
     /// The edges' delay lines, for chains that each reach only their own.
+    /// How many edge delay lines there are (one per graph edge).
+    pub(crate) fn delay_count(&self) -> usize {
+        self.delays.len()
+    }
+
     pub(crate) fn delays_ptr(&mut self) -> *mut foniq_dsp::compensation_delay::CompensationDelay {
         self.delays.as_mut_ptr()
     }

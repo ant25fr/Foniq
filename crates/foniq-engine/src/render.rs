@@ -85,8 +85,14 @@ const CHANNELS: usize = 2;
 /// Render the request and return interleaved stereo [`DecodedAudio`] at the
 /// project's sample rate.
 pub fn render_offline(req: &BounceRequest) -> BounceResult {
-    render_offline_inner(req, None, |_| {})
-        .expect("offline rendering requires a valid graph and render range")
+    render_offline_inner(req, None, |_| {}).unwrap_or_else(|error| BounceResult {
+        // An invalid graph or render range renders silence and says why.
+        audio: DecodedAudio {
+            channels: vec![Vec::new(); CHANNELS],
+            sample_rate: req.sample_rate,
+        },
+        warnings: vec![error],
+    })
 }
 
 /// Strict production renderer used by project export.

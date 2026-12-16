@@ -45,17 +45,14 @@ impl<'de> Deserialize<'de> for WarpMarkers {
         let mut markers = Vec::<WarpMarker>::deserialize(deserializer)?;
         markers.sort_by_key(|marker| marker.source_frame);
         markers.dedup_by_key(|marker| marker.source_frame);
-        markers = markers
-            .into_iter()
-            .scan(None, |previous_timeline, marker| {
-                let keep =
-                    previous_timeline.is_none_or(|previous| marker.timeline_frame > previous);
-                keep.then(|| {
-                    *previous_timeline = Some(marker.timeline_frame);
-                    marker
-                })
-            })
-            .collect();
+        // A map that goes back in time is damaged as a whole: cut short, it
+        // would stretch the Clip in a way nobody drew.
+        if !markers
+            .windows(2)
+            .all(|pair| pair[0].timeline_frame < pair[1].timeline_frame)
+        {
+            markers.clear();
+        }
         Ok(Self(markers))
     }
 }
@@ -182,8 +179,10 @@ impl WarpMarkers {
         if self.0.len() < 2 {
             return source_start as f64 + timeline_frame.clamp(0.0, timeline_end as f64);
         }
-        let timeline_frame =
-            timeline_frame.clamp(0.0, self.0.last().unwrap().timeline_frame as f64);
+        let Some(last) = self.0.last() else {
+            return source_start as f64 + timeline_frame.clamp(0.0, timeline_end as f64);
+        };
+        let timeline_frame = timeline_frame.clamp(0.0, last.timeline_frame as f64);
         let index = self
             .0
             .partition_point(|marker| marker.timeline_frame as f64 <= timeline_frame)
@@ -205,20 +204,18 @@ impl WarpMarkers {
     }
 
     /// Reject a persisted map unless its fixed boundaries and every interior
-    /// segment fit the currently materialized Clip audio and timeline.
-    pub fn sanitize_for_clip(
-        &mut self,
-        source_start: u64,
-        audio_end: u64,
-        timeline_end: u64,
-    ) -> bool {
+    /// segment fit the currently materialized Clip audio. The map runs to
+    /// `clip_end` at least: the Clip's length, or zero for a looped one,
+    /// resized and split without rewriting it. A stretched map may run
+    /// longer than the audio left.
+    pub fn sanitize_for_clip(&mut self, source_start: u64, audio_end: u64, clip_end: u64) -> bool {
         if self.0.is_empty() {
             return false;
         }
         let valid = self.0.len() >= 2
             && self.0[0] == WarpMarker::new(source_start, 0)
             && self.0.last().is_some_and(|last| {
-                last.source_frame <= audio_end && last.timeline_frame == timeline_end
+                last.source_frame <= audio_end && last.timeline_frame >= clip_end
             })
             && self.0.windows(2).all(|pair| {
                 pair[0].source_frame < pair[1].source_frame
@@ -298,6 +295,7 @@ impl WarpMarkers {
         );
         markers.push(WarpMarker::new(mapped_end, fragment_duration));
         let mut fragment = Self(markers);
+        fragment.remove_non_monotonic_interiors();
         fragment.collapse_identity();
         (mapped_start, fragment)
     }
@@ -366,7 +364,9 @@ impl WarpMarkers {
             self.0.clear();
             return;
         }
-        let last = *self.0.last().unwrap();
+        let Some(&last) = self.0.last() else {
+            return;
+        };
         let mut previous = self.0[0];
         self.0.retain(|marker| {
             let boundary = *marker == previous || *marker == last;
@@ -380,6 +380,14 @@ impl WarpMarkers {
             }
             keep
         });
+        // Clamping can leave the two boundaries on one source frame: a map
+        // that stands still is damaged as a whole, as when it is read.
+        if !self.0.windows(2).all(|pair| {
+            pair[0].source_frame < pair[1].source_frame
+                && pair[0].timeline_frame < pair[1].timeline_frame
+        }) {
+            self.0.clear();
+        }
     }
 
     fn collapse_identity(&mut self) {
@@ -415,6 +423,14 @@ fn interpolate_by_source(start: WarpMarker, end: WarpMarker, source_frame: f64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_squeezed_onto_one_source_frame_is_dropped_not_kept_standing_still() {
+        let mut markers = WarpMarkers::default();
+        assert!(markers.add(70, 25, 40, 100, 50));
+        markers.scale_frames(5.0, 1.0, 150, 50);
+        assert!(markers.is_empty());
+    }
 
     #[test]
     fn add_move_and_remove_preserve_strict_order_and_fixed_boundaries() {
@@ -482,7 +498,8 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        assert!(markers.sanitize_for_clip(0, 1_000, 1_000));
+        // A map out of order is dropped whole as it is read.
+        markers.sanitize_for_clip(0, 1_000, 1_000);
         assert!(markers.is_empty());
     }
 
@@ -528,5 +545,18 @@ mod tests {
 
         assert_eq!((gained, source_start), (300, 0));
         assert!(extended.is_empty());
+    }
+
+    #[test]
+    fn a_map_stretched_past_the_audio_left_is_kept() {
+        // Trimmed near the end of a 22 050-frame sample: 2 450 source frames
+        // play over 2 756 frames of a Clip that long.
+        let mut markers = WarpMarkers(vec![
+            WarpMarker::new(19_600, 0),
+            WarpMarker::new(22_050, 2_756),
+        ]);
+        assert!(!markers.sanitize_for_clip(19_600, 22_050, 2_756));
+        assert_eq!(markers.as_slice().len(), 2);
+        assert!(markers.sanitize_for_clip(19_600, 20_000, 2_756));
     }
 }

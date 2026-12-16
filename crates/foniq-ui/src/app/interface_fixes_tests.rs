@@ -1,19 +1,16 @@
 //! Undoing a key, re-enabling automation, the modulator plot's rate and
 //! the MIDI effects knobs.
-
-use std::sync::Arc;
-
-use foniq_core::automation::AutomationTarget;
-use foniq_core::id::TrackId;
-use foniq_core::modulation::{Modulator, ModulatorSettings};
-use foniq_core::scale::{Scale, ScaleKind};
-use foniq_engine::commands::EngineCommand;
-
 use super::test_support::app;
 use super::*;
 use crate::domains::automation::AutomationMsg;
 use crate::domains::project::ProjectMsg;
 use crate::state::{DetailPanelTab, ProjectTrack, Workspace};
+use foniq_core::automation::AutomationTarget;
+use foniq_core::id::TrackId;
+use foniq_core::modulation::{Modulator, ModulatorSettings};
+use foniq_core::scale::{Scale, ScaleKind};
+use foniq_engine::commands::EngineCommand;
+use std::sync::Arc;
 
 fn app_with_track() -> (App, rtrb::Consumer<EngineCommand>, TrackId) {
     let mut app = app();
@@ -80,31 +77,6 @@ fn every_suspended_lane_is_re_enabled_at_once() {
         })
         .count();
     assert_eq!(enabled, 2);
-}
-
-#[test]
-fn a_perform_track_s_lfo_keeps_the_fast_tick() {
-    let (mut app, _sent, keys) = app_with_track();
-    Arc::make_mut(&mut app.state.project_tracks)
-        .find_mut(keys)
-        .unwrap()
-        .modulators
-        .push(Modulator {
-            settings: ModulatorSettings::default(),
-            links: Vec::new(),
-        });
-    app.state.view.detail_panel_tab = DetailPanelTab::Devices;
-    // A Section is open in Perform, its own track chosen; Arrange has none.
-    app.state.view.workspace = Workspace::Perform;
-    app.state.perform.selected_section = Some(foniq_core::id::SectionId::new());
-    app.state.perform.timeline_editor_mut().selected_track = Some(keys);
-    app.state.arrangement.selected_track = None;
-    assert_eq!(
-        app.state.active_timeline_editor().selected_track,
-        Some(keys)
-    );
-
-    assert!(app.lfo_plot_shown());
 }
 
 #[test]
@@ -211,4 +183,28 @@ fn the_metronome_menu_sets_the_count_in_and_closes() {
 
     assert_eq!(app.state.record_count_in, 2);
     assert!(app.state.view.context_menu.is_none());
+}
+
+#[test]
+fn a_perform_track_s_lfo_keeps_the_fast_tick() {
+    let (mut app, _sent, keys) = app_with_track();
+    Arc::make_mut(&mut app.state.project_tracks)
+        .find_mut(keys)
+        .unwrap()
+        .modulators
+        .push(Modulator {
+            settings: ModulatorSettings::default(),
+            links: Vec::new(),
+        });
+    app.state.view.detail_panel_tab = DetailPanelTab::Devices;
+    // A Section is open in Perform, its own track chosen; Arrange has none.
+    app.state.view.workspace = Workspace::Perform;
+    app.state.perform.timeline_editor_mut().selected_track = Some(keys);
+    app.state.arrangement.selected_track = None;
+    assert_eq!(
+        app.state.active_timeline_editor().selected_track,
+        Some(keys)
+    );
+
+    assert!(app.lfo_plot_shown());
 }

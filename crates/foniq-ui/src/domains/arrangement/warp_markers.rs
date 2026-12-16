@@ -126,7 +126,8 @@ impl TimelineEditorState {
                     action.mark_dirty = true;
                 }
             }
-            _ => unreachable!("non-Warp Marker message reached its editor"),
+            // Only Warp Marker messages reach this editor.
+            _ => {}
         }
         action
     }

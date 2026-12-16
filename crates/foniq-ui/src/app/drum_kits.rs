@@ -119,7 +119,7 @@ impl App {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    let kit = factory.kit();
+                    let kit = factory.kit()?;
                     let mut samples = Vec::new();
                     for file in unique_samples(&kit) {
                         let bytes = factory.sample(&file).ok_or_else(|| file.clone())?;
@@ -182,6 +182,9 @@ impl App {
                 return Task::none();
             }
         };
+        if self.refuse_frozen_devices(track_id) {
+            return Task::none();
+        }
         let missing = unique_samples(&kit).len() - samples.len();
         self.instrument_panels.entry(track_id).or_default().kit = Some(kit.name.clone());
         let task = self.update(Message::Devices(
@@ -372,7 +375,7 @@ mod tests {
     #[test]
     fn a_kit_naming_a_missing_sample_still_loads_its_other_pads() {
         let folder = tempfile::tempdir().unwrap();
-        let kit = FACTORY_KITS[1].kit();
+        let kit = FACTORY_KITS[1].kit().expect("factory kits are valid");
         std::fs::write(
             folder.path().join(KIT_FILE),
             serde_json::to_string(&kit).unwrap(),
@@ -408,7 +411,7 @@ mod tests {
         )));
         app.state.find_track_mut(id).unwrap().selected_drum_pad = 40;
         app.state.project.history = Default::default();
-        let kit = FACTORY_KITS[1].kit();
+        let kit = FACTORY_KITS[1].kit().expect("factory kits are valid");
         let samples = vec![KitSample {
             file: "kick.wav".into(),
             audio: Arc::new(foniq_core::audio_buffer::DecodedAudio {

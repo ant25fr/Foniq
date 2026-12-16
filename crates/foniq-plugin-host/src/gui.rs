@@ -99,9 +99,36 @@ pub enum PluginGuiHandle {
 unsafe impl Send for PluginGuiHandle {}
 
 impl PluginGuiHandle {
+    /// Ties the handle to the plugin instance it was made from: once that
+    /// instance is dropped, every call becomes a no-op instead of reaching
+    /// freed plugin code.
+    pub fn with_life(self, life: crate::PluginLife) -> Self {
+        match self {
+            Self::Clap(mut h) => {
+                h.life = life;
+                Self::Clap(h)
+            }
+            Self::Vst3(mut h) => {
+                h.life = life;
+                Self::Vst3(h)
+            }
+        }
+    }
+
+    /// Whether the plugin instance this handle was made from is still loaded.
+    pub fn alive(&self) -> bool {
+        match self {
+            Self::Clap(h) => h.life.is_alive(),
+            Self::Vst3(h) => h.life.is_alive(),
+        }
+    }
+
     /// Pump per-view host services (VST3 Linux IRunLoop). No-op for
     /// CLAP, whose timer/fd extensions are pumped by the CLAP host.
     pub fn service_runloop(&self) {
+        if !self.alive() {
+            return;
+        }
         if let PluginGuiHandle::Vst3(h) = self {
             h.service_runloop();
         }
@@ -134,6 +161,9 @@ impl PluginGuiHandle {
 
     /// Whether the plugin GUI supports live resizing by the host.
     pub fn can_resize(&self) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.can_resize(),
             PluginGuiHandle::Vst3(h) => h.can_resize(),
@@ -142,6 +172,9 @@ impl PluginGuiHandle {
 
     /// Forward a host-window resize to the plugin GUI.
     pub fn set_size(&mut self, width: u32, height: u32) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.set_size(width, height),
             PluginGuiHandle::Vst3(h) => h.set_size(width, height),
@@ -165,6 +198,9 @@ impl PluginGuiHandle {
 
     /// Query the preferred GUI size from the plugin.
     pub fn get_size(&self) -> Option<(u32, u32)> {
+        if !self.alive() {
+            return None;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.get_size(),
             PluginGuiHandle::Vst3(h) => h.get_size(),
@@ -173,6 +209,9 @@ impl PluginGuiHandle {
 
     /// Create the plugin GUI (call before attach/show).
     pub fn create_gui(&mut self) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.create_gui(),
             PluginGuiHandle::Vst3(_h) => _h.create_view(),
@@ -182,6 +221,9 @@ impl PluginGuiHandle {
     /// # Safety
     /// The parent must be valid on the UI thread and outlive the plugin GUI.
     pub unsafe fn attach_to_parent(&mut self, parent: GuiParent) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             Self::Clap(h) => h.attach_to_parent(parent),
             Self::Vst3(h) => h.open_in_parent(parent),
@@ -206,6 +248,9 @@ impl PluginGuiHandle {
 
     /// Show the plugin GUI.
     pub fn show(&self) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.show(),
             PluginGuiHandle::Vst3(_) => true, // VST3 shows on attach
@@ -214,6 +259,9 @@ impl PluginGuiHandle {
 
     /// Hide the plugin GUI.
     pub fn hide(&self) -> bool {
+        if !self.alive() {
+            return false;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.hide(),
             PluginGuiHandle::Vst3(_) => true,
@@ -222,6 +270,9 @@ impl PluginGuiHandle {
 
     /// Destroy the plugin GUI (call when closing window).
     pub fn destroy(&mut self) {
+        if !self.alive() {
+            return;
+        }
         match self {
             PluginGuiHandle::Clap(h) => h.destroy(),
             PluginGuiHandle::Vst3(h) => h.destroy(),
@@ -243,26 +294,40 @@ pub struct ClapGuiHandle {
     gui_ext: *const clap_plugin_gui,
     api: GuiApi,
     pub open: bool,
+    life: crate::PluginLife,
 }
 
+// SAFETY: the plugin and extension pointers are only used from the UI thread, and the handle
+// never outlives the plugin they belong to.
 unsafe impl Send for ClapGuiHandle {}
 
 impl ClapGuiHandle {
     /// CLAP `clap_plugin_gui::can_resize`.
     pub fn can_resize(&self) -> bool {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.life.is_alive() {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         match gui.can_resize {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
             Some(f) => unsafe { f(self.plugin_ptr) },
             None => false,
         }
     }
 
     fn adjust_size(&self, mut width: u32, mut height: u32) -> Option<(u32, u32)> {
+        if !self.life.is_alive() {
+            return None;
+        }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { self.gui_ext.as_ref()? };
         if let Some(adjust) = gui.adjust_size {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
             if !unsafe { adjust(self.plugin_ptr, &mut width, &mut height) } {
                 return None;
             }
@@ -273,11 +338,15 @@ impl ClapGuiHandle {
     /// CLAP `clap_plugin_gui::set_size`. A fixed-size editor must not be
     /// asked: some plugins abort their process on it.
     pub fn set_size(&mut self, width: u32, height: u32) -> bool {
-        if self.gui_ext.is_null() || !self.can_resize() {
+        if self.gui_ext.is_null() || !self.life.is_alive() || !self.can_resize() {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         match gui.set_size {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
             Some(f) => unsafe { f(self.plugin_ptr, width, height) },
             None => false,
         }
@@ -307,14 +376,21 @@ impl ClapGuiHandle {
             return None;
         }
         let plugin_ref = &*plugin_ptr;
-        let ext_ptr = (plugin_ref.get_extension.unwrap())(plugin_ptr, CLAP_EXT_GUI.as_ptr())
-            as *const clap_plugin_gui;
+        let get_extension = plugin_ref.get_extension?;
+        let ext_ptr =
+            get_extension(plugin_ptr, CLAP_EXT_GUI.as_ptr()) as *const clap_plugin_gui;
         if ext_ptr.is_null() {
             eprintln!("foniq: ClapGuiHandle::new - plugin has no GUI extension");
             return None;
         }
         let gui = &*ext_ptr;
-        let supported = (gui.is_api_supported.unwrap())(
+        // A GUI extension that leaves out what the host calls is no GUI.
+        if gui.get_size.is_none() || gui.create.is_none() || gui.set_parent.is_none() {
+            eprintln!("foniq: ClapGuiHandle::new - incomplete GUI extension");
+            return None;
+        }
+        gui.destroy?;
+        let supported = gui.is_api_supported?(
             plugin_ptr,
             api.clap_name().as_ptr(),
             false, // embedded, not floating
@@ -329,17 +405,23 @@ impl ClapGuiHandle {
             gui_ext: ext_ptr,
             api,
             open: false,
+            life: crate::PluginLife::new(),
         })
     }
 
     fn get_size(&self) -> Option<(u32, u32)> {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.life.is_alive() {
             return None;
         }
         let mut w: u32 = 0;
         let mut h: u32 = 0;
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
-        let ok = unsafe { (gui.get_size.unwrap())(self.plugin_ptr, &mut w, &mut h) };
+        let get_size = gui.get_size?;
+        // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the main
+        // thread with the plugin pointer it belongs to.
+        let ok = unsafe { get_size(self.plugin_ptr, &mut w, &mut h) };
         if ok && w > 0 && h > 0 {
             Some((w, h))
         } else {
@@ -348,24 +430,32 @@ impl ClapGuiHandle {
     }
 
     fn create_gui(&mut self) -> bool {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.life.is_alive() {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         if self.open {
             return true;
         }
-        self.open =
-            unsafe { (gui.create.unwrap())(self.plugin_ptr, self.api.clap_name().as_ptr(), false) };
+        let Some(create) = gui.create else {
+            return false;
+        };
+        // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the main
+        // thread with the plugin pointer it belongs to.
+        self.open = unsafe { create(self.plugin_ptr, self.api.clap_name().as_ptr(), false) };
         self.open
     }
 
     /// # Safety
     /// The parent must be valid on the UI thread and outlive this GUI.
     unsafe fn attach_to_parent(&self, parent: GuiParent) -> bool {
-        if self.gui_ext.is_null() || !self.open || parent.api() != self.api {
+        if self.gui_ext.is_null() || !self.life.is_alive() || !self.open || parent.api() != self.api {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         let specific = match parent {
             GuiParent::X11(id) => clap_window_handle {
@@ -378,15 +468,24 @@ impl ClapGuiHandle {
             api: self.api.clap_name().as_ptr(),
             specific,
         };
-        unsafe { (gui.set_parent.unwrap())(self.plugin_ptr, &window) }
+        match gui.set_parent {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
+            Some(set_parent) => unsafe { set_parent(self.plugin_ptr, &window) },
+            None => false,
+        }
     }
 
     fn show(&self) -> bool {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.life.is_alive() {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         if let Some(show_fn) = gui.show {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
             unsafe { show_fn(self.plugin_ptr) }
         } else {
             true
@@ -394,11 +493,15 @@ impl ClapGuiHandle {
     }
 
     fn hide(&self) -> bool {
-        if self.gui_ext.is_null() {
+        if self.gui_ext.is_null() || !self.life.is_alive() {
             return false;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
         if let Some(hide_fn) = gui.hide {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
             unsafe { hide_fn(self.plugin_ptr) }
         } else {
             true
@@ -406,11 +509,17 @@ impl ClapGuiHandle {
     }
 
     fn destroy(&mut self) {
-        if self.gui_ext.is_null() || !self.open {
+        if self.gui_ext.is_null() || !self.life.is_alive() || !self.open {
             return;
         }
+        // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller
+        // and valid as long as the plugin, which outlives this handle.
         let gui = unsafe { &*self.gui_ext };
-        unsafe { (gui.destroy.unwrap())(self.plugin_ptr) };
+        if let Some(destroy) = gui.destroy {
+            // SAFETY: this is the plugin's own `clap_plugin_gui` entry point, called on the
+            // main thread with the plugin pointer it belongs to.
+            unsafe { destroy(self.plugin_ptr) };
+        }
         self.open = false;
     }
 }
@@ -438,8 +547,11 @@ pub struct Vst3GuiHandle {
     /// its timers/fds every poll tick.
     frame: Option<crate::vst3_host::runloop::HostPlugFrame>,
     pub open: bool,
+    life: crate::PluginLife,
 }
 
+// SAFETY: the COM pointers are only used from the UI thread, and the handle holds its own
+// reference to each.
 unsafe impl Send for Vst3GuiHandle {}
 
 impl Vst3GuiHandle {
@@ -468,6 +580,7 @@ impl Vst3GuiHandle {
             plug_view: std::ptr::null_mut(),
             frame: None,
             open: false,
+            life: crate::PluginLife::new(),
         })
     }
 
@@ -477,8 +590,14 @@ impl Vst3GuiHandle {
             return false;
         }
         type CanResizeFn = unsafe extern "system" fn(*mut c_void) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let can_resize: CanResizeFn = unsafe { std::mem::transmute(*vtbl.add(13)) };
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         unsafe { can_resize(self.plug_view) == 0 }
     }
 
@@ -494,8 +613,14 @@ impl Vst3GuiHandle {
         };
         type CheckSizeFn =
             unsafe extern "system" fn(*mut c_void, *mut vst3::Steinberg::ViewRect) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let check: CheckSizeFn = unsafe { std::mem::transmute(*vtbl.add(14)) };
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         if unsafe { check(self.plug_view, &mut rect) } != 0 {
             return None;
         }
@@ -518,7 +643,11 @@ impl Vst3GuiHandle {
             bottom: i32,
         }
         type OnSizeFn = unsafe extern "system" fn(*mut c_void, *mut ViewRect) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let on_size: OnSizeFn = unsafe { std::mem::transmute(*vtbl.add(10)) };
         let mut rect = ViewRect {
             left: 0,
@@ -526,6 +655,8 @@ impl Vst3GuiHandle {
             right: width as i32,
             bottom: height as i32,
         };
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         unsafe { on_size(self.plug_view, &mut rect) == 0 }
     }
 
@@ -551,7 +682,11 @@ impl Vst3GuiHandle {
             bottom: i32,
         }
         type GetSizeFn = unsafe extern "system" fn(*mut c_void, *mut ViewRect) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let get_size: GetSizeFn = unsafe { std::mem::transmute(*vtbl.add(9)) };
         let mut rect = ViewRect {
             left: 0,
@@ -559,6 +694,8 @@ impl Vst3GuiHandle {
             right: 0,
             bottom: 0,
         };
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         let hr = unsafe { get_size(self.plug_view, &mut rect) };
         if hr == 0 {
             let w = (rect.right - rect.left).max(0) as u32;
@@ -586,9 +723,15 @@ impl Vst3GuiHandle {
         }
         // IPlugView::attached(parent, type) - vtable[4]
         type AttachedFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const u8) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let attached: AttachedFn = unsafe { std::mem::transmute(*vtbl.add(4)) };
         let platform_type = parent.api().vst3_name();
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         let hr = unsafe { attached(self.plug_view, parent.as_ptr(), platform_type.as_ptr()) };
         if hr == 0 {
             crate::vst3_host::editors::opened(self.edit_controller as usize);
@@ -600,16 +743,30 @@ impl Vst3GuiHandle {
         if !self.plug_view.is_null() {
             // IPlugView::removed() - vtable[5]
             type RemovedFn = unsafe extern "system" fn(*mut c_void) -> i32;
+            // SAFETY: the pointer is a live COM object this handle holds a reference to; its
+            // first word is the vtable pointer.
             let vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let removed: RemovedFn = unsafe { std::mem::transmute(*vtbl.add(5)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { removed(self.plug_view) };
 
             type SetFrameFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let set_frame: SetFrameFn = unsafe { std::mem::transmute(*vtbl.add(12)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { set_frame(self.plug_view, std::ptr::null_mut()) };
 
             type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let release: ReleaseFn = unsafe { std::mem::transmute(*vtbl.add(2)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { release(self.plug_view) };
             self.plug_view = std::ptr::null_mut();
         }
@@ -640,10 +797,16 @@ impl Vst3GuiHandle {
         // IEditController vtable: FUnknown[0-2] + IPluginBase[3-4] + IEditController[5-17]
         // createView is at index 17 in the vtable
         type CreateViewFn = unsafe extern "system" fn(*mut c_void, *const u8) -> *mut c_void;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let vtbl = unsafe { *(self.edit_controller as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let create_view: CreateViewFn = unsafe { std::mem::transmute(*vtbl.add(17)) };
         let editor_name = b"editor\0";
         eprintln!("foniq: open_view - calling createView(\"editor\")");
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         let view = unsafe { create_view(self.edit_controller, editor_name.as_ptr()) };
         if view.is_null() {
             eprintln!("foniq: open_view - createView returned null");
@@ -654,9 +817,15 @@ impl Vst3GuiHandle {
 
         // IPlugView::isPlatformTypeSupported(type) is vtable[3].
         type IsPlatformSupportedFn = unsafe extern "system" fn(*mut c_void, *const u8) -> i32;
+        // SAFETY: the pointer is a live COM object this handle holds a reference to; its first
+        // word is the vtable pointer.
         let view_vtbl = unsafe { *(self.plug_view as *const *const *const c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let is_supported: IsPlatformSupportedFn = unsafe { std::mem::transmute(*view_vtbl.add(3)) };
         let platform_type = parent.api().vst3_name();
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         let hr = unsafe { is_supported(self.plug_view, platform_type.as_ptr()) };
         eprintln!(
             "foniq: open_view - isPlatformTypeSupported({:?}) = {hr}",
@@ -666,7 +835,11 @@ impl Vst3GuiHandle {
             eprintln!("foniq: open_view - native embedding not supported by plugin");
             // Not supported, clean up
             type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let release: ReleaseFn = unsafe { std::mem::transmute(*view_vtbl.add(2)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { release(self.plug_view) };
             self.plug_view = std::ptr::null_mut();
             return false;
@@ -678,7 +851,11 @@ impl Vst3GuiHandle {
         let frame = crate::vst3_host::runloop::HostPlugFrame::new();
         // IPlugView::setFrame(frame) - vtable[12]
         type SetFrameFn = unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32;
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+        // (indices are listed above).
         let set_frame: SetFrameFn = unsafe { std::mem::transmute(*view_vtbl.add(12)) };
+        // SAFETY: the function comes from the vtable of the live COM object above and is called
+        // on the UI thread with that same object.
         let hr = unsafe { set_frame(self.plug_view, frame.as_iplugframe()) };
         if hr != 0 {
             eprintln!("foniq: open_view - setFrame returned {hr} (continuing)");
@@ -688,10 +865,16 @@ impl Vst3GuiHandle {
         eprintln!("foniq: open_view - attaching to native parent {parent:?}");
         if !self.attach_to_parent(parent) {
             eprintln!("foniq: open_view - native attachment failed");
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { set_frame(self.plug_view, std::ptr::null_mut()) };
             self.frame = None;
             type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let release: ReleaseFn = unsafe { std::mem::transmute(*view_vtbl.add(2)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { release(self.plug_view) };
             self.plug_view = std::ptr::null_mut();
             return false;
@@ -705,12 +888,22 @@ impl Vst3GuiHandle {
 
 impl Drop for Vst3GuiHandle {
     fn drop(&mut self) {
+        if !self.life.is_alive() {
+            // The plugin and its module are gone: calling into them would be a use after free.
+            return;
+        }
         self.destroy();
         if !self.edit_controller.is_null() {
             // Release IEditController
             type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            // SAFETY: the pointer is a live COM object this handle holds a reference to; its
+            // first word is the vtable pointer.
             let vtbl = unsafe { *(self.edit_controller as *const *const *const c_void) };
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI
+            // (indices are listed above).
             let release: ReleaseFn = unsafe { std::mem::transmute(*vtbl.add(2)) };
+            // SAFETY: the function comes from the vtable of the live COM object above and is
+            // called on the UI thread with that same object.
             unsafe { release(self.edit_controller) };
             self.edit_controller = std::ptr::null_mut();
         }

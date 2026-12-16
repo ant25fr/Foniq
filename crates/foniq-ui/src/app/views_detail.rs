@@ -1,22 +1,19 @@
 //! Split out of app.rs; inherent methods on [`super::App`].
 
 use iced::widget::{
-    button, canvas, center, column, container, horizontal_space, pick_list, row, text,
+    center, column, container, pick_list, row, text,
 };
-use iced::{Color, Element, Length, Theme};
+use iced::{Element, Length};
 
-use crate::domains::piano_roll::PianoRollMsg;
 use crate::domains::view::{GridTarget, ViewMsg};
-use foniq_core::id::{ClipId, SectionId, TrackId};
+use foniq_core::id::{ClipId, TrackId};
 
-use crate::icons;
 use crate::message::Message;
 use crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT;
 use crate::state::{ArrangementSelection, DetailPanelTab, GridCommand, TimelineEditorState};
 use crate::theme as th;
 use crate::widgets::audio_clip_detail::audio_clip_editor_view;
 use crate::widgets::clip_editor_view::ClipEditorView;
-use crate::widgets::piano_roll::{PianoRollWidget, VelocityLaneWidget};
 
 use super::*;
 
@@ -47,21 +44,6 @@ const DETAIL_PANEL_MAX_WINDOW_FRACTION: f32 = 0.35;
 /// The detail card's padding, thinner above its header row.
 fn detail_card_padding() -> iced::Padding {
     iced::Padding::new(DETAIL_CARD_PADDING).top(DETAIL_HEADER_GAP)
-}
-
-pub(super) fn resolved_detail_playhead_samples(
-    editing_perform: bool,
-    selected_section: Option<SectionId>,
-    playing_section: Option<SectionId>,
-    arrange_samples: u64,
-    section_samples: u64,
-) -> Option<u64> {
-    if !editing_perform {
-        return Some(arrange_samples);
-    }
-    selected_section
-        .filter(|selected| Some(*selected) == playing_section)
-        .map(|_| section_samples)
 }
 
 /// The tallest the detail card may get in a window `window_height` tall: all
@@ -180,12 +162,42 @@ fn analog_drum_labels() -> Vec<String> {
 impl App {
     // ── Detail panel (Ableton-style device chain) ──
 
+    /// The note clip the step sequencer writes: the one the piano roll would
+    /// show for the selected MIDI track.
+    pub(super) fn step_sequencer_clip(
+        &self,
+        track_id: TrackId,
+    ) -> Option<&crate::state::UiNoteClip> {
+        let editor = self.state.active_timeline_editor();
+        let clip_id = visible_note_clip_for_track(editor, track_id)?;
+        self.state
+            .active_timeline_content(track_id)?
+            .note_clips
+            .iter()
+            .find(|clip| clip.id == clip_id)
+    }
+
+    /// Whether the clip editor is on screen: its tab, in a detail card that
+    /// is not hidden. Keys never edit notes out of sight.
+    pub(super) fn clip_tab_shown(&self) -> bool {
+        self.state.view.detail_panel_tab == DetailPanelTab::Clip && self.detail_pane_shown()
+    }
+
+    /// Whether the rack is on screen.
+    pub(super) fn rack_shown(&self) -> bool {
+        self.state.view.detail_panel_tab == DetailPanelTab::Devices && self.detail_pane_shown()
+    }
+
+    fn detail_pane_shown(&self) -> bool {
+        self.arrange_lower_pane() == crate::state::ArrangeLowerPane::Detail
+    }
+
     /// The selected MIDI track that can host the piano-roll detail view.
     ///
     /// Visibility and keyboard focus intentionally share this structural
     /// gate, then resolve their clip from different selection state.
     fn piano_roll_track(&self) -> Option<TrackId> {
-        if self.state.view.detail_panel_tab != DetailPanelTab::Clip {
+        if !self.clip_tab_shown() {
             return None;
         }
 
@@ -218,7 +230,7 @@ impl App {
         self.focused_piano_roll_clip()
             .map(|(_, clip_id)| clip_id)
             .or_else(|| {
-                if self.state.view.detail_panel_tab != DetailPanelTab::Clip {
+                if !self.clip_tab_shown() {
                     return None;
                 }
                 let editor = self.state.active_timeline_editor();
@@ -354,6 +366,7 @@ impl App {
         let mut choices = vec![
             ("Clip", DetailPanelTab::Clip),
             ("Devices", DetailPanelTab::Devices),
+            ("Step Sequencer", DetailPanelTab::Steps),
         ];
         if self.state.view.workspace == crate::state::Workspace::Mix {
             choices.push(("Visual Mix", DetailPanelTab::VisualMix));
@@ -369,7 +382,7 @@ impl App {
                 });
         crate::widgets::help::help(
             crate::widgets::segment_group::compact_switch(tabs),
-            "Clip edits the selected clip; Devices shows the track's rack; Visual Mix places every channel by pan and level",
+            "Clip edits the selected clip; Devices shows the track's rack; Step Sequencer writes the clip's notes step by step; Visual Mix places every channel by pan and level",
         )
     }
 
@@ -489,6 +502,7 @@ impl App {
                 DetailPanelTab::Devices | DetailPanelTab::VisualMix => {
                     self.view_device_chain(track_id, track, track_color)
                 }
+                DetailPanelTab::Steps => self.view_step_sequencer(track_id, track_color),
             };
 
             column![tab_bar, tab_content]
@@ -518,9 +532,7 @@ impl App {
     }
 
     pub(super) fn detail_playhead_samples(&self) -> Option<u64> {
-        if self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips
-        {
+        if self.state.view.workspace == crate::state::Workspace::Perform {
             let id = self.state.perform.clip_editor.selected?;
             return self.state.perform.clip_editor.playhead_samples(
                 id,
@@ -528,13 +540,17 @@ impl App {
                 self.state.transport.samples_per_beat(),
             );
         }
-        resolved_detail_playhead_samples(
-            self.state.view.workspace == crate::state::Workspace::Perform,
-            self.state.perform.selected_section,
-            self.state.perform.playing_section,
-            self.state.transport.position_samples,
-            self.state.perform.section_playhead_samples,
-        )
+        Some(self.state.transport.position_samples)
+    }
+
+    /// The playhead the detail panel draws, in beats; negative when none.
+    pub(super) fn detail_playhead_beats(&self) -> f64 {
+        self.detail_playhead_samples()
+            .map(|samples| {
+                samples as f64 * self.state.transport.bpm
+                    / (f64::from(self.state.transport.sample_rate.max(1)) * 60.0)
+            })
+            .unwrap_or(-1.0)
     }
 
     /// The least height the workspace card keeps: one visible track in
@@ -563,12 +579,22 @@ impl App {
         if tab == DetailPanelTab::VisualMix {
             return true;
         }
-        tab == DetailPanelTab::Devices
+        matches!(tab, DetailPanelTab::Devices | DetailPanelTab::Steps)
             && self
                 .state
                 .active_timeline_editor()
                 .selected_track
                 .is_some_and(|id| self.state.find_track(id).is_some())
+    }
+
+    /// The height the detail card takes from the workspace: none while it
+    /// is hidden.
+    pub(super) fn shown_detail_height(&self) -> f32 {
+        if self.arrange_lower_pane() == crate::state::ArrangeLowerPane::Hidden {
+            0.0
+        } else {
+            self.effective_detail_height()
+        }
     }
 
     pub(super) fn effective_detail_height(&self) -> f32 {
@@ -590,8 +616,7 @@ impl App {
             detail_panel_maximum_height(window_height, workspace_min),
         );
         // Until it is dragged, the card leaves Perform's launcher its rows.
-        let launcher = self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips;
+        let launcher = self.state.view.workspace == crate::state::Workspace::Perform;
         if launcher && self.state.view.detail_panel_height.is_none() {
             height.min((window_height - LAUNCHER_KEPT_HEIGHT).max(DETAIL_PANEL_MIN_HEIGHT))
         } else {
@@ -627,7 +652,7 @@ impl App {
     /// The names of a drum track's keys for the piano roll: a Drum Rack pad's
     /// own name, else its sample's file name, else its pad number; the drums
     /// of Analog Drums. Empty for any other track.
-    fn drum_pad_labels(&self, track_id: TrackId) -> Vec<String> {
+    pub(super) fn drum_pad_labels(&self, track_id: TrackId) -> Vec<String> {
         let Some(track) = self.state.find_track(track_id) else {
             return Vec::new();
         };
@@ -657,926 +682,8 @@ impl App {
             })
             .collect()
     }
-
-    /// Piano roll panel for the detail panel split view.
-    pub(super) fn view_piano_roll_panel(
-        &self,
-        track_id: TrackId,
-        track_color: Color,
-    ) -> Element<'_, Message> {
-        use crate::state::PianoRollEditMode;
-
-        let playhead_beats = self
-            .detail_playhead_samples()
-            .map(|samples| {
-                samples as f64 * self.state.transport.bpm
-                    / (f64::from(self.state.transport.sample_rate.max(1)) * 60.0)
-            })
-            .unwrap_or(-1.0);
-
-        let visible_clip = self
-            .visible_piano_roll_clip()
-            .filter(|(open_track_id, _)| *open_track_id == track_id)
-            .and_then(|(_, clip_id)| {
-                let content = self.state.active_timeline_content(track_id)?;
-                content.note_clips.iter().find(|clip| clip.id == clip_id)
-            });
-
-        let (mut piano_widget, mut velocity_widget) = match visible_clip {
-            Some(clip) => {
-                let content_playhead = clip.content_beat_at(playhead_beats).unwrap_or(-1.0);
-                (
-                    PianoRollWidget::from_clip(
-                        track_id,
-                        clip,
-                        content_playhead,
-                        clip.editor_beats(),
-                        track_color,
-                        self.state.view.clip_grid,
-                        self.state.piano_roll.scroll_y,
-                        self.state.piano_roll.edit_mode,
-                    ),
-                    VelocityLaneWidget::from_clip(
-                        track_id,
-                        clip,
-                        clip.editor_beats(),
-                        track_color,
-                        self.state.view.clip_grid,
-                    ),
-                )
-            }
-            None => (
-                PianoRollWidget::empty(track_id, playhead_beats, track_color),
-                VelocityLaneWidget::empty(track_id, track_color),
-            ),
-        };
-
-        let clip_view = visible_clip.and_then(|clip| self.state.view.clip_editor_view(clip.id));
-        piano_widget.view = clip_view;
-        piano_widget.pad_labels = self.drum_pad_labels(track_id);
-        piano_widget.scale = self
-            .edited_note_clip()
-            .and_then(|(_, _, scale)| scale)
-            .or(self.state.project_tracks.key);
-        piano_widget.step_cursor = self
-            .state
-            .piano_roll
-            .step
-            .as_ref()
-            .filter(|step| visible_clip.is_some_and(|clip| clip.id == step.clip_id))
-            .map(|step| step.cursor_beats);
-        piano_widget.wheel_zoom = self.wheel_zoom();
-        velocity_widget.view = clip_view;
-        velocity_widget.lane = self.state.piano_roll.lane;
-        piano_widget.step_velocity = self.state.piano_roll.step_velocity;
-        piano_widget.reserve_arrow_keys = self.keys_are_covered()
-            || (self.state.view.workspace == crate::state::Workspace::Perform
-                && self.state.perform.layout == foniq_project::PerformLayout::Clips
-                && self.state.perform.mode == crate::domains::perform::PerformMode::Sections
-                && !self.piano_roll_has_selected_notes());
-        let piano_canvas: Element<'_, Message> = canvas(piano_widget)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
-        let piano_canvas = crate::widgets::help::help(piano_canvas, super::area_help::PIANO_ROLL);
-        let velocity_canvas: Element<'_, Message> = canvas(velocity_widget)
-            .width(Length::Fill)
-            .height(Length::Fixed(self.velocity_lane_height()))
-            .into();
-        let velocity_canvas =
-            crate::widgets::help::help(velocity_canvas, super::area_help::VELOCITY_LANE);
-        // The lane's top edge, which a drag makes taller or shorter.
-        let resizing = self.state.piano_roll.lane_resize.is_some();
-        let velocity_handle: Element<'_, Message> = iced::widget::mouse_area(
-            container(text(""))
-                .width(Length::Fill)
-                .height(Length::Fixed(super::piano_roll_framing::HANDLE_H))
-                .style(move |_theme: &Theme| container::Style {
-                    background: resizing.then(|| th::accent_dim().into()),
-                    ..Default::default()
-                }),
-        )
-        .on_press(Message::PianoRoll(PianoRollMsg::BeginLaneResize {
-            y: self.state.view.cursor_y,
-            height: self.velocity_lane_height(),
-        }))
-        .interaction(iced::mouse::Interaction::ResizingVertically)
-        .into();
-
-        // ── Clip properties bar (shown when a clip is selected) ──
-        let mut content_col = column![].spacing(2).padding(4);
-
-        if let Some(clip) = visible_clip {
-            let clip_id = clip.id;
-            let clip_loop = clip.loop_enabled;
-            let groove_grid = clip.groove_grid;
-            let clip_name = text(clip.name.clone())
-                .shaping(crate::typography::USER_TEXT_SHAPING)
-                .size(11)
-                .color(th::text());
-            let pos_label = text(format!("Pos: {:.1}", clip.position_beats))
-                .size(10)
-                .color(th::text_dim());
-            let dur_label = text(
-                foniq_core::time::MusicalTime(clip.duration_beats)
-                    .length_label_in(self.state.view.clip_grid.meter.signature_at_bar(0)),
-            )
-            .size(10)
-            .color(th::text_dim());
-
-            let swing_relationship = self.view_clip_swing_relationship(
-                track_id,
-                track_color,
-                Some((clip_id, groove_grid)),
-            );
-
-            // Loop toggle
-            let loop_icon_color = if clip_loop {
-                th::accent()
-            } else {
-                th::text_dim()
-            };
-            let loop_btn = button(icons::icon(icons::REPEAT).size(10).color(loop_icon_color))
-                .on_press(Message::PianoRoll(PianoRollMsg::ToggleNoteClipLoop(
-                    track_id, clip_id,
-                )))
-                .padding([2, 4])
-                .style(move |_theme: &Theme, _status| button::Style {
-                    background: if clip_loop {
-                        Some(th::accent_dim().into())
-                    } else {
-                        Some(th::bg_elevated().into())
-                    },
-                    text_color: loop_icon_color,
-                    border: iced::Border {
-                        color: if clip_loop {
-                            th::accent_dim()
-                        } else {
-                            th::border()
-                        },
-                        width: 1.0,
-                        radius: 3.0.into(),
-                    },
-                    ..Default::default()
-                });
-
-            // Clip operation buttons
-            let op_btn_style = |_theme: &Theme, _status| button::Style {
-                background: Some(th::bg_elevated().into()),
-                text_color: th::text_dim(),
-                border: iced::Border {
-                    color: th::border(),
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                ..Default::default()
-            };
-
-            let dup_btn = button(
-                row![
-                    icons::icon(icons::COPY).size(10).color(th::text_dim()),
-                    text("Dup").size(10).color(th::text_dim())
-                ]
-                .spacing(2)
-                .align_y(iced::Alignment::Center),
-            )
-            .on_press(Message::duplicate_note_clip(track_id, clip_id))
-            .padding([2, 6])
-            .style(op_btn_style);
-
-            let double_btn = button(text("2x").size(10).color(th::text_dim()))
-                .on_press(Message::PianoRoll(PianoRollMsg::DoubleNoteClip(
-                    track_id, clip_id,
-                )))
-                .padding([2, 6])
-                .style(op_btn_style);
-
-            let halve_btn = button(text("\u{00BD}x").size(10).color(th::text_dim()))
-                .on_press(Message::PianoRoll(PianoRollMsg::HalveNoteClip(
-                    track_id, clip_id,
-                )))
-                .padding([2, 6])
-                .style(op_btn_style);
-
-            let crop_btn = button(
-                row![
-                    icons::icon(icons::SCISSORS).size(10).color(th::text_dim()),
-                    text("Crop").size(10).color(th::text_dim())
-                ]
-                .spacing(2)
-                .align_y(iced::Alignment::Center),
-            )
-            .on_press(Message::PianoRoll(PianoRollMsg::CropNoteClip(
-                track_id, clip_id,
-            )))
-            .padding([2, 6])
-            .style(op_btn_style);
-
-            let props_row = row![
-                clip_name,
-                swing_relationship,
-                horizontal_space(),
-                pos_label,
-                dur_label,
-                loop_btn,
-                dup_btn,
-                double_btn,
-                halve_btn,
-                crop_btn,
-            ]
-            .spacing(6)
-            .align_y(iced::Alignment::Center);
-
-            content_col = content_col.push(props_row);
-        }
-
-        // ── Header row: label, edit mode toggle, snap grid ──
-        let label = text("Piano Roll").size(11).color(th::text_dim());
-
-        // Edit mode toggle: Select / Draw
-        let select_active = self.state.piano_roll.edit_mode == PianoRollEditMode::Select;
-        let draw_active = self.state.piano_roll.edit_mode == PianoRollEditMode::Draw;
-
-        let select_btn = {
-            let (bg, tc) = if select_active {
-                (th::accent_dim(), th::accent())
-            } else {
-                (th::bg_elevated(), th::text_dim())
-            };
-            button(icons::icon(icons::MOUSE_POINTER).size(10).color(tc))
-                .on_press(Message::PianoRoll(PianoRollMsg::ToggleEditMode))
-                .padding([2, 5])
-                .style(move |_theme: &Theme, _status| button::Style {
-                    background: Some(bg.into()),
-                    text_color: tc,
-                    border: iced::Border {
-                        color: if select_active {
-                            th::accent_dim()
-                        } else {
-                            th::border()
-                        },
-                        width: 1.0,
-                        radius: 3.0.into(),
-                    },
-                    ..Default::default()
-                })
-        };
-
-        let draw_btn = {
-            let (bg, tc) = if draw_active {
-                (th::accent_dim(), th::accent())
-            } else {
-                (th::bg_elevated(), th::text_dim())
-            };
-            button(icons::icon(icons::PENCIL).size(10).color(tc))
-                .on_press(Message::PianoRoll(PianoRollMsg::ToggleEditMode))
-                .padding([2, 5])
-                .style(move |_theme: &Theme, _status| button::Style {
-                    background: Some(bg.into()),
-                    text_color: tc,
-                    border: iced::Border {
-                        color: if draw_active {
-                            th::accent_dim()
-                        } else {
-                            th::border()
-                        },
-                        width: 1.0,
-                        radius: 3.0.into(),
-                    },
-                    ..Default::default()
-                })
-        };
-
-        let mode_row = row![select_btn, draw_btn].spacing(1);
-
-        let header_row = row![
-            label,
-            mode_row,
-            self.piano_roll_scale_controls(),
-            self.piano_roll_note_controls(),
-            horizontal_space(),
-            self.clip_grid_snap_list()
-        ]
-        .spacing(4)
-        .align_y(iced::Alignment::Center);
-
-        content_col = content_col
-            .push(header_row)
-            .push(piano_canvas)
-            .push_maybe(self.velocity_lane_shown().then_some(velocity_handle))
-            .push_maybe(self.velocity_lane_shown().then_some(velocity_canvas));
-
-        container(content_col.height(Length::Fill))
-            .width(Length::FillPortion(1))
-            .height(Length::Fill)
-            .style(|_theme: &Theme| container::Style {
-                background: Some(th::bg_dark().into()),
-                border: iced::Border {
-                    color: th::border(),
-                    width: 1.0,
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            })
-            .into()
-    }
 }
 
+mod piano_roll_panel;
 #[cfg(test)]
-mod tests {
-    use super::{
-        effective_detail_panel_height, focused_note_clip_for_track, raised_to_floor,
-        resolved_detail_playhead_samples, single_selected_audio_clip_for_track,
-        visible_note_clip_for_track,
-    };
-    use crate::state::{ArrangementSelection, TimelineEditorState};
-    use foniq_core::id::{ClipId, SectionId, TrackId};
-
-    #[test]
-    fn detail_panel_height_preserves_the_workspace_at_small_windows() {
-        // A dragged height is clamped to the window's range, so it never
-        // crushes the workspace card into a letterbox.
-        assert_eq!(
-            effective_detail_panel_height(Some(80.0), 900.0, 440.0, 180.0),
-            180.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(280.0), 900.0, 440.0, 180.0),
-            280.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(320.0), 520.0, 440.0, 180.0),
-            180.0
-        );
-    }
-
-    #[test]
-    fn a_dragged_height_can_enlarge_the_rack_past_the_resting_composition() {
-        // With the 440 px workspace minimum, the rack may grow to all the
-        // room the window leaves below it: 900 - 94 - 440 = 366 px, past
-        // the 35% resting cap of 315 px.
-        assert_eq!(
-            effective_detail_panel_height(Some(800.0), 900.0, 440.0, 180.0),
-            366.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(800.0), 1_000.0, 440.0, 180.0),
-            466.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(500.0), 1_200.0, 440.0, 180.0),
-            500.0
-        );
-    }
-
-    #[test]
-    fn in_arrange_the_rack_grows_until_one_track_stays_visible() {
-        // The Arrange workspace only needs its overview, ruler, one
-        // marker row, one minimum lane, the master row, the time ruler and
-        // the scrollbar: 34 + 36 + 20 + 68 + 26 + 20 + 15 = 219 px (the lane
-        // grew from 62 to 68 for the Track Delay knob). A 900 px window then
-        // leaves 900 - 94 - 219 = 587 px for the rack.
-        let one_track = super::super::views_arrangement::ARRANGE_ONE_TRACK_VISIBLE_HEIGHT;
-        assert_eq!(one_track, 219.0);
-        assert_eq!(
-            effective_detail_panel_height(Some(800.0), 900.0, one_track, 180.0),
-            587.0
-        );
-        // The resting height still keeps the 35% composition: the 280 px
-        // default fits under the 315 px cap.
-        assert_eq!(
-            effective_detail_panel_height(None, 900.0, one_track, 180.0),
-            280.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(None, 900.0, one_track, 360.0),
-            315.0
-        );
-    }
-
-    #[test]
-    fn detail_panel_cannot_recreate_the_crushed_perform_layout() {
-        // Even at the drag maximum, a 1,032 px window keeps its chrome,
-        // status bar, gaps and 440 px of workspace: 1,032 - 94 - 440 = 498 px.
-        let height = effective_detail_panel_height(Some(900.0), 1_032.0, 440.0, 180.0);
-        assert!((height - 498.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn until_dragged_the_panel_rests_at_the_default_grown_to_the_editor_s_preference() {
-        assert_eq!(
-            effective_detail_panel_height(None, 900.0, 440.0, 180.0),
-            280.0
-        );
-        // The MIDI editor's 360 px preference yields to the window's bound.
-        assert_eq!(
-            effective_detail_panel_height(None, 900.0, 440.0, 360.0),
-            315.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(None, 520.0, 440.0, 360.0),
-            180.0
-        );
-        // 52 px chrome row, 26 px status bar and two 8 px gaps leave 440 px
-        // for the workspace of a 760 px window above a 226 px detail card.
-        assert_eq!(
-            effective_detail_panel_height(None, 760.0, 440.0, 360.0),
-            226.0
-        );
-        // The audio inspector's 260 px does not shrink the 280 px default.
-        assert_eq!(
-            effective_detail_panel_height(None, 900.0, 440.0, 260.0),
-            280.0
-        );
-    }
-
-    #[test]
-    fn a_dragged_height_wins_over_the_open_editor_s_preference() {
-        // The rack/piano-roll panel can be resized over its whole range even
-        // while the piano roll (360 px preferred) or the audio inspector
-        // (260 px) is open: the drag is no longer pinned from below.
-        assert_eq!(
-            effective_detail_panel_height(Some(200.0), 900.0, 440.0, 360.0),
-            200.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(280.0), 900.0, 440.0, 360.0),
-            280.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(420.0), 900.0, 440.0, 360.0),
-            366.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(180.0), 900.0, 440.0, 260.0),
-            180.0
-        );
-        assert_eq!(
-            effective_detail_panel_height(Some(320.0), 900.0, 440.0, 260.0),
-            320.0
-        );
-    }
-
-    #[test]
-    fn an_editor_s_floor_lifts_the_panel_but_never_past_the_maximum() {
-        assert_eq!(raised_to_floor(280.0, 430.0, 628.0), 430.0);
-        assert_eq!(raised_to_floor(500.0, 430.0, 628.0), 500.0);
-        assert_eq!(raised_to_floor(280.0, 430.0, 366.0), 366.0);
-        assert_eq!(raised_to_floor(200.0, 180.0, 628.0), 200.0);
-    }
-
-    #[test]
-    fn detail_playhead_resolves_arrange_and_section_clocks_without_crossing_targets() {
-        let playing = SectionId::new();
-        let other = SectionId::new();
-
-        assert_eq!(
-            resolved_detail_playhead_samples(false, None, None, 96_000, 12_000),
-            Some(96_000)
-        );
-        assert_eq!(
-            resolved_detail_playhead_samples(true, Some(playing), Some(playing), 96_000, 12_000,),
-            Some(12_000)
-        );
-        assert_eq!(
-            resolved_detail_playhead_samples(true, Some(other), Some(playing), 96_000, 12_000,),
-            None
-        );
-    }
-
-    #[test]
-    fn audio_inspector_never_chooses_an_arbitrary_clip_from_multi_selection() {
-        let track_id = TrackId::new();
-        let first = ClipId::new();
-        let second = ClipId::new();
-        let mut editor = TimelineEditorState::default();
-        editor
-            .selected_clips
-            .insert(ArrangementSelection::AudioClip {
-                track_id,
-                clip_id: first,
-            });
-        assert_eq!(
-            single_selected_audio_clip_for_track(&editor, track_id),
-            Some(first)
-        );
-        editor
-            .selected_clips
-            .insert(ArrangementSelection::AudioClip {
-                track_id,
-                clip_id: second,
-            });
-        assert_eq!(
-            single_selected_audio_clip_for_track(&editor, track_id),
-            None
-        );
-    }
-
-    #[test]
-    fn marquee_selected_note_clip_is_the_visible_piano_roll_clip() {
-        let track_id = TrackId::new();
-        let other_track = TrackId::new();
-        let marquee_clip = ClipId::new();
-        let explicit_clip = ClipId::new();
-        let mut editor = TimelineEditorState::default();
-        editor
-            .selected_clips
-            .insert(ArrangementSelection::NoteClip {
-                track_id,
-                clip_id: marquee_clip,
-            });
-
-        assert_eq!(
-            visible_note_clip_for_track(&editor, track_id),
-            Some(marquee_clip)
-        );
-        assert_eq!(visible_note_clip_for_track(&editor, other_track), None);
-
-        editor.selected_note_clip = Some((track_id, explicit_clip));
-        assert_eq!(
-            visible_note_clip_for_track(&editor, track_id),
-            Some(explicit_clip)
-        );
-    }
-
-    #[test]
-    fn arrangement_selection_does_not_focus_the_piano_roll_for_select_all() {
-        let track_id = TrackId::new();
-        let selected_clip = ClipId::new();
-        let explicitly_open_clip = ClipId::new();
-        let mut editor = TimelineEditorState::default();
-        editor
-            .selected_clips
-            .insert(ArrangementSelection::NoteClip {
-                track_id,
-                clip_id: selected_clip,
-            });
-
-        // This is the state after the first arrangement Command+A. A
-        // second press must remain arrangement select-all.
-        assert_eq!(focused_note_clip_for_track(&editor, track_id), None);
-
-        editor.selected_note_clip = Some((track_id, explicitly_open_clip));
-        assert_eq!(
-            focused_note_clip_for_track(&editor, track_id),
-            Some(explicitly_open_clip)
-        );
-    }
-}
-
-#[cfg(test)]
-mod clip_editor_zoom_tests {
-    use std::sync::Arc;
-
-    use foniq_core::id::TrackId;
-
-    use crate::state::{ProjectTrack, SnapGrid, UiNoteClip};
-
-    #[test]
-    fn a_trimmed_note_clip_snaps_at_the_zoom_its_piano_roll_shows() {
-        let mut app = crate::app::test_support::app();
-        app.state.view.window_width = 1_052.0;
-        let mut track = ProjectTrack::new(TrackId::new(), "MIDI".into(), 0);
-        track.kind = foniq_core::midi::TrackKind::Midi;
-        let track_id = track.id;
-        Arc::make_mut(&mut app.state.project_tracks)
-            .tracks
-            .push(track);
-        // The piano roll shows its content from beat 0 to beat 32, where
-        // this Clip stops playing.
-        let clip = UiNoteClip {
-            name: "Trimmed".into(),
-            start_marker_beats: 28.0,
-            loop_end_beats: 32.0,
-            ..UiNoteClip::test_clip(0.0, 4.0)
-        };
-        let clip_id = clip.id;
-        app.state
-            .arrange_content_mut(track_id)
-            .note_clips
-            .push(clip);
-        app.state.arrangement.selected_track = Some(track_id);
-        app.state.arrangement.selected_note_clip = Some((track_id, clip_id));
-
-        assert_eq!(app.clip_editor_grid(), SnapGrid::EIGHTH);
-    }
-}
-
-/// A root of the scale menu. `None` gives the Clip no scale of its own, so
-/// it follows the project's key when there is one; `free` keeps it out of
-/// that key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct RootChoice {
-    root: Option<u8>,
-    has_key: bool,
-    free: bool,
-}
-
-/// A chance menu entry, in percent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Chance(u8);
-
-impl std::fmt::Display for Chance {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Chance {}%", self.0)
-    }
-}
-
-/// A repeats menu entry: how many hits divide a note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Repeats(u8);
-
-impl std::fmt::Display for Repeats {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Repeat x{}", self.0)
-    }
-}
-
-const CHANCES: [u8; 7] = [100, 90, 75, 50, 25, 10, 0];
-
-impl std::fmt::Display for RootChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.free {
-            return f.write_str("No scale");
-        }
-        let none = if self.has_key {
-            "Project key"
-        } else {
-            "Scale off"
-        };
-        f.write_str(self.root.map_or(none, |root| {
-            foniq_core::scale::ROOT_NAMES[usize::from(root % 12)]
-        }))
-    }
-}
-
-impl App {
-    /// The note clip open in the piano roll, with its scale.
-    fn edited_note_clip(
-        &self,
-    ) -> Option<(
-        foniq_core::id::TrackId,
-        foniq_core::id::ClipId,
-        Option<foniq_core::scale::Scale>,
-    )> {
-        let editor = self.state.active_timeline_editor();
-        let (track_id, clip_id) = editor.selected_clips.iter().find_map(|clip| match clip {
-            crate::state::ArrangementSelection::NoteClip { track_id, clip_id } => {
-                Some((*track_id, *clip_id))
-            }
-            _ => None,
-        })?;
-        let clip = editor
-            .timeline
-            .get(track_id)?
-            .note_clips
-            .iter()
-            .find(|clip| clip.id == clip_id)?;
-        Some((track_id, clip_id, clip.scale))
-    }
-
-    /// Step input, then the chance and repeats of the selected notes.
-    fn piano_roll_note_controls(&self) -> Element<'_, Message> {
-        let mut controls = row![].spacing(4).align_y(iced::Alignment::Center);
-        let Some((track_id, clip_id)) = self.visible_piano_roll_clip() else {
-            return controls.into();
-        };
-        let stepping = self
-            .state
-            .piano_roll
-            .step
-            .as_ref()
-            .is_some_and(|step| step.clip_id == clip_id);
-        controls = controls.push(
-            button(text("Step").size(10))
-                .on_press(Message::PianoRoll(PianoRollMsg::ToggleStepInput(
-                    track_id, clip_id,
-                )))
-                .padding([2, 6])
-                .style(crate::widgets::control_style::style(
-                    stepping.then(th::accent),
-                )),
-        );
-        let selected: Vec<_> = self
-            .state
-            .active_timeline_content(track_id)
-            .and_then(|content| content.note_clips.iter().find(|clip| clip.id == clip_id))
-            .map(|clip| {
-                clip.selected_notes
-                    .iter()
-                    .filter_map(|&index| clip.notes.get(index).map(|note| note.play))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let Some(first) = selected.first().copied() else {
-            return controls.into();
-        };
-        // A menu shows a value only when the selected notes share it.
-        let chance = selected
-            .iter()
-            .all(|play| play.chance() == first.chance())
-            .then(|| Chance(first.chance()));
-        let repeats = selected
-            .iter()
-            .all(|play| play.repeats() == first.repeats())
-            .then(|| Repeats(first.repeats()));
-        let set = move |chance: Option<u8>, repeats: Option<u8>| {
-            Message::PianoRoll(PianoRollMsg::SetSelectedNotePlay {
-                track_id,
-                clip_id,
-                chance,
-                repeats,
-            })
-        };
-        controls
-            .push(
-                pick_list(CHANCES.map(Chance), chance, move |Chance(value)| {
-                    set(Some(value), None)
-                })
-                .placeholder("Chance")
-                .text_size(10)
-                .style(crate::widgets::control_style::list(th::accent()))
-                .padding([2, 6]),
-            )
-            .push(
-                pick_list(
-                    (1..=foniq_core::note_play::MAX_REPEATS)
-                        .map(Repeats)
-                        .collect::<Vec<_>>(),
-                    repeats,
-                    move |Repeats(value)| set(None, Some(value)),
-                )
-                .placeholder("Repeat")
-                .text_size(10)
-                .style(crate::widgets::control_style::list(th::accent()))
-                .padding([2, 6]),
-            )
-            .into()
-    }
-
-    /// Scale root and kind, snapping, and the chord drawn notes make.
-    fn piano_roll_scale_controls(&self) -> Element<'_, Message> {
-        use foniq_core::scale::{ChordKind, Scale, ScaleKind};
-        let state = &self.state.piano_roll;
-        let edited = self.edited_note_clip();
-        let scale = edited.and_then(|(_, _, scale)| scale);
-        let key = self.state.project_tracks.key;
-        let has_key = key.is_some();
-        let kind = scale.map(|scale| scale.kind).unwrap_or_default();
-        let choice = move |root| RootChoice {
-            root,
-            has_key,
-            free: false,
-        };
-        let free = RootChoice {
-            root: None,
-            has_key,
-            free: true,
-        };
-        let freed = has_key && scale.is_some_and(|scale| scale.kind == ScaleKind::Chromatic);
-        // Without a project key, "Scale off" already leaves the Clip free.
-        let roots: Vec<RootChoice> = std::iter::once(choice(None))
-            .chain(has_key.then_some(free))
-            .chain((0..12).map(Some).map(choice))
-            .collect();
-        let mut controls = row![pick_list(
-            roots,
-            Some(if freed {
-                free
-            } else {
-                choice(scale.map(|scale| scale.root))
-            }),
-            move |choice: RootChoice| match edited {
-                Some((track, clip, _)) => {
-                    let chosen = if choice.free {
-                        Some(Scale {
-                            root: 0,
-                            kind: ScaleKind::Chromatic,
-                        })
-                    } else {
-                        // A root picked after "No scale" starts on a scale.
-                        let kind = if kind == ScaleKind::Chromatic && freed {
-                            ScaleKind::default()
-                        } else {
-                            kind
-                        };
-                        choice.root.map(|root| Scale { root, kind })
-                    };
-                    Message::PianoRoll(PianoRollMsg::SetScale(track, clip, chosen))
-                }
-                // No clip to give a scale to: the choice changes nothing.
-                None => Message::PianoRoll(PianoRollMsg::SetChord(state.chord)),
-            },
-        )
-        .text_size(10)
-        .style(crate::widgets::control_style::list(th::accent()))
-        .padding([2, 6])]
-        .spacing(4)
-        .align_y(iced::Alignment::Center);
-        if let (Some((track, clip, _)), Some(scale)) = (edited, scale.filter(|_| !freed)) {
-            controls = controls.push(
-                pick_list(ScaleKind::ALL, Some(scale.kind), move |kind| {
-                    Message::PianoRoll(PianoRollMsg::SetScale(
-                        track,
-                        clip,
-                        Some(Scale { kind, ..scale }),
-                    ))
-                })
-                .text_size(10)
-                .style(crate::widgets::control_style::list(th::accent()))
-                .padding([2, 6]),
-            );
-        }
-        if scale.or(key).is_some() {
-            controls = controls.push(
-                button(text("In scale").size(10))
-                    .on_press(Message::PianoRoll(PianoRollMsg::ToggleScaleSnap))
-                    .padding([2, 6])
-                    .style(crate::widgets::control_style::style(
-                        state.snap_to_scale.then(th::accent),
-                    )),
-            );
-        }
-        controls
-            .push(
-                pick_list(ChordKind::ALL, Some(state.chord), |chord| {
-                    Message::PianoRoll(PianoRollMsg::SetChord(chord))
-                })
-                .text_size(10)
-                .style(crate::widgets::control_style::list(th::accent()))
-                .padding([2, 6]),
-            )
-            .into()
-    }
-}
-
-#[cfg(test)]
-mod device_panel_height_tests {
-    use std::sync::Arc;
-
-    use foniq_core::id::TrackId;
-
-    use crate::shell_layout::DEVICE_PANEL_HEIGHT;
-    use crate::state::{DetailPanelTab, ProjectTrack, Workspace};
-
-    #[test]
-    fn the_devices_keep_one_height_whatever_the_workspace_or_the_drag() {
-        let mut app = crate::app::test_support::app();
-        app.state.view.window_width = 1600.0;
-        app.state.view.window_height = 1000.0;
-        let track = ProjectTrack::new(TrackId::new(), "Keys".into(), 0);
-        let id = track.id;
-        Arc::make_mut(&mut app.state.project_tracks)
-            .tracks
-            .push(track);
-        app.state.arrangement.selected_track = Some(id);
-        app.state.view.detail_panel_height = Some(450.0);
-        app.state.view.mix_detail_panel_height = Some(210.0);
-        app.state.view.detail_panel_tab = DetailPanelTab::Devices;
-        for workspace in [Workspace::Arrange, Workspace::Mix] {
-            app.state.view.workspace = workspace;
-            let shown = if workspace == Workspace::Mix {
-                app.mix_column_height() - crate::shell_layout::PANE_GAP - app.mix_workspace_height()
-            } else {
-                app.effective_detail_height()
-            };
-            assert_eq!(shown, DEVICE_PANEL_HEIGHT, "{workspace:?}");
-        }
-        // The clip editor keeps the height dragged for it.
-        app.state.view.workspace = Workspace::Arrange;
-        app.state.view.detail_panel_tab = DetailPanelTab::Clip;
-        assert_eq!(app.effective_detail_height(), 450.0);
-    }
-}
-
-#[cfg(test)]
-mod control_bar_rows_tests {
-    use crate::state::Workspace;
-
-    #[test]
-    fn a_two_row_control_bar_leaves_arrange_its_visible_track() {
-        let mut app = crate::app::test_support::app();
-        app.state.view.workspace = Workspace::Arrange;
-        app.state.view.window_height = 800.0;
-        app.state.view.detail_panel_height = Some(800.0);
-        app.state.view.window_width = 1776.0;
-        let one_row = app.effective_detail_height();
-        app.state.view.window_width = 1280.0;
-        assert_eq!(
-            one_row - app.effective_detail_height(),
-            crate::app::views_control_bar_style::BAR_HEIGHT
-        );
-    }
-}
-
-#[cfg(test)]
-mod analog_drum_label_tests {
-    #[test]
-    fn each_drum_names_its_own_key() {
-        let labels = super::analog_drum_labels();
-        assert_eq!(labels[0], "Kick");
-        assert_eq!(labels[1], "");
-        assert_eq!(labels[6], "Closed Hat");
-        assert_eq!(labels.iter().filter(|label| !label.is_empty()).count(), 8);
-    }
-}
+mod tests;

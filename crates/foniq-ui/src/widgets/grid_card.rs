@@ -76,9 +76,12 @@ fn counted(modules: usize, cables: usize) -> String {
 pub fn body<'a>(target: GridTarget, patch: Option<&GridPatch>) -> Element<'a, Message> {
     let empty = GridPatch::default();
     let patch = patch.unwrap_or(&empty);
-    let summary = text(counted(patch.modules.len(), patch.cables.len()))
-        .size(11)
-        .color(th::text_dim());
+    let summary = text(counted(
+        patch.modules.len(),
+        patch.cables.len() + patch.mods.len(),
+    ))
+    .size(11)
+    .color(th::text_dim());
     container(
         column![patch_map(target, patch), summary, open_button(target)]
             .spacing(6)

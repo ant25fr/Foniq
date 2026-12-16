@@ -72,6 +72,8 @@ struct TimerEntry {
 // Safety: handlers are registered and serviced on the UI thread only;
 // Send is required because the registry travels inside Arc<Mutex<..>>.
 unsafe impl Send for EventHandlerEntry {}
+// SAFETY: the handler pointer is only used on the UI thread; `Send` is needed because the
+// registry sits inside an `Arc<Mutex<..>>`.
 unsafe impl Send for TimerEntry {}
 
 /// Handlers a plugin registered with our run loop.
@@ -137,6 +139,8 @@ impl RunLoopRegistry {
         }
 
         for callback in &due {
+            // SAFETY: `callback.handler` is a live COM object the plugin registered; this holds
+            // a reference for the call that follows.
             unsafe { handler_add_ref(callback.handler) };
         }
         due
@@ -165,6 +169,9 @@ pub fn service_registry(registry: &Mutex<RunLoopRegistry>) {
         let registered = registry
             .lock()
             .is_ok_and(|guard| guard.is_registered(&callback));
+        // SAFETY: `callback.handler` is a live COM object kept alive by the reference taken in
+        // `take_due`; slot 3 is `onFDIsSet` or `onTimer` by the VST3 runloop ABI, on the UI
+        // thread.
         unsafe {
             if registered {
                 let slot = handler_vtbl_slot(callback.handler, 3);
@@ -465,11 +472,14 @@ impl Default for HostPlugFrame {
 
 impl Drop for HostPlugFrame {
     fn drop(&mut self) {
+        // SAFETY: `ptr` is the frame this host created and still owns; it is released once,
+        // here.
         unsafe { frame_release(self.ptr) };
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
 

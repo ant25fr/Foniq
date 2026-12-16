@@ -80,8 +80,15 @@ struct StereoRing {
     tail: AtomicUsize,
 }
 
-// Each ring has exactly one producer and one consumer. Slot publication is
-// ordered by head/tail Release/Acquire operations.
+// SAFETY: each ring has exactly one producer thread and one consumer thread. Slot publication is
+// ordered by head/tail Release/Acquire operations. The roles are kept by the callers, not by
+// the types, so they are listed here:
+//   input:    produced by the input callback, consumed by the output callback (`clock_output`);
+//   recorded: produced by the output callback (`clock_output`, `end_count_in`,
+//             `capture_track_output`), consumed by the UI thread (`drain_recorded`, and the
+//             `drain` in `begin_recording_with_clock`);
+//   counted:  produced and consumed by the output callback only.
+// A new caller of `push`, `pop` or `drain` must keep to these roles.
 unsafe impl Sync for StereoRing {}
 
 impl StereoRing {

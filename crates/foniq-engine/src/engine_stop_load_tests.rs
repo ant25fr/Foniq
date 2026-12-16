@@ -182,7 +182,14 @@ fn silent_stopped_chains_stay_on_the_audio_thread_until_one_sounds() {
     for (counts, _) in &tracks {
         counts.set_level(0.25);
     }
-    run(&mut engine, 30);
+    // A pool thread takes a chain only if it wakes before the audio thread
+    // has done them all, which a loaded machine does not promise within any
+    // set number of blocks.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while elsewhere(&tracks) <= before && std::time::Instant::now() < deadline {
+        run(&mut engine, 30);
+        std::thread::yield_now();
+    }
     assert!(
         elsewhere(&tracks) > before,
         "the pool takes the chains again"
@@ -261,16 +268,9 @@ fn a_stopped_instrument_renders_whole_spans_and_keeps_each_note_on_its_frame() {
         notes: Arc::clone(&notes),
         rendered: 0,
     }));
-    let tempo = foniq_core::time::TempoMap::new(120.0, 48_000);
+    let _tempo = foniq_core::time::TempoMap::new(120.0, 48_000);
     let render = |track: &mut EngineTrack| {
-        track.render_instrument_idle(
-            0,
-            128,
-            2,
-            &tempo,
-            foniq_core::perform::SwingAmount::default(),
-            &mut |_| {},
-        );
+        track.render_instrument_idle(128, 2);
     };
     render(&mut track);
     assert_eq!(
@@ -309,15 +309,8 @@ fn a_built_in_synth_sounds_the_same_rendered_in_spans_as_frame_by_frame() {
     track
         .audition_notes
         .admit(Some(1), &[BlockNote::on(37, 57, 100)], 256);
-    let tempo = foniq_core::time::TempoMap::new(120.0, 48_000);
-    track.render_instrument_idle(
-        0,
-        256,
-        2,
-        &tempo,
-        foniq_core::perform::SwingAmount::default(),
-        &mut |_| {},
-    );
+    let _tempo = foniq_core::time::TempoMap::new(120.0, 48_000);
+    track.render_instrument_idle(256, 2);
     let spans = track.mix_buffer[..512].to_vec();
 
     let mut alone = synth();
@@ -487,19 +480,15 @@ fn a_playing_clip_renders_its_instrument_in_spans_with_each_note_on_its_frame() 
     // 100 samples per beat, blocks of 64.
     let tempo = foniq_core::time::TempoMap::new(60.0, 100);
     for pos in (0..256).step_by(64) {
-        track.render_instrument(
-            crate::mixer::InstrumentRenderContext {
-                pos,
-                repeat_pos: pos,
-                frames: 64,
-                positions: 64,
-                channels: 1,
-                tempo_map: &tempo,
-                project_swing: foniq_core::perform::SwingAmount::STRAIGHT,
-                loop_pass: 0,
-            },
-            &mut |_| {},
-        );
+        track.render_instrument(crate::mixer::InstrumentRenderContext {
+            pos,
+            frames: 64,
+            positions: 64,
+            channels: 1,
+            tempo_map: &tempo,
+            project_swing: foniq_core::perform::SwingAmount::STRAIGHT,
+            loop_pass: 0,
+        });
     }
     assert_eq!(
         *notes.lock().unwrap(),

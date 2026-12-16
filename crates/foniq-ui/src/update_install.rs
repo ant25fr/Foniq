@@ -639,10 +639,12 @@ mod tests {
         );
     }
 
-    /// The sums file `"test\n"` signed with the release key by `openssl
-    /// pkeyutl -sign -rawin`, as the release workflow signs: what the
-    /// workflow makes is what the app accepts.
-    const TEST_SIGNATURE: &str = "0cae7d7b0febb081f716f23d5438d495feabb458f68cf172286b9f1e9ed453308ac0c43dd36c6a35218878791bd3ecdd6c19787f4d7ce14e53dd87399412ff01";
+    /// The sums file `"test\n"` signed by `openssl pkeyutl -sign -rawin`, as
+    /// the release workflow signs, with a throwaway key made for this test:
+    /// what openssl makes is what the app accepts. The release key itself is
+    /// checked against the secret by the workflow.
+    const TEST_KEY: &str = "88e9d6386b1dce5bbe25d2ca66619f5d8379328233c67d7b8908689ff87e3130";
+    const TEST_SIGNATURE: &str = "d454f5a793b5ee482553302b61bd1eab237ec7cea87fac525c40ecb4265e17431a8ebf75640daf19f9bea4c7ed7482a34d1b2870daabd55dfd8c235e5aeccd02";
 
     fn unhex(text: &str) -> Vec<u8> {
         (0..text.len() / 2)
@@ -651,18 +653,22 @@ mod tests {
     }
 
     #[test]
-    fn the_release_key_accepts_what_the_workflow_signs_and_nothing_else() {
+    fn a_signature_openssl_made_holds_for_that_file_and_key_alone() {
         let signature = unhex(TEST_SIGNATURE);
-        assert_eq!(check_sums_signature(b"test\n", &signature), Ok(()));
-        // Another file, a flipped bit, a short or empty signature, the
-        // sums with a package swapped: all refused.
-        assert!(check_sums_signature(b"test", &signature).is_err());
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&unhex(TEST_KEY));
+        let holds = |sums: &[u8], signature: &[u8]| signature_holds(&key, sums, signature);
+        assert!(holds(b"test\n", &signature));
+        // Another file, a flipped bit, a short or empty signature: refused.
+        assert!(!holds(b"test", &signature));
+        assert!(!holds(b"", &signature));
         let mut flipped = signature.clone();
         flipped[10] ^= 1;
-        assert!(check_sums_signature(b"test\n", &flipped).is_err());
-        assert!(check_sums_signature(b"test\n", &signature[..63]).is_err());
-        assert!(check_sums_signature(b"test\n", &[]).is_err());
-        assert!(check_sums_signature(b"", &signature).is_err());
+        assert!(!holds(b"test\n", &flipped));
+        assert!(!holds(b"test\n", &signature[..63]));
+        assert!(!holds(b"test\n", &[]));
+        // The app's own check is against the release key, not this one.
+        assert!(check_sums_signature(b"test\n", &signature).is_err());
     }
 
     #[test]

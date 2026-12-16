@@ -21,8 +21,8 @@ pub struct FactoryKit {
 }
 
 impl FactoryKit {
-    pub fn kit(&self) -> DrumKit {
-        DrumKit::new(self.name, (self.pads)()).expect("factory kits are valid")
+    pub fn kit(&self) -> Result<DrumKit, String> {
+        DrumKit::new(self.name, (self.pads)()).map_err(|error| error.to_string())
     }
 
     pub fn sample(&self, name: &str) -> Option<&'static [u8]> {
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn every_factory_kit_names_only_samples_it_ships() {
         for factory in &FACTORY_KITS {
-            let kit = factory.kit();
+            let kit = factory.kit().expect("factory kits are valid");
             assert!(!kit.pads.is_empty(), "{}", factory.name);
             for pad in &kit.pads {
                 assert!(
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn factory_hats_choke_each_other_and_kicks_sit_on_note_36() {
         for factory in &FACTORY_KITS {
-            let kit = factory.kit();
+            let kit = factory.kit().expect("factory kits are valid");
             let by_name = |name: &str| kit.pads.iter().find(|pad| pad.name == name).unwrap();
             assert_eq!(by_name("Kick").pad, 0);
             assert_eq!(by_name("Hat Closed").choke_group, Some(1));
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn a_kit_fills_its_pads_and_empties_the_rest() {
-        let kit = FACTORY_KITS[1].kit();
+        let kit = FACTORY_KITS[1].kit().expect("factory kits are valid");
         let samples = vec![KitSample {
             file: "tom-low.wav".into(),
             audio: tone(100),

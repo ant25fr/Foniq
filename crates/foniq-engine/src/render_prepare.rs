@@ -185,6 +185,7 @@ pub(super) fn channel(
             clip.groove_grid,
         );
         note_clip.muted = clip.muted;
+        note_clip.controllers = clip.controllers.clone();
         channel.playback_source.push_note_clip(note_clip);
     }
     channel

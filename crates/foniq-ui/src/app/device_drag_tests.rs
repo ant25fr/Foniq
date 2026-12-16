@@ -202,9 +202,9 @@ async fn folded_cards_are_saved_with_the_project() {
         midi: false,
         modulators: false,
     };
-    let _ = app.update(Message::ToggleDeviceFold(device(delay)));
+    app.toggle_device_fold(device(delay));
     // A fold of a device that is gone is not kept.
-    let _ = app.update(Message::ToggleDeviceFold(device(filter)));
+    app.toggle_device_fold(device(filter));
     let _ = app.update(Message::remove_effect(track_id, filter));
 
     let folder = tempfile::tempdir().unwrap();

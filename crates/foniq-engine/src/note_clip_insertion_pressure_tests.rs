@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Public note clip exchanges retain complete owners at bounded retirement pressure.
 
 use super::*;

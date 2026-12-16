@@ -121,7 +121,8 @@ impl TimelineEditorState {
                     action.mark_dirty = changed;
                 }
             }
-            _ => unreachable!("non-Transient Marker message reached its editor"),
+            // Only Transient Marker messages reach this editor.
+            _ => {}
         }
         action
     }

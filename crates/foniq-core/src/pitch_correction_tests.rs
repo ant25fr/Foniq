@@ -152,21 +152,6 @@ fn removing_the_drift_flattens_a_vibrato() {
 }
 
 #[test]
-fn the_scale_picks_the_nearest_allowed_pitch() {
-    let note = PitchNote {
-        start: 0,
-        end: 100,
-        hop: 10,
-        curve: vec![Some(61.2); 10],
-        center: 61.2,
-    };
-    // C major has no C sharp: 61.2 is 0.8 from D and 1.2 from C.
-    let c_major = [0, 2, 4, 5, 7, 9, 11];
-    assert_eq!(Correction::to_scale(&note, &c_major, 1.0).target, 62.0);
-    assert_eq!(Correction::to_scale(&note, &[], 1.0).target, 61.0);
-}
-
-#[test]
 fn a_note_that_does_not_fit_or_is_not_a_number_is_left_alone() {
     let audio = voice(0.5, |_| 57.4);
     let mut note = analyze(&audio)[0].clone();

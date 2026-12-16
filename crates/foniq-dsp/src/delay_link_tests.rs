@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Requires independent Right timing and retained intent through exact automated Link/Sync edits.
 
 use crate::{delay::DelayEffect, effect::AudioEffect};

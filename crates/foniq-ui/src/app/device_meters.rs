@@ -22,7 +22,7 @@ use crate::domains::limiter::is_native_limiter;
 use crate::domains::multiband_dynamics::is_native_multiband_dynamics;
 use crate::domains::reverb::is_native_reverb;
 use crate::domains::saturator::is_native_saturator;
-use crate::state::{DetailPanelTab, UiEffect};
+use crate::state::UiEffect;
 
 use super::*;
 
@@ -100,9 +100,8 @@ fn is_metered(effect: &UiEffect) -> bool {
 impl App {
     pub(super) fn poll_device_meters(&mut self) {
         // A rack hidden under Arrange shows no meter: none is asked for.
-        let rack_shown = self.state.view.detail_panel_tab == DetailPanelTab::Devices
-            && self.arrange_lower_pane() == crate::state::ArrangeLowerPane::Detail;
-        let wanted = rack_shown
+        let wanted = self
+            .rack_shown()
             .then(|| self.state.active_timeline_editor().selected_track)
             .flatten()
             .filter(|track_id| {
@@ -383,6 +382,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::domains::devices::DevicesMsg;
+    use crate::state::DetailPanelTab;
     use crate::state::ProjectTrack;
     use foniq_core::effect::EffectType;
 

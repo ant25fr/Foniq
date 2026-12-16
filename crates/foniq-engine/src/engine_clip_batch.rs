@@ -187,9 +187,9 @@ impl AudioEngine {
                     .is_some_and(|queued| queued.pending_batch)
                 {
                     debug_assert!(batch.clips.len() < batch.clips.capacity());
-                    batch
-                        .clips
-                        .push(track.queued_clip.take().expect("batch queue").prepared);
+                    if let Some(queued) = track.queued_clip.take() {
+                        batch.clips.push(queued.prepared);
+                    }
                 }
             }
             while !batch.clips.is_empty() {
@@ -206,8 +206,10 @@ impl AudioEngine {
                     self.pending_clip_batch = Some(batch);
                     return;
                 };
-                let event =
-                    EngineEvent::ClipRequestRetired(batch.clips.pop().expect("packet owner"));
+                let Some(owner) = batch.clips.pop() else {
+                    break;
+                };
+                let event = EngineEvent::ClipRequestRetired(owner);
                 let physical = self.output_position + self.rendered_callback_frames as u64;
                 admission.publish_clip(
                     [Some(event)],
@@ -267,7 +269,10 @@ impl AudioEngine {
                     self.pending_clip_batch = Some(batch);
                     return;
                 };
-                let prepared = batch.clips.pop().expect("nonempty packet");
+                let Some(prepared) = batch.clips.pop() else {
+                    self.pending_clip_batch = Some(batch);
+                    return;
+                };
                 let Some(track) = self
                     .tracks
                     .iter_mut()
@@ -351,7 +356,10 @@ impl AudioEngine {
                     continue;
                 }
                 debug_assert!(batch.clips.len() < batch.clips.capacity());
-                let mut prepared = track.queued_clip.take().expect("batch slot").prepared;
+                let Some(queued) = track.queued_clip.take() else {
+                    continue;
+                };
+                let mut prepared = queued.prepared;
                 track.start_launcher_clip(&mut prepared);
                 batch.clips.push(prepared);
             }
@@ -378,7 +386,10 @@ impl AudioEngine {
                     self.pending_clip_batch = Some(batch);
                     return;
                 };
-                let prepared = batch.clips.pop().expect("publication owner");
+                let Some(prepared) = batch.clips.pop() else {
+                    self.pending_clip_batch = Some(batch);
+                    return;
+                };
                 let event = EngineEvent::ClipTransitioned {
                     track_id: prepared.track_id,
                     clip_id: prepared.clip_id,

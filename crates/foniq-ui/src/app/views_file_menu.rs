@@ -212,6 +212,7 @@ impl App {
         );
 
         let open_btn = make_menu_btn("Open...", icons::MUSIC, Message::OpenProject);
+        let backup_btn = make_menu_btn("Open Backup...", icons::MUSIC, Message::OpenBackup);
         let recent_btn = button(
             row![
                 icons::icon(icons::MUSIC).size(12).color(th::text()),
@@ -291,6 +292,7 @@ impl App {
             .spacing(FILE_MENU_ITEM_SPACING)
             .push(open_btn)
             .push(recent_btn)
+            .push(backup_btn)
             .push(save_btn)
             .push(save_as_btn)
             .push(template_btn)

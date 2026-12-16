@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Actual App polling fulfills clip storage across canonical edits and disposes complete owners.
 
 use super::*;

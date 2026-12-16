@@ -101,17 +101,6 @@ impl App {
         }
     }
 
-    #[allow(dead_code)]
-    pub(super) fn abandon_project_transaction(&mut self) -> bool {
-        let Some((snapshot, dirty_before)) = self.state.project.history.abandon_transaction()
-        else {
-            return false;
-        };
-        self.apply_snapshot(snapshot);
-        self.state.project.dirty = dirty_before;
-        true
-    }
-
     /// Escape during a lane drag: what the drag `gesture` edited, the
     /// engine and a clip drag's selection go back to how the drag found
     /// them, and no undo step is left.
@@ -133,20 +122,13 @@ impl App {
         self.cancel_device_preset_load();
         if clip_only_snapshot(&self.state, &snapshot) {
             self.state.perform.clips = snapshot.launcher_clips;
-            self.state
-                .perform
-                .sync_selected_timeline_editor(self.state.arrangement.selected_track);
+            self.state.perform.sync_selected_timeline_editor();
             return;
         }
 
         self.state
             .arrangement
             .editor
-            .discard_audio_clip_inspector_edits();
-        self.state
-            .perform
-            .section_editor
-            .editor_mut()
             .discard_audio_clip_inspector_edits();
         self.send_command(EngineCommand::BeginContentRebuild);
         if self
@@ -189,6 +171,7 @@ impl App {
         self.plugin_gui_raw_ptrs.clear();
         self.plugin_state_ptrs.clear();
         self.plugin_remote_handles.clear();
+        self.remote_plugin_states.clear();
 
         // Tear down the engine side.
         let existing_track_ids: Vec<TrackId> = self
@@ -214,6 +197,14 @@ impl App {
         for effect_id in master_effect_ids {
             self.send_command(EngineCommand::RemoveEffect(TrackId::MASTER, effect_id));
         }
+        // Likewise its lanes and modulators, which the snapshot may not hold.
+        self.drop_master_automation();
+        crate::domains::modulation::sync_modulators(
+            &mut crate::domains::EngineTx(&mut self.cmd_tx),
+            TrackId::MASTER,
+            &self.state.project_tracks.master.modulators,
+            &[],
+        );
 
         let bus_ids: Vec<TrackId> = self
             .state
@@ -241,6 +232,15 @@ impl App {
         let buses = self.state.project_tracks.buses.clone();
         for bus in &buses {
             self.replay_bus_to_engine(bus);
+        }
+        // The channels are new to the engine: it has to be told again which
+        // lanes the Producer has taken back by hand.
+        for (track_id, target) in self.state.automation_ui.overridden.clone() {
+            self.send_command(EngineCommand::SetAutomationOverride {
+                track_id,
+                target,
+                overridden: true,
+            });
         }
 
         // Reload plugin devices through the project-open pipeline;
@@ -350,19 +350,7 @@ impl App {
         self.state.transport.loop_enabled = snapshot.loop_enabled;
         self.state.transport.loop_start_beats = snapshot.loop_start_beats;
         self.state.transport.loop_end_beats = snapshot.loop_end_beats;
-        self.state
-            .perform
-            .sync_selected_timeline_editor(self.state.arrangement.selected_track);
-        self.state.perform.section_name_edit = self
-            .state
-            .perform
-            .selected_section
-            .and_then(|id| self.state.perform.sections.by_id(id))
-            .map(|section| section.name.clone())
-            .unwrap_or_default();
-        self.state.perform.editing_section_name = None;
-        self.state.perform.duplicate_source = None;
-
+        self.state.perform.sync_selected_timeline_editor();
         self.send_command(EngineCommand::SetArrangementLoop(
             self.state.transport.loop_enabled,
         ));
@@ -376,16 +364,6 @@ impl App {
                 .transport
                 .beats_to_samples(self.state.transport.loop_end_beats);
             self.send_command(EngineCommand::SetArrangementLoopRegion { start, end });
-        }
-        // Undo or Redo swapped the Sections in behind the engine's back:
-        // what is playing must follow, or it keeps rendering the snapshot
-        // from before the undo until the next launch.
-        if let Some(playing) = self.state.perform.playing_section {
-            if self.state.perform.sections.by_id(playing).is_some() {
-                self.refresh_playing_section_after_edit(playing);
-            } else {
-                self.stop_deleted_section(Some(playing));
-            }
         }
     }
 
@@ -431,6 +409,9 @@ impl App {
             track.id,
             foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
         ));
+        if track.midi_output.is_some() {
+            self.send_command(EngineCommand::SetTrackMidiOutput(track.id, track.midi_output));
+        }
 
         if let Some(kind) = track.instrument_kind {
             self.set_built_in_instrument(track.id, kind);
@@ -547,13 +528,15 @@ impl App {
     }
 
     fn replay_bus_to_engine(&mut self, bus: &ProjectTrack) {
-        self.replay_bus_sends(bus);
         let automation = self
             .state
             .arrange_content(bus.id)
             .map(|content| content.automation.clone())
             .unwrap_or_default();
         self.send_command(EngineCommand::add_bus(bus.id));
+        // Only once the channel exists: the engine drops a send from a
+        // channel it does not have.
+        self.replay_bus_sends(bus);
         self.send_command(EngineCommand::SetTrackGain(bus.id, bus.gain));
         self.send_command(EngineCommand::SetTrackPan(bus.id, bus.pan));
         self.send_command(EngineCommand::SetTrackMute(bus.id, bus.mute));
@@ -641,8 +624,7 @@ fn clip_only_snapshot(
     state: &crate::state::AppState,
     snapshot: &crate::state::ProjectSnapshot,
 ) -> bool {
-    state.perform.layout == foniq_project::PerformLayout::Clips
-        && state.perform.clips.clips.len() == snapshot.launcher_clips.clips.len()
+    state.perform.clips.clips.len() == snapshot.launcher_clips.clips.len()
         && state
             .perform
             .clips
@@ -667,7 +649,6 @@ mod clip_snapshot_tests {
     #[test]
     fn clip_content_undo_preserves_devices_but_track_or_tempo_changes_require_replay() {
         let mut state = crate::state::AppState::default();
-        state.perform.layout = foniq_project::PerformLayout::Clips;
         let snapshot = state.project_snapshot();
         assert!(clip_only_snapshot(&state, &snapshot));
         state.transport.bpm += 1.0;
@@ -676,7 +657,6 @@ mod clip_snapshot_tests {
         Arc::make_mut(&mut state.project_tracks).tracks.clear();
         assert!(!clip_only_snapshot(&state, &snapshot));
         state.project_tracks = Arc::clone(&snapshot.project_tracks);
-        state.perform.layout = foniq_project::PerformLayout::Sections;
-        assert!(!clip_only_snapshot(&state, &snapshot));
+        assert!(clip_only_snapshot(&state, &snapshot));
     }
 }

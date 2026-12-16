@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Real App lane edits, restore and teardown service storage independently of canonical target presence.
 
 use super::*;

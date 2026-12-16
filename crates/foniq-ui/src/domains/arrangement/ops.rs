@@ -285,6 +285,7 @@ impl TimelineEditorState {
         let duration_beats = self.selection_end_beats - self.selection_start_beats;
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: format!("Pattern {}", track.note_clips.len() + 1),
@@ -347,6 +348,7 @@ impl TimelineEditorState {
         let duration_beats = ctx.meter.bar_length_at(position_beats);
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: format!("Pattern {}", track.note_clips.len() + 1),
@@ -399,8 +401,9 @@ impl TimelineEditorState {
             .find_content_mut(track_id)
             .and_then(|t| t.note_clips.iter_mut().find(|c| c.id == clip_id))
             .is_some_and(|clip| {
+                let differs = clip.color_index != color_index;
                 clip.color_index = color_index;
-                true
+                differs
             });
         if changed {
             action.mark_dirty = true;
@@ -423,8 +426,9 @@ impl TimelineEditorState {
             .find_content_mut(track_id)
             .and_then(|t| t.clips.iter_mut().find(|c| c.id == clip_id))
             .is_some_and(|clip| {
+                let differs = clip.color_index != color_index;
                 clip.color_index = color_index;
-                true
+                differs
             });
         if changed {
             action.mark_dirty = true;
@@ -447,8 +451,10 @@ impl TimelineEditorState {
             .tracks
             .iter_mut()
             .find(|t| t.id == track_id)
-            .or_else(|| project_tracks.buses.iter_mut().find(|b| b.id == track_id));
-        if let Some(track) = track {
+            .or_else(|| project_tracks.buses.iter_mut().find(|b| b.id == track_id))
+            // The master's menu offers the same swatches.
+            .or_else(|| Some(&mut project_tracks.master).filter(|master| master.id == track_id));
+        if let Some(track) = track.filter(|track| track.color_index != color_index) {
             track.color_index = color_index;
             action.mark_dirty = true;
             action.status = Some(format!("Track color set to {}", color_index + 1));

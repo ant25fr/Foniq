@@ -4,6 +4,7 @@ use super::media_ops::SHORTEST_PIECE_BEATS;
 use foniq_core::automation::AutomationLane;
 use foniq_core::id::ClipId;
 use foniq_core::midi::MidiNote;
+use foniq_core::midi_expression::{played_controllers, ControllerEvent};
 use foniq_core::warp_marker::WarpMarkers;
 
 use crate::state::{UiClip, UiNoteClip};
@@ -80,6 +81,23 @@ pub(crate) fn visible_notes(clip: &UiNoteClip, local_start: f64, local_end: f64)
     visible
 }
 
+/// The wheels and aftertouch `clip` plays over `[local_start, local_end)`,
+/// loop passes written out and counted from `local_start`, as
+/// [`visible_notes`] does for its notes.
+pub(crate) fn visible_controllers(
+    clip: &UiNoteClip,
+    local_start: f64,
+    local_end: f64,
+) -> Vec<ControllerEvent> {
+    played_controllers(
+        &clip.controllers,
+        clip.timeline(),
+        clip.loop_enabled.then_some(clip.loop_start_beats),
+        local_start,
+        local_end,
+    )
+}
+
 /// Unmuted portions of `[start, end)` in project beats. Track Mute is a
 /// stepped lane and deliberately imposes no state before its first point, so
 /// uncaptured material before the first event is retained.
@@ -124,6 +142,7 @@ mod repeat_tests {
     #[test]
     fn a_cut_note_keeps_the_hits_that_fit_what_is_left() {
         let clip: UiNoteClip = UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             name: "Roll".into(),

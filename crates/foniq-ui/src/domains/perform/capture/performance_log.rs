@@ -5,12 +5,12 @@ use std::collections::HashMap;
 use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
 use foniq_core::id::TrackId;
 use foniq_core::midi::MidiNote;
-use foniq_core::perform::{GrooveGrid, NoteRepeatRate};
+use foniq_core::perform::GrooveGrid;
 use foniq_engine::events::AutomationGesturePhase;
 
 use crate::state::{TrackTimelineContent, UiNoteClip};
 
-use super::{samples_per_beat, CaptureClock, MaterializedCapture};
+use super::{CaptureClock, MaterializedCapture};
 
 const AUTOMATION_THIN_TOLERANCE: f32 = 0.002;
 
@@ -146,39 +146,6 @@ impl PerformanceLog {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn repeated_note(
-        &mut self,
-        track_id: TrackId,
-        pitch: u8,
-        velocity: u8,
-        rate: NoteRepeatRate,
-        effective_at_samples: u64,
-        canonical_at_samples: u64,
-        capture_start_samples: u64,
-        clock: CaptureClock,
-    ) {
-        if effective_at_samples < capture_start_samples {
-            return;
-        }
-        let duration = (rate.interval_beats() * samples_per_beat(clock.sample_rate, clock.bpm))
-            .round()
-            .max(1.0) as u64;
-        self.notes.push(CapturedLiveNote {
-            track_id,
-            pitch,
-            velocity,
-            start_samples: canonical_at_samples,
-            end_samples: canonical_at_samples.saturating_add(duration),
-            heard_at_samples: effective_at_samples,
-            groove_grid: match rate {
-                NoteRepeatRate::Eighth => GrooveGrid::Eighth,
-                NoteRepeatRate::Sixteenth => GrooveGrid::Sixteenth,
-                _ => GrooveGrid::Off,
-            },
-        });
-    }
-
     pub(super) fn automation_changed(
         &mut self,
         track_id: TrackId,
@@ -281,6 +248,7 @@ impl CompletedPerformanceLog {
                 .or_default()
                 .note_clips
                 .push(UiNoteClip {
+                    controllers: Default::default(),
                     muted: false,
                     id: foniq_core::id::ClipId::new(),
                     name: match groove_grid {
@@ -486,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn free_repeat_and_stop_truncated_notes_keep_their_audible_facts() {
+    fn free_and_stop_truncated_notes_keep_their_audible_facts() {
         let track_id = TrackId::new();
         let clock = CaptureClock {
             arrange_start_samples: 200,
@@ -499,16 +467,6 @@ mod tests {
         log.input_note(track_id, 30, 0, false, 1_050, 1_000);
         log.input_note(track_id, 36, 101, true, 1_050, 1_000);
         log.input_note(track_id, 36, 0, false, 1_150, 1_000);
-        log.repeated_note(
-            track_id,
-            36,
-            88,
-            NoteRepeatRate::Sixteenth,
-            1_200,
-            1_180,
-            1_000,
-            clock,
-        );
         log.input_note(track_id, 40, 77, true, 1_300, 1_000);
 
         let completed = log.finish(1_400);
@@ -516,7 +474,7 @@ mod tests {
         completed.materialize(&mut result, clock, 1_000, 1_400);
 
         let clips = &result.by_track[&track_id].note_clips;
-        assert_eq!(clips.len(), 2);
+        assert_eq!(clips.len(), 1);
         let free = clips
             .iter()
             .find(|clip| clip.groove_grid == GrooveGrid::Off)
@@ -539,14 +497,6 @@ mod tests {
             ),
             (40, 3.0, 1.0)
         );
-        let repeated = clips
-            .iter()
-            .find(|clip| clip.groove_grid == GrooveGrid::Sixteenth)
-            .unwrap();
-        assert_eq!(repeated.notes[0].pitch, 36);
-        assert_eq!(repeated.notes[0].velocity, 88);
-        assert!((repeated.notes[0].start_beat - 1.8).abs() < 1e-6);
-        assert!((repeated.notes[0].duration_beats - 0.25).abs() < 1e-6);
     }
 
     #[test]

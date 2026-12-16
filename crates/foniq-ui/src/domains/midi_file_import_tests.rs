@@ -16,6 +16,7 @@ fn hit(pitch: u8, start_beat: f64) -> MidiNote {
 
 fn track(name: Option<&str>, notes: Vec<MidiNote>, on_drum_channel: bool) -> MidiFileTrack {
     MidiFileTrack {
+        controllers: Vec::new(),
         name: name.map(Into::into),
         notes,
         on_drum_channel,

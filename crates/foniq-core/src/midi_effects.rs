@@ -247,7 +247,18 @@ impl Shaper {
                 self.delay[usize::from(pitch.min(127))] = delay;
                 return self.send(MidiOut::On { pitch, velocity }, offset, delay, out);
             }
-            MidiOut::Off { pitch } => self.delay[usize::from(pitch.min(127))],
+            MidiOut::Off { pitch } => {
+                // Never ahead of this key's note on, still held back when
+                // the key is let go in a hurry: the note off would come
+                // first and the note would sound for good.
+                let pending = self.queue[..self.len]
+                    .iter()
+                    .filter(|(_, held)| held.pitch() == pitch)
+                    .map(|(left, _)| left.saturating_sub(offset))
+                    .max()
+                    .unwrap_or(0);
+                self.delay[usize::from(pitch.min(127))].max(pending)
+            }
         };
         self.send(event, offset, delay, out);
     }
@@ -937,5 +948,37 @@ mod tests {
         let tail = collect(|mut out| midi.fire(&mut out));
         assert_eq!(tail, [off(60)]);
         assert_eq!(midi.frames_to_event(), None);
+    }
+
+    #[test]
+    fn a_key_let_go_before_its_humanized_note_on_sounds_never_leaves_the_note_hanging() {
+        let mut midi = MidiProcessor::default();
+        midi.set(
+            MidiEffects {
+                humanize: Humanize {
+                    timing_ms: 10,
+                    velocity: 0,
+                },
+                ..MidiEffects::default()
+            },
+            &mut |_| {},
+        );
+        // Over many keys, so the draws cover short and long delays.
+        for pitch in 40..100 {
+            let mut sounding = false;
+            let mut seen = Vec::new();
+            let mut take = |event: MidiOut| {
+                sounding = matches!(event, MidiOut::On { .. });
+                seen.push(event);
+            };
+            midi.note_on_at(pitch, 90, 14, &mut take);
+            midi.note_off(pitch, &mut take);
+            for _ in 0..8 {
+                let wait = midi.frames_to_event().unwrap_or(0);
+                midi.advance(wait);
+                midi.fire(&mut take);
+            }
+            assert!(!sounding, "pitch {pitch} left on: {seen:?}");
+        }
     }
 }

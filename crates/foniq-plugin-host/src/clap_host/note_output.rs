@@ -97,6 +97,7 @@ unsafe extern "C" fn try_push(
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
 

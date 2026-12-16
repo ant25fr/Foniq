@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::events::{
-    InstrumentNoteInputEvent, PerformanceCaptureStartedEvent, SectionTransitionedEvent,
-    SourceNoteInputEvent,
+    InstrumentNoteInputEvent, PerformanceCaptureStartedEvent, SourceNoteInputEvent,
 };
 use crate::test_support::DelayProbe;
 use foniq_core::effect::{EffectType, ParamDescriptor};
@@ -458,15 +457,13 @@ fn automation_target_addition_and_point_edit_preserve_running_delay_history() {
 }
 
 #[test]
-fn reduced_monitoring_capture_uses_the_same_heard_section_identity_and_local_clock() {
-    use crate::playback_source::{PreparedPlaybackSource, PreparedSectionPlaybackSource};
+fn reduced_monitoring_capture_uses_the_heard_clock() {
+    use crate::playback_source::PreparedPlaybackSource;
     let (mut engine, mut commands, mut events) = AudioEngine::new();
     let track = TrackId::new();
     let slow = TrackId::new();
     let fast_fx = EffectId::new();
     let slow_fx = EffectId::new();
-    let old = SectionId::new();
-    let new = SectionId::new();
     commands.push(EngineCommand::SetSampleRate(128)).unwrap();
     commands.push(EngineCommand::SetBpm(60.0)).unwrap();
     for (id, fx, delay) in [(track, fast_fx, 137), (slow, slow_fx, 521)] {
@@ -513,25 +510,20 @@ fn reduced_monitoring_capture_uses_the_same_heard_section_identity_and_local_clo
             .unwrap(),
         ))
         .unwrap();
-    let section = |id| {
-        Box::new(PreparedSectionPlaybackSource::new(
-            id,
-            4.0,
-            true,
+    let row = || {
+        crate::test_support::launch_row(
             vec![(track, PreparedPlaybackSource::new(vec![], vec![], vec![]))],
-        ))
+            (4.0_f64 * 128.0) as u64,
+            true,
+        )
     };
-    commands
-        .push(EngineCommand::LaunchSection(section(old)))
-        .unwrap();
+    commands.push(row()).unwrap();
     for _ in 0..16 {
         engine.process(&mut [0.0; 128], 2);
         while events.pop().is_ok() {}
     }
     assert_eq!(engine.performance_position, 1024);
-    commands
-        .push(EngineCommand::LaunchSection(section(new)))
-        .unwrap();
+    commands.push(row()).unwrap();
     commands
         .push(EngineCommand::ExternalNoteOn {
             track_id: track,
@@ -544,31 +536,45 @@ fn reduced_monitoring_capture_uses_the_same_heard_section_identity_and_local_clo
         .unwrap();
     engine.process(&mut [0.0; 2], 2);
     let immediate: Vec<_> = std::iter::from_fn(|| events.pop().ok()).collect();
-    assert!(immediate.iter().any(|event|matches!(event,EngineEvent::SourceNoteInput(SourceNoteInputEvent {position,..}) if position.effective_at_samples==1024 && position.section_id==Some(new) && position.section_position_samples==Some(0))));
-    assert!(!immediate.iter().any(
-        |event| matches!(event,EngineEvent::SectionTransitioned(SectionTransitionedEvent {section_id,..}) if *section_id==new)
-    ));
-    assert!(immediate.iter().any(|event| matches!(event,EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {effective_at_samples:503,section_id:Some(id),section_position_samples:Some(503),..}) if *id==old)));
+    assert!(immediate.iter().any(|event|matches!(event,EngineEvent::SourceNoteInput(SourceNoteInputEvent {position,..}) if position.effective_at_samples==1024)));
+    assert!(immediate.iter().any(|event| matches!(
+        event,
+        EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
+            effective_at_samples: 503,
+            ..
+        })
+    )));
     for _ in 0..3 {
         engine.process(&mut [0.0; 128], 2);
     }
     let notes: Vec<_> = std::iter::from_fn(|| events.pop().ok()).collect();
-    assert!(notes.iter().any(|event| matches!(event,EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {effective_at_samples:640,section_id:Some(id),section_position_samples:Some(128),..}) if *id==old)));
-    assert!(!notes.iter().any(
-        |event| matches!(event,EngineEvent::SectionTransitioned(SectionTransitionedEvent {section_id,..}) if *section_id==new)
-    ));
-    assert!(notes.iter().any(|event| matches!(event, EngineEvent::SectionCaptureSource {section_id,effective_at_samples:1024,offsets,..} if *section_id==new && offsets.as_ref()==[(track,384)])));
+    // The relaunched Clip is heard where the track's own path puts it.
+    assert!(notes.iter().any(|event| matches!(
+        event,
+        EngineEvent::ClipTransitioned {
+            effective_at_samples: 640,
+            ..
+        }
+    )));
+    assert!(notes.iter().any(|event| matches!(
+        event,
+        EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
+            effective_at_samples: 640,
+            ..
+        })
+    )));
     commands
         .push(EngineCommand::StartPerformanceCapture)
         .unwrap();
     engine.process(&mut [0.0; 2], 2);
     let restarted: Vec<_> = std::iter::from_fn(|| events.pop().ok()).collect();
-    assert!(restarted.iter().any(|event| matches!(event,EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {effective_at_samples:696,section_id:Some(id),section_position_samples:Some(184),..}) if *id==old)));
-    assert!(restarted.iter().any(|event| matches!(event,EngineEvent::SectionCaptureSource{section_id,effective_at_samples:1024,offsets,..} if *section_id==new && offsets.as_ref()==[(track,384)])));
-    for _ in 0..6 {
-        engine.process(&mut [0.0; 128], 2);
-    }
-    assert!(std::iter::from_fn(|| events.pop().ok()).any(|event| matches!(event,EngineEvent::SectionTransitioned(SectionTransitionedEvent {section_id,effective_at_samples:1024,..}) if section_id==new)));
+    assert!(restarted.iter().any(|event| matches!(
+        event,
+        EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
+            effective_at_samples: 696,
+            ..
+        })
+    )));
 }
 
 #[test]
@@ -727,188 +733,5 @@ fn changed_rate_keeps_native_owners_but_rejects_their_old_configuration_even_aft
         engine.process(&mut [0.0; 128], 2);
         assert!(!engine.compensation_plan.applied_plan_is_valid());
         assert!(!engine.transport.is_playing());
-    }
-}
-
-#[test]
-fn capture_replay_with_more_than_retirement_capacity_resumes_without_callback_memory_operations() {
-    let (mut engine, mut commands, mut events) = AudioEngine::new();
-    let fast = TrackId::new();
-    let slow = TrackId::new();
-    let effect = EffectId::new();
-    let channels = [
-        channel(fast, &[]),
-        channel(slow, &[effect]),
-        channel(TrackId::MASTER, &[]),
-    ];
-    let reports = [(
-        RoutingNode {
-            channel: slow,
-            stage: NodeStage::Effect(effect),
-        },
-        521,
-    )];
-    engine.routing =
-        crate::routing::PreparedRouting::prepare_compensated(&channels, 64, &reports, &[fast], 1)
-            .unwrap();
-    engine.project_routing_published = true;
-    engine.output_position = 1000;
-    for index in 0..40 {
-        {
-            let mut retirement_allowance = engine
-                .pending_retirements
-                .reserve(2)
-                .expect("fixture admits its original owner-return budget");
-            engine.section_capture_source(
-                SectionId::new(),
-                index,
-                0,
-                false,
-                &mut retirement_allowance,
-            )
-        };
-    }
-    while events.pop().is_ok() {}
-    while engine
-        .event_tx
-        .push(EngineEvent::PlaybackPosition(0))
-        .is_ok()
-    {}
-    for _ in 0..engine.scheduled_presentation.capacity() - 20 {
-        engine
-            .scheduled_presentation
-            .push(presentation_queue::ScheduledPresentation {
-                due: 1000,
-                event: EngineEvent::PlaybackPosition(0),
-            });
-    }
-    commands
-        .push(EngineCommand::StartPerformanceCapture)
-        .unwrap();
-    assert_eq!(
-        crate::retirement::tests::allocations(|| engine.process(&mut [], 2)),
-        (0, 0)
-    );
-    assert!(engine.capture_replay.is_some());
-    assert!(engine.pending_retirements.len() <= engine.pending_retirements.capacity());
-    let mut replayed = 0;
-    let mut starts = 0;
-    for _ in 0..10 {
-        while let Ok(event) = events.pop() {
-            match event {
-                EngineEvent::SectionCaptureSource { .. } => replayed += 1,
-                EngineEvent::PerformanceCaptureStarted(_) => starts += 1,
-                _ => {}
-            }
-        }
-        assert_eq!(
-            crate::retirement::tests::allocations(|| engine.process(&mut [], 2)),
-            (0, 0)
-        );
-    }
-    assert_eq!(replayed, 40);
-    assert_eq!(starts, 1);
-    assert!(engine.capture_replay.is_none());
-    assert!(engine.pending_retirements.len() <= engine.pending_retirements.capacity());
-}
-
-#[test]
-fn short_one_shot_section_drains_last_content_before_its_heard_stop_notification() {
-    use crate::playback_source::{PreparedPlaybackSource, PreparedSectionPlaybackSource};
-    let (mut engine, mut commands, mut events) = AudioEngine::new();
-    let track = TrackId::new();
-    let effect = EffectId::new();
-    let section = SectionId::new();
-    commands.push(EngineCommand::SetSampleRate(128)).unwrap();
-    commands.push(EngineCommand::SetBpm(60.0)).unwrap();
-    commands.push(EngineCommand::add_track(track)).unwrap();
-    commands
-        .push(EngineCommand::InsertEffect {
-            track_id: track,
-            effect_id: effect,
-            effect: Box::new(DelayProbe::with_report(521, 521)),
-            position: None,
-        })
-        .unwrap();
-    let channels = [channel(track, &[effect]), channel(TrackId::MASTER, &[])];
-    let reports = [(
-        RoutingNode {
-            channel: track,
-            stage: NodeStage::Effect(effect),
-        },
-        521,
-    )];
-    commands
-        .push(EngineCommand::SetRouting(
-            crate::routing::PreparedRouting::prepare_compensated(&channels, 64, &reports, &[], 1)
-                .unwrap(),
-        ))
-        .unwrap();
-    let clip = EngineClip {
-        gain_envelope: Default::default(),
-        muted: false,
-        tempo_rate: 1.0,
-        follows_tempo: false,
-        audition: false,
-        id: ClipId::new(),
-        audio: Arc::new(DecodedAudio {
-            channels: vec![vec![1.0; 128]; 2],
-            sample_rate: 128,
-        }),
-        position: 0,
-        source_offset: 0,
-        start_marker: 0,
-        duration: 128,
-        loop_enabled: false,
-        loop_start: 0,
-        loop_end: 0,
-        linear_gain: 1.0,
-        fades: Default::default(),
-        playback_direction: Default::default(),
-        warp_markers: Default::default(),
-    };
-    commands
-        .push(EngineCommand::LaunchSection(Box::new(
-            PreparedSectionPlaybackSource::new(
-                section,
-                1.0,
-                false,
-                vec![(
-                    track,
-                    PreparedPlaybackSource::new(vec![clip], vec![], vec![]),
-                )],
-            ),
-        )))
-        .unwrap();
-    let mut rendered = Vec::new();
-    let mut transitioned = None;
-    let mut stopped = None;
-    for block in 0..12 {
-        let mut output = [0.0; 128];
-        engine.process(&mut output, 2);
-        rendered.extend(output);
-        while let Ok(event) = events.pop() {
-            match event {
-                EngineEvent::SectionTransitioned(SectionTransitionedEvent {
-                    section_id, ..
-                }) if section_id == section => transitioned = Some((block + 1) * 64),
-                EngineEvent::PlaybackStopped => stopped = Some((block + 1) * 64),
-                _ => {}
-            }
-        }
-        if (block + 1) * 64 < 521 {
-            assert!(transitioned.is_none());
-            assert!(stopped.is_none());
-        }
-    }
-    assert!(transitioned.unwrap() >= 521);
-    assert!(stopped.unwrap() >= 128 + 521);
-    assert!(stopped > transitioned);
-    for (frame, samples) in rendered.as_chunks::<2>().0.iter().enumerate() {
-        assert_eq!(
-            samples[0] > 0.1,
-            (521..649).contains(&frame),
-            "frame{frame}"
-        );
     }
 }

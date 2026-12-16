@@ -111,6 +111,27 @@ mod tests {
     }
 
     #[test]
+    fn a_rack_names_the_space_the_cabinet_and_the_carrier() {
+        for (effect, name, value, read) in [
+            (E::Convolution, "Space", 0.0, "Room"),
+            (E::Cabinet, "Cabinet", 1.0, foniq_dsp::cabinet::MODELS[1]),
+            (E::Vocoder, "Carrier", 2.0, "Sidechain"),
+        ] {
+            let descriptors = crate::domains::rack::descriptors(effect);
+            let (index, descriptor) = descriptors
+                .iter()
+                .enumerate()
+                .find(|(_, d)| d.name == name)
+                .unwrap();
+            assert_eq!(
+                rack_format(effect, index, descriptor).format(value),
+                read,
+                "{effect:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_delay_in_a_rack_reads_its_routing_by_name() {
         let descriptors = crate::domains::rack::descriptors(E::Delay);
         let (index, routing) = descriptors
@@ -122,5 +143,37 @@ mod tests {
             rack_format(E::Delay, index, routing).format(1.0),
             "Ping-pong"
         );
+    }
+}
+
+#[cfg(test)]
+mod whole_tests {
+    use super::*;
+    use crate::domains::param_entry::{wheel_format, ParamFormat};
+    use foniq_core::midi::InstrumentKind as I;
+
+    /// Voices and octaves move in whole steps: a fraction stored in the
+    /// project would be refused when saved in a preset and loaded back.
+    #[test]
+    fn voices_and_octaves_step_whole_on_every_instrument() {
+        for kind in [
+            I::PluckedString,
+            I::Mallets,
+            I::HybridSynth,
+            I::GranularSynth,
+        ] {
+            for (index, descriptor) in foniq_instruments::descriptors_for(kind).iter().enumerate() {
+                if !matches!(descriptor.name, "Voices" | "Octave") {
+                    continue;
+                }
+                let format =
+                    wheel_format(DevicePresetKind::Instrument(kind), index, descriptor, None);
+                assert!(
+                    matches!(format, ParamFormat::Stepped(_)),
+                    "{kind:?} {}",
+                    descriptor.name
+                );
+            }
+        }
     }
 }

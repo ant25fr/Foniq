@@ -1,7 +1,7 @@
 //! Clip authoring preserves independent content, selection and controller navigation.
 
 use super::*;
-use crate::domains::perform::{PerformMode, PerformMsg};
+use crate::domains::perform::PerformMsg;
 use crate::domains::piano_roll::{PianoRollCtx, PianoRollMsg};
 use crate::domains::test_support::RecordingEngine;
 use crate::state::{AppState, ProjectTrack, Workspace};
@@ -22,12 +22,10 @@ fn clip_projects_reuse_the_note_editor_without_changing_arrange_or_sections() {
     let track_id = tracks[0].id;
     let mut state = AppState::default();
     state.view.workspace = Workspace::Perform;
-    state.perform.layout = PerformLayout::Clips;
     let mut engine = RecordingEngine::default();
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        selected_project_track: Some(track_id),
     };
     state.perform.update(
         PerformMsg::Clips(ClipMsg::CreateMidi { track_id, row: 12 }),
@@ -83,77 +81,9 @@ fn clip_projects_reuse_the_note_editor_without_changing_arrange_or_sections() {
 }
 
 #[test]
-fn window_moves_beyond_four_tracks_and_survives_mode_changes() {
-    let tracks = tracks(11);
-    let mut state = PerformState {
-        layout: PerformLayout::Clips,
-        ..Default::default()
-    };
-    let mut engine = RecordingEngine::default();
-    let ctx = PerformCtx {
-        workspace_visible: true,
-        project_tracks: &tracks,
-        ..Default::default()
-    };
-    state.update(
-        PerformMsg::Clips(ClipMsg::MoveWindow { tracks: 4, rows: 8 }),
-        &mut engine,
-        ctx,
-    );
-    state.mode = PerformMode::Instrument;
-    state.update(
-        PerformMsg::SelectMode(PerformMode::Sections),
-        &mut engine,
-        ctx,
-    );
-    assert_eq!(
-        (state.clip_editor.first_track, state.clip_editor.first_row),
-        (4, 8)
-    );
-    state.update(
-        PerformMsg::Clips(ClipMsg::MoveWindow {
-            tracks: 99,
-            rows: -99,
-        }),
-        &mut engine,
-        ctx,
-    );
-    assert_eq!(
-        (state.clip_editor.first_track, state.clip_editor.first_row),
-        (7, 0)
-    );
-    assert!(engine.0.is_empty());
-}
-
-#[test]
-fn section_projects_reject_clip_authoring_and_clip_projects_reject_section_creation() {
-    let tracks = tracks(1);
-    let ctx = PerformCtx {
-        workspace_visible: true,
-        project_tracks: &tracks,
-        ..Default::default()
-    };
-    let mut state = PerformState::default();
-    let mut engine = RecordingEngine::default();
-    state.update(
-        PerformMsg::Clips(ClipMsg::CreateMidi {
-            track_id: tracks[0].id,
-            row: 0,
-        }),
-        &mut engine,
-        ctx,
-    );
-    assert!(state.clips.clips.is_empty());
-    state.layout = PerformLayout::Clips;
-    state.update(PerformMsg::CreateSectionAt(0), &mut engine, ctx);
-    assert!(state.sections.sections.is_empty());
-}
-
-#[test]
 fn empty_clip_project_never_exposes_hidden_arrange_selection() {
     let mut state = AppState::default();
     state.view.workspace = Workspace::Perform;
-    state.perform.layout = PerformLayout::Clips;
     state.arrangement.selected_note_clip = Some((TrackId::new(), ClipId::new()));
     assert!(state.active_timeline_editor().selected_note_clip.is_none());
 }
@@ -165,10 +95,8 @@ fn duplicate_creates_an_independent_alternative_and_editor_delete_frees_the_slot
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        ..Default::default()
     };
     let mut state = PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     };
     let mut engine = RecordingEngine::default();
@@ -208,66 +136,15 @@ fn duplicate_creates_an_independent_alternative_and_editor_delete_frees_the_slot
 }
 
 #[test]
-fn keyboard_window_launches_later_tracks_without_changing_the_edit_selection_or_repeating() {
-    use super::super::{ComputerKey, PerformMode, PerformMsg};
-    let tracks = tracks(8);
-    let mut perform = PerformState {
-        layout: PerformLayout::Clips,
-        mode: PerformMode::Sections,
-        ..Default::default()
-    };
-    let mut engine = RecordingEngine::default();
-    let ctx = PerformCtx {
-        workspace_visible: true,
-        project_tracks: &tracks,
-        selected_project_track: None,
-    };
-    perform.update(
-        PerformMsg::Clips(ClipMsg::CreateMidi {
-            track_id: tracks[5].id,
-            row: 7,
-        }),
-        &mut engine,
-        ctx,
-    );
-    let launched = perform.clip_editor.selected.unwrap();
-    perform.update(
-        PerformMsg::Clips(ClipMsg::CreateMidi {
-            track_id: tracks[0].id,
-            row: 0,
-        }),
-        &mut engine,
-        ctx,
-    );
-    let edited = perform.clip_editor.selected;
-    perform.clip_editor.first_track = 4;
-    perform.clip_editor.first_row = 7;
-    let key = PerformMsg::ComputerKeyPressed {
-        key: ComputerKey::Digit2,
-        key_id: "2".into(),
-        occurred_at: std::time::Instant::now(),
-    };
-    assert_eq!(
-        perform.update(key.clone(), &mut engine, ctx).clip_launch,
-        Some(ClipLaunchRequest::Clip(launched))
-    );
-    assert_eq!(perform.clip_editor.selected, edited);
-    assert_eq!(perform.update(key, &mut engine, ctx).clip_launch, None);
-    assert!(engine.0.is_empty());
-}
-
-#[test]
 fn loop_is_default_and_cell_toggle_updates_the_selected_editor_and_prepared_source() {
     let tracks = tracks(1);
     let track_id = tracks[0].id;
     let mut state = PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     };
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        selected_project_track: Some(track_id),
     };
     state.update_clips(ClipMsg::CreateMidi { track_id, row: 0 }, ctx);
     let id = state.clip_editor.selected.unwrap();
@@ -294,13 +171,11 @@ fn cell_loop_toggle_on_resets_a_loop_region_that_no_longer_fits() {
     let tracks = tracks(1);
     let track_id = tracks[0].id;
     let mut state = PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     };
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        selected_project_track: Some(track_id),
     };
     state.update_clips(ClipMsg::CreateMidi { track_id, row: 0 }, ctx);
     let id = state.clip_editor.selected.unwrap();
@@ -335,14 +210,12 @@ fn clip_triggers_toggle_playing_and_queued_intent_without_changing_the_editor() 
     let tracks = tracks(1);
     let track = tracks[0].id;
     let mut perform = PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     };
     let mut engine = RecordingEngine::default();
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        ..Default::default()
     };
     perform.update(
         PerformMsg::Clips(ClipMsg::CreateMidi {
@@ -390,20 +263,17 @@ fn clip_triggers_toggle_playing_and_queued_intent_without_changing_the_editor() 
 fn an_empty_grid_key_stops_its_track_instead_of_creating_a_clip() {
     let tracks = tracks(1);
     let mut perform = PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     };
     let mut engine = RecordingEngine::default();
     let ctx = PerformCtx {
         workspace_visible: true,
         project_tracks: &tracks,
-        ..Default::default()
     };
     let action = perform.update(
         PerformMsg::ComputerKeyPressed {
             key: crate::domains::perform::ComputerKey::Digit1,
             key_id: "1".into(),
-            occurred_at: std::time::Instant::now(),
         },
         &mut engine,
         ctx,
@@ -439,14 +309,12 @@ fn deleting_an_active_or_queued_clip_requests_a_track_stop() {
         let tracks = tracks(1);
         let track = tracks[0].id;
         let mut state = PerformState {
-            layout: PerformLayout::Clips,
             ..Default::default()
         };
         let mut engine = RecordingEngine::default();
         let ctx = PerformCtx {
             workspace_visible: true,
             project_tracks: &tracks,
-            ..Default::default()
         };
         state.update(
             PerformMsg::Clips(ClipMsg::CreateMidi {

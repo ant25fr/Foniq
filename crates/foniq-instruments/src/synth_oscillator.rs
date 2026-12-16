@@ -44,7 +44,8 @@ pub fn sample(waveform: Waveform, phase: f64, increment: f64) -> f32 {
             4.0 * (phase - 0.5).abs() - 1.0
                 + 4.0 * increment * (blamp(half, increment) - blamp(phase, increment))
         }
-        Waveform::Sine => unreachable!(),
+        // Answered by the sine early return above.
+        Waveform::Sine => (phase * std::f64::consts::TAU).sin(),
     };
     value as f32
 }

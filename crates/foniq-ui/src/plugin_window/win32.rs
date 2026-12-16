@@ -57,22 +57,31 @@ impl fmt::Display for Win32Error {
 }
 
 fn register_class() -> Result<(), Win32Error> {
+    // SAFETY: `GetModuleHandleW(null)` and `LoadCursorW(null, IDC_ARROW)` take no pointer of
+    // ours: the first names this executable, the second a system cursor.
     let class = WNDCLASSEXW {
         cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
         style: 0,
         lpfnWndProc: Some(window_proc),
         cbClsExtra: 0,
         cbWndExtra: 0,
+        // SAFETY: `GetModuleHandleW(null)` returns the handle of this executable and takes no
+        // pointer of ours.
         hInstance: unsafe { GetModuleHandleW(std::ptr::null()) },
         hIcon: std::ptr::null_mut(),
+        // SAFETY: `LoadCursorW(null, IDC_ARROW)` loads a system cursor and takes no pointer of
+        // ours.
         hCursor: unsafe { LoadCursorW(std::ptr::null_mut(), IDC_ARROW) },
         hbrBackground: std::ptr::null_mut(),
         lpszMenuName: std::ptr::null(),
         lpszClassName: CLASS_NAME,
         hIconSm: std::ptr::null_mut(),
     };
+    // SAFETY: `class` is fully initialised above, outlives the call, and `lpszClassName` is a
+    // NUL-terminated static.
     let atom = unsafe { RegisterClassExW(&class) };
     let last_error = if atom == 0 {
+        // SAFETY: a plain thread-local error read, made right after the failed call.
         unsafe { GetLastError() }
     } else {
         0
@@ -100,6 +109,8 @@ impl Drop for OpenPluginWindow {
     fn drop(&mut self) {
         self.gui_handle.hide();
         self.gui_handle.destroy();
+        // SAFETY: `hwnd` was created by `CreateWindowExW` in `open_window` and this `Drop` is
+        // its only owner, so it is destroyed once, on the thread that created it.
         unsafe { DestroyWindow(self.hwnd) };
         // HWNDs are reused, so a stale request must not close a later window.
         let hwnd = self.hwnd as usize;
@@ -140,6 +151,8 @@ impl PluginWindowManager {
         if !self.ensure_class_registered() {
             return false;
         }
+        // SAFETY: `raw_ptr` is a plugin pointer the engine published and keeps alive while its
+        // GUI is open; `gui_handle` only reads its vtable.
         let Some(mut gui_handle) = (unsafe { gui_handle(raw_ptr) }) else {
             return false;
         };
@@ -149,6 +162,8 @@ impl PluginWindowManager {
         }
         let size = gui_handle.get_size().unwrap_or((800, 600));
         let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: `title` is NUL-terminated and outlives the call; every other argument is a
+        // null or a plain integer, which `CreateWindowExW` accepts.
         let hwnd = unsafe {
             CreateWindowExW(
                 0,
@@ -175,6 +190,8 @@ impl PluginWindowManager {
             gui_handle,
             size,
         };
+        // SAFETY: `hwnd` is the live window just created and `opened` owns the plugin handle;
+        // the plugin attaches to it on this (the creating) thread.
         if !unsafe { opened.gui_handle.open_embedded(GuiParent::Win32(hwnd)) } {
             eprintln!("foniq: open_window - plugin rejected its parent window");
             return false;
@@ -182,6 +199,7 @@ impl PluginWindowManager {
         // Some plugins only know their real size once attached.
         opened.size = opened.gui_handle.get_size().unwrap_or(size);
         if opened.gui_handle.can_resize() {
+            // SAFETY: `hwnd` is live: `opened` owns it and nothing destroyed it.
             unsafe {
                 SetWindowLongW(hwnd, GWL_STYLE, RESIZABLE_STYLE as i32);
                 SetWindowPos(
@@ -196,6 +214,7 @@ impl PluginWindowManager {
             }
         }
         set_client_size(hwnd, opened.size);
+        // SAFETY: `hwnd` is live: `opened` owns it and nothing destroyed it.
         unsafe {
             ShowWindow(hwnd, SW_SHOW);
             SetForegroundWindow(hwnd);
@@ -210,6 +229,8 @@ impl PluginWindowManager {
 
     pub fn raise(&self, key: PluginGuiKey) {
         if let Some(opened) = self.windows.get(&key) {
+            // SAFETY: `opened.hwnd` is a live window owned by `self.windows`, used on its
+            // creating thread.
             unsafe {
                 if IsIconic(opened.hwnd) != 0 {
                     ShowWindow(opened.hwnd, SW_RESTORE);
@@ -272,6 +293,8 @@ impl PluginWindowManager {
 }
 
 fn set_client_size(hwnd: HWND, size: (u32, u32)) {
+    // SAFETY: `hwnd` is a live window passed by a caller that owns it; these only read its
+    // style bits.
     let (style, ex_style) = unsafe {
         (
             GetWindowLongW(hwnd, GWL_STYLE) as u32,
@@ -284,6 +307,8 @@ fn set_client_size(hwnd: HWND, size: (u32, u32)) {
         right: size.0 as i32,
         bottom: size.1 as i32,
     };
+    // SAFETY: `hwnd` is a live window passed by a caller that owns it; `rect` is a local the
+    // call may write.
     unsafe {
         AdjustWindowRectEx(&mut rect, style, 0, ex_style);
         SetWindowPos(
@@ -305,6 +330,8 @@ fn client_size(hwnd: HWND) -> (u32, u32) {
         right: 0,
         bottom: 0,
     };
+    // SAFETY: `hwnd` is a live window passed by a caller that owns it; `rect` is a local the
+    // call may write.
     unsafe { GetClientRect(hwnd, &mut rect) };
     (
         (rect.right - rect.left).max(0) as u32,

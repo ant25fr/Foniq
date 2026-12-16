@@ -64,20 +64,6 @@ impl App {
             } => {
                 return self.dispatch_detect_clip_bpm(location, track_id, clip_id);
             }
-            Message::DetectClipTransients {
-                location,
-                track_id,
-                clip_id,
-                sensitivity,
-            } => {
-                return self.dispatch_detect_clip_transients(
-                    location,
-                    track_id,
-                    clip_id,
-                    sensitivity,
-                    true,
-                );
-            }
             Message::ClipTransientsDetected(completion) => {
                 return self.finish_detect_clip_transients(completion, undo_gesture);
             }
@@ -198,7 +184,8 @@ impl App {
             // -- Undo / redo --
 
             // -- Export --
-            _ => unreachable!("audio edit messages are routed by App::update"),
+            // Audio edit messages are routed here by App::update; others do nothing.
+            _ => {}
         }
         Task::none()
     }

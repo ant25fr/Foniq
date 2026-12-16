@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Warp edits preserve clip geometry without destroying marker storage in the callback.
 
 use super::*;

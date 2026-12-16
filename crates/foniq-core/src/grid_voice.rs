@@ -34,6 +34,8 @@ struct Node {
     params: [f32; MODULE_PARAMS],
     /// Which node and output feeds each input.
     inputs: [Option<(u8, u8)>; MAX_INPUTS],
+    /// Which node and output moves each parameter, and how far.
+    mods: [Option<(u8, u8, f32)>; MODULE_PARAMS],
 }
 
 /// A patch ready to play: its modules in the order they are computed.
@@ -70,6 +72,11 @@ impl GridProgram {
                         patch
                             .cable_into(module.id, input as u8)
                             .and_then(|cable| Some((place(cable.from)?, cable.output)))
+                    }),
+                    mods: std::array::from_fn(|param| {
+                        patch
+                            .modulation(module.id, param)
+                            .and_then(|held| Some((place(held.from)?, held.output, held.amount)))
                     }),
                 }
             })
@@ -118,6 +125,27 @@ impl GridProgram {
     pub fn param(&self, id: u8, param: usize) -> Option<f32> {
         let node = self.nodes.iter().find(|node| node.id == id)?;
         node.params.get(param).copied()
+    }
+
+    /// Sets how far a modulation swings its parameter while playing.
+    pub fn set_amount(&mut self, id: u8, param: usize, amount: f32) -> bool {
+        let held = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id == id)
+            .and_then(|node| node.mods.get_mut(param)?.as_mut());
+        match held {
+            Some(held) if amount.is_finite() => {
+                held.2 = amount.clamp(-1.0, 1.0);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn amount(&self, id: u8, param: usize) -> Option<f32> {
+        let node = self.nodes.iter().find(|node| node.id == id)?;
+        node.mods.get(param)?.map(|held| held.2)
     }
 
     /// Whether the patch sounds with nothing coming in and no key down.
@@ -173,9 +201,14 @@ fn echoes_ring_out(nodes: &[Node]) -> bool {
         let fed = (0..MAX_INPUTS)
             .filter_map(source)
             .any(|from| endless.get(from) == Some(&true));
+        let envelope = |from: usize| nodes.get(from).map(|n| n.kind) == Some(ModuleKind::Envelope);
+        // An Amp closed by its knob and opened by an envelope is as shaped.
         let enveloped = node.kind == ModuleKind::Amp
-            && source(1)
-                .is_some_and(|from| nodes.get(from).map(|n| n.kind) == Some(ModuleKind::Envelope));
+            && (source(1).is_some_and(envelope)
+                || node.params[0] == 0.0
+                    && node.mods[0].is_some_and(|(from, _, amount)| {
+                        amount > 0.0 && envelope(usize::from(from))
+                    }));
         endless.push(match node.kind {
             ModuleKind::Oscillator
             | ModuleKind::Wavetable
@@ -302,7 +335,10 @@ impl GridVoice {
         let enveloped = nodes().any(|(node, _)| node.kind == ModuleKind::Envelope);
         nodes().all(|(node, state)| match node.kind {
             ModuleKind::Envelope => state.stage == Stage::Idle,
-            ModuleKind::Sampler if !enveloped => !state.playing || node.params[0] as u8 == LOOP,
+            // A modulated Mode may be looping: not waited for either.
+            ModuleKind::Sampler if !enveloped => {
+                !state.playing || node.params[0] as u8 == LOOP || node.mods[0].is_some()
+            }
             _ => true,
         })
     }
@@ -318,7 +354,13 @@ impl GridVoice {
             };
             let ports: [Option<Signal>; MAX_INPUTS] = std::array::from_fn(port);
             let state = &mut self.states[index];
-            let p = node.params;
+            let mut p = node.params;
+            for (param, held) in node.mods.iter().enumerate() {
+                if let Some((from, output, amount)) = *held {
+                    let signal = self.outputs[usize::from(from)][usize::from(output)][0];
+                    p[param] = node.kind.modulated(param, p[param], signal * amount);
+                }
+            }
             let mut out = [SILENCE; MAX_OUTPUTS];
             match node.kind {
                 ModuleKind::NoteIn => {

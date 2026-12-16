@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! A VST3 installed as one library file, as many Windows plugins are: it is
 //! found in an added folder and loads.
 #![cfg(windows)]

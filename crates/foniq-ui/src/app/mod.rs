@@ -91,6 +91,19 @@ struct App {
     /// Raw pointers for live state capture at save time, keyed like
     /// the GUI pointers. Entries live exactly as long as the device.
     plugin_state_ptrs: std::collections::HashMap<PluginGuiKey, foniq_plugin_host::PluginStatePtr>,
+    /// The last state each sandboxed plugin gave, kept so that capturing a
+    /// device never asks a bridge on the interface thread (a hung plugin
+    /// would freeze it). Saves refresh it first, off the thread.
+    remote_plugin_states: std::collections::HashMap<PluginGuiKey, String>,
+    /// Set while a save resumes after refreshing `remote_plugin_states`.
+    remote_states_ready: bool,
+    /// The sandboxed plugins are being asked for their states for a save.
+    remote_states_pending: bool,
+    /// When the sandboxed plugins were last asked in the background, and
+    /// whether that read is still out. Apart from `remote_states_pending`, so
+    /// that a save never waits behind it or is dropped for it.
+    remote_states_refreshed_at: Option<std::time::Instant>,
+    remote_states_refreshing: bool,
     /// Sandboxed plugin instances: bridge subprocess handles kept for GUI
     /// commands and live state capture. Dropping the last reference kills
     /// the subprocess.
@@ -126,8 +139,6 @@ struct App {
             crate::message::PreparedBrowserImport,
         )>,
     >,
-    /// Cancellable preparation for the next resident Section launch.
-    section_residency_request: tracked_request::TrackedRequest,
 
     // External MIDI input (USB keyboard, Ableton Push, virtual cable...).
     // Dropping the handle closes the port.
@@ -143,7 +154,12 @@ struct App {
     ),
     /// The freeze or bounce in place being rendered.
     pending_track_render: Option<track_freeze::TrackRender>,
+    /// The project whose audio the running bounce or freeze was made of.
+    bounce_document: u64,
+    /// The project the running sample rate conversion was made from.
+    converting_document: Option<u64>,
     midi_learn: midi_mapping::MidiLearn,
+    midi_out: midi_out::MidiOut,
     direct_midi: live_midi::DirectMidi,
     /// Cached list of port names last seen by `list_midi_input_ports`.
     /// Populated when the user opens the MIDI picker; used so the UI
@@ -206,6 +222,7 @@ pub fn run() -> iced::Result {
 }
 
 mod actions;
+mod follow_playhead;
 mod audio_join_preparation;
 mod audio_recording;
 mod audio_settings;
@@ -245,9 +262,16 @@ mod menu_lifecycle;
 mod midi_from;
 #[cfg(test)]
 mod midi_from_tests;
+#[cfg(test)]
+mod midi_out_tests;
+
+#[cfg(all(test, windows))]
+#[path = "remote_states_tests.rs"]
+mod remote_states_tests;
 mod missing_files;
 mod stem_model;
 mod stems;
+mod unchanged_edits;
 pub(crate) use stems::Separated;
 mod param_entry;
 mod phaser_devices;
@@ -267,6 +291,7 @@ pub(crate) use audio_tasks::*;
 use drum_rack_preparation::*;
 pub(crate) use keyboard::*;
 use tasks::*;
+mod grid_presets;
 #[cfg(test)]
 mod grid_tests;
 mod media;
@@ -285,13 +310,16 @@ mod project_serialization;
 mod quantize_apply_tests;
 mod quick_add;
 mod save_runtime;
-mod section_record;
 mod sidechain;
 mod timeline_results;
 #[cfg(test)]
 mod track_tempo_fix_tests;
 mod transient_markers;
 mod update;
+mod update_part_1;
+mod update_part_2;
+mod update_part_3;
+mod update_part_4;
 mod update_audio_edits;
 mod update_media;
 mod update_policy;
@@ -322,13 +350,7 @@ mod views_grid_menu;
 mod views_midi_file_layout;
 mod views_mixer;
 mod views_overlays;
-mod views_perform;
 mod views_perform_header;
-mod views_perform_instrument;
-mod views_perform_pads;
-mod views_perform_playhead;
-mod views_perform_record;
-mod views_perform_sections;
 mod views_quick_add;
 mod views_scope;
 mod views_settings;
@@ -341,6 +363,7 @@ mod views_settings_rows;
 mod views_settings_shortcuts;
 mod views_settings_updates;
 mod views_shell;
+mod views_step_sequencer;
 mod views_takes;
 mod views_transient_analysis;
 mod views_transport;
@@ -401,6 +424,8 @@ mod scene_tests;
 mod software_canvas_tests;
 #[cfg(test)]
 mod stale_stretch_tests;
+#[cfg(test)]
+mod step_sequencer_tests;
 #[cfg(test)]
 mod stretch_render_tests;
 #[cfg(test)]
@@ -465,463 +490,10 @@ impl Drop for App {
     }
 }
 
+#[path = "mod_new.rs"]
+mod new_app;
+
 impl App {
-    fn new() -> (Self, Task<Message>) {
-        let (mut engine, cmd_tx, event_rx) = AudioEngine::new();
-        // Threads that render independent tracks beside the audio thread,
-        // started here before the engine leaves for it.
-        engine.use_render_threads(AudioEngine::suggested_render_threads());
-        let transport = engine
-            .take_transport_sender()
-            .expect("a new engine still holds its transport sender");
-        let direct_midi = live_midi::DirectMidi::new(engine.take_live_note_sender());
-        let eq_spectrum_rx = engine.take_effect_spectrum_consumer();
-        let parametric_spectrum_rx = engine.take_second_effect_spectrum_consumer();
-        let side_spectrum_rx = engine.take_side_spectrum_consumer();
-        let mid_spectrum_rx = engine.take_mid_spectrum_consumer();
-        let (ui_settings, settings_report) = UiSettings::load_reporting();
-        // Read before the settings are picked apart below, and clamped
-        // here rather than at the render site so a hand-edited ui.json
-        // cannot open the window at an unusable size.
-        let interface_scale = ui_settings.clamped_interface_scale();
-        let show_welcome_screen = ui_settings.show_welcome_screen;
-        let default_template = ui_settings.default_template.clone();
-        let default_print = ui_settings.default_template_print;
-        let recent_project_paths =
-            crate::ui_settings::normalize_recent_projects(ui_settings.recent_project_paths.clone());
-        let shortcuts =
-            crate::shortcuts::Shortcuts::from_overrides(ui_settings.shortcut_overrides.clone());
-
-        let preferred_audio_backend = if ui_settings.audio_backend.is_available() {
-            ui_settings.audio_backend
-        } else {
-            AudioBackend::System
-        };
-        let audio_backend_preferences = ui_settings.resolved_audio_device_preferences();
-        let preferred_audio_output = audio_backend_preferences
-            .for_backend(preferred_audio_backend)
-            .output_name
-            .clone();
-        let requested_sample_rate = ui_settings.audio_sample_rate;
-        let requested_buffer_size = ui_settings.audio_buffer_size;
-        let output_periods = ui_settings
-            .audio_output_periods
-            .clamp(1, foniq_audio_io::MAX_OUTPUT_PERIODS);
-        let audio_settings::InitialAudioOutput {
-            stream: output_stream,
-            sample_rate,
-            active_output_name,
-            active_backend,
-            health: audio_stream_health,
-            status: initial_audio_status,
-        } = audio_settings::initialize_audio_output(
-            engine,
-            preferred_audio_backend,
-            preferred_audio_output.clone(),
-            requested_sample_rate,
-            requested_buffer_size,
-            output_periods,
-        );
-        // If a saved backend cannot open any output, startup deliberately
-        // falls back to the native host. Keep Settings and on-demand input on
-        // that same active host instead of presenting one backend while the
-        // engine silently runs another.
-        let settings_audio_backend = active_backend.unwrap_or(preferred_audio_backend);
-        let active_preferences = audio_backend_preferences.for_backend(settings_audio_backend);
-        let preferred_audio_input = active_preferences.input_name.clone();
-        let preferred_audio_output = active_preferences.output_name.clone();
-        // Listing every device takes most of a second, so it runs beside the
-        // opening window. ASIO drivers stay on the thread that loaded them.
-        let catalog_scanned_later = settings_audio_backend != AudioBackend::Asio;
-        let (audio_catalog, catalog_error) = if catalog_scanned_later {
-            Default::default()
-        } else {
-            match audio_settings::scan_audio_catalog(settings_audio_backend) {
-                Ok(catalog) => (catalog, None),
-                Err(error) => (Default::default(), Some(error)),
-            }
-        };
-        let input_bridge = output_stream.input_bridge();
-
-        let restored_tags = crate::state::BrowserState::restore_tags(
-            ui_settings.browser_tags.clone(),
-            ui_settings.browser_tag_tree.clone(),
-            ui_settings.browser_top_tag_ids.clone(),
-        );
-        let mut state = AppState {
-            transport: crate::state::TransportState {
-                sample_rate,
-                ..Default::default()
-            },
-            audio_stream_health,
-            audio_settings: AudioSettingsState {
-                backend: settings_audio_backend,
-                active_backend,
-                catalog: audio_catalog,
-                backend_preferences: audio_backend_preferences,
-                preferred_input_name: preferred_audio_input,
-                preferred_output_name: preferred_audio_output,
-                active_output_name,
-                sample_rate,
-                buffer_size: requested_buffer_size,
-                output_periods,
-                catalog_error,
-            },
-            auto_warp_on_import: ui_settings.auto_warp_on_import,
-            stem_model: crate::domains::stem_model::StemModelState {
-                path: ui_settings.stem_model.clone(),
-                ..Default::default()
-            },
-            warp_confidence_threshold: ui_settings.warp_confidence_threshold,
-            confirm_project_track_deletion: ui_settings.confirm_project_track_deletion,
-            marker_jump: ui_settings.marker_jump,
-            auto_save_enabled: ui_settings.auto_save_enabled,
-            export_format: ui_settings.export_format,
-            export_bit_depth: ui_settings.export_bit_depth,
-            export_dither: ui_settings.export_dither,
-            export_mp3_rate: ui_settings.export_mp3_rate,
-            export_artist: ui_settings.export_artist.clone(),
-            loudness_restarts: ui_settings.loudness_restarts,
-            multicore: ui_settings.multicore,
-            record_quantize: ui_settings.record_quantize,
-            record_grid: ui_settings.record_grid,
-            record_overdub: ui_settings.record_overdub,
-            record_count_in: crate::ui_settings::record_count_in(ui_settings.record_count_in),
-            new_track_volume_db: crate::ui_settings::new_track_volume_db(
-                ui_settings.new_track_volume_db,
-            ),
-            midi_timing_offset_ms: ui_settings
-                .midi_timing_offset_ms
-                .clamp(-MIDI_OFFSET_LIMIT_MS, MIDI_OFFSET_LIMIT_MS),
-            update_check: crate::update_check::UpdateCheckState {
-                enabled: ui_settings.check_for_updates,
-                last_check_unix: ui_settings.last_update_check_unix,
-                ..Default::default()
-            },
-            project: crate::state::ProjectState {
-                recent_project_paths,
-                ..Default::default()
-            },
-            view: crate::state::ViewState {
-                perform_surface_width: ui_settings.perform_surface_width,
-                detail_panel_height: ui_settings.detail_panel_height,
-                mix_detail_panel_height: ui_settings.mix_detail_panel_height,
-                session_mixer_hidden: ui_settings.session_mixer_hidden,
-                arrange_lower: ui_settings.arrange_lower,
-                session_mixer_height: ui_settings.session_mixer_height,
-                arrange_grid: ui_settings.arrange_grid,
-                clip_grid: ui_settings.clip_grid,
-                ..Default::default()
-            },
-            browser: crate::state::BrowserState {
-                open: ui_settings.sample_browser_open,
-                dock_width: ui_settings.sample_browser_width.clamp(
-                    crate::state::BROWSER_DOCK_MIN_WIDTH,
-                    crate::state::BROWSER_DOCK_MAX_WIDTH,
-                ),
-                audition_enabled: ui_settings.audition_enabled,
-                audition_gain: ui_settings.audition_gain.clamp(0.0, 2.0),
-                roots: ui_settings.sample_library_roots,
-                pins: ui_settings
-                    .browser_pins
-                    .iter()
-                    .map(|path| MediaSourceRef::LocalFile {
-                        path: PathBuf::from(path),
-                    })
-                    .collect(),
-                recent: ui_settings
-                    .browser_recent
-                    .iter()
-                    .map(|path| MediaSourceRef::LocalFile {
-                        path: PathBuf::from(path),
-                    })
-                    .collect(),
-                tags: restored_tags.0,
-                tag_tree: restored_tags.1,
-                top_tag_ids: restored_tags.2,
-                retired_tag_id: ui_settings.browser_retired_tag_id,
-                item_tags: ui_settings
-                    .browser_item_tags
-                    .into_iter()
-                    .map(|stored| (stored.path, stored.tags))
-                    .collect(),
-                ..Default::default()
-            },
-            automation_ui: {
-                let mut automation_ui = crate::domains::automation::AutomationState::default();
-                automation_ui.set_saved_lane_heights(ui_settings.automation_lane_heights);
-                automation_ui
-            },
-            piano_roll: crate::state::PianoRollState {
-                lane_height: crate::state::PianoRollState::clamped_lane_height(
-                    ui_settings
-                        .note_lane_height
-                        .unwrap_or(crate::widgets::piano_roll::VelocityLaneWidget::HEIGHT),
-                ),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        if let Some(status) = initial_audio_status {
-            state.status_text = status;
-        }
-        // Said last: it concerns what the user saved, and must be seen.
-        if let Some(report) = settings_report {
-            state.status_text = report;
-        }
-        state.perform.input_mapping = ui_settings.perform_input_mapping.clone();
-        state
-            .perform
-            .set_fixed_computer_velocity(ui_settings.fixed_computer_velocity);
-        state
-            .perform
-            .set_track_mute_quantization(ui_settings.track_mute_quantization);
-
-        // Themes: scan the user's .vzt collection, then restore the
-        // saved selection (built-in name or user theme name).
-        let (user_themes, theme_warnings) = crate::themes::scan_user_themes();
-        for warning in theme_warnings {
-            eprintln!("foniq: theme scan: {warning}");
-        }
-        state.user_themes = user_themes;
-        th::set_colour_strength(ui_settings.colour_strength);
-        if let Some(name) = &ui_settings.theme {
-            let palette = crate::themes::builtin_by_name(name).or_else(|| {
-                state
-                    .user_themes
-                    .iter()
-                    .find(|t| t.palette.name == *name)
-                    .map(|t| t.palette.clone())
-            });
-            if let Some(palette) = palette {
-                th::set_theme(palette);
-                state.current_theme_name = name.clone();
-            }
-        }
-
-        let (plugin_effect_tx, plugin_effect_rx) = std::sync::mpsc::channel();
-        let (plugin_instrument_tx, plugin_instrument_rx) = std::sync::mpsc::channel();
-
-        // Register the UI thread (process main thread) as the CLAP "main thread".
-        // JUCE-based CLAP plugins require GUI calls on this thread.
-        foniq_plugin_host::set_clap_main_thread();
-
-        let plugin_window_manager = PluginWindowManager::new();
-
-        // Auto-connect to the preferred MIDI input if the saved name
-        // matches one currently visible, else to the first available
-        // port. Silent on failure: the user can still work without
-        // MIDI, and Settings → Audio lets them pick manually later.
-        let midi_ports = midi_ports::MidiPorts::restore(
-            ui_settings.midi_inputs.as_deref(),
-            ui_settings.preferred_midi_input.as_deref(),
-            direct_midi.clone(),
-        );
-
-        let mut app = Self {
-            state,
-            edge_shortcuts: EdgeShortcutState::default(),
-            load_abort: None,
-            shortcuts,
-            cmd_tx: crate::domains::EngineCommandQueue::new(cmd_tx, transport),
-            event_rx: Some(event_rx),
-            _stream: Some(output_stream),
-            sample_retirement: Default::default(),
-            input_bridge,
-            _input_stream: None,
-            plugin_effect_rx,
-            plugin_effect_tx,
-            plugin_load_requests: Default::default(),
-            device_meters: Default::default(),
-            compressor_devices: Default::default(),
-            filter_panels: Default::default(),
-            gate_panels: Default::default(),
-            card_panels: Default::default(),
-            multiband_panels: Default::default(),
-            scope: None,
-            instrument_panels: Default::default(),
-            gain_devices: Default::default(),
-            eq_devices: eq_devices::EqDevices {
-                native: eq_devices::Analyser {
-                    spectrum_rx: eq_spectrum_rx,
-                    ..Default::default()
-                },
-                parametric: eq_devices::Analyser {
-                    spectrum_rx: parametric_spectrum_rx,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-            widener_devices: widener_devices::WidenerDevices {
-                spectrum_rx: side_spectrum_rx,
-                mid_rx: mid_spectrum_rx,
-                ..Default::default()
-            },
-            param_entry: None,
-            device_presets: Default::default(),
-            sidechain_sync_inputs: None,
-            track_meter_peaks: Default::default(),
-            track_clip_at: Default::default(),
-            visual_mix_view: Default::default(),
-            meters_fell_at: None,
-            pointer_poll: Default::default(),
-            plugin_instrument_rx,
-            plugin_instrument_tx,
-            plugin_window_manager,
-            plugin_gui_raw_ptrs: std::collections::HashMap::new(),
-            plugin_state_ptrs: std::collections::HashMap::new(),
-            plugin_remote_handles: std::collections::HashMap::new(),
-            silent_blocks_said: Default::default(),
-            late_plugins_said_at: None,
-            export_job: None,
-            export_render_progress: None,
-            stem_job: None,
-            install_after_save: false,
-            export_plugin_return_rx: None,
-            browser_import_request: Default::default(),
-            drop_gates: Default::default(),
-            section_residency_request: Default::default(),
-            midi_ports,
-            dragged_header: None,
-            dragged_device_card: None,
-            device_title_clicks: Default::default(),
-            pending_track_render: None,
-            midi_learn: Default::default(),
-            direct_midi,
-            midi_input_ports: Vec::new(),
-            interface_scale,
-            save_runtime: save_runtime::SaveRuntime::default(),
-        };
-
-        // Inform the engine of the actual hardware clock and project tempo.
-        app.apply_engine_sample_rate(app.state.transport.sample_rate);
-        app.send_command(EngineCommand::SetBpm(app.state.transport.bpm));
-        app.send_command(EngineCommand::SetLoudnessRestarts(
-            app.state.loudness_restarts,
-        ));
-        app.send_command(EngineCommand::SetMulticore(app.state.multicore));
-        app.send_command(EngineCommand::SetMetronomeVolume(
-            app.state.transport.metronome_volume,
-        ));
-        app.send_command(EngineCommand::SetAuditionGain(
-            app.state.browser.audition_gain,
-        ));
-
-        // Console model: the master bus carries its channel EQ from
-        // the first frame.
-        app.ensure_master_eq();
-
-        // The samples that come with FONIQ are one more root.
-        if let Some(samples) = crate::state::bundled_samples_dir() {
-            if !app.state.browser.roots.contains(&samples) {
-                app.state.browser.roots.push(samples.clone());
-            }
-            app.state.browser.samples_root = Some(samples);
-        }
-        app.state.rack_presets =
-            crate::domains::rack_presets::list(&crate::domains::rack_presets::racks_dir());
-        // What the last update put aside goes once nothing runs from it.
-        if let Ok(exe) = std::env::current_exe() {
-            std::thread::spawn(move || crate::update_install::remove_leftovers(&exe));
-        }
-        let roots = app.state.browser.roots.clone();
-        let local_startup_task = Task::batch(roots.into_iter().map(|root| {
-            let revision = app.state.browser.begin_root_scan(&root, false);
-            Task::perform(scan_sample_root_async(root.clone()), move |result| {
-                Message::Browser(BrowserMsg::LocalRootCatalogReconciled {
-                    root: root.clone(),
-                    revision,
-                    result,
-                })
-            })
-        }));
-        let plugin_catalog_startup_task = if app.state.plugin_settings.cache_needs_refresh() {
-            Task::done(Message::ScanPlugins)
-        } else {
-            Task::none()
-        };
-
-        // Staged Project Media copies are content-addressed and shared, so
-        // saves and aborted imports never delete them eagerly; this sweep
-        // is the cache policy that reclaims entries old enough that no
-        // live session can still reference them.
-        std::thread::spawn(|| {
-            foniq_project::project_format_v1::sweep_stale_staging(std::time::Duration::from_secs(
-                7 * 24 * 60 * 60,
-            ));
-        });
-
-        // `foniq <project.foniq>` opens a project straight from the
-        // command line (also how file-manager associations launch
-        // us). Earlier `.fon`, `.vzp` and `.json` files load the same way.
-        // Release check. Off the UI thread via Task::perform, at most
-        // once a day, and skipped entirely when the user opted out so
-        // that "off" means no traffic rather than a discarded result.
-        let update_check_task = if crate::update_check::should_check(
-            app.state.update_check.enabled,
-            app.state.update_check.last_check_unix,
-            crate::update_check::now_unix(),
-        ) && app.state.update_check.begin_check()
-        {
-            Task::perform(
-                crate::update_check::fetch_latest_tag(),
-                Message::UpdateCheckCompleted,
-            )
-        } else {
-            Task::none()
-        };
-
-        // The stem separation model, read in the background.
-        let stem_model_task = app.read_stem_model();
-
-        let startup_project = std::env::args()
-            .nth(1)
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_file());
-        // Perform plays Clips: the untitled project starts that way.
-        app.state.perform.layout = foniq_project::PerformLayout::Clips;
-        // Nothing asked for: the welcome screen offers what to start from.
-        app.state.welcome.show_at_startup = show_welcome_screen;
-        app.state.welcome.default_template = default_template;
-        app.state.welcome.default_print = default_print;
-        let mut default_task = Task::none();
-        if startup_project.is_none() {
-            default_task = app.start_with_default_template();
-            if show_welcome_screen {
-                app.open_welcome();
-            }
-        }
-        let open_task = startup_project
-            .map(|p| Task::done(Message::ProjectOpenPathSelected(Some(p))))
-            .unwrap_or_else(Task::none);
-        // `window::Settings` has no maximized field in iced 0.13. The
-        // initial task runs after the first window exists, so ask the window
-        // manager to maximize that concrete window instead of merely opening
-        // at a large hard-coded size.
-        let maximize_window_task =
-            iced::window::get_latest().and_then(|id| iced::window::maximize(id, true));
-
-        let catalog_task = if catalog_scanned_later {
-            audio_settings::scan_audio_catalog_task(app.state.audio_settings.backend)
-        } else {
-            Task::none()
-        };
-
-        (
-            app,
-            Task::batch([
-                catalog_task,
-                local_startup_task,
-                plugin_catalog_startup_task,
-                update_check_task,
-                stem_model_task,
-                open_task,
-                default_task,
-                maximize_window_task,
-            ]),
-        )
-    }
-
     /// Find a theme by name: built-ins first, then the scanned user
     /// collection.
     pub(crate) fn resolve_theme(&self, name: &str) -> Option<crate::theme::ThemePalette> {
@@ -982,30 +554,13 @@ impl App {
             std::time::Instant::now(),
         );
     }
-
-    /// Whether Perform is showing a Section's own timeline.
-    fn section_timeline_on_screen(&self) -> bool {
-        self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.selected_section.is_some()
-    }
-
-    /// Whether an Arrange or Section timeline is on screen.
+    /// Whether an Arrange timeline is on screen.
     pub(super) fn timeline_on_screen(&self) -> bool {
         self.state.view.workspace == crate::state::Workspace::Arrange
-            || self.section_timeline_on_screen()
     }
 
-    /// Zoom of the Arrange or Section timeline on screen.
+    /// Zoom of the Arrange timeline.
     pub(super) fn timeline_pixels_per_beat(&self) -> f32 {
-        if self.section_timeline_on_screen() {
-            return self
-                .state
-                .perform
-                .section_editor
-                .viewport()
-                .geometry()
-                .pixels_per_beat();
-        }
         self.state.view.viewport.geometry().pixels_per_beat()
     }
 
@@ -1222,8 +777,6 @@ mod clip_record;
 #[cfg(test)]
 mod quick_add_tests;
 #[cfg(test)]
-mod section_launch_tests;
-#[cfg(test)]
 mod ui_tick_tests;
 mod views_clip_launcher;
 mod views_clip_launcher_new_track;
@@ -1308,6 +861,7 @@ mod live_midi;
 mod midi_effect_devices;
 mod midi_input;
 pub(crate) mod midi_mapping;
+pub(crate) mod midi_out;
 mod midi_ports;
 mod midi_recording;
 mod modulator_devices;
@@ -1338,3 +892,9 @@ mod signature_escape_tests;
 mod take_audition_tests;
 #[cfg(test)]
 mod tempo_modulation_tests;
+
+#[cfg(test)]
+mod round_four_tests;
+
+#[cfg(test)]
+mod round_five_tests;

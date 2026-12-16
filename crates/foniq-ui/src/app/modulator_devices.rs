@@ -405,7 +405,7 @@ impl App {
 
     /// Whether a moving LFO plot is on screen, which needs a fast tick.
     pub(super) fn lfo_plot_shown(&self) -> bool {
-        if self.state.view.detail_panel_tab != crate::state::DetailPanelTab::Devices {
+        if !self.rack_shown() {
             return false;
         }
         // The track the device panel shows: a Section's or Clip's in Perform.

@@ -30,6 +30,7 @@ fn import(tracks: Vec<Vec<MidiNote>>, length_beats: f64) -> MidiFileImport {
             tracks: tracks
                 .into_iter()
                 .map(|notes| MidiFileTrack {
+                    controllers: Vec::new(),
                     name: None,
                     notes,
                     on_drum_channel: false,

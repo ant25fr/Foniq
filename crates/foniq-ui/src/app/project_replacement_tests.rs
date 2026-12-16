@@ -224,3 +224,296 @@ fn an_older_file_opens_in_perform_only_when_its_clips_are_all_in_the_launcher() 
         Workspace::Perform
     );
 }
+
+/// A bounce still rendering when another project takes its place belongs to
+/// neither: placing it would add the old project's audio to the new one.
+#[test]
+fn a_bounce_of_a_project_since_left_is_not_placed_in_the_new_one() {
+    let mut app = test_support::app();
+    app.reset_to_new_project();
+    let tracks = app.state.project_tracks.tracks.len();
+    app.finalize_bounce(crate::message::BounceOutcome {
+        audio: std::sync::Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            sample_rate: 48_000,
+            channels: vec![vec![0.1; 64]; 2],
+        }),
+        source: foniq_core::track::MediaSourceRef::LocalFile {
+            path: "old.wav".into(),
+        },
+        clip_name: "Old mix".into(),
+        path: "old.wav".into(),
+        insert_position_samples: 0,
+    });
+    assert_eq!(app.state.project_tracks.tracks.len(), tracks);
+    assert!(app.state.status_text.starts_with("The project changed"));
+}
+
+/// The reload that relinks missing files must not take the place of a
+/// project opened while it ran.
+#[test]
+fn a_relink_of_a_project_since_left_does_not_replace_the_new_one() {
+    let mut app = edited_app();
+    let project = app.project_for_save();
+    app.state.missing_files.relinking = Some(app.save_runtime.project_revision());
+    app.reset_to_new_project();
+    let tracks = app.state.project_tracks.tracks.len();
+
+    let _ = app.update(Message::MissingFiles(
+        crate::domains::missing_files::MissingFilesMsg::Applied(Box::new(Ok(
+            crate::message::ProjectLoadResult {
+                path: "old.foniq".into(),
+                project,
+                clips: Vec::new(),
+                unresolved_clips: Vec::new(),
+                sampler_samples: Vec::new(),
+                drum_rack_pad_samples: Vec::new(),
+                warnings: Vec::new(),
+            },
+        ))),
+    ));
+
+    assert_eq!(app.state.project_tracks.tracks.len(), tracks);
+}
+
+/// A Grid effect's patch is the whole device: reopening a project keeps it,
+/// on a track as on the master.
+#[test]
+fn reopening_a_project_keeps_the_patches_of_its_grid_effects() {
+    use foniq_core::effect::EffectType;
+    let mut app = test_support::app();
+    app.reset_to_new_project();
+    let _ = app.update(Message::Arrangement(
+        crate::domains::arrangement::ArrangementMsg::AddTrack,
+    ));
+    let track = app.state.project_tracks.tracks[0].id;
+    let mut project = app.project_for_save();
+    let patch = foniq_core::grid::GridPatch::instrument();
+    let slot = foniq_core::effect::EffectInfo {
+        rack: None,
+        grid: Some(patch.clone()),
+        inactive_sidechains: Default::default(),
+        sidechains: Default::default(),
+        id: foniq_core::id::EffectId::new(),
+        effect_type: EffectType::Grid,
+        bypass: false,
+        params: Vec::new(),
+        plugin: None,
+    };
+    project.tracks[0].effects.push(slot.clone());
+    let mut master = slot;
+    master.id = foniq_core::id::EffectId::new();
+    project
+        .master
+        .as_mut()
+        .expect("a saved project has its master")
+        .effects
+        .push(master);
+    app.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
+        path: "grid.foniq".into(),
+        project,
+        clips: Vec::new(),
+        unresolved_clips: Vec::new(),
+        sampler_samples: Vec::new(),
+        drum_rack_pad_samples: Vec::new(),
+        warnings: Vec::new(),
+    });
+    for channel in [track, foniq_core::id::TrackId::MASTER] {
+        let held = app
+            .state
+            .find_track(channel)
+            .unwrap()
+            .effects
+            .iter()
+            .find(|effect| effect.effect_type == EffectType::Grid)
+            .unwrap();
+        assert_eq!(held.grid, Some(patch.sanitized()), "{channel:?}");
+    }
+}
+
+/// The master's menu offers colour swatches like any channel's: the colour
+/// takes, and a reopened project keeps it.
+#[test]
+fn the_master_takes_a_colour_and_keeps_it() {
+    let mut app = test_support::app();
+    app.reset_to_new_project();
+    let _ = app.update(Message::Arrangement(
+        crate::domains::arrangement::ArrangementMsg::SetTrackColor {
+            track_id: foniq_core::id::TrackId::MASTER,
+            color_index: 5,
+        },
+    ));
+    assert_eq!(app.state.project_tracks.master.color_index, 5);
+    let project = app.project_for_save();
+    let mut reopened = test_support::app();
+    reopened.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
+        path: "colour.foniq".into(),
+        project,
+        clips: Vec::new(),
+        unresolved_clips: Vec::new(),
+        sampler_samples: Vec::new(),
+        drum_rack_pad_samples: Vec::new(),
+        warnings: Vec::new(),
+    });
+    assert_eq!(reopened.state.project_tracks.master.color_index, 5);
+}
+
+/// Undo rebuilds the engine from the model: a return's sends reach it only
+/// if they come after the return itself.
+#[test]
+fn undo_resends_a_returns_sends_after_the_return_exists() {
+    use crate::domains::arrangement::ArrangementMsg as A;
+    use foniq_engine::commands::EngineCommand as C;
+    let mut app = test_support::app();
+    app.reset_to_new_project();
+    let _ = app.update(Message::Arrangement(A::AddBus));
+    let _ = app.update(Message::Arrangement(A::AddBus));
+    let from = app.state.project_tracks.buses[0].id;
+    let to = app.state.project_tracks.buses[1].id;
+    std::sync::Arc::make_mut(&mut app.state.project_tracks).buses[0].sends = vec![(to, 0.5)];
+    let _ = app.update(Message::Arrangement(A::AddTrack));
+    let (producer, mut consumer) = rtrb::RingBuffer::new(4096);
+    app.cmd_tx = crate::domains::EngineCommandQueue::new(
+        producer,
+        foniq_engine::transport_ring::transport_ring().0,
+    );
+    let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+    let mut exists = false;
+    let mut sent = false;
+    while let Ok(command) = consumer.pop() {
+        match command {
+            C::AddBus(channel) if channel.id == from => exists = true,
+            C::SetSend { track_id, .. } if track_id == from => {
+                assert!(exists, "the send came before its return");
+                sent = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(sent, "the send was never resent");
+}
+
+/// The master channel outlives the project: its automation must be taken out
+/// of the engine, or it keeps moving the next project's master.
+#[test]
+fn a_new_project_takes_the_old_masters_automation_out_of_the_engine() {
+    use foniq_core::id::TrackId;
+    use foniq_engine::commands::EngineCommand as C;
+    let mut app = test_support::app();
+    app.reset_to_new_project();
+    let lane = foniq_core::automation::AutomationLane::new(
+        foniq_core::automation::AutomationTarget::TrackGain,
+    );
+    let id = lane.id;
+    app.state
+        .arrange_content_mut(TrackId::MASTER)
+        .automation
+        .push(lane);
+    let (producer, mut consumer) = rtrb::RingBuffer::new(4096);
+    app.cmd_tx = crate::domains::EngineCommandQueue::new(
+        producer,
+        foniq_engine::transport_ring::transport_ring().0,
+    );
+    app.reset_to_new_project();
+    let mut removed = false;
+    while let Ok(command) = consumer.pop() {
+        removed |= matches!(
+            command,
+            C::RemoveAutomationLane { track_id, lane_id }
+                if track_id == TrackId::MASTER && lane_id == id
+        );
+    }
+    assert!(removed);
+}
+
+#[test]
+fn a_new_project_stops_the_engine_looping_the_old_ones_region() {
+    use foniq_engine::commands::EngineCommand as C;
+    let mut app = test_support::app();
+    app.state.transport.loop_enabled = true;
+    let (producer, _commands) = rtrb::RingBuffer::new(4096);
+    let (transport, mut consumer) = foniq_engine::transport_ring::transport_ring();
+    app.cmd_tx = crate::domains::EngineCommandQueue::new(producer, transport);
+    app.reset_to_new_project();
+    let mut stopped = false;
+    while let Ok(sent) = consumer.pop() {
+        stopped |= matches!(sent.command(), C::SetArrangementLoop(false));
+    }
+    assert!(stopped);
+}
+
+/// A Capture left running ends with the transport's stop, which the engine
+/// reports once the next project is in place: it must not be written there.
+#[test]
+fn a_new_project_drops_the_capture_still_running() {
+    let mut app = test_support::app();
+    app.state.perform.capture.phase = crate::domains::perform::CapturePhase::Recording;
+    assert!(app.state.perform.capture.is_active());
+    app.reset_to_new_project();
+    assert!(!app.state.perform.capture.is_active());
+}
+
+#[test]
+fn a_new_project_forgets_the_control_waiting_for_a_midi_controller() {
+    let mut app = test_support::app();
+    app.midi_learn.active = true;
+    app.midi_learn.pending = Some((
+        foniq_core::id::TrackId::new(),
+        foniq_core::automation::AutomationTarget::TrackGain,
+    ));
+    app.reset_to_new_project();
+    assert!(app.midi_learn.pending.is_none());
+}
+
+#[test]
+fn a_channel_eq_removed_from_the_master_stays_removed() {
+    let mut app = super::test_support::app();
+    app.ensure_master_eq();
+    assert!(!app.state.project_tracks.master.effects.is_empty());
+    let kept = app.project_for_save();
+    assert!(kept.removed_channel_eqs.is_empty());
+    std::sync::Arc::make_mut(&mut app.state.project_tracks)
+        .master
+        .effects
+        .clear();
+    let project = app.project_for_save();
+    assert_eq!(
+        project.removed_channel_eqs,
+        [foniq_core::id::TrackId::MASTER]
+    );
+    let mut reopened = super::test_support::app();
+    reopened.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
+        path: "p.foniq".into(),
+        project,
+        clips: Vec::new(),
+        unresolved_clips: Vec::new(),
+        sampler_samples: Vec::new(),
+        drum_rack_pad_samples: Vec::new(),
+        warnings: Vec::new(),
+    });
+    assert!(reopened.state.project_tracks.master.effects.is_empty());
+}
+
+#[test]
+fn a_channel_eq_removed_from_a_track_stays_removed() {
+    let mut app = super::test_support::app();
+    let _ = app.update(crate::message::Message::Arrangement(
+        crate::domains::arrangement::ArrangementMsg::AddTrack,
+    ));
+    let track = app.state.project_tracks.tracks[0].id;
+    std::sync::Arc::make_mut(&mut app.state.project_tracks).tracks[0]
+        .effects
+        .clear();
+    let project = app.project_for_save();
+    assert!(project.removed_channel_eqs.contains(&track));
+    let mut reopened = super::test_support::app();
+    reopened.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
+        path: "p.foniq".into(),
+        project,
+        clips: Vec::new(),
+        unresolved_clips: Vec::new(),
+        sampler_samples: Vec::new(),
+        drum_rack_pad_samples: Vec::new(),
+        warnings: Vec::new(),
+    });
+    assert!(reopened.state.project_tracks.tracks[0].effects.is_empty());
+}

@@ -151,7 +151,6 @@ impl App {
     fn route_welcome_message(&mut self, message: WelcomeMsg) -> Task<Message> {
         match message {
             WelcomeMsg::Open => self.open_welcome(),
-            WelcomeMsg::Close => self.state.welcome.close(),
             WelcomeMsg::Ignore => {}
             WelcomeMsg::SetShowAtStartup(show) => {
                 self.state.welcome.show_at_startup = show;
@@ -399,7 +398,6 @@ impl App {
         let project = template.project(self.state.transport.sample_rate);
         if template == ProjectTemplate::Empty {
             self.reset_to_new_project();
-            self.state.perform.layout = project.perform_layout;
         } else {
             self.rebuild_from_loaded_project(crate::message::ProjectLoadResult {
                 // Never written to: the project opens untitled.
@@ -412,7 +410,6 @@ impl App {
                 warnings: Vec::new(),
             });
         }
-        self.state.perform.mode = crate::domains::perform::PerformMode::Sections;
         self.state.view.workspace = template.workspace();
         self.state.status_text = format!("New project: {}", template.name());
     }

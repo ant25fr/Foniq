@@ -51,6 +51,7 @@ fn clip(name: &str, value: f32) -> UiClip {
 
 fn note_clip(name: &str, position: f64) -> UiNoteClip {
     UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: name.into(),

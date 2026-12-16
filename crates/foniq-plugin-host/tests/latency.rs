@@ -1,3 +1,5 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 mod support;
 
 #[global_allocator]

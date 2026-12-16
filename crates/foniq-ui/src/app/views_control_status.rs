@@ -260,7 +260,7 @@ mod tests {
         // any sans serif stands in too.
         for default in [iced::Font::DEFAULT, iced::Font::MONOSPACE] {
             for width in [
-                1690.0, 1920.0, 1689.0, 1620.0, 1554.0, 1553.0, 1280.0, 960.0,
+                1726.0, 1920.0, 1725.0, 1650.0, 1590.0, 1589.0, 1280.0, 960.0,
             ] {
                 app.state.view.window_width = width;
                 app.state.view.window_height = 900.0;

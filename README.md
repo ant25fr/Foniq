@@ -123,9 +123,12 @@ v1.1.0.
 Linux is the primary development platform; macOS and
 Windows build and pass CI on every change but get less hands-on testing.
 Projects save to a self-contained versioned `.foniq` container (earlier `.fon`, `.vzp`
-and JSON projects still open), but breaking
-format changes are still possible: treat this as a working alpha rather than a
-stability promise.
+and JSON projects still open). The project format is frozen: a project saved by
+one version opens in every later one, opening never rewrites the file, and a
+project from a newer version is refused untouched instead of being read halfway.
+Changes to the format go through a tested migration; see
+[docs/PROJECT_FORMAT.md](docs/PROJECT_FORMAT.md). The application itself is still
+early software.
 
 ## Building
 

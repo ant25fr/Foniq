@@ -240,5 +240,8 @@ mod hostile_input_tests;
 #[path = "pitch_bend_tests.rs"]
 mod pitch_bend_tests;
 #[cfg(test)]
+#[path = "reset_tests.rs"]
+mod reset_tests;
+#[cfg(test)]
 #[path = "rest_tests.rs"]
 mod rest_tests;

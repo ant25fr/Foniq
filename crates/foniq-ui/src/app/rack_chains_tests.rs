@@ -160,7 +160,6 @@ fn removing_a_chain_refreshes_the_playing_launcher_clips_automation() {
         commands,
         foniq_engine::transport_ring::transport_ring().0,
     );
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     let mut track = ProjectTrack::new(TrackId::new(), "Bus".into(), 0);
     let (track_id, effect_id) = (track.id, EffectId::new());
     let volume = |chain: usize| AutomationTarget::EffectParam {
@@ -243,7 +242,6 @@ fn a_playing_clip_hears_its_lanes_moved_when_a_chain_goes() {
         foniq_engine::transport_ring::transport_ring().0,
     );
     app.state.view.workspace = crate::state::Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     let mut track = ProjectTrack::new(TrackId::new(), "Bus".into(), 0);
     let (track_id, effect_id) = (track.id, EffectId::new());
     let volume = |chain: usize| AutomationTarget::EffectParam {

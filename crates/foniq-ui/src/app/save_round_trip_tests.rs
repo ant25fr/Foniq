@@ -12,6 +12,7 @@ use super::test_support::{app, app_with_two_break_clips, run_until_idle};
 use super::{load_project_async, save_project_async, App};
 use crate::domains::arrangement::ArrangementMsg;
 use crate::domains::project::ProjectMsg;
+use crate::domains::transport::TransportMsg;
 use crate::message::Message;
 use crate::state::{
     ArrangementSelection, AudioClipInspectorField, AudioClipRotaryField, SnapGrid, UiClip,
@@ -111,11 +112,19 @@ async fn apply(app: &mut App, track_id: TrackId, edit: &Edit) {
         Edit::Split { clip, at } => pick(clip)
             .map(|clip| {
                 let offset = (clip.duration as f64 * at) as u64;
-                vec![Message::Arrangement(ArrangementMsg::SplitAudioClip {
-                    track_id,
-                    clip_id: clip.id,
-                    split_position: clip.position + offset.max(1),
-                })]
+                let beat =
+                    (clip.position + offset.max(1)) as f64 / app.state.transport.samples_per_beat();
+                vec![
+                    Message::Arrangement(ArrangementMsg::SelectArrangementClip {
+                        selection: ArrangementSelection::AudioClip {
+                            track_id,
+                            clip_id: clip.id,
+                        },
+                        shift_held: false,
+                    }),
+                    Message::Transport(TransportMsg::SeekToBeat(beat)),
+                    Message::split_selected_at_playhead(),
+                ]
             })
             .unwrap_or_default(),
         Edit::Join { clip } => {
@@ -280,4 +289,34 @@ proptest! {
             .unwrap();
         runtime.block_on(assert_survives_save_and_reopen(&edits))?;
     }
+}
+
+#[tokio::test]
+async fn a_warp_map_stretched_past_the_audio_left_survives_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_path = directory.path().join("stretched.foniq");
+    let (mut app, track_id) = project_with_breaks(directory.path());
+    let clip = &mut app.state.arrange_content_mut(track_id).clips[1];
+    let frames = clip.audio.num_frames() as u64;
+    let offset = frames - 2_000;
+    clip.source_offset = offset;
+    clip.start_marker = offset;
+    clip.duration = 3_000;
+    clip.warp_markers = serde_json::from_str(&format!(
+        r#"[{{"source_frame":{offset},"timeline_frame":0}},
+            {{"source_frame":{frames},"timeline_frame":3000}}]"#
+    ))
+    .unwrap();
+    let kept = clip.warp_markers.clone();
+
+    save_project_async(project_path.clone(), None, app.project_for_save())
+        .await
+        .unwrap();
+    let loaded = load_project_async(project_path, app.state.transport.sample_rate)
+        .await
+        .unwrap();
+    let mut reopened = super::test_support::app();
+    reopened.rebuild_from_loaded_project(loaded);
+
+    assert_eq!(sorted_clips(&reopened, track_id)[1].warp_markers, kept);
 }

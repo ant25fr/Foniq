@@ -648,6 +648,15 @@ impl AudioEffect for LimiterEffect {
         self.params.get(index).copied().unwrap_or(0.0)
     }
 
+    fn settle(&mut self) {
+        let rate = if self.params[param::QUALITY] >= 0.5 {
+            quality::X4
+        } else {
+            quality::X1
+        };
+        self.quality = Fade::at(rate);
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
             return;

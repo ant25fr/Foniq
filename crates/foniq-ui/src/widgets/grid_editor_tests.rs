@@ -308,3 +308,34 @@ fn a_sampler_asks_for_its_file_and_its_start_is_dragged_on_its_screen() {
     assert!(canvas.press(&mut state, area.center()).is_some());
     assert!(canvas.moved(&mut state, area.position()).is_some());
 }
+
+#[test]
+fn a_cable_dropped_on_a_knob_modulates_it_and_its_dot_sets_the_depth() {
+    let mut patch = GridPatch::default();
+    let lfo = patch.add(ModuleKind::Lfo, 20.0, 20.0).unwrap();
+    let filter = patch.add(ModuleKind::Filter, 250.0, 20.0).unwrap();
+    let knob = param_rect(patch.module(filter).unwrap(), 1).center();
+    let from = output_port(patch.module(lfo).unwrap(), 0);
+    let mut state = GridState::default();
+    let canvas = canvas_of(&patch);
+    assert!(canvas.press(&mut state, from).is_none());
+    assert!(matches!(
+        canvas.release(&mut state, Some(knob)),
+        Some(Message::UndoGesture { edit, .. }) if matches!(
+            *edit,
+            Message::Grid(GridMsg::Edit(_, GridEdit::Modulate { from, to, param: 1, .. }))
+                if from == lfo && to == filter
+        )
+    ));
+
+    assert!(patch.modulate(lfo, 0, filter, 1));
+    let dot = depth_point(patch.module(filter).unwrap(), 1);
+    assert_eq!(hit(&patch, dot), Some(Hit::Depth(filter, 1)));
+    assert_eq!(hit(&patch, knob), Some(Hit::Param(filter, 1)));
+    let canvas = canvas_of(&patch);
+    let mut state = GridState::default();
+    assert!(canvas.press(&mut state, dot).is_none());
+    assert!(canvas
+        .moved(&mut state, Point::new(dot.x, dot.y - 40.0))
+        .is_some());
+}

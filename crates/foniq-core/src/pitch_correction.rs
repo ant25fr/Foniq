@@ -90,29 +90,6 @@ impl Correction {
             drift_amount: 0.0,
         }
     }
-
-    /// The note brought to the nearest of `scale` (pitch classes 0 to 11).
-    /// An empty scale is the chromatic one.
-    pub fn to_scale(note: &PitchNote, scale: &[u8], amount: f32) -> Self {
-        let near = |candidate: f32| {
-            let class = (candidate.rem_euclid(12.0)) as u8 % 12;
-            scale.is_empty() || scale.iter().any(|&allowed| allowed % 12 == class)
-        };
-        let target = (0..=12)
-            .flat_map(|step| {
-                [
-                    note.center.round() + step as f32,
-                    note.center.round() - step as f32,
-                ]
-            })
-            .find(|&candidate| near(candidate))
-            .unwrap_or_else(|| note.center.round());
-        Self {
-            target,
-            center_amount: amount,
-            drift_amount: 0.0,
-        }
-    }
 }
 
 fn midi_of(frequency: f32) -> Option<f32> {

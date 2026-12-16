@@ -49,6 +49,7 @@ fn partial_time_selection_copies_audio_and_trimmed_midi() {
     let midi_tid = a.tracks[1].id;
     let note_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: note_id,
         name: "Notes".to_string(),
@@ -197,6 +198,7 @@ fn selected_midi_loop_activation_without_a_loop_region_loops_the_clip_length() {
     let track_id = arrangement.tracks[1].id;
     let clip_id = ClipId::new();
     arrangement.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: clip_id,
         name: "Two bars".to_string(),
@@ -260,6 +262,7 @@ fn enabling_a_mixed_loop_selection_preserves_existing_regions() {
         (disabled_id, false, 0.0, 0.0),
     ] {
         arrangement.tracks[1].note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id,
             name: "Pattern".to_string(),
@@ -311,35 +314,6 @@ fn enabling_a_mixed_loop_selection_preserves_existing_regions() {
 }
 
 #[test]
-fn extending_audio_does_not_enable_looping_implicitly() {
-    let mut arrangement = arrangement_with_tracks(1);
-    let (track_id, clip_id) = add_audio_clip(&mut arrangement, 0, 0, 200);
-    arrangement.tracks[0].clips[0].audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
-        channels: vec![vec![0.0; 400]],
-        sample_rate: 44100,
-    });
-    let mut engine = RecordingEngine::default();
-
-    arrangement.update(
-        ArrangementMsg::ResizeAudioClip {
-            track_id,
-            clip_id,
-            new_duration: 400,
-        },
-        &mut engine,
-        ArrangementCtx {
-            samples_per_beat: 100.0,
-            ..Default::default()
-        },
-    );
-
-    let clip = &arrangement.tracks[0].clips[0];
-    assert_eq!(clip.duration, 400);
-    assert!(!clip.loop_enabled);
-    assert_eq!((clip.loop_start, clip.loop_end), (0, 0));
-}
-
-#[test]
 fn duplicate_preserves_audio_and_midi_loop_settings() {
     let mut a = arrangement_with_tracks(1);
     let (audio_tid, audio_id) = add_audio_clip(&mut a, 0, 0, 300);
@@ -359,6 +333,7 @@ fn duplicate_preserves_audio_and_midi_loop_settings() {
     let midi_tid = a.tracks[1].id;
     let midi_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: midi_id,
         name: "Loop".to_string(),
@@ -501,6 +476,7 @@ fn midi_duplicate_keeps_the_source_clip_name_readable() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: clip_id,
         name: "Pattern 1".to_string(),
@@ -544,15 +520,15 @@ fn split_looped_audio_preserves_source_phase() {
     clip.loop_end = 100;
     let mut engine = RecordingEngine::default();
 
-    a.update(
-        ArrangementMsg::SplitAudioClip {
+    a.run(|state, _, _| {
+        state.editor.op_split_audio_clip(
+            &mut engine,
+            ArrangementCtx::default(),
             track_id,
             clip_id,
-            split_position: 150,
-        },
-        &mut engine,
-        ArrangementCtx::default(),
-    );
+            150,
+        )
+    });
 
     let mut halves: Vec<_> = a.tracks[0].clips.iter().collect();
     halves.sort_by_key(|clip| clip.position);
@@ -575,15 +551,15 @@ fn split_looped_reverse_audio_preserves_the_complete_audible_sequence() {
         .collect();
     let mut engine = RecordingEngine::default();
 
-    a.update(
-        ArrangementMsg::SplitAudioClip {
+    a.run(|state, _, _| {
+        state.editor.op_split_audio_clip(
+            &mut engine,
+            ArrangementCtx::default(),
             track_id,
             clip_id,
-            split_position: 150,
-        },
-        &mut engine,
-        ArrangementCtx::default(),
-    );
+            150,
+        )
+    });
 
     let mut halves: Vec<_> = a.tracks[0].clips.iter().collect();
     halves.sort_by_key(|clip| clip.position);

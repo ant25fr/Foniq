@@ -4,7 +4,7 @@
 
 use crate::domains::arrangement::ArrangementMsg;
 use crate::domains::browser::BrowserMsg;
-use crate::domains::perform::{CaptureMsg, PerformMode, PerformMsg};
+use crate::domains::perform::{CaptureMsg, PerformMsg};
 use crate::domains::transport::TransportMsg;
 use crate::domains::view::ViewMsg;
 
@@ -138,22 +138,6 @@ fn runtime_key_id(key: &iced::keyboard::Key) -> String {
     format!("{key:?}")
 }
 
-fn is_note_repeat_key(physical: iced::keyboard::key::Physical) -> bool {
-    matches!(
-        physical,
-        iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyN)
-    )
-}
-
-fn is_note_repeat_release(
-    key: &iced::keyboard::Key,
-    key_id: &str,
-    momentary_key_id: Option<&str>,
-) -> bool {
-    momentary_key_id == Some(key_id)
-        || matches!(key, iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("n"))
-}
-
 impl super::App {
     /// Whether a dialog covers the project, which keys must not reach.
     pub(super) fn keys_are_covered(&self) -> bool {
@@ -219,6 +203,8 @@ impl super::App {
                 || self.state.view.editing_clip_name.is_some()
                 || self.state.view.editing_take_lane.is_some()
                 || self.state.view.editing_scene.is_some()
+                || self.state.browser.renaming_tag.is_some()
+                || self.state.browser.renaming_folder.is_some()
             {
                 return self.cancel_rename();
             }
@@ -322,10 +308,7 @@ impl super::App {
         if let Some(typed) = self.step_input_typing(&event) {
             return typed.map_or_else(iced::Task::none, |message| self.update(message));
         }
-        if self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips
-            && self.state.perform.mode == PerformMode::Sections
-        {
+        if self.state.view.workspace == crate::state::Workspace::Perform {
             if let iced::keyboard::Event::KeyPressed {
                 ref key,
                 physical_key,
@@ -383,35 +366,12 @@ impl super::App {
                     && matches!(key, iced::keyboard::Key::Named(Named::Escape))
                 {
                     (Some(PerformMsg::CancelKeyRebind), None)
-                } else if self.state.perform.key_rebind_target.is_some()
-                    && is_note_repeat_key(physical_key)
-                {
-                    self.state.status_text = "N is reserved for Note Repeat".into();
-                    return iced::Task::none();
-                } else if is_note_repeat_key(physical_key)
-                    && modifiers.is_empty()
-                    && self.state.view.workspace == crate::state::Workspace::Perform
-                    && self.state.perform.mode == PerformMode::Instrument
-                {
-                    (
-                        Some(PerformMsg::SetNoteRepeatMomentary {
-                            active: true,
-                            key_id: Some(edge_key_id),
-                        }),
-                        None,
-                    )
                 } else if let Some(computer_key) = computer_key_from_physical(physical_key) {
-                    if modifiers.is_empty()
-                        || (self.state.perform.instrument_target_overlay
-                            && self.state.perform.mode == PerformMode::Instrument
-                            && modifiers == iced::keyboard::Modifiers::SHIFT)
-                        || self.state.perform.key_rebind_target.is_some()
-                    {
+                    if modifiers.is_empty() || self.state.perform.key_rebind_target.is_some() {
                         (
                             Some(PerformMsg::ComputerKeyPressed {
                                 key: computer_key,
                                 key_id: runtime_key_id(&key),
-                                occurred_at,
                             }),
                             Some((key, modifiers, edge_key_id)),
                         )
@@ -432,32 +392,9 @@ impl super::App {
                 );
                 let key_id = runtime_key_id(&key);
                 self.edge_shortcuts.release(&key_id, occurred_at);
-                if is_note_repeat_release(
-                    &key,
-                    &key_id,
-                    self.state.perform.note_repeat_momentary_key_id(),
-                ) {
-                    (
-                        Some(PerformMsg::SetNoteRepeatMomentary {
-                            active: false,
-                            key_id: None,
-                        }),
-                        None,
-                    )
-                } else {
-                    (
-                        Some(PerformMsg::ComputerKeyReleased {
-                            key_id,
-                            occurred_at,
-                        }),
-                        None,
-                    )
-                }
+                (Some(PerformMsg::ComputerKeyReleased { key_id }), None)
             }
-            iced::keyboard::Event::ModifiersChanged(modifiers) => (
-                Some(PerformMsg::SetInstrumentTargetOverlay(modifiers.shift())),
-                None,
-            ),
+            iced::keyboard::Event::ModifiersChanged(_) => (None, None),
         };
 
         if let Some(msg) = perform_msg {
@@ -475,7 +412,6 @@ impl super::App {
             let ctx = crate::domains::perform::PerformCtx {
                 workspace_visible: self.state.view.workspace == crate::state::Workspace::Perform,
                 project_tracks: &self.state.project_tracks.tracks,
-                selected_project_track: self.state.arrangement.selected_track,
             };
             let action = {
                 let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
@@ -614,20 +550,8 @@ pub(crate) fn global_key_handler(
         return Some(Message::Transport(TransportMsg::ContinuePlayback));
     }
 
-    if modifiers.is_empty() {
-        if matches!(key, iced::keyboard::Key::Named(Named::Home)) {
-            return Some(Message::Transport(TransportMsg::SeekToBeat(0.0)));
-        }
-        if let iced::keyboard::Key::Character(ref character) = key {
-            let bank = match character.as_str() {
-                "[" => Some(PerformMsg::PreviousBank),
-                "]" => Some(PerformMsg::NextBank),
-                _ => None,
-            };
-            if let Some(bank) = bank {
-                return Some(Message::Perform(bank));
-            }
-        }
+    if modifiers.is_empty() && matches!(key, iced::keyboard::Key::Named(Named::Home)) {
+        return Some(Message::Transport(TransportMsg::SeekToBeat(0.0)));
     }
 
     // Escape: the router stops Audition first, then falls back to cancel editing.
@@ -715,530 +639,8 @@ pub(crate) fn global_key_handler(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domains::piano_roll::PianoRollMsg;
-    use crate::domains::project::ProjectMsg;
-
-    /// The modifier a producer actually holds for a command shortcut: Cmd on
-    /// macOS, Ctrl everywhere else. Every command shortcut is expected to
-    /// answer to this one modifier, so a Mac does not end up with Cmd for the
-    /// grid and Ctrl for editing.
-    fn command_modifier() -> iced::keyboard::Modifiers {
-        #[cfg(target_os = "macos")]
-        {
-            iced::keyboard::Modifiers::LOGO
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            iced::keyboard::Modifiers::CTRL
-        }
-    }
-
-    #[test]
-    fn command_a_routes_centrally_instead_of_binding_a_canvas() {
-        use iced::keyboard::{Key, Modifiers};
-
-        // Context resolution happens in update(); the shortcut itself is
-        // surface-agnostic so the piano roll and the timeline canvases
-        // cannot race each other for it.
-        assert!(matches!(
-            gkh(Key::Character("a".into()), command_modifier()),
-            Some(Message::SelectAllPressed)
-        ));
-        assert!(matches!(
-            gkh(Key::Character("A".into()), command_modifier()),
-            Some(Message::SelectAllPressed)
-        ));
-        // Bare "a" is a Perform pad key, not select-all.
-        assert!(gkh(Key::Character("a".into()), Modifiers::empty()).is_none());
-    }
-
-    #[test]
-    fn the_command_modifier_is_cmd_on_macos_and_control_elsewhere() {
-        use iced::keyboard::Modifiers;
-
-        // Asserted for both platforms from any host. `Modifiers::command()`
-        // resolves at compile time, so on Linux it silently answers Ctrl and
-        // a macOS regression would go unnoticed until someone opened the app.
-        assert!(command_held(Modifiers::LOGO, true));
-        assert!(!command_held(Modifiers::CTRL, true));
-
-        assert!(command_held(Modifiers::CTRL, false));
-        assert!(!command_held(Modifiers::LOGO, false));
-    }
-
-    #[test]
-    fn clipboard_shortcuts_answer_the_platform_command_modifier() {
-        use iced::keyboard::Key;
-
-        assert!(matches!(
-            gkh(Key::Character("c".into()), command_modifier()),
-            Some(Message::Arrangement(ArrangementMsg::CopySelectedClips))
-        ));
-    }
-
-    #[test]
-    fn save_shortcut_answers_the_platform_command_modifier() {
-        use iced::keyboard::{Key, Modifiers};
-
-        for key in ["s", "S"] {
-            assert!(matches!(
-                gkh(Key::Character(key.into()), command_modifier()),
-                Some(Message::SaveProject)
-            ));
-        }
-        assert!(gkh(Key::Character("s".into()), Modifiers::empty()).is_none());
-    }
-
-    #[test]
-    fn editing_shortcuts_share_the_grid_shortcuts_modifier() {
-        use iced::keyboard::Key;
-
-        // The whole point of the fix: one modifier reaches both, so a Mac
-        // cannot end up with Cmd for the grid and Ctrl for undo.
-        let command = command_modifier();
-
-        assert!(matches!(
-            gkh(Key::Character("1".into()), command),
-            Some(Message::GridShortcutPressed(GridCommand::Narrow))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("v".into()), command),
-            Some(Message::Arrangement(ArrangementMsg::PasteClips))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("z".into()), command),
-            Some(Message::Project(ProjectMsg::Undo))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("0".into()), command),
-            Some(Message::View(ViewMsg::ZoomToFit))
-        ));
-    }
-
-    #[test]
-    fn bare_key_shortcuts_are_blocked_by_the_command_modifier_not_literal_control() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        // B and Delete are bare-key shortcuts, so holding the command
-        // modifier must suppress them. Guarding on literal Ctrl meant that on
-        // macOS Cmd+B toggled draw mode while Ctrl+B was the blocked one.
-        assert!(matches!(
-            gkh(Key::Character("b".into()), Modifiers::empty()),
-            Some(Message::PianoRoll(PianoRollMsg::ToggleEditMode))
-        ));
-        assert!(gkh(Key::Character("b".into()), command_modifier()).is_none());
-
-        assert!(matches!(
-            gkh(Key::Named(Named::Delete), Modifiers::empty()),
-            Some(Message::DeleteKeyPressed)
-        ));
-        assert!(gkh(Key::Named(Named::Delete), command_modifier()).is_none());
-    }
-
-    #[test]
-    fn the_super_key_never_stands_in_for_the_command_modifier_off_macos() {
-        use iced::keyboard::{Key, Modifiers};
-
-        // Accepting both Ctrl and Logo everywhere would be the lazy fix, and
-        // would quietly capture the desktop's own Super shortcuts on Linux
-        // and Windows.
-        #[cfg(not(target_os = "macos"))]
-        {
-            assert!(gkh(Key::Character("c".into()), Modifiers::LOGO).is_none());
-            assert!(gkh(Key::Character("z".into()), Modifiers::LOGO).is_none());
-        }
-        #[cfg(target_os = "macos")]
-        {
-            assert!(gkh(Key::Character("c".into()), Modifiers::CTRL).is_none());
-            assert!(gkh(Key::Character("z".into()), Modifiers::CTRL).is_none());
-        }
-    }
-
-    #[test]
-    fn command_number_shortcuts_control_the_focused_grid() {
-        use iced::keyboard::Key;
-
-        let command = command_modifier();
-
-        let expected = [
-            GridCommand::Narrow,
-            GridCommand::Widen,
-            GridCommand::ToggleTriplet,
-            GridCommand::ToggleSnap,
-            GridCommand::ToggleAdaptive,
-        ];
-        for (number, expected) in ["1", "2", "3", "4", "5"].into_iter().zip(expected) {
-            let message = gkh(Key::Character(number.into()), command);
-            assert!(
-                matches!(message, Some(Message::GridShortcutPressed(sent)) if sent == expected),
-                "Command+{number} should send {expected:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn alt_arrows_resize_the_browser_without_header_buttons() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        let narrower = gkh(Key::Named(Named::ArrowLeft), Modifiers::ALT);
-        let wider = gkh(Key::Named(Named::ArrowRight), Modifiers::ALT);
-
-        assert!(matches!(
-            narrower,
-            Some(Message::Browser(BrowserMsg::NudgeDockWidth(delta))) if delta == -40.0
-        ));
-        assert!(matches!(
-            wider,
-            Some(Message::Browser(BrowserMsg::NudgeDockWidth(delta))) if delta == 40.0
-        ));
-    }
-
-    #[test]
-    fn create_clip_shortcut_accepts_shifted_m() {
-        use iced::keyboard::{Key, Modifiers};
-
-        assert!(matches!(
-            gkh(
-                Key::Character("M".into()),
-                command_modifier() | Modifiers::SHIFT
-            ),
-            Some(Message::Arrangement(
-                ArrangementMsg::CreateClipFromSelection
-            ))
-        ));
-    }
-
-    #[test]
-    fn held_track_shortcut_dispatches_once_until_key_release() {
-        let mut state = EdgeShortcutState::default();
-        let add = Message::Arrangement(ArrangementMsg::AddInstrumentTrack);
-        let started = std::time::Instant::now();
-
-        assert!(state.should_dispatch("Character(\"T\")", &add, started));
-        assert!(!state.should_dispatch("Character(\"T\")", &add, started));
-
-        // X11 auto-repeat is delivered as a synthetic release/press pair.
-        state.release(
-            "Character(\"T\")",
-            started + std::time::Duration::from_millis(500),
-        );
-        assert!(!state.should_dispatch(
-            "Character(\"T\")",
-            &add,
-            started + std::time::Duration::from_millis(501),
-        ));
-
-        state.release(
-            "Character(\"T\")",
-            started + std::time::Duration::from_millis(900),
-        );
-        assert!(state.should_dispatch(
-            "Character(\"T\")",
-            &add,
-            started + std::time::Duration::from_millis(1_000),
-        ));
-    }
-
-    #[test]
-    fn enter_is_always_arrangement_import() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Named(Named::Enter), Modifiers::empty()),
-            Some(Message::ImportSelectedBrowserSampleToArrangement)
-        ));
-        assert!(gkh(Key::Named(Named::Enter), Modifiers::SHIFT).is_none());
-    }
-
-    #[test]
-    fn plain_arrows_navigate_browser_results_without_stealing_track_reorder() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Named(Named::ArrowUp), Modifiers::empty()),
-            Some(Message::SelectAdjacentBrowserResult(-1))
-        ));
-        assert!(matches!(
-            gkh(Key::Named(Named::ArrowDown), Modifiers::empty()),
-            Some(Message::SelectAdjacentBrowserResult(1))
-        ));
-        assert!(matches!(
-            gkh(Key::Named(Named::ArrowUp), command_modifier()),
-            Some(Message::Arrangement(ArrangementMsg::MoveSelectedTrackUp))
-        ));
-    }
-
-    #[test]
-    fn plain_right_replays_the_selected_sample() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Named(Named::ArrowRight), Modifiers::empty()),
-            Some(Message::ReplaySelectedBrowserSample)
-        ));
-    }
-
-    #[test]
-    fn space_is_transport_and_escape_routes_through_audition_priority() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Named(Named::Space), Modifiers::empty()),
-            Some(Message::Transport(TransportMsg::TogglePlayback))
-        ));
-        assert!(matches!(
-            gkh(Key::Named(Named::Space), Modifiers::SHIFT),
-            Some(Message::Transport(TransportMsg::ContinuePlayback))
-        ));
-        assert!(matches!(
-            gkh(Key::Named(Named::Home), Modifiers::empty()),
-            Some(Message::Transport(TransportMsg::SeekToBeat(beat))) if beat == 0.0
-        ));
-        assert!(matches!(
-            gkh(Key::Named(Named::Escape), Modifiers::empty()),
-            Some(Message::EscapePressed)
-        ));
-    }
-
-    #[test]
-    fn function_keys_no_longer_switch_to_the_removed_perform_pages() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        for key in [Named::F1, Named::F2, Named::F3] {
-            assert!(!matches!(
-                gkh(Key::Named(key), Modifiers::empty()),
-                Some(Message::Perform(PerformMsg::SelectMode(_)))
-            ));
-        }
-    }
-
-    #[test]
-    fn f4_and_f5_toggle_recording_controls_only_without_modifiers_in_perform() {
-        use iced::keyboard::{key::Named, Key, Modifiers};
-
-        assert!(matches!(
-            perform_workspace_key_handler(&Key::Named(Named::F4), Modifiers::empty()),
-            Some(Message::Perform(PerformMsg::ToggleRecord))
-        ));
-        assert!(perform_workspace_key_handler(&Key::Named(Named::F4), Modifiers::SHIFT).is_none());
-        assert!(gkh(Key::Named(Named::F4), Modifiers::empty()).is_none());
-        assert!(matches!(
-            perform_workspace_key_handler(&Key::Named(Named::F5), Modifiers::empty()),
-            Some(Message::Perform(PerformMsg::Capture(CaptureMsg::Toggle)))
-        ));
-        assert!(perform_workspace_key_handler(&Key::Named(Named::F5), Modifiers::ALT).is_none());
-        assert!(gkh(Key::Named(Named::F5), Modifiers::empty()).is_none());
-    }
-
-    #[test]
-    fn brackets_navigate_the_active_perform_mode_bank() {
-        use iced::keyboard::{Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Character("[".into()), Modifiers::empty()),
-            Some(Message::Perform(PerformMsg::PreviousBank))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("]".into()), Modifiers::empty()),
-            Some(Message::Perform(PerformMsg::NextBank))
-        ));
-        assert!(gkh(Key::Character("]".into()), Modifiers::SHIFT).is_none());
-    }
-
-    #[test]
-    fn physical_n_is_the_momentary_note_repeat_control() {
-        use iced::keyboard::key::{Code, Physical};
-        use iced::keyboard::Key;
-
-        assert!(is_note_repeat_key(Physical::Code(Code::KeyN)));
-        assert!(!is_note_repeat_key(Physical::Code(Code::KeyM)));
-        let n = Key::Character("n".into());
-        let n_id = runtime_key_id(&n);
-        assert!(is_note_repeat_release(&n, &n_id, None));
-        let upper_n = Key::Character("N".into());
-        let upper_n_id = runtime_key_id(&upper_n);
-        assert!(is_note_repeat_release(&upper_n, &upper_n_id, None));
-
-        let non_qwerty_logical_key = Key::Character("j".into());
-        let non_qwerty_id = runtime_key_id(&non_qwerty_logical_key);
-        assert!(is_note_repeat_release(
-            &non_qwerty_logical_key,
-            &non_qwerty_id,
-            Some(&non_qwerty_id),
-        ));
-        assert!(!is_note_repeat_release(
-            &non_qwerty_logical_key,
-            &non_qwerty_id,
-            None,
-        ));
-    }
-
-    #[test]
-    fn text_field_capture_suppresses_computer_pad_presses() {
-        use iced::keyboard::key::{Code, Physical};
-        use iced::keyboard::{Event, Key, Location, Modifiers};
-
-        let event = Event::KeyPressed {
-            key: Key::Character("q".into()),
-            modified_key: Key::Character("q".into()),
-            physical_key: Physical::Code(Code::KeyQ),
-            location: Location::Standard,
-            modifiers: Modifiers::empty(),
-            text: Some("q".into()),
-        };
-
-        assert!(keyboard_input_message(event.clone(), iced::event::Status::Captured).is_none());
-        assert!(matches!(
-            keyboard_input_message(event, iced::event::Status::Ignored),
-            Some(Message::KeyboardInput { .. })
-        ));
-    }
-
-    #[test]
-    fn uncaptured_shift_changes_reach_the_instrument_target_overlay() {
-        use iced::keyboard::{Event, Modifiers};
-
-        assert!(matches!(
-            keyboard_input_message(
-                Event::ModifiersChanged(Modifiers::SHIFT),
-                iced::event::Status::Ignored,
-            ),
-            Some(Message::KeyboardInput {
-                event: Event::ModifiersChanged(modifiers),
-                ..
-            }) if modifiers.shift()
-        ));
-        assert!(keyboard_input_message(
-            Event::ModifiersChanged(Modifiers::SHIFT),
-            iced::event::Status::Captured,
-        )
-        .is_none());
-    }
-
-    #[test]
-    fn repeated_t_taps_dispatch_while_control_stays_held() {
-        let mut state = EdgeShortcutState::default();
-        let add = Message::Arrangement(ArrangementMsg::AddTrack);
-        let started = std::time::Instant::now();
-
-        for tap in 0..4 {
-            let pressed_at = started + std::time::Duration::from_millis(tap * 300);
-            assert!(state.should_dispatch("Character(\"t\")", &add, pressed_at));
-            state.release(
-                "Character(\"t\")",
-                pressed_at + std::time::Duration::from_millis(100),
-            );
-        }
-    }
-
-    #[test]
-    fn bare_z_and_x_zoom_to_the_selection_and_back() {
-        use iced::keyboard::{Key, Modifiers};
-
-        assert!(matches!(
-            gkh(Key::Character("z".into()), Modifiers::empty()),
-            Some(Message::View(ViewMsg::ZoomToSelection))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("x".into()), Modifiers::empty()),
-            Some(Message::View(ViewMsg::ZoomBack))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("z".into()), command_modifier()),
-            Some(Message::Project(ProjectMsg::Undo))
-        ));
-        assert!(matches!(
-            gkh(Key::Character("x".into()), command_modifier()),
-            Some(Message::Arrangement(ArrangementMsg::CutSelectedClips))
-        ));
-        assert!(gkh(Key::Character("Z".into()), Modifiers::SHIFT).is_none());
-    }
-
-    #[test]
-    fn held_z_and_x_zoom_once_each() {
-        let mut state = EdgeShortcutState::default();
-        let started = std::time::Instant::now();
-
-        for (key_id, message) in [
-            ("Character(\"z\")", ViewMsg::ZoomToSelection),
-            ("Character(\"x\")", ViewMsg::ZoomBack),
-        ] {
-            let message = Message::View(message);
-            assert!(state.should_dispatch(key_id, &message, started));
-            assert!(!state.should_dispatch(
-                key_id,
-                &message,
-                started + std::time::Duration::from_millis(500),
-            ));
-        }
-    }
-
-    #[test]
-    fn held_right_replays_the_selected_sample_once() {
-        let mut state = EdgeShortcutState::default();
-        let started = std::time::Instant::now();
-        let replay = Message::ReplaySelectedBrowserSample;
-
-        assert!(state.should_dispatch("Named(ArrowRight)", &replay, started));
-        assert!(!state.should_dispatch(
-            "Named(ArrowRight)",
-            &replay,
-            started + std::time::Duration::from_millis(500),
-        ));
-    }
-
-    #[test]
-    fn perform_pad_keys_keep_z_and_x_in_perform() {
-        use crate::domains::perform::ComputerKey;
-        use crate::state::Workspace;
-        use iced::keyboard::key::{Code, Physical};
-        use iced::keyboard::{Event, Key, Location, Modifiers};
-
-        let mut app = super::super::test_support::app();
-        for (character, code, computer_key) in [
-            ("z", Code::KeyZ, ComputerKey::Z),
-            ("x", Code::KeyX, ComputerKey::X),
-        ] {
-            let pad = app
-                .state
-                .perform
-                .input_mapping
-                .position_for(computer_key)
-                .expect("a default pad key");
-            for (workspace, plays_the_pad) in
-                [(Workspace::Perform, true), (Workspace::Arrange, false)]
-            {
-                app.state.view.workspace = workspace;
-                let _ = app.handle_keyboard_input(
-                    Event::KeyPressed {
-                        key: Key::Character(character.into()),
-                        modified_key: Key::Character(character.into()),
-                        physical_key: Physical::Code(code),
-                        location: Location::Standard,
-                        modifiers: Modifiers::empty(),
-                        text: Some(character.into()),
-                    },
-                    std::time::Instant::now(),
-                );
-                assert_eq!(
-                    app.state.perform.is_pad_pressed(pad),
-                    plays_the_pad,
-                    "{character} in {workspace:?}"
-                );
-                let _ = app.handle_keyboard_input(
-                    Event::KeyReleased {
-                        key: Key::Character(character.into()),
-                        location: Location::Standard,
-                        modifiers: Modifiers::empty(),
-                    },
-                    std::time::Instant::now(),
-                );
-            }
-        }
-    }
-}
+#[path = "keyboard_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod clip_browser_focus_tests {
@@ -1296,7 +698,6 @@ mod clip_editor_note_key_tests {
     fn arrows_move_the_clip_editors_selected_notes_rather_than_the_launcher() {
         let mut app = super::super::test_support::app();
         app.state.view.workspace = Workspace::Perform;
-        app.state.perform.layout = foniq_project::PerformLayout::Clips;
         app.state.view.detail_panel_tab = DetailPanelTab::Clip;
         let track = TrackId::new();
         let mut project_track = crate::state::ProjectTrack::new(track, "Keys".into(), 0);

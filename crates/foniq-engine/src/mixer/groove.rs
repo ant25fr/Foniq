@@ -368,12 +368,7 @@ pub(crate) fn frame_for_beat(
 
 impl EngineTrack {
     pub(super) fn reset_groove_latches(&self) {
-        for clip in self
-            .playback_source
-            .note_clips
-            .iter()
-            .chain(self.section_playback_source.note_clips.iter())
-        {
+        for clip in &self.playback_source.note_clips {
             clip.reset_groove_latch();
         }
     }

@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 //! Callback allocation counters and bounded retirement tests retain channel and lane owners.
 
 use super::*;

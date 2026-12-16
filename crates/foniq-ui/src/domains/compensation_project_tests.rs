@@ -2,7 +2,6 @@ use super::*;
 use crate::domains::device_latency::latency_label;
 use crate::state::{AppState, UiEffect};
 use foniq_core::{effect::EffectType, id::EffectId, midi::TrackKind, track::AudioInputRoute};
-use std::sync::Arc;
 
 fn input(name: &str) -> ProjectTrack {
     ProjectTrack::new(TrackId::new(), name.into(), 0)
@@ -39,7 +38,7 @@ fn on_auto_and_off_require_actual_monitored_or_armed_hardware_routes() {
     ] {
         track.input_monitoring = mode;
         assert_eq!(
-            eligible(&track, None, armed, monitored),
+            eligible(&track, armed, monitored),
             expected,
             "{mode:?} armed{armed:?} monitored{monitored:?}"
         );
@@ -50,49 +49,16 @@ fn on_auto_and_off_require_actual_monitored_or_armed_hardware_routes() {
     ] {
         track.audio_input_route = route;
         track.input_monitoring = InputMonitoring::On;
-        assert!(eligible(&track, None, None, Some(id)));
+        assert!(eligible(&track, None, Some(id)));
     }
     track.audio_input_route = AudioInputRoute::Resample {
         track_id: unrelated,
     };
-    assert!(!eligible(&track, None, Some(id), Some(id)));
+    assert!(!eligible(&track, Some(id), Some(id)));
 }
 
 #[test]
-fn remembered_perform_target_survives_unrelated_selection_and_remains_eligible() {
-    let mut state = AppState::default();
-    state.view.workspace = crate::state::Workspace::Perform;
-    state.perform.mode = crate::domains::perform::PerformMode::Instrument;
-    let playable = instrument("Playable");
-    let audio = input("Selected audio");
-    let target = playable.id;
-    let audio_id = audio.id;
-    let project = Arc::make_mut(&mut state.project_tracks);
-    project.reduced_latency_monitoring = true;
-    project.tracks = vec![playable, audio];
-    state
-        .perform
-        .sync_instrument_target_from_selection(Some(target), &state.project_tracks.tracks);
-    state.arrangement.selected_track = Some(audio_id);
-    state.perform.sync_instrument_target_from_selection(
-        state.arrangement.selected_track,
-        &state.project_tracks.tracks,
-    );
-    assert_eq!(state.perform.instrument_target(), Some(target));
-    assert_eq!(signature_for_state(&state).reduced_tracks, vec![target]);
-    assert!(signature(
-        &state.project_tracks,
-        state.arrangement.selected_track,
-        None,
-        None,
-        48000
-    )
-    .reduced_tracks
-    .is_empty());
-}
-
-#[test]
-fn only_playable_instruments_and_project_tracks_receive_monitoring_exceptions() {
+fn an_instrument_is_monitored_live_only_as_the_midi_input_target() {
     let mut project = ProjectTracksState {
         reduced_latency_monitoring: true,
         ..Default::default()
@@ -102,12 +68,7 @@ fn only_playable_instruments_and_project_tracks_receive_monitoring_exceptions() 
     let mut unloaded = playable.clone();
     unloaded.id = TrackId::new();
     unloaded.has_instrument = false;
-    assert!(!eligible(
-        &unloaded,
-        Some(unloaded.id),
-        Some(unloaded.id),
-        Some(unloaded.id)
-    ));
+    assert!(!eligible(&unloaded, Some(unloaded.id), Some(unloaded.id)));
     playable.solo = false;
     playable.mute = true;
     project.tracks.push(playable);
@@ -117,16 +78,22 @@ fn only_playable_instruments_and_project_tracks_receive_monitoring_exceptions() 
     bus.input_monitoring = InputMonitoring::On;
     let bus_id = bus.id;
     project.buses.push(bus);
+    // Neither the master nor a bus, armed or monitored; nor an instrument by itself.
+    assert!(signature(&project, Some(master), Some(bus_id), 48000)
+        .reduced_tracks
+        .is_empty());
+    let mut state = crate::state::AppState {
+        project_tracks: std::sync::Arc::new(project),
+        ..Default::default()
+    };
     assert_eq!(
-        signature(&project, Some(id), Some(master), Some(bus_id), 48000).reduced_tracks,
+        signature_for_live_routes(&state, Some(id)).reduced_tracks,
         vec![id]
     );
-    project.reduced_latency_monitoring = false;
-    assert!(
-        signature(&project, Some(id), Some(master), Some(bus_id), 48000)
-            .reduced_tracks
-            .is_empty()
-    );
+    std::sync::Arc::make_mut(&mut state.project_tracks).reduced_latency_monitoring = false;
+    assert!(signature_for_live_routes(&state, Some(id))
+        .reduced_tracks
+        .is_empty());
 }
 
 #[test]
@@ -154,9 +121,9 @@ fn bypass_keeps_cached_device_reports_and_readouts_follow_current_sample_rate() 
         external_inputs: vec![],
     });
     project.tracks.push(track);
-    let before = signature(&project, Some(id), None, None, 48000);
+    let before = signature(&project, None, None, 48000);
     project.tracks[0].effects[0].bypass = true;
-    let bypassed = signature(&project, Some(id), None, None, 48000);
+    let bypassed = signature(&project, None, None, 48000);
     assert_eq!(bypassed, before);
     assert!(bypassed.reports.contains(&(
         RoutingNode {
@@ -183,35 +150,4 @@ fn bypass_keeps_cached_device_reports_and_readouts_follow_current_sample_rate() 
     assert_eq!(latency_label(Some(0), 48000), "0 samples / 0.00 ms");
     assert_eq!(latency_label(None, 48000), "Latency unavailable");
     assert_eq!(latency_label(Some(480), 0), "Latency unavailable");
-}
-
-#[test]
-fn configured_usb_midi_route_and_remembered_perform_route_are_independent() {
-    let mut state = AppState::default();
-    state.view.workspace = crate::state::Workspace::Perform;
-    state.perform.mode = crate::domains::perform::PerformMode::Instrument;
-    let first = instrument("Perform");
-    let second = instrument("USB MIDI");
-    let audio = input("Audio");
-    let first_id = first.id;
-    let second_id = second.id;
-    let audio_id = audio.id;
-    let project = Arc::make_mut(&mut state.project_tracks);
-    project.reduced_latency_monitoring = true;
-    project.tracks = vec![first, second, audio];
-    state.perform.sync_instrument_target(Some(first_id));
-    state.arrangement.selected_track = Some(second_id);
-    assert_eq!(signature_for_state(&state).reduced_tracks, vec![first_id]);
-    assert_eq!(
-        signature_for_live_routes(&state, Some(second_id)).reduced_tracks,
-        vec![first_id, second_id]
-    );
-    assert_eq!(
-        signature_for_live_routes(&state, Some(first_id)).reduced_tracks,
-        vec![first_id]
-    );
-    assert_eq!(
-        signature_for_live_routes(&state, Some(audio_id)).reduced_tracks,
-        vec![first_id]
-    );
 }

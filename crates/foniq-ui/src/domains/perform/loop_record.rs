@@ -1,9 +1,9 @@
 //! Shared loop recording owns note timing, quantization and pass boundaries.
 
-use foniq_core::id::{ClipId, SectionId, TrackId};
+use foniq_core::id::{ClipId, TrackId};
+use foniq_core::perform::GrooveGrid;
 #[cfg(test)]
 use foniq_core::perform::SwingAmount;
-use foniq_core::perform::{GrooveGrid, NoteRepeatRate};
 use foniq_core::time::TICKS_PER_BEAT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -145,15 +145,7 @@ pub enum LoopRecordPhase {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LoopRecordMsg {
-    Toggle,
-    SetCountIn(LoopRecordCountIn),
-    SetMode(LoopRecordMode),
-    SetQuantization(LoopRecordQuantization),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LoopRecordStartRequest<T = SectionId> {
+pub struct LoopRecordStartRequest<T = ClipId> {
     pub target_id: T,
     pub track_id: TrackId,
     pub from_stopped: bool,
@@ -171,7 +163,7 @@ pub struct RecordedLoopNote {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct LoopRecordInput<T = SectionId> {
+pub(crate) struct LoopRecordInput<T = ClipId> {
     pub target_id: Option<T>,
     pub track_id: TrackId,
     pub pitch: u8,
@@ -182,23 +174,11 @@ pub(crate) struct LoopRecordInput<T = SectionId> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct CompletedLoopRecording<T = SectionId> {
+pub struct CompletedLoopRecording<T = ClipId> {
     pub target_id: T,
     pub track_id: TrackId,
     pub notes: Vec<RecordedLoopNote>,
     pub replace_ranges: Vec<(f64, f64)>,
-}
-
-/// Paint-only snapshot of an active take for loop construction.
-/// It never enters project state or history; Stop remains the mutation boundary.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LoopRecordPreview<T = SectionId> {
-    pub clip_id: ClipId,
-    pub target_id: T,
-    pub track_id: TrackId,
-    pub position_beats: f64,
-    pub length_beats: f64,
-    pub notes: Vec<RecordedLoopNote>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -210,8 +190,7 @@ struct OpenNote {
 }
 
 #[derive(Debug, Clone)]
-struct RecordingSession<T = SectionId> {
-    preview_clip_id: ClipId,
+struct RecordingSession<T = ClipId> {
     target_id: T,
     track_id: TrackId,
     bpm: f64,
@@ -223,14 +202,12 @@ struct RecordingSession<T = SectionId> {
     started_at_samples: Option<u64>,
     started_at_local_samples: u64,
     last_local_samples: u64,
-    preview_wrapped: bool,
-    replace_wrapped: bool,
     open_notes: Vec<OpenNote>,
     notes: Vec<RecordedLoopNote>,
 }
 
 #[derive(Debug, Clone)]
-pub struct LoopRecordState<T = SectionId> {
+pub struct LoopRecordState<T = ClipId> {
     pub count_in: LoopRecordCountIn,
     pub mode: LoopRecordMode,
     pub quantization: LoopRecordQuantization,
@@ -277,51 +254,6 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
             .map(|session| (session.target_id, session.track_id))
     }
 
-    pub fn live_preview(&self) -> Option<LoopRecordPreview<T>> {
-        let session = self.session.as_ref().filter(|session| {
-            session.started_at_samples.is_some()
-                && matches!(
-                    self.phase,
-                    LoopRecordPhase::Recording | LoopRecordPhase::Stopping
-                )
-        })?;
-        let mut notes = session.notes.clone();
-        notes.extend(
-            session
-                .open_notes
-                .iter()
-                .map(|note| preview_open_note(session, *note)),
-        );
-        notes.sort_by(|left, right| {
-            left.start_beat
-                .total_cmp(&right.start_beat)
-                .then(left.pitch.cmp(&right.pitch))
-        });
-        let (position_beats, length_beats) = if session.preview_wrapped {
-            (0.0, session.length_beats)
-        } else {
-            let elapsed = session
-                .last_local_samples
-                .saturating_sub(session.started_at_local_samples);
-            (
-                samples_to_beats(
-                    session.started_at_local_samples,
-                    session.bpm,
-                    session.sample_rate,
-                ),
-                samples_to_beats(elapsed, session.bpm, session.sample_rate),
-            )
-        };
-        Some(LoopRecordPreview {
-            clip_id: session.preview_clip_id,
-            target_id: session.target_id,
-            track_id: session.track_id,
-            position_beats,
-            length_beats: length_beats.min(session.length_beats),
-            notes,
-        })
-    }
-
     pub fn request_start(
         &mut self,
         target_id: T,
@@ -335,7 +267,6 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
             return None;
         }
         self.session = Some(RecordingSession {
-            preview_clip_id: ClipId::new(),
             target_id,
             track_id,
             bpm,
@@ -349,8 +280,6 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
             started_at_samples: None,
             started_at_local_samples: 0,
             last_local_samples: 0,
-            preview_wrapped: false,
-            replace_wrapped: false,
             open_notes: Vec::new(),
             notes: Vec::new(),
         });
@@ -397,28 +326,14 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
         if self.target() != Some((target_id, track_id)) {
             return;
         }
-        let session = self.session.as_mut().expect("record target");
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
         session.started_at_samples = Some(effective_at_samples);
         session.started_at_local_samples = local_position_samples;
         session.last_local_samples = local_position_samples;
         self.phase = LoopRecordPhase::Recording;
         self.pending_boundary_samples = None;
-    }
-
-    pub fn observe_playhead(&mut self, target_id: T, position_samples: u64) {
-        let Some(session) = self.session.as_mut().filter(|session| {
-            session.target_id == target_id && session.started_at_samples.is_some()
-        }) else {
-            return;
-        };
-        if position_samples < session.last_local_samples {
-            session.preview_wrapped = true;
-            if session.mode == LoopRecordMode::Replace && !session.replace_wrapped {
-                session.replace_wrapped = true;
-                self.mode = LoopRecordMode::Overdub;
-            }
-        }
-        session.last_local_samples = position_samples;
     }
 
     pub(crate) fn input_note(&mut self, input: LoopRecordInput<T>) {
@@ -464,46 +379,6 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn repeated_note(
-        &mut self,
-        target_id: Option<T>,
-        track_id: TrackId,
-        pitch: u8,
-        velocity: u8,
-        rate: NoteRepeatRate,
-        effective_at_samples: u64,
-        canonical_local_position_samples: Option<u64>,
-    ) {
-        let Some(session) = self.session.as_mut() else {
-            return;
-        };
-        if session
-            .started_at_samples
-            .is_none_or(|start| effective_at_samples < start)
-            || target_id != Some(session.target_id)
-            || track_id != session.track_id
-        {
-            return;
-        }
-        let Some(position) = canonical_local_position_samples else {
-            return;
-        };
-        session.last_local_samples = position;
-        session.notes.push(RecordedLoopNote {
-            pitch,
-            velocity,
-            start_beat: samples_to_beats(position, session.bpm, session.sample_rate)
-                .rem_euclid(session.length_beats),
-            duration_beats: rate.interval_beats(),
-            groove_grid: match rate {
-                NoteRepeatRate::Eighth => GrooveGrid::Eighth,
-                NoteRepeatRate::Sixteenth => GrooveGrid::Sixteenth,
-                _ => GrooveGrid::Off,
-            },
-        });
-    }
-
     pub fn request_stop(&mut self) -> bool {
         if !self.is_active() || self.phase == LoopRecordPhase::Stopping {
             return false;
@@ -523,13 +398,11 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
         if self.target() != Some((target_id, track_id)) {
             return None;
         }
-        let mut session = self.session.take().expect("record target");
+        let mut session = self.session.take()?;
         self.phase = LoopRecordPhase::Idle;
         self.pending_boundary_samples = None;
         self.arm_sent = false;
-        if !started || session.started_at_samples.is_none() {
-            return None;
-        }
+        let started_at = session.started_at_samples.filter(|_| started)?;
         for open in std::mem::take(&mut session.open_notes) {
             push_free_note(&mut session, open, effective_at_samples);
         }
@@ -542,12 +415,11 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
                 session.sample_rate,
             );
             let elapsed = effective_at_samples
-                .saturating_sub(session.started_at_samples.expect("started loop recording"));
-            let crossed_wrap = session.replace_wrapped
-                || elapsed
-                    >= session
-                        .length_samples
-                        .saturating_sub(session.started_at_local_samples);
+                .saturating_sub(started_at);
+            let crossed_wrap = elapsed
+                >= session
+                    .length_samples
+                    .saturating_sub(session.started_at_local_samples);
             if crossed_wrap {
                 vec![(start, session.length_beats)]
             } else {
@@ -586,9 +458,13 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
         let session = self.session.as_ref()?;
         let (target, track, length) = (session.target_id, session.track_id, session.length_beats);
         let held = session.open_notes.clone();
+        // The next pass is the same take in the engine: still armed, so
+        // cancelling it also stops what it plays.
+        let armed = self.arm_sent;
         let completed = self.finish(target, track, boundary, 0, true);
         self.request_start(target, track, false, length)?;
         self.start(target, track, boundary, 0);
+        self.arm_sent = armed;
         for note in held {
             self.input_note(LoopRecordInput {
                 target_id: Some(target),
@@ -636,30 +512,6 @@ fn push_free_note<T>(session: &mut RecordingSession<T>, note: OpenNote, off_samp
     });
 }
 
-fn preview_open_note<T>(session: &RecordingSession<T>, note: OpenNote) -> RecordedLoopNote {
-    let raw_start = samples_to_beats(
-        note.local_position_samples,
-        session.bpm,
-        session.sample_rate,
-    );
-    let elapsed_samples = if session.last_local_samples >= note.local_position_samples {
-        session.last_local_samples - note.local_position_samples
-    } else {
-        session
-            .length_samples
-            .saturating_sub(note.local_position_samples)
-            .saturating_add(session.last_local_samples)
-    };
-    RecordedLoopNote {
-        pitch: note.pitch,
-        velocity: note.velocity,
-        start_beat: quantize_start(raw_start, session.quantization, session.length_beats),
-        duration_beats: samples_to_beats(elapsed_samples, session.bpm, session.sample_rate)
-            .max(1.0 / TICKS_PER_BEAT),
-        groove_grid: session.quantization.groove_grid(),
-    }
-}
-
 fn samples_to_beats(samples: u64, bpm: f64, sample_rate: u32) -> f64 {
     samples as f64 * bpm / (f64::from(sample_rate) * 60.0)
 }
@@ -682,7 +534,7 @@ mod tests {
             quantization,
             ..LoopRecordState::default()
         };
-        let target_id = SectionId::new();
+        let target_id = ClipId::new();
         let track_id = TrackId::new();
         state.sync_clock(false, 60.0, 96);
         state
@@ -694,7 +546,7 @@ mod tests {
 
     fn input(
         state: &mut LoopRecordState,
-        target: (Option<SectionId>, TrackId),
+        target: (Option<ClipId>, TrackId),
         note: (u8, u8, bool),
         timing: (u64, Option<u64>),
     ) {
@@ -738,76 +590,6 @@ mod tests {
     }
 
     #[test]
-    fn live_preview_shows_a_note_while_held_and_after_release() {
-        let mut state = session(LoopRecordMode::Overdub, LoopRecordQuantization::Sixteenth);
-        let (section, track) = state.target().unwrap();
-        input(
-            &mut state,
-            (Some(section), track),
-            (42, 100, true),
-            (1_024, Some(24)),
-        );
-
-        let pressed = state.live_preview().expect("active recording preview");
-        assert_eq!((pressed.target_id, pressed.track_id), (section, track));
-        assert_eq!(pressed.notes.len(), 1);
-        assert_eq!(pressed.notes[0].pitch, 42);
-        assert_eq!(pressed.notes[0].start_beat, 0.25);
-        assert_eq!(pressed.notes[0].duration_beats, 1.0 / TICKS_PER_BEAT);
-        assert_eq!(pressed.position_beats, 0.0);
-        assert_eq!(pressed.length_beats, 0.25);
-
-        state.observe_playhead(section, 72);
-        let held = state.live_preview().expect("held-note preview");
-        assert_eq!(held.notes[0].duration_beats, 0.5);
-        assert_eq!(held.length_beats, 0.75);
-
-        input(
-            &mut state,
-            (Some(section), track),
-            (42, 0, false),
-            (1_072, Some(72)),
-        );
-        let released = state.live_preview().expect("released-note preview");
-        assert_eq!(released.notes[0].duration_beats, 0.5);
-
-        state.finish(section, track, 1_080, 80, true).unwrap();
-        assert!(state.live_preview().is_none());
-    }
-
-    #[test]
-    fn live_preview_grows_from_the_record_boundary_then_fills_after_wrap() {
-        let mut state = LoopRecordState::default();
-        let section = SectionId::new();
-        let track = TrackId::new();
-        state.sync_clock(true, 60.0, 96);
-        state.request_start(section, track, false, 4.0).unwrap();
-        state.start(section, track, 1_000, 96);
-
-        state.observe_playhead(section, 144);
-        let growing = state.live_preview().expect("first-pass preview");
-        assert_eq!(growing.position_beats, 1.0);
-        assert_eq!(growing.length_beats, 0.5);
-
-        state.observe_playhead(section, 8);
-        let wrapped = state.live_preview().expect("wrapped preview");
-        assert_eq!(wrapped.position_beats, 0.0);
-        assert_eq!(wrapped.length_beats, 4.0);
-    }
-
-    #[test]
-    fn replace_erases_only_the_first_pass_before_becoming_overdub() {
-        let mut state = session(LoopRecordMode::Replace, LoopRecordQuantization::Off);
-        let (section, track) = state.target().unwrap();
-        state.observe_playhead(section, 300);
-        state.observe_playhead(section, 8);
-        assert_eq!(state.mode, LoopRecordMode::Overdub);
-        state.observe_playhead(section, 120);
-        let completed = state.finish(section, track, 1_500, 120, true).unwrap();
-        assert_eq!(completed.replace_ranges, vec![(0.0, 4.0)]);
-    }
-
-    #[test]
     fn replace_start_request_carries_the_live_suppression_policy() {
         let mut state = LoopRecordState {
             mode: LoopRecordMode::Replace,
@@ -815,7 +597,7 @@ mod tests {
         };
         state.sync_clock(true, 120.0, 48_000);
         let request = state
-            .request_start(SectionId::new(), TrackId::new(), false, 4.0)
+            .request_start(ClipId::new(), TrackId::new(), false, 4.0)
             .unwrap();
 
         assert!(request.replace_existing);
@@ -827,24 +609,6 @@ mod tests {
         let (section, track) = state.target().unwrap();
         let completed = state.finish(section, track, 1_384, 0, true).unwrap();
         assert_eq!(completed.replace_ranges, vec![(0.0, 4.0)]);
-    }
-
-    #[test]
-    fn repeat_keeps_canonical_position_and_matching_groove_grid() {
-        let mut state = session(LoopRecordMode::Overdub, LoopRecordQuantization::Off);
-        let (section, track) = state.target().unwrap();
-        state.repeated_note(
-            Some(section),
-            track,
-            42,
-            100,
-            NoteRepeatRate::Sixteenth,
-            1_032,
-            Some(24),
-        );
-        let completed = state.finish(section, track, 1_040, 40, true).unwrap();
-        assert_eq!(completed.notes[0].start_beat, 0.25);
-        assert_eq!(completed.notes[0].groove_grid, GrooveGrid::Sixteenth);
     }
 
     #[test]
@@ -871,12 +635,22 @@ mod tests {
     }
 
     #[test]
+    fn a_take_stays_armed_after_its_loop_comes_round() {
+        let mut state = session(LoopRecordMode::Overdub, LoopRecordQuantization::Off);
+        state.mark_arm_sent();
+        state.next_pass(1_384).unwrap();
+        assert!(state.arm_was_sent());
+        state.cancel();
+        assert!(!state.arm_was_sent());
+    }
+
+    #[test]
     fn mismatched_section_or_track_never_redirects_the_fixed_target() {
         let mut state = session(LoopRecordMode::Overdub, LoopRecordQuantization::Off);
         let (section, track) = state.target().unwrap();
         input(
             &mut state,
-            (Some(SectionId::new()), track),
+            (Some(ClipId::new()), track),
             (42, 100, true),
             (1_010, Some(10)),
         );

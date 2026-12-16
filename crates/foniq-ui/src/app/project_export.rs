@@ -77,6 +77,9 @@ impl App {
             self.state.status_text = "A render is already in progress".into();
             return Task::none();
         }
+        if bounce.is_some() {
+            self.bounce_document = self.save_runtime.project_revision().0;
+        }
         let sample_rate = request.sample_rate;
         let (effect_requests, instrument_requests) = export_plugin_requests(&request);
         let expected_plugins = effect_requests.len() + instrument_requests.len();
@@ -218,7 +221,11 @@ impl App {
         self.export_render_progress = Some(Arc::clone(&progress));
         self.state.export_progress = Some(10);
         self.state.status_text = "Exporting… 10%".to_string();
-        let request = job.request.take().expect("export request is consumed once");
+        let Some(request) = job.request.take() else {
+            self.state.export_progress = None;
+            self.state.status_text = "Export request was already used.".to_string();
+            return Task::none();
+        };
         let path = job.path;
         let (plugin_return, plugin_return_rx) = std::sync::mpsc::channel();
         self.export_plugin_return_rx = Some(plugin_return_rx);

@@ -176,7 +176,9 @@ impl RoutingGraph {
             }
         }
         for channel in channels {
-            let after_fader = graph.index(channel.id, NodeStage::AfterFader).unwrap();
+            let Some(after_fader) = graph.index(channel.id, NodeStage::AfterFader) else {
+                continue;
+            };
             if !channel.id.is_master() {
                 // A group that is gone leaves its members on the master.
                 let target = channel
@@ -201,9 +203,9 @@ impl RoutingGraph {
                 }
             }
             for effect in &channel.effects {
-                let to = graph
-                    .index(channel.id, NodeStage::Effect(effect.id))
-                    .unwrap();
+                let Some(to) = graph.index(channel.id, NodeStage::Effect(effect.id)) else {
+                    continue;
+                };
                 for route in &effect.assignments {
                     if effect.inactive_inputs.contains(&route.input_id)
                         || !effect.inputs.iter().any(|input| route.matches(input))

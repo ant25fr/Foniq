@@ -3,13 +3,11 @@
 
 use std::path::PathBuf;
 
-use foniq_core::id::{SectionId, TrackId};
+use foniq_core::id::TrackId;
 use foniq_core::midi::{InstrumentKind, TrackKind};
 use iced::{Point, Rectangle};
 
-use super::new_track_drop_tests::{
-    browser_drag, drum_phrase, kick, launcher, section_clip_starts, sections, the_new_track,
-};
+use super::new_track_drop_tests::{browser_drag, drum_phrase, kick, launcher, the_new_track};
 use super::test_support::{app, run_until_idle};
 use super::view_harness::{bounds_of, hover_at, pointer_target_at, release_at};
 use super::*;
@@ -43,12 +41,6 @@ fn arrange() -> (App, TrackId) {
 fn tall_launcher() -> (App, TrackId) {
     let (app, existing) = launcher();
     (tall(app), existing)
-}
-
-/// A selected Section in a project with one audio track.
-fn tall_sections() -> (App, TrackId, SectionId) {
-    let (app, existing, section_id) = sections();
-    (tall(app), existing, section_id)
 }
 
 /// A launcher with no tracks at all.
@@ -102,10 +94,7 @@ fn new_track_slot(app: &App, row: u32) -> Rectangle {
 
 /// How the shown timeline maps beats to its lanes' pixels.
 fn lane_geometry(app: &App) -> TimelineGeometry {
-    match app.state.view.workspace {
-        Workspace::Perform => app.state.perform.section_editor.viewport().geometry(),
-        _ => app.state.view.viewport.geometry(),
-    }
+    app.state.view.viewport.geometry()
 }
 
 /// A point `below` pixels under the new-track row, `beats` into its lane.
@@ -195,40 +184,6 @@ async fn audio_from_another_app_dropped_below_arranges_last_track_gets_an_audio_
         .span(app.state.transport.samples_per_beat())
         .start_beats;
     assert!((start - 2.0).abs() < 1e-6, "{start}");
-}
-
-#[tokio::test]
-async fn a_browser_drag_released_below_a_sections_tracks_adds_a_track_in_that_section() {
-    let directory = tempfile::tempdir().unwrap();
-    let (mut app, existing, section_id) = tall_sections();
-    browser_drag(&mut app, drum_phrase(directory.path()));
-    let point = point_below_new_track_row(&app, 4.0, 80.0);
-
-    release_browser_drag(&mut app, point).await;
-
-    let track = the_new_track(&app, existing);
-    assert_eq!(track.instrument_kind, Some(InstrumentKind::DrumRack));
-    assert_eq!(section_clip_starts(&app, section_id, track.id), vec![4.0]);
-}
-
-#[tokio::test]
-async fn audio_from_another_app_dropped_below_a_sections_tracks_lands_in_that_section() {
-    let directory = tempfile::tempdir().unwrap();
-    let (mut app, existing, section_id) = tall_sections();
-
-    drop_from_another_app(
-        &mut app,
-        kick(directory.path()),
-        |app| point_below_new_track_row(app, 2.0, 80.0),
-        GhostPlace::NewTrack { beat: 2.0 },
-    )
-    .await;
-
-    let track = the_new_track(&app, existing);
-    assert_eq!(track.kind, TrackKind::Audio);
-    let starts = section_clip_starts(&app, section_id, track.id);
-    assert_eq!(starts.len(), 1);
-    assert!((starts[0] - 2.0).abs() < 1e-6, "{starts:?}");
 }
 
 #[tokio::test]
@@ -387,21 +342,4 @@ async fn a_browser_drag_released_on_the_new_track_rows_header_adds_a_track_at_th
     let clips = &app.state.arrange_content(track.id).unwrap().note_clips;
     assert_eq!(clips.len(), 1);
     assert_eq!(clips[0].position_beats, 0.0);
-}
-
-#[tokio::test]
-async fn another_apps_drop_under_a_sections_headers_lands_at_the_lanes_left_edge() {
-    let directory = tempfile::tempdir().unwrap();
-    let (mut app, existing, section_id) = tall_sections();
-
-    drop_from_another_app(
-        &mut app,
-        kick(directory.path()),
-        |app| point_in_gutter_below_new_track_row(app, 80.0),
-        GhostPlace::NewTrack { beat: 0.0 },
-    )
-    .await;
-
-    let track = the_new_track(&app, existing);
-    assert_eq!(section_clip_starts(&app, section_id, track.id), vec![0.0]);
 }

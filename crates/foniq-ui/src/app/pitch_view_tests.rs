@@ -121,7 +121,6 @@ fn a_clip_of_a_section_is_read_while_the_perform_editor_is_the_active_one() {
         .push(track);
     let clip = UiClip::test_clip(0, 48_000);
     app.state.view.workspace = crate::state::Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     Arc::make_mut(&mut app.state.perform.timeline_editor_mut().timeline)
         .ensure(id)
         .clips

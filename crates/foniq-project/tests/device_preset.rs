@@ -1,4 +1,6 @@
 //! User preset files retain versioned sound settings across save and reopen.
+#![allow(clippy::unwrap_used)] // integration test: a failed unwrap is the test failing
+
 
 use foniq_core::device_preset::{DevicePreset, DevicePresetKind};
 use foniq_core::effect::EffectType;

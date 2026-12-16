@@ -26,8 +26,13 @@ pub mod param {
     pub const WIDTH_LOW_MID: usize = 4;
     pub const WIDTH_HIGH_MID: usize = 5;
     pub const WIDTH_HIGH: usize = 6;
-    pub const COUNT: usize = 7;
+    /// The one band heard, from 1 for the lowest; 0 hears them all.
+    pub const SOLO: usize = 7;
+    pub const COUNT: usize = 8;
 }
+
+/// What [`param::SOLO`] reads as.
+pub const SOLO_NAMES: [&str; 5] = ["Off", "Low", "Low Mid", "High Mid", "High"];
 
 /// Bands the signal is split into.
 pub const BANDS: usize = BAND_SPECTRUM_BANDS;
@@ -64,6 +69,7 @@ pub static IMAGER_PARAMS: &[ParamDescriptor] = &[
     knob("Low-Mid Width", 0.0, 2.0, 1.0, ""),
     knob("High-Mid Width", 0.0, 2.0, 1.0, ""),
     knob("High Width", 0.0, 2.0, 1.0, ""),
+    knob("Solo", 0.0, 4.0, 0.0, ""),
 ];
 
 /// The crossovers are kept at least this far apart, as a ratio.
@@ -147,6 +153,8 @@ pub struct ImagerEffect {
     upper_phase: Split,
     /// The width of each band as heard, following the parameters.
     widths: [f32; BANDS],
+    /// How much of each band is heard, following Solo.
+    levels: [f32; BANDS],
     width_coefficient: f32,
     analysis: BandAnalysis,
     quiet: Quiet,
@@ -169,6 +177,7 @@ impl ImagerEffect {
             lower_phase: Split::EMPTY,
             upper_phase: Split::EMPTY,
             widths: WIDTH_PARAMS.map(|index| params[index]),
+            levels: [1.0; BANDS],
             width_coefficient: 1.0 - (-1.0 / (WIDTH_SMOOTHING_MS * 0.001 * sample_rate)).exp(),
             analysis: BandAnalysis::new(sample_rate, BANDS),
             quiet: Quiet::default(),
@@ -198,9 +207,24 @@ impl ImagerEffect {
         [low, low_mid, high_mid, high]
     }
 
+    fn solo_level(&self, band: usize) -> f32 {
+        let solo = self.params[param::SOLO].round() as usize;
+        f32::from(u8::from(solo == 0 || solo == band + 1))
+    }
+
+    /// Takes the widths and the soloed band at once, with no glide.
+    fn snap(&mut self) {
+        self.widths = WIDTH_PARAMS.map(|index| self.params[index]);
+        self.levels = std::array::from_fn(|band| self.solo_level(band));
+    }
+
     fn follow_widths(&mut self) {
         for (shown, index) in self.widths.iter_mut().zip(WIDTH_PARAMS) {
             *shown += (self.params[index] - *shown) * self.width_coefficient;
+        }
+        for band in 0..BANDS {
+            let target = self.solo_level(band);
+            self.levels[band] += (target - self.levels[band]) * self.width_coefficient;
         }
     }
 }
@@ -249,9 +273,12 @@ impl AudioEffect for ImagerEffect {
         self.params.get(index).copied().unwrap_or(0.0)
     }
 
+    fn settle(&mut self) {
+        self.snap();
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
-        if channels < 2 {
-            // Mono in, mono out: there is no side to widen.
+        if channels == 0 {
             return;
         }
         let heard_nothing = Quiet::silence(buffer);
@@ -267,15 +294,20 @@ impl AudioEffect for ImagerEffect {
             // A stray NaN or infinity would stay in the filters for good.
             let finite = |sample: f32| if sample.is_finite() { sample } else { 0.0 };
             let left = self.bands(finite(frame[0]), 0);
-            let right = self.bands(finite(frame[1]), 1);
+            // Mono has no side to widen, but its bands still take their levels.
+            let right = if channels >= 2 {
+                self.bands(finite(frame[1]), 1)
+            } else {
+                left
+            };
             let mut out = [0.0_f32; 2];
             let mut heard = [[0.0_f32; 2]; BANDS];
             for band in 0..BANDS {
                 let mid = (left[band] + right[band]) * 0.5;
                 let side = (left[band] - right[band]) * 0.5 * self.widths[band];
                 heard[band] = [mid + side, mid - side];
-                out[0] += heard[band][0];
-                out[1] += heard[band][1];
+                out[0] += heard[band][0] * self.levels[band];
+                out[1] += heard[band][1] * self.levels[band];
             }
             self.analysis.push(&heard);
             for (sample, value) in frame.iter_mut().zip(out) {
@@ -296,7 +328,7 @@ impl AudioEffect for ImagerEffect {
         ] {
             split.reset();
         }
-        self.widths = WIDTH_PARAMS.map(|index| self.params[index]);
+        self.snap();
         self.analysis.clear();
     }
 }

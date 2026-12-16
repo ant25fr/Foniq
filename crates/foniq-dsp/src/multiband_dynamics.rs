@@ -176,6 +176,9 @@ pub struct MultibandDynamicsEffect {
     /// The spectrum of each band after its compression, for the scope.
     analysis: BandAnalysis,
     quiet: Quiet,
+    /// Whether a sample has been worked: until then a setting is where the
+    /// gains start, not where they head.
+    started: bool,
 }
 
 impl MultibandDynamicsEffect {
@@ -188,6 +191,7 @@ impl MultibandDynamicsEffect {
         let params = std::array::from_fn(|index| MULTIBAND_DYNAMICS_PARAMS[index].default);
         let mut effect = Self {
             quiet: Quiet::default(),
+            started: false,
             params,
             sample_rate,
             lp1: ButterworthFilter::EMPTY,
@@ -220,6 +224,14 @@ impl MultibandDynamicsEffect {
         self.attack_coefficient = time_coefficient(self.params[param::ATTACK], rate);
         self.release_coefficient = time_coefficient(self.params[param::RELEASE], rate);
         self.output_gain = db_to_amplitude(self.params[param::OUTPUT_DB]);
+    }
+
+    /// Puts every band's gain at its makeup, with nothing reduced.
+    fn rest_gains(&mut self) {
+        for band in 0..BANDS {
+            let (_, _, makeup) = self.band_targets(band);
+            self.bands[band].gain_db = [makeup; 2];
+        }
     }
 
     fn band_targets(&self, band: usize) -> (f32, f32, f32) {
@@ -313,6 +325,9 @@ impl AudioEffect for MultibandDynamicsEffect {
         }
         self.params[index] = value;
         self.reconfigure();
+        if !self.started {
+            self.rest_gains();
+        }
         true
     }
 
@@ -333,6 +348,7 @@ impl AudioEffect for MultibandDynamicsEffect {
             return;
         }
         let ch = channels.min(2);
+        self.started = true;
         for frame in buffer.chunks_exact_mut(channels) {
             let mut heard = [[0.0_f32; 2]; BANDS];
             for (channel, sample) in frame.iter_mut().take(ch).enumerate() {
@@ -368,8 +384,8 @@ impl AudioEffect for MultibandDynamicsEffect {
         self.hp2.reset();
         for band in &mut self.bands {
             band.envelope = [0.0; 2];
-            band.gain_db = [0.0; 2];
         }
+        self.rest_gains();
         self.meter = DynamicsMeter::default();
         self.analysis.clear();
     }
@@ -442,6 +458,28 @@ mod tests {
             .bands
             .iter()
             .all(|b| b.envelope == [0.0; 2] && b.gain_db == [0.0; 2]));
+    }
+
+    #[test]
+    fn makeup_is_in_from_the_first_sample_and_after_a_reset() {
+        let first = |fx: &mut MultibandDynamicsEffect| {
+            let mut buffer: Vec<f32> = (0..64)
+                .flat_map(|n| [(n as f32 * 0.1).sin() * 0.01; 2])
+                .collect();
+            fx.process(&mut buffer, 2);
+            buffer.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+        };
+        let mut plain = MultibandDynamicsEffect::new(48_000.0);
+        let mut louder = MultibandDynamicsEffect::new(48_000.0);
+        for index in [param::LOW_MAKEUP, param::MID_MAKEUP, param::HIGH_MAKEUP] {
+            louder.set_param(index, 12.0);
+        }
+        let quiet = first(&mut plain);
+        for _ in 0..2 {
+            let loud = first(&mut louder);
+            assert!(loud > quiet * 3.5, "{loud} {quiet}");
+            louder.reset();
+        }
     }
 
     #[test]

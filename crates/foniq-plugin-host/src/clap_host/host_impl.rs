@@ -61,6 +61,7 @@ fn is_on_clap_main_thread() -> bool {
         .is_none_or(|id| *id == std::thread::current().id())
 }
 
+#[cfg(test)]
 /// Register the current thread as a CLAP audio thread.
 pub fn mark_clap_audio_thread() {
     IS_CLAP_AUDIO_THREAD.set(true);
@@ -112,6 +113,8 @@ pub struct ClapHostUserData {
 // Safety: The plugin identity is immutable after init. Native callbacks only
 // change atomic request flags; main-thread dispatch owns pointer dereferences.
 unsafe impl Send for ClapHostUserData {}
+// SAFETY: the pointers inside are only dereferenced on the plugin's main thread, and the
+// atomics are the only fields touched from others.
 unsafe impl Sync for ClapHostUserData {}
 
 /// Set the `host_data` on a leaked `clap_host` to point to a `ClapHostUserData`.
@@ -128,9 +131,10 @@ pub unsafe fn set_host_user_data(host: &mut clap_host, plugin_ptr: *const clap_p
         main_thread: std::thread::current().id(),
     }));
     host.host_data = data as *mut ClapHostUserData as *mut std::ffi::c_void;
+    // A panic elsewhere must not poison the list for every later plugin.
     MAIN_CALLBACK_HOSTS
         .lock()
-        .unwrap()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(host as *const clap_host as usize);
 }
 
@@ -160,6 +164,9 @@ fn poll_main_callbacks() {
         .map(|hosts| hosts.clone())
         .unwrap_or_default();
     for address in hosts {
+        // SAFETY: `address` is a registered `clap_host` of a live plugin (hosts unregister
+        // before they drop); its `host_data` is the `ClapHostUserData` boxed for it, and the
+        // callback runs on the main thread.
         unsafe {
             let host = &*(address as *const clap_host);
             let data = &*(host.host_data as *const ClapHostUserData);
@@ -178,6 +185,8 @@ pub(super) fn unregister_host_callbacks(host: *const clap_host) {
     if let Ok(mut hosts) = MAIN_CALLBACK_HOSTS.lock() {
         hosts.retain(|&address| address != host as usize);
     }
+    // SAFETY: `host` is the host structure CLAP gave the plugin, and its `host_data` is the
+    // `ClapHostUserData` leaked by `set_host_user_data` and never freed, so it is always valid.
     let plugin = unsafe { (&*((*host).host_data as *const ClapHostUserData)).plugin_ptr };
     if let Ok(mut timers) = CLAP_TIMERS.lock() {
         timers.retain(|timer| timer.plugin_ptr != plugin);
@@ -367,14 +376,26 @@ fn poll_timers() {
             continue;
         }
         // Get the plugin's timer extension
+        // SAFETY: this pointer is non-null (checked) and belongs to the plugin, which outlives
+        // this call.
         let plugin_ref = unsafe { &*plugin_ptr };
-        let ext_ptr = unsafe {
-            (plugin_ref.get_extension.unwrap())(plugin_ptr, CLAP_EXT_TIMER_SUPPORT.as_ptr())
-        } as *const clap_sys::ext::timer_support::clap_plugin_timer_support;
+        let Some(get_extension) = plugin_ref.get_extension else {
+            continue;
+        };
+        // SAFETY: this is the plugin's own CLAP entry point, called with the plugin pointer it
+        // belongs to, on the main thread.
+        let ext_ptr = unsafe { get_extension(plugin_ptr, CLAP_EXT_TIMER_SUPPORT.as_ptr()) }
+            as *const clap_sys::ext::timer_support::clap_plugin_timer_support;
 
         if !ext_ptr.is_null() {
+            // SAFETY: this pointer is non-null (checked) and belongs to the plugin, which
+            // outlives this call.
             let ext = unsafe { &*ext_ptr };
-            unsafe { (ext.on_timer.unwrap())(plugin_ptr, timer_id) };
+            if let Some(on_timer) = ext.on_timer {
+                // SAFETY: this is the plugin's own CLAP entry point, called with the plugin
+                // pointer it belongs to, on the main thread.
+                unsafe { on_timer(plugin_ptr, timer_id) };
+            }
         }
     }
 }
@@ -437,17 +458,18 @@ fn poll_fds() {
 
             if flags != 0 {
                 let plugin_ref = unsafe { &*plugin_ptr };
-                let ext_ptr = unsafe {
-                    (plugin_ref.get_extension.unwrap())(
-                        plugin_ptr,
-                        CLAP_EXT_POSIX_FD_SUPPORT.as_ptr(),
-                    )
-                }
-                    as *const clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support;
+                let Some(get_extension) = plugin_ref.get_extension else {
+                    continue;
+                };
+                let ext_ptr =
+                    unsafe { get_extension(plugin_ptr, CLAP_EXT_POSIX_FD_SUPPORT.as_ptr()) }
+                        as *const clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support;
 
                 if !ext_ptr.is_null() {
                     let ext = unsafe { &*ext_ptr };
-                    unsafe { (ext.on_fd.unwrap())(plugin_ptr, fd, flags) };
+                    if let Some(on_fd) = ext.on_fd {
+                        unsafe { on_fd(plugin_ptr, fd, flags) };
+                    }
                 }
             }
         }

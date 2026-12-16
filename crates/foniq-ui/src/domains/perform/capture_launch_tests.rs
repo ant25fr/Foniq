@@ -1,4 +1,5 @@
 use super::*;
+use crate::domains::perform::Section;
 use foniq_core::perform::GrooveGrid;
 
 // Eight samples per second at 120 BPM is four samples per beat, so one
@@ -8,11 +9,12 @@ const BPM: f64 = 120.0;
 const PASS: u64 = 64;
 
 fn midi_section(name: &str, track_id: TrackId, pitch: u8) -> Section {
-    let mut section = Section::new(0);
+    let mut section = crate::domains::perform::capture::test_sources::row(0);
     section.name = name.into();
     section.length_beats = 16.0;
     let content = Arc::make_mut(&mut section.timeline).ensure(track_id);
     content.note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: format!("{name} Notes"),
@@ -76,7 +78,8 @@ fn four_passes_of_a_looping_midi_section_become_one_looped_clip() {
     let track_id = TrackId::new();
     let section = midi_section("Groove A", track_id, 36);
     let mut capture = capture_from(0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     let take = capture.finish(4 * PASS).unwrap().materialize();
     let clips = &take.by_track[&track_id].note_clips;
 
@@ -121,9 +124,10 @@ fn a_section_change_or_relaunch_starts_a_new_clip() {
     let first = midi_section("Groove A", track_id, 36);
     let second = midi_section("Groove B", track_id, 38);
     let mut capture = capture_from(0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&first), 0)));
-    capture.transition(CapturedTimelineSource::from_section(&second), 2 * PASS);
-    capture.transition(CapturedTimelineSource::from_section(&second), 3 * PASS);
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &first, 0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &second, 2 * PASS);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &second, 3 * PASS);
     let take = capture.finish(5 * PASS).unwrap().materialize();
     let clips = &take.by_track[&track_id].note_clips;
 
@@ -144,9 +148,14 @@ fn a_launch_that_joins_mid_pass_starts_its_looped_clip_at_that_phase() {
     let track_id = TrackId::new();
     let section = midi_section("Groove A", track_id, 36);
     let mut capture = capture_from(0);
-    capture.start(
+    capture.start(0);
+    capture.clip_transition(
+        track_id,
+        Some(crate::domains::perform::capture::test_sources::source(
+            &section, track_id,
+        )),
         0,
-        Some((CapturedTimelineSource::from_section(&section), 40)),
+        40,
     );
     let take = capture.finish(2 * PASS).unwrap().materialize();
     let clip = &take.by_track[&track_id].note_clips[0];
@@ -175,7 +184,8 @@ fn a_track_with_several_section_clips_still_writes_one_clip_per_launch() {
     }];
     content.note_clips.push(second);
     let mut capture = capture_from(0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     let take = capture.finish(3 * PASS).unwrap().materialize();
     let clips = &take.by_track[&track_id].note_clips;
 
@@ -192,7 +202,7 @@ fn a_track_with_several_section_clips_still_writes_one_clip_per_launch() {
 }
 
 fn audio_section(name: &str, track_id: TrackId, frames: u64) -> Section {
-    let mut section = Section::new(0);
+    let mut section = crate::domains::perform::capture::test_sources::row(0);
     section.name = name.into();
     section.length_beats = 16.0;
     Arc::make_mut(&mut section.timeline)
@@ -243,7 +253,8 @@ fn four_passes_of_a_looping_audio_section_become_one_looped_clip() {
     let track_id = TrackId::new();
     let section = audio_section("Break", track_id, PASS);
     let mut capture = capture_from(8);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     let take = capture.finish(4 * PASS).unwrap().materialize();
     let clips = &take.by_track[&track_id].clips;
 
@@ -268,11 +279,16 @@ fn an_audio_clip_that_loops_inside_its_pass_keeps_its_own_loop() {
     clip.loop_enabled = true;
     clip.loop_end = PASS / 4;
     let mut capture = capture_from(0);
-    capture.start(
+    capture.start(0);
+    capture.clip_transition(
+        track_id,
+        Some(crate::domains::perform::capture::test_sources::source(
+            &section, track_id,
+        )),
         0,
-        Some((CapturedTimelineSource::from_section(&section), 20)),
+        20,
     );
-    capture.transition(CapturedTimelineSource::from_section(&section), 3 * PASS);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 3 * PASS);
     let take = capture.finish(4 * PASS).unwrap().materialize();
     let clips = &take.by_track[&track_id].clips;
 
@@ -294,7 +310,8 @@ fn audio_that_a_looped_clip_cannot_repeat_keeps_one_clip_per_pass() {
     let mut section = audio_section("Late", track_id, PASS / 2);
     Arc::make_mut(&mut section.timeline).ensure(track_id).clips[0].position = PASS / 2;
     let mut capture = capture_from(0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     let take = capture.finish(2 * PASS).unwrap().materialize();
 
     assert_eq!(
@@ -330,12 +347,10 @@ fn captured_midi_clips_sit_on_whole_ticks_at_any_tempo() {
         ..CaptureState::default()
     };
     capture.prepare(at_beat(4.0), 44_100, 124.0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&looping), 0)));
-    capture.transition(
-        CapturedTimelineSource::from_section(&one_shot),
-        at_beat(32.0),
-    );
-    capture.end_source(at_beat(40.0));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &looping, 0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &one_shot, at_beat(32.0));
+    capture.clip_transition(track_id, None, at_beat(40.0), 0);
     capture.clip_transition(
         track_id,
         Some(CapturedTimelineSource::from_clip(

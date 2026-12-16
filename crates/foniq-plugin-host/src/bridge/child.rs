@@ -57,7 +57,10 @@ impl std::error::Error for BridgeError {}
 
 struct Inner {
     child: Mutex<Child>,
-    stdin: Mutex<Box<dyn Write + Send>>,
+    /// Frames for the writer thread, which alone writes the child's stdin: a
+    /// child that stops reading fills the pipe and blocks the write, which
+    /// must never hold up a caller whose request has a timeout.
+    outbox: Mutex<mpsc::Sender<Vec<u8>>>,
     control_rx: Mutex<mpsc::Receiver<ControlFrame>>,
     /// Serializes control requests so seq matching is trivial.
     control_lock: Mutex<()>,
@@ -151,14 +154,21 @@ impl BridgeChild {
                     enlarge_pipe(s);
                 }
             }
-            let stdin = child.stdin.take().expect("piped stdin");
-            let stdout = child.stdout.take().expect("piped stdout");
+            let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BridgeError::Spawn(format!(
+                    "{}: bridge pipes are not available",
+                    path.display()
+                )));
+            };
             Self::from_parts(child, stdin, stdout)
         }
     }
 
-    /// Spawn an arbitrary command with arguments (test hook).
-    #[cfg(test)]
+    /// Spawn an arbitrary command with arguments, for tests of code that holds
+    /// a bridge (a stand-in that never answers, say).
+    #[doc(hidden)]
     pub fn spawn_command(program: &Path, args: &[&str]) -> Result<Arc<Self>, BridgeError> {
         let mut child = Command::new(program)
             .args(args)
@@ -167,8 +177,14 @@ impl BridgeChild {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| BridgeError::Spawn(format!("{}: {e}", program.display())))?;
-        let stdin = child.stdin.take().expect("piped stdin");
-        let stdout = child.stdout.take().expect("piped stdout");
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(BridgeError::Spawn(format!(
+                "{}: bridge pipes are not available",
+                program.display()
+            )));
+        };
         Self::from_parts(child, stdin, stdout)
     }
 
@@ -187,10 +203,11 @@ impl BridgeChild {
         }
 
         let (control_tx, control_rx) = mpsc::channel::<ControlFrame>();
+        let (outbox, frames) = mpsc::channel::<Vec<u8>>();
 
         let inner = Arc::new(Inner {
             child: Mutex::new(child),
-            stdin: Mutex::new(Box::new(stdin)),
+            outbox: Mutex::new(outbox),
             control_rx: Mutex::new(control_rx),
             control_lock: Mutex::new(()),
             seq: AtomicU64::new(1),
@@ -200,6 +217,27 @@ impl BridgeChild {
             offline: AtomicBool::new(false),
             silent_blocks: AtomicU64::new(0),
         });
+
+        // Writer thread: the only one to write the child's stdin. It ends
+        // when the bridge is dropped, or when a write fails (the child died,
+        // or was killed after a timeout, which breaks the pipe).
+        {
+            let weak = Arc::downgrade(&inner);
+            std::thread::Builder::new()
+                .name("foniq-bridge-writer".into())
+                .spawn(move || {
+                    let mut stdin = stdin;
+                    while let Ok(frame) = frames.recv() {
+                        if stdin.write_all(&frame).and_then(|_| stdin.flush()).is_err() {
+                            if let Some(inner) = weak.upgrade() {
+                                inner.crashed.store(true, Ordering::SeqCst);
+                            }
+                            return;
+                        }
+                    }
+                })
+                .map_err(|e| BridgeError::Spawn(format!("writer thread: {e}")))?;
+        }
 
         // Reader thread: demultiplexes stdout frames. When it ends (EOF or
         // error) its senders are dropped, so blocked receivers see
@@ -321,15 +359,18 @@ impl BridgeChild {
         let _ = child.kill();
     }
 
-    /// Write one frame straight into the child's stdin.
+    /// Queues one frame for the child's stdin; never waits on the pipe. A
+    /// write that fails later marks the child crashed, which the request
+    /// waiting for its answer sees as a timeout or as the child gone.
     fn send_frame(&self, frame: Vec<u8>) -> Result<(), BridgeError> {
         if self.is_crashed() {
             return Err(BridgeError::Dead);
         }
-        let mut stdin = self.inner.stdin.lock().unwrap_or_else(|e| e.into_inner());
-        match stdin.write_all(&frame).and_then(|_| stdin.flush()) {
+        let outbox = self.inner.outbox.lock().unwrap_or_else(|e| e.into_inner());
+        match outbox.send(frame) {
             Ok(()) => Ok(()),
             Err(e) => {
+                drop(outbox);
                 self.mark_crashed();
                 Err(BridgeError::Send(e.to_string()))
             }
@@ -409,13 +450,12 @@ impl Drop for BridgeChild {
         // Ask the child to quit, then give it the time to destroy its plugin
         // before killing it, without holding up the thread dropping it.
         let asked = !self.inner.crashed.load(Ordering::SeqCst)
-            && self.inner.stdin.lock().is_ok_and(|mut stdin| {
-                stdin
-                    .write_all(&encode_control(&ControlFrame::Request {
+            && self.inner.outbox.lock().is_ok_and(|outbox| {
+                outbox
+                    .send(encode_control(&ControlFrame::Request {
                         seq: self.inner.seq.fetch_add(1, Ordering::SeqCst),
                         req: BridgeRequest::Quit,
                     }))
-                    .and_then(|_| stdin.flush())
                     .is_ok()
             });
         let inner = Arc::clone(&self.inner);
@@ -480,15 +520,25 @@ fn spawn_with_big_pipes(
 
     let spawn_err = |e: std::io::Error| BridgeError::Spawn(format!("{}: {e}", path.display()));
     // Parent -> child (child stdin) and child -> parent (child stdout).
+    // SAFETY: `make_pipe` only calls `CreatePipe` with a local `SECURITY_ATTRIBUTES` and local
+    // out-pointers, and returns the new handles.
     let (in_read, in_write) = unsafe { make_pipe(PIPE_SIZE) }.map_err(spawn_err)?;
+    // SAFETY: `make_pipe` only calls `CreatePipe` with a local `SECURITY_ATTRIBUTES` and local
+    // out-pointers, and returns the new handles.
     let (out_read, out_write) = unsafe { make_pipe(PIPE_SIZE) }.map_err(spawn_err)?;
+    // SAFETY: the handles come from `CreatePipe` above and are still open; clearing the inherit
+    // flag only changes their attributes.
     unsafe {
         // The parent's ends must not be inherited by the child.
         SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
         // The child's ends keep the inherit flag set by CreatePipe.
     }
+    // SAFETY: the handle was just created by `CreatePipe`, is open, and is owned by nothing
+    // else, so `OwnedHandle` may take ownership.
     let child_stdin = Stdio::from(unsafe { OwnedHandle::from_raw_handle(in_read) });
+    // SAFETY: the handle was just created by `CreatePipe`, is open, and is owned by nothing
+    // else, so `OwnedHandle` may take ownership.
     let child_stdout = Stdio::from(unsafe { OwnedHandle::from_raw_handle(out_write) });
     let mut command = Command::new(path);
     command.args(args);
@@ -499,7 +549,11 @@ fn spawn_with_big_pipes(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(spawn_err)?;
+    // SAFETY: the handle was just created by `CreatePipe`, is open, and is owned by nothing
+    // else, so `OwnedHandle` may take ownership.
     let parent_write = std::fs::File::from(unsafe { OwnedHandle::from_raw_handle(in_write) });
+    // SAFETY: the handle was just created by `CreatePipe`, is open, and is owned by nothing
+    // else, so `OwnedHandle` may take ownership.
     let parent_read = std::fs::File::from(unsafe { OwnedHandle::from_raw_handle(out_read) });
     Ok((child, parent_write, parent_read))
 }
@@ -567,6 +621,29 @@ mod tests {
         // After the reader saw EOF the handle must report crashed.
         std::thread::sleep(Duration::from_millis(100));
         assert!(child.is_crashed());
+    }
+
+    /// A hung bridge reads nothing, so a state larger than the pipe cannot be
+    /// written; the request must still end by its timeout, not wait on the pipe.
+    #[cfg(windows)]
+    #[test]
+    fn a_large_request_to_a_hung_child_still_times_out() {
+        let child =
+            BridgeChild::spawn_command(Path::new("cmd"), &["/c", "ping -n 30 127.0.0.1 >nul"])
+                .unwrap();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let asking = Arc::clone(&child);
+        std::thread::spawn(move || {
+            let result = asking.request(
+                BridgeRequest::LoadState {
+                    data: vec![0u8; 16 << 20],
+                },
+                Duration::from_millis(500),
+            );
+            let _ = done_tx.send(result.is_err());
+        });
+        let ended = done_rx.recv_timeout(Duration::from_secs(10));
+        assert_eq!(ended, Ok(true), "the request outlived its timeout");
     }
 
     #[cfg(windows)]

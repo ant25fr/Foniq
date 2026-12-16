@@ -85,6 +85,7 @@ fn overlapping_notes_hit_test_to_the_one_drawn_on_top() {
 fn loop_end_marker_drag_snaps_and_keeps_the_start_fixed() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),
@@ -161,6 +162,7 @@ fn loop_end_marker_drag_snaps_and_keeps_the_start_fixed() {
 fn loop_end_drags_past_the_clip_end_when_the_pointer_leaves_the_editor() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),
@@ -219,6 +221,7 @@ fn loop_end_drags_past_the_clip_end_when_the_pointer_leaves_the_editor() {
 fn start_marker_has_its_own_row_when_it_overlaps_loop_start() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
@@ -282,6 +285,7 @@ fn start_marker_has_its_own_row_when_it_overlaps_loop_start() {
 fn loop_drag_skips_moves_that_stay_in_the_same_grid_cell() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
@@ -336,6 +340,7 @@ fn loop_drag_skips_moves_that_stay_in_the_same_grid_cell() {
 fn loop_handle_keeps_its_resize_cursor_in_draw_mode() {
     let track_id = TrackId::new();
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
@@ -453,6 +458,7 @@ fn dragging_a_selection_moves_every_note_together_in_one_undo_step() {
         velocity: 100,
     };
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Chord".into(),
@@ -545,6 +551,7 @@ fn a_selection_dragged_past_the_clip_start_keeps_its_shape() {
         velocity: 100,
     };
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Chord".into(),
@@ -608,6 +615,7 @@ fn shift_with_up_or_down_moves_selected_notes_an_octave() {
     use iced::keyboard::key::{Named, Physical};
     use iced::keyboard::{Event, Key, Location, Modifiers};
     let clip = UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Riff".into(),
@@ -816,6 +824,7 @@ fn drag_with_alt(widget: &PianoRollWidget, from: Point, to: Point) -> Option<Pia
 
 fn looped_two_bars() -> UiNoteClip {
     UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Two bars".into(),

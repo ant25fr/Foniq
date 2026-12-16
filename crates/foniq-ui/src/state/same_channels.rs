@@ -58,6 +58,7 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         midi_from: _,
         swing_offset: _,
         track_delay_ms: _,
+        midi_output: _,
         peak_l: _,
         peak_r: _,
         effects,

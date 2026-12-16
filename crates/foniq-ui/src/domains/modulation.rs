@@ -321,6 +321,18 @@ pub fn drop_effect_links(
     track.modulators = next;
 }
 
+/// A removed return takes the sends to it, so nothing is left to move.
+pub fn drop_send_links(engine: &mut impl EngineHandle, track: &mut ProjectTrack, bus: TrackId) {
+    let mut next = track.modulators.clone();
+    for modulator in &mut next {
+        modulator.links.retain(
+            |link| !matches!(link.target, AutomationTarget::Send { bus_id } if bus_id == bus),
+        );
+    }
+    sync_modulators(engine, track.id, &track.modulators, &next);
+    track.modulators = next;
+}
+
 /// A replaced instrument's parameters are other parameters: unlink them.
 pub fn drop_instrument_links(engine: &mut impl EngineHandle, track: &mut ProjectTrack) {
     let mut next = track.modulators.clone();

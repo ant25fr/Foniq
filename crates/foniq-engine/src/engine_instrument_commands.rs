@@ -15,17 +15,6 @@ impl AudioEngine {
         }
     }
 
-    pub(super) fn command_set_note_clip_duration(
-        &mut self,
-        track_id: foniq_core::id::TrackId,
-        clip_id: foniq_core::id::ClipId,
-        duration_beats: f64,
-    ) {
-        self.reshape_note_clip(track_id, clip_id, |clip| {
-            clip.duration_beats = duration_beats;
-        });
-    }
-
     pub(super) fn command_set_note_clip_bounds(
         &mut self,
         track_id: foniq_core::id::TrackId,

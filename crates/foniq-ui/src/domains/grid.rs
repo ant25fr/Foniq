@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use foniq_core::grid::{module_param, Cable, GridPatch, GridSample, ModuleKind};
+use foniq_core::grid::{amount_param, module_param, Cable, GridPatch, GridSample, ModuleKind};
 use foniq_core::id::{EffectId, TrackId};
 use foniq_core::midi::InstrumentKind;
 use foniq_dsp::grid::GridEffect;
@@ -47,10 +47,29 @@ pub enum GridEdit {
         to: u8,
         input: u8,
     },
+    /// An output wired onto a parameter.
+    Modulate {
+        from: u8,
+        output: u8,
+        to: u8,
+        param: usize,
+    },
+    Unmodulate {
+        to: u8,
+        param: usize,
+    },
+    /// How far a modulation swings its parameter.
+    SetDepth {
+        to: u8,
+        param: usize,
+        amount: f32,
+    },
     /// Replace the patch with one of the examples.
     Load(usize),
     /// The file a Sampler module plays, decoded.
     SetSample(GridSample),
+    /// Take a patch loaded from a file in place of this one.
+    Replace(Box<foniq_core::grid::GridPatch>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +80,10 @@ pub enum GridMsg {
     /// Ask for the file of Sampler module `id`; the application opens the
     /// dialog, and answers with [`GridEdit::SetSample`].
     PickSample(GridTarget, u8),
+    /// Ask where to save the patch, and which to load; the application's to
+    /// do, as [`GridMsg::PickSample`].
+    SavePatch(GridTarget),
+    LoadPatch(GridTarget),
     /// Bring the whole patch into the middle of the surface.
     Fit(GridTarget),
 }
@@ -149,7 +172,19 @@ impl GridMsg {
                 next.connect(cable.from, cable.output, cable.to, cable.input)
             }
             GridEdit::Disconnect { to, input } => next.disconnect(to, input),
+            GridEdit::Modulate {
+                from,
+                output,
+                to,
+                param,
+            } => next.modulate(from, output, to, param),
+            GridEdit::Unmodulate { to, param } => next.unmodulate(to, param),
+            GridEdit::SetDepth { to, param, amount } => next.set_amount(to, param, amount),
             GridEdit::SetSample(ref sample) => next.set_sample(sample.clone()),
+            GridEdit::Replace(ref patch) => {
+                next = patch.sanitized();
+                next != *current
+            }
             GridEdit::Load(index) => {
                 let examples = GridPatch::examples(target.effect_id.is_none());
                 next = examples.into_iter().nth(index)?.1;
@@ -190,7 +225,7 @@ impl GridEditorState {
                 false
             }
             // The dialog is the application's to open.
-            GridMsg::PickSample(..) => false,
+            GridMsg::PickSample(..) | GridMsg::SavePatch(_) | GridMsg::LoadPatch(_) => false,
             GridMsg::Fit(target) => {
                 if let Ok(mut seen) = self.seen.lock() {
                     if let Some(looked) = seen.iter_mut().find(|kept| kept.target == target) {
@@ -233,6 +268,11 @@ impl GridEditorState {
                                 .collect()
                         })
                     }
+                    GridEdit::SetDepth { to, param, .. } => patch
+                        .modulation(*to, *param)
+                        .map(|held| (amount_param(*to, *param), held.amount))
+                        .into_iter()
+                        .collect(),
                     _ => Vec::new(),
                 };
                 let moved = matches!(edit, GridEdit::Move { .. });

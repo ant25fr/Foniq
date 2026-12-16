@@ -88,6 +88,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
         .sampler_audio
         .insert(tid, (Arc::clone(&sample), "Vox".into()));
     let clip = NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         track_id: tid,

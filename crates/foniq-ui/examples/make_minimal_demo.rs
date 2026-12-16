@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)]
 //! Generate the Minimal demo shipped in `assets/`: an original piece in A
 //! minor at 124 BPM, a dry kick under rims, a short bass on the off-beats, a
 //! dub chord thrown into an echo and small blips that never repeat the same
@@ -494,6 +495,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

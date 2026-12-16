@@ -7,9 +7,7 @@ use iced::{Element, Length, Theme};
 use crate::domains::browser::BrowserMsg;
 use crate::icons;
 use crate::message::Message;
-use crate::state::{
-    BrowserCategory, BrowserDropTarget, SampleBrowserMode, SpecialPlace, TagFolderNode,
-};
+use crate::state::{BrowserCategory, BrowserDropTarget, SpecialPlace, TagFolderNode};
 use crate::theme as th;
 use crate::widgets::fitted_label::FittedLabel;
 
@@ -201,7 +199,6 @@ impl App {
     }
 
     pub(super) fn view_browser_places(&self) -> Element<'_, Message> {
-        let local_active = self.state.browser.mode == SampleBrowserMode::Local;
         let mut places = column![].spacing(1);
 
         // PINNED section: the library's pins and recent items.
@@ -213,8 +210,7 @@ impl App {
                     SpecialPlace::Recent => self.state.browser.recent.len(),
                     SpecialPlace::Tags(_) => 0,
                 };
-                let active =
-                    local_active && self.state.browser.special_place.as_ref() == Some(&place);
+                let active = self.state.browser.special_place.as_ref() == Some(&place);
                 let badge = (count > 0).then(|| {
                     text(format!("{count}"))
                         .size(9)
@@ -279,8 +275,7 @@ impl App {
             // The samples that come with FONIQ, and their folders.
             if let Some(samples) = self.state.browser.samples_root.clone() {
                 let expanded = self.state.browser.expanded_local_folders.contains(&samples);
-                let selected = local_active
-                    && self.state.browser.category.is_none()
+                let selected = self.state.browser.category.is_none()
                     && self.state.browser.special_place.is_none()
                     && self.state.browser.current_folder.as_ref() == Some(&samples);
                 // In line with the categories under it; a press opens or
@@ -363,13 +358,12 @@ impl App {
                 if Some(root) == self.state.browser.samples_root.as_ref() {
                     continue;
                 }
-                let active = local_active
-                    && self
-                        .state
-                        .browser
-                        .current_folder
-                        .as_ref()
-                        .is_some_and(|selected| selected == root);
+                let active = self
+                    .state
+                    .browser
+                    .current_folder
+                    .as_ref()
+                    .is_some_and(|selected| selected == root);
                 let expanded = self.state.browser.expanded_local_folders.contains(root);
                 let has_children =
                     self.state.browser.folders.iter().any(|folder| {
@@ -594,8 +588,7 @@ impl App {
                 .browser
                 .expanded_local_folders
                 .contains(&folder.path);
-            let active = self.state.browser.mode == SampleBrowserMode::Local
-                && self.state.browser.current_folder.as_ref() == Some(&folder.path);
+            let active = self.state.browser.current_folder.as_ref() == Some(&folder.path);
             let has_children =
                 self.state.browser.folders.iter().any(|child| {
                     child.root_path == root && child.path.parent() == Some(&folder.path)

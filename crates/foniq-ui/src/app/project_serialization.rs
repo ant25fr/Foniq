@@ -134,6 +134,7 @@ impl App {
             input_monitoring: track.input_monitoring,
             swing_offset: track.swing_offset,
             track_delay_ms: foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
+            midi_output: track.midi_output,
             effects,
             kind: track.kind,
             color_index: track.color_index,

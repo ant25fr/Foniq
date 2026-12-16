@@ -38,15 +38,8 @@ fn follow_tempo(clips: &mut [crate::playback_source::EngineClip], ratio: f64) {
 }
 
 impl AudioEngine {
-    /// Gives the project `bpm`. Sections, their takes, a Clip take and a
-    /// Performance Capture keep the tempo they started at.
+    /// Gives the project `bpm`. A Clip take and a Performance Capture keep the tempo they started at.
     pub(super) fn set_project_tempo(&mut self, bpm: f64) {
-        if self.active_section.is_some()
-            || self.pending_section_record.is_some()
-            || self.active_section_record.is_some()
-        {
-            return;
-        }
         if !self.clip_performance {
             let old = self.transport.bpm();
             self.transport.set_bpm(bpm);
@@ -54,7 +47,6 @@ impl AudioEngine {
                 self.keep_arrange_beat(old / self.transport.bpm());
             }
             self.recalculate_audio_length();
-            self.reschedule_note_repeats();
             return;
         }
         if self.clip_record.is_some() || self.capture_needs_closure() {
@@ -130,7 +122,6 @@ impl AudioEngine {
                 clock.rescale(|position| moved_playhead(position, ratio));
             }
         }
-        self.reschedule_note_repeats();
         // The interface counts each Clip's playhead from where it started.
         self.clip_resync_track = Some(0);
     }
@@ -176,7 +167,7 @@ impl AudioEngine {
 
     /// Samples one bar takes in the signature Clips play in.
     pub(super) fn perform_bar_samples(&self) -> u64 {
-        self.section_length_samples(self.perform_meter.signature.bar_length())
+        self.beats_to_samples(self.perform_meter.signature.bar_length())
     }
 
     /// The first bar line of the Perform signature at or after `now`.

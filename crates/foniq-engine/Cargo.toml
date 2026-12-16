@@ -8,6 +8,9 @@ license.workspace = true
 [features]
 test-support = []
 
+[lints]
+workspace = true
+
 [dependencies]
 foniq-core = { workspace = true }
 foniq-dsp = { workspace = true }

@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Gate behavior must depend on its first two channels without corrupting wider buses.
 
 use crate::{effect::AudioEffect, gate::GateEffect};

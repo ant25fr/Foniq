@@ -18,22 +18,26 @@ use crate::message::{BrowserImportTarget, Message};
 
 use super::*;
 
+#[path = "update_media_samples.rs"]
+mod samples;
+
+#[path = "update_media_browser.rs"]
+mod browser;
+
 impl App {
     fn text_field_editing(&self) -> bool {
         self.state.view.editing_track_name.is_some()
             || self.state.view.editing_clip_name.is_some()
             || self.state.view.editing_take_lane.is_some()
             || self.state.view.editing_scene.is_some()
-            || self.state.perform.editing_section_name.is_some()
     }
 
     /// Delete/Backspace, resolved against whatever the user is actually
     /// editing.
     ///
     /// The priority ladder below reads the focused timeline, so the focus gate
-    /// has to come first: in Perform the Section lanes stay on screen next to
-    /// the pad surface, and a producer hitting Delete over the pads is not
-    /// asking to destroy the clips they can see beside them.
+    /// has to come first: a Delete over the Clips grid does not mean the notes
+    /// of the editor beside it.
     pub(super) fn on_delete_key_pressed(&mut self) -> Task<Message> {
         // Never delete anything while a text field is being
         // edited; backspace belongs to the text there.
@@ -73,7 +77,7 @@ impl App {
             ));
         }
         // Priority 3: selected notes in the open piano roll.
-        if let Some((track_id, clip_id)) = self.state.active_timeline_editor().selected_note_clip {
+        if let Some((track_id, clip_id)) = self.shown_note_clip() {
             let has_selection = self
                 .state
                 .active_timeline_content(track_id)
@@ -103,6 +107,14 @@ impl App {
         Task::none()
     }
 
+    /// The note clip opened in a piano roll that is on screen.
+    fn shown_note_clip(&self) -> Option<(TrackId, foniq_core::id::ClipId)> {
+        self.state
+            .active_timeline_editor()
+            .selected_note_clip
+            .filter(|_| self.clip_tab_shown())
+    }
+
     /// The automation Clip pressed on its bar stops being what Delete and
     /// Command+D act on once something else is chosen.
     pub(super) fn forget_picked_automation_clip(&mut self, message: &Message) {
@@ -113,7 +125,6 @@ impl App {
                     | ArrangementMsg::SelectArrangementClip { .. }
                     | ArrangementMsg::ToggleChannelSelection(_)
                     | ArrangementMsg::SelectChannelRange(_)
-                    | ArrangementMsg::SetTimeSelection { .. }
                     | ArrangementMsg::MarqueeSelect { .. }
                     | ArrangementMsg::SelectAllClips
             ) | Message::View(crate::domains::view::ViewMsg::SwitchWorkspace(_))
@@ -133,7 +144,7 @@ impl App {
             return Task::none();
         }
         // Priority 1: selected notes in the open piano roll.
-        if let Some((track_id, clip_id)) = self.state.active_timeline_editor().selected_note_clip {
+        if let Some((track_id, clip_id)) = self.shown_note_clip() {
             let has_selection = self
                 .state
                 .active_timeline_content(track_id)
@@ -191,571 +202,6 @@ impl App {
         }
 
         self.update(Message::Arrangement(ArrangementMsg::SelectAllClips))
-    }
-
-    pub(super) fn on_load_sampler_sample(&mut self, track_id: TrackId) -> Task<Message> {
-        Task::perform(
-            async {
-                let handle = rfd::AsyncFileDialog::new()
-                    .set_title("Load Sample")
-                    .add_filter(
-                        "Supported Audio",
-                        foniq_core::audio_format::SUPPORTED_AUDIO_EXTENSIONS,
-                    )
-                    .pick_file()
-                    .await;
-                handle.map(|h| h.path().to_path_buf())
-            },
-            move |path| Message::SamplerFileSelected(track_id, path),
-        )
-    }
-
-    /// Asks for the file of a Grid's Sampler module, and decodes it.
-    pub(super) fn on_pick_grid_sample(
-        &mut self,
-        target: crate::domains::grid::GridTarget,
-        module: u8,
-    ) -> Task<Message> {
-        let sample_rate = self.state.transport.sample_rate;
-        Task::perform(
-            async move {
-                let path = rfd::AsyncFileDialog::new()
-                    .set_title("Load Sample")
-                    .add_filter(
-                        "Supported Audio",
-                        foniq_core::audio_format::SUPPORTED_AUDIO_EXTENSIONS,
-                    )
-                    .pick_file()
-                    .await?
-                    .path()
-                    .to_path_buf();
-                Some(
-                    decode_and_stage_local_async(path, sample_rate)
-                        .await
-                        .map(|(audio, source)| (Arc::new(audio), source)),
-                )
-            },
-            move |result| match result {
-                Some(result) => Message::GridSampleDecoded(target, module, result),
-                // Cancelled: the editor stays as it is, closed included.
-                None => Message::Tick,
-            },
-        )
-    }
-
-    pub(super) fn on_grid_sample_decoded(
-        &mut self,
-        target: crate::domains::grid::GridTarget,
-        module: u8,
-        result: Result<(Arc<foniq_core::audio_buffer::DecodedAudio>, MediaSourceRef), String>,
-    ) -> Task<Message> {
-        use crate::domains::grid::{GridEdit, GridMsg};
-        match result {
-            Ok((audio, source)) => {
-                self.state.status_text = format!("Loaded {}", source.display_name());
-                let sample = foniq_core::grid::GridSample {
-                    module,
-                    source,
-                    audio: Some(foniq_core::grid::SampleAudio::new(audio)),
-                };
-                // An edit like any other: undone, saved, refused when frozen.
-                self.update(Message::Grid(GridMsg::Edit(
-                    target,
-                    GridEdit::SetSample(sample),
-                )))
-            }
-            Err(error) => {
-                self.state.status_text = format!("Could not load the sample: {error}");
-                Task::none()
-            }
-        }
-    }
-
-    pub(super) fn on_sampler_file_selected(
-        &mut self,
-        track_id: TrackId,
-        path: Option<PathBuf>,
-    ) -> Task<Message> {
-        if let Some(path) = path {
-            let file_name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            self.state.status_text = format!("Loading {file_name}...");
-            return Task::perform(
-                decode_and_stage_local_async(path, self.state.transport.sample_rate),
-                move |result| match result {
-                    Ok((audio, source)) => Message::SamplerSampleDecoded(
-                        track_id,
-                        Arc::new(audio),
-                        file_name.clone(),
-                        source,
-                    ),
-                    Err(e) => Message::SamplerDecodeError(track_id, e),
-                },
-            );
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_load_drum_rack_pad_sample(
-        &mut self,
-        track_id: TrackId,
-        pad_index: usize,
-    ) -> Task<Message> {
-        Task::perform(
-            async {
-                let handle = rfd::AsyncFileDialog::new()
-                    .set_title("Load Drum Pad Sample")
-                    .add_filter(
-                        "Supported Audio",
-                        foniq_core::audio_format::SUPPORTED_AUDIO_EXTENSIONS,
-                    )
-                    .pick_file()
-                    .await;
-                handle.map(|h| h.path().to_path_buf())
-            },
-            move |path| Message::DrumRackPadFileSelected(track_id, pad_index, path),
-        )
-    }
-
-    pub(super) fn on_rescan_midi_inputs(&mut self) -> Task<Message> {
-        match foniq_audio_io::midi_input::list_midi_input_ports() {
-            Ok(ports) => {
-                self.midi_input_ports = ports;
-                self.state.status_text =
-                    format!("Found {} MIDI input port(s)", self.midi_input_ports.len());
-            }
-            Err(err) => {
-                self.midi_input_ports.clear();
-                self.state.status_text = format!("MIDI scan error: {err}");
-            }
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_open_midi_input(&mut self, name: String) -> Task<Message> {
-        match self.midi_ports.open(&name) {
-            Ok(()) => {
-                self.state.status_text = format!("MIDI input on: {name}");
-                self.persist_ui_settings();
-            }
-            Err(err) => {
-                self.state.status_text = format!("MIDI open error: {err}");
-            }
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_select_theme(&mut self, name: String) -> Task<Message> {
-        if let Some(palette) = self.resolve_theme(&name) {
-            th::set_theme(palette);
-            self.state.current_theme_name = name.clone();
-            self.persist_ui_settings();
-            self.state.status_text = format!("Theme: {name}");
-        } else {
-            self.state.status_text = format!("Theme {name:?} not found");
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_rescan_themes(&mut self) -> Task<Message> {
-        let (themes, warnings) = crate::themes::scan_user_themes();
-        let count = themes.len();
-        self.state.user_themes = themes;
-        self.state.status_text = if warnings.is_empty() {
-            format!("{count} user theme(s) found")
-        } else {
-            format!("{count} user theme(s), {} skipped", warnings.len())
-        };
-        for warning in warnings {
-            eprintln!("foniq: theme scan: {warning}");
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_save_current_theme(&mut self) -> Task<Message> {
-        let name = self.state.theme_save_name.trim().to_string();
-        if name.is_empty() {
-            self.state.status_text = "Name the theme before saving".to_string();
-            return Task::none();
-        }
-        let mut palette = th::current();
-        palette.name = name.clone();
-        match crate::themes::save_user_theme(&palette) {
-            Ok(path) => {
-                let (themes, _) = crate::themes::scan_user_themes();
-                self.state.user_themes = themes;
-                self.state.current_theme_name = name;
-                self.state.theme_save_name.clear();
-                self.persist_ui_settings();
-                self.state.status_text = format!("Theme saved to {}", path.display());
-            }
-            Err(err) => {
-                self.state.status_text = format!("Theme save error: {err}");
-            }
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_add_sample_library_root(&mut self) -> Task<Message> {
-        Task::perform(
-            async {
-                let handle = rfd::AsyncFileDialog::new()
-                    .set_title("Add Sample Library Root")
-                    .pick_folder()
-                    .await;
-                handle.map(|folder| folder.path().to_path_buf())
-            },
-            Message::SampleLibraryRootSelected,
-        )
-    }
-
-    pub(super) fn on_sample_library_root_selected(
-        &mut self,
-        path: Option<PathBuf>,
-    ) -> Task<Message> {
-        if let Some(path) = path {
-            if !self.state.browser.roots.iter().any(|root| root == &path) {
-                self.state.browser.roots.push(path.clone());
-                self.state.browser.roots.sort();
-                self.persist_ui_settings();
-            }
-            self.state.browser.select_local_folder(Some(path.clone()));
-            let revision = self.state.browser.begin_root_scan(&path, false);
-            self.state.status_text = format!("Scanning {}...", path.display());
-            return Task::perform(scan_sample_root_async(path.clone()), move |result| {
-                Message::Browser(BrowserMsg::LocalRootCatalogReconciled {
-                    root: path.clone(),
-                    revision,
-                    result,
-                })
-            });
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_rescan_sample_library(&mut self) -> Task<Message> {
-        self.state.status_text = "Rescanning sample library...".to_string();
-        let roots = self.state.browser.roots.clone();
-        Task::batch(roots.into_iter().map(|root| {
-            let revision = self.state.browser.begin_root_scan(&root, false);
-            Task::perform(scan_sample_root_async(root.clone()), move |result| {
-                Message::Browser(BrowserMsg::LocalRootCatalogReconciled {
-                    root: root.clone(),
-                    revision,
-                    result,
-                })
-            })
-        }))
-    }
-
-    pub(super) fn on_click_local_browser_entry(&mut self, source: MediaSourceRef) -> Task<Message> {
-        if self.state.browser.drag_source.is_some() {
-            self.state.browser.cancel_media_drag();
-            self.state.status_text = "Drag cancelled".into();
-            return Task::none();
-        }
-        self.state.browser.selected_extra.clear();
-        if DragMedia::of(&source) == DragMedia::Midi {
-            return self.select_midi_file(source);
-        }
-        let changed = self.state.browser.select_source(source.clone());
-        if changed {
-            if let MediaSourceRef::LocalFile { path } = source.clone() {
-                if let Some(cached) = self.state.browser.cached_preview(&path) {
-                    if self.state.browser.audition_enabled {
-                        let generation = self.state.browser.begin_audition_load(&source);
-                        return self.update(Message::LocalSamplePreviewReady(
-                            source,
-                            generation,
-                            Ok(cached),
-                        ));
-                    }
-                    self.state.browser.begin_waveform_load(&source);
-                    return self.update(Message::BrowserWaveformReady(source, Ok(cached)));
-                }
-                if self.state.browser.audition_enabled {
-                    let generation = self.state.browser.begin_audition_load(&source);
-                    self.state.status_text = "Preparing Audition...".to_string();
-                    return self.decode_for_audition(source, generation, path);
-                }
-                self.state.browser.begin_waveform_load(&source);
-                return Task::perform(decode_local_for_preview_async(path), move |result| {
-                    Message::BrowserWaveformReady(
-                        source.clone(),
-                        result.map(|(audio, _name)| crate::message::AnalysedBrowserAudio {
-                            audio,
-                            loop_fit: None,
-                        }),
-                    )
-                });
-            }
-        } else {
-            return self.replay_selected_browser_sample();
-        }
-        Task::none()
-    }
-
-    /// A result row was released without starting a drag. Plain releases
-    /// keep the historical click behavior (select + preview); Ctrl toggles
-    /// the row in a multi-selection, Shift ranges from the anchor, and a
-    /// rapid second release is a double-click that imports the row.
-    pub(super) fn on_browser_entry_released(
-        &mut self,
-        source: MediaSourceRef,
-        ctrl: bool,
-        shift: bool,
-    ) -> Task<Message> {
-        let is_double = if ctrl || shift {
-            self.state.browser.entry_double_click.clear();
-            false
-        } else {
-            let now = std::time::Instant::now();
-            let position = iced::Point::new(self.state.view.cursor_x, self.state.view.cursor_y);
-            let double = self.state.browser.entry_double_click.press(
-                now,
-                position,
-                std::time::Duration::from_millis(450),
-                Some(8.0),
-            );
-            if double {
-                self.state.browser.entry_double_click.clear();
-            }
-            double
-        };
-        if is_double {
-            return self.on_browser_entry_double_clicked(source);
-        }
-        if ctrl || shift {
-            return self.select_browser_entry_modified(source, ctrl, shift);
-        }
-        self.update(Message::ClickLocalBrowserEntry(source))
-    }
-
-    /// Ctrl toggles a row in the multi-selection; Shift selects the range
-    /// from the primary (anchor) row to `source` over the visible results.
-    fn select_browser_entry_modified(
-        &mut self,
-        source: MediaSourceRef,
-        ctrl: bool,
-        shift: bool,
-    ) -> Task<Message> {
-        let visible = self.visible_browser_results();
-        let browser = &mut self.state.browser;
-        if shift {
-            if let Some(anchor) = browser.selected_source.clone() {
-                let anchor_pos = visible.iter().position(|s| *s == anchor);
-                let target_pos = visible.iter().position(|s| *s == source);
-                if let (Some(a), Some(b)) = (anchor_pos, target_pos) {
-                    let (lo, hi) = (a.min(b), a.max(b));
-                    browser.selected_extra.clear();
-                    for item in &visible[lo..=hi] {
-                        if *item != anchor {
-                            browser.selected_extra.insert(item.clone());
-                        }
-                    }
-                    return Task::none();
-                }
-            }
-            return Task::none();
-        }
-        if ctrl {
-            if browser.selected_source.as_ref() == Some(&source) {
-                // Removing the primary promotes the first extra listed.
-                let next = visible
-                    .iter()
-                    .find(|item| browser.selected_extra.contains(item))
-                    .or_else(|| browser.selected_extra.iter().next())
-                    .cloned();
-                let Some(next) = next else {
-                    browser.clear_selection();
-                    return Task::none();
-                };
-                browser.selected_extra.remove(&next);
-                return self.select_browser_source_quietly(next);
-            } else if browser.selected_extra.contains(&source) {
-                browser.selected_extra.remove(&source);
-            } else if browser.selected_source.is_none() {
-                return self.select_browser_source_quietly(source);
-            } else {
-                browser.selected_extra.insert(source);
-            }
-        }
-        Task::none()
-    }
-
-    /// Selects `source` and reads it for the footer without playing it. A
-    /// selection left unread could not be played by clicking it again.
-    fn select_browser_source_quietly(&mut self, source: MediaSourceRef) -> Task<Message> {
-        if !self.state.browser.select_source(source.clone()) {
-            return Task::none();
-        }
-        match DragMedia::of(&source) {
-            DragMedia::Midi => self.read_midi_preview(source, false),
-            DragMedia::Audio => self.apply_browser_action(crate::domains::browser::BrowserAction {
-                load_waveform: Some(source),
-                ..Default::default()
-            }),
-        }
-    }
-
-    /// Double-click on a row: select it, then add it to the project at the
-    /// playhead (selected track when it can take it, else a new track).
-    pub(super) fn on_browser_entry_double_clicked(
-        &mut self,
-        source: MediaSourceRef,
-    ) -> Task<Message> {
-        let selection = self.update(Message::ClickLocalBrowserEntry(source.clone()));
-        self.state.browser.push_recent(source.clone());
-        self.persist_ui_settings();
-        let import = self.handle_import_selected_browser_sample_to_arrangement();
-        Task::batch([selection, import])
-    }
-
-    /// Right-click on a row: make it the selection when it is not part of
-    /// one, then open its context menu at the cursor.
-    pub(super) fn on_browser_entry_right_pressed(
-        &mut self,
-        source: MediaSourceRef,
-    ) -> Task<Message> {
-        if !self.state.browser.is_selected(&source) {
-            self.state.browser.selected_extra.clear();
-        }
-        let read = if self.state.browser.is_selected(&source) {
-            Task::none()
-        } else {
-            self.select_browser_source_quietly(source.clone())
-        };
-        let x = self.state.view.cursor_x;
-        let y = self.state.view.cursor_y;
-        let menu = self.update(Message::View(
-            crate::domains::view::ViewMsg::ShowContextMenu {
-                x,
-                y,
-                target: crate::state::ContextMenuTarget::BrowserEntry { source },
-            },
-        ));
-        Task::batch([read, menu])
-    }
-
-    pub(super) fn on_browser_entry_hover(
-        &mut self,
-        source: Option<MediaSourceRef>,
-    ) -> Task<Message> {
-        self.state.browser.hovered_source = source;
-        Task::none()
-    }
-
-    /// The row's play button: stop when this row is the one playing,
-    /// otherwise select it and start its preview.
-    pub(super) fn on_toggle_browser_row_audition(
-        &mut self,
-        source: MediaSourceRef,
-    ) -> Task<Message> {
-        if self.state.browser.audition_playing
-            && self.state.browser.selected_source.as_ref() == Some(&source)
-        {
-            self.stop_browser_audition();
-            self.state.browser.audition_playing = false;
-            self.state.status_text = "Preview stopped".into();
-            return Task::none();
-        }
-        self.update(Message::PreviewLocalEntry(source))
-    }
-
-    pub(super) fn on_preview_local_entry(&mut self, source: MediaSourceRef) -> Task<Message> {
-        if DragMedia::of(&source) == DragMedia::Midi {
-            return self.preview_midi_file(source);
-        }
-        self.state.browser.select_source(source.clone());
-        if let Some(raw) = self.state.browser.waveform_for_source(&source) {
-            return self.play_browser_mode(source, raw);
-        }
-        let generation = self.state.browser.begin_audition_load(&source);
-        if let MediaSourceRef::LocalFile { path } = source.clone() {
-            if let Some(cached) = self.state.browser.cached_preview(&path) {
-                return self.update(Message::LocalSamplePreviewReady(
-                    source,
-                    generation,
-                    Ok(cached),
-                ));
-            }
-            self.state.status_text = "Preparing Audition...".to_string();
-            return self.decode_for_audition(source, generation, path);
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_stop_browser_preview(&mut self) -> Task<Message> {
-        self.stop_browser_audition();
-        self.state.status_text = "Audition stopped".to_string();
-        Task::none()
-    }
-
-    /// A click or drag on the preview waveform: seek the playing voice,
-    /// or remember the position for the next Play when stopped.
-    pub(super) fn on_seek_browser_preview(&mut self, fraction: f32) -> Task<Message> {
-        let fraction = fraction.clamp(0.0, 1.0);
-        let Some(audio) = self.state.browser.waveform_audio.clone() else {
-            return Task::none();
-        };
-        let frames = audio.num_frames();
-        if frames == 0 {
-            return Task::none();
-        }
-        let position = ((fraction as f64) * (frames as u64) as f64) as u64;
-        let position = position.min(frames.saturating_sub(1) as u64);
-        self.state.browser.audition_position_frames = position;
-        if self.state.browser.audition_playing {
-            self.send_command(EngineCommand::SeekAudition {
-                position_frames: position,
-            });
-        } else {
-            // The next audition of this sample starts there.
-            self.state.browser.audition_start_at = Some(position);
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_toggle_audition_enabled(&mut self) -> Task<Message> {
-        let enabled = self.state.browser.toggle_audition_enabled();
-        if !enabled {
-            self.stop_browser_audition();
-        }
-        self.persist_ui_settings();
-        self.state.status_text = if enabled {
-            "Selection Audition enabled".into()
-        } else {
-            "Selection Audition disabled; explicit Play remains available".into()
-        };
-        Task::none()
-    }
-
-    pub(super) fn on_set_audition_mode(
-        &mut self,
-        mode: crate::state::AuditionMode,
-    ) -> Task<Message> {
-        if self.state.browser.audition_mode == mode {
-            return Task::none();
-        }
-        // A mode switch supersedes only in-flight preparation. The current
-        // voice keeps playing until the Audition Bus crossfades the requested
-        // treatment, so RAW/WARP never introduces a needless gap.
-        self.state.browser.cancel_audition_preparation();
-        self.state.browser.audition_mode = mode;
-        let Some(source) = self.state.browser.selected_source.clone() else {
-            return Task::none();
-        };
-        if self.audition_read_midi_file(&source) {
-            return Task::none();
-        }
-        let Some(raw) = self.state.browser.waveform_audio.clone() else {
-            self.state.status_text = "Select a source to audition".into();
-            return Task::none();
-        };
-        self.continue_playing_here();
-        self.play_browser_mode(source, raw)
     }
 
     /// The same sample is about to be heard another way (Raw, Warp): the new
@@ -832,10 +278,6 @@ impl App {
         {
             self.state.browser.cancel_media_drag();
             self.state.status_text = "Drag cancelled".into();
-        } else if self.state.perform.editing_section_name.is_some() {
-            return self.update(Message::Perform(
-                crate::domains::perform::PerformMsg::CancelSectionNameEdit,
-            ));
         } else {
             return self.update(Message::View(ViewMsg::CancelEditing));
         }
@@ -881,36 +323,6 @@ impl App {
             self.state.view.held_modifiers,
             super::keyboard::ON_MACOS,
         );
-        if self.state.view.workspace == crate::state::Workspace::Perform {
-            if let Some(section_id) = self.state.perform.selected_section {
-                let batch = self.begin_ordered_drop(&sources, position_samples);
-                let sample_rate = self.state.transport.sample_rate;
-                let mut tasks = Vec::with_capacity(sources.len());
-                let mut order = 0usize;
-                // Like the Arrange lane: each clip lands where the previous
-                // one ends, so a multi-file drop does not stack them.
-                let mut offset = 0u64;
-                for source in &sources {
-                    tasks.push(self.dispatch_drop_for_target(
-                        source.clone(),
-                        BrowserImportTarget::SectionClipAt {
-                            section_id,
-                            track_id,
-                            position_samples: position_samples.saturating_add(offset),
-                            batch,
-                            order,
-                        },
-                    ));
-                    order += usize::from(goes_through_gate(source));
-                    offset = offset.saturating_add(
-                        self.state
-                            .browser
-                            .entry_duration_samples(source, sample_rate),
-                    );
-                }
-                return Task::batch(tasks);
-            }
-        }
         // Every source goes through the lane's own clip target, so the
         // lane's existing rules still apply (a MIDI file on an audio lane
         // is turned away, an audio file converts an empty MIDI lane).
@@ -968,22 +380,14 @@ impl App {
             super::keyboard::ON_MACOS,
         );
         let position_samples = self.state.transport.beats_to_samples(beat);
-        let section_id = match self.active_timeline_location() {
-            foniq_project::TimelineLocation::Section(section_id) => Some(section_id),
-            _ => None,
-        };
         if sources.len() == 1 {
             // A single file keeps its exact behaviour.
-            let source = sources.into_iter().next().unwrap();
-            let target = match section_id {
-                Some(section_id) => BrowserImportTarget::SectionNewTrackAt {
-                    section_id,
-                    position_samples,
-                },
-                None => BrowserImportTarget::ArrangementNewTrackAt {
-                    position_samples,
-                    group: None,
-                },
+            let Some(source) = sources.into_iter().next() else {
+                return Task::none();
+            };
+            let target = BrowserImportTarget::ArrangementNewTrackAt {
+                position_samples,
+                group: None,
             };
             return self.dispatch_drop_for_target(source, target);
         }
@@ -1022,16 +426,9 @@ impl App {
                 (Some(*group), position_offset)
             };
             let position = position_samples.saturating_add(offset);
-            let target = match section_id {
-                // Perform sections make one track per source (no grouping).
-                Some(section_id) => BrowserImportTarget::SectionNewTrackAt {
-                    section_id,
-                    position_samples: position,
-                },
-                None => BrowserImportTarget::ArrangementNewTrackAt {
-                    position_samples: position,
-                    group,
-                },
+            let target = BrowserImportTarget::ArrangementNewTrackAt {
+                position_samples: position,
+                group,
             };
             tasks.push(self.dispatch_drop_for_target(source.clone(), target));
         }

@@ -43,7 +43,7 @@ mod duplicate;
 mod fade_edits;
 mod slice_to_drum_rack;
 mod slicing;
-pub(crate) use fragment_geometry::visible_notes;
+pub(crate) use fragment_geometry::{visible_controllers, visible_notes};
 pub(crate) use overwrite::lane_overwrite;
 pub(crate) use slicing::slice_region_count;
 
@@ -188,23 +188,6 @@ impl TimelineEditorState {
                     {
                         clip.name = new_name;
                     }
-                }
-            }
-            ArrangementMsg::RemoveClip(track_id, clip_id) => {
-                self.unlink_crossfades_for_clip(engine, track_id, clip_id);
-                engine.send(EngineCommand::RemoveClip(track_id, clip_id));
-                if let Some(track) = self.find_content_mut(track_id) {
-                    track.clips.retain(|c| c.id != clip_id);
-                }
-                // Clear from multi-selection if this clip was selected
-                self.selected_clips
-                    .remove(&ArrangementSelection::AudioClip { track_id, clip_id });
-                if self.selected_transient_marker.is_some_and(
-                    |(selected_track, selected_clip, _)| {
-                        selected_track == track_id && selected_clip == clip_id
-                    },
-                ) {
-                    self.selected_transient_marker = None;
                 }
             }
             ArrangementMsg::ToggleClipLoop(track_id, clip_id) => {
@@ -356,31 +339,37 @@ impl TimelineEditorState {
                     }
                 }
             }
-            ArrangementMsg::ResizeAudioClip {
-                track_id,
-                clip_id,
-                new_duration,
-            } => {
-                self.discard_audio_clip_inspector_edits_for(clip_id);
-                return self.op_resize_audio_clip(engine, ctx, track_id, clip_id, new_duration);
-            }
+            other => self.update_part_2(other, project_tracks, engine, ctx, &mut action),
+        }
+        action
+    }
+
+    fn update_part_2(
+        &mut self,
+        msg: ArrangementMsg,
+        project_tracks: &mut ProjectTracksState,
+        engine: &mut impl EngineHandle,
+        ctx: ArrangementCtx,
+        action: &mut ArrangementAction,
+    ) {
+        match msg {
             ArrangementMsg::SetAudioClipFade {
                 track_id,
                 clip_id,
                 edge,
                 frames,
-            } => return self.set_audio_clip_fade(engine, track_id, clip_id, edge, frames),
+            } => *action = self.set_audio_clip_fade(engine, track_id, clip_id, edge, frames),
             ArrangementMsg::SetClipGainEnvelope {
                 track_id,
                 clip_id,
                 envelope,
-            } => return self.set_clip_gain_envelope(engine, track_id, clip_id, envelope),
+            } => *action = self.set_clip_gain_envelope(engine, track_id, clip_id, envelope),
             ArrangementMsg::SetAudioClipFadeCurve {
                 track_id,
                 clip_id,
                 edge,
                 curve,
-            } => return self.set_audio_clip_fade_curve(engine, track_id, clip_id, edge, curve),
+            } => *action = self.set_audio_clip_fade_curve(engine, track_id, clip_id, edge, curve),
             ArrangementMsg::SetAudioClipCrossfadeCurve {
                 track_id,
                 outgoing_id,
@@ -426,22 +415,22 @@ impl TimelineEditorState {
                 }
             }
             ArrangementMsg::ToggleTakeLanes(track_id) => {
-                return self.toggle_take_lanes(engine, track_id);
+                *action = self.toggle_take_lanes(engine, track_id);
             }
             ArrangementMsg::CompFromTake {
                 track_id,
                 lane,
                 start,
                 end,
-            } => return self.op_comp_from_take(engine, ctx, track_id, lane, start, end),
+            } => *action = self.op_comp_from_take(engine, ctx, track_id, lane, start, end),
             ArrangementMsg::CycleTake { forward } => {
-                return self.op_cycle_take(engine, ctx, forward);
+                *action = self.op_cycle_take(engine, ctx, forward);
             }
             ArrangementMsg::DeleteTakeLane(track_id, lane) => {
-                return self.op_delete_take_lane(engine, track_id, lane);
+                *action = self.op_delete_take_lane(engine, track_id, lane);
             }
             ArrangementMsg::RenameTakeLane(track_id, lane, name) => {
-                return self.op_rename_take_lane(track_id, lane, &name);
+                *action = self.op_rename_take_lane(track_id, lane, &name);
             }
             ArrangementMsg::AuditionTake(track_id, lane) => {
                 let frozen = project_tracks
@@ -450,36 +439,36 @@ impl TimelineEditorState {
                     .any(|track| track.id == track_id && track.frozen_clip.is_some());
                 if frozen {
                     action.status = Some("Unfreeze the track to listen to its takes".into());
-                    return action;
+                    return;
                 }
-                return self.op_audition_take(engine, track_id, lane);
+                {
+                    *action = self.op_audition_take(engine, track_id, lane);
+                }
             }
             ArrangementMsg::SelectionToTakeLane(track_id) => {
-                return self.op_selection_to_take_lane(track_id);
+                *action = self.op_selection_to_take_lane(track_id);
             }
             ArrangementMsg::DuplicateSelectedClip => {
-                return self.op_duplicate_selection(project_tracks, engine, ctx);
+                *action = self.op_duplicate_selection(project_tracks, engine, ctx);
             }
-            ArrangementMsg::CopySelectedClips => {
-                unreachable!("clipboard messages are resolved at the application boundary")
-            }
-            ArrangementMsg::CutSelectedClips | ArrangementMsg::PasteClips => {
-                unreachable!("clipboard messages are resolved at the application boundary")
-            }
+            // Clipboard messages are resolved at the application boundary.
+            ArrangementMsg::CopySelectedClips
+            | ArrangementMsg::CutSelectedClips
+            | ArrangementMsg::PasteClips => {}
             ArrangementMsg::ToggleSelectedClipLoop => {
-                return self.op_toggle_selected_clip_loop(engine);
+                *action = self.op_toggle_selected_clip_loop(engine);
             }
             ArrangementMsg::ToggleSelectedClipMute => {
-                return self.op_toggle_selected_clip_mute(engine);
+                *action = self.op_toggle_selected_clip_mute(engine);
             }
             ArrangementMsg::TrimSelectedToPlayhead { end } => {
-                return self.op_trim_selected_to_playhead(engine, ctx, end);
+                *action = self.op_trim_selected_to_playhead(engine, ctx, end);
             }
             ArrangementMsg::ResizeSelectedClips {
                 anchor,
                 new_duration_beats,
             } => {
-                return self.op_resize_selected_clips(
+                *action = self.op_resize_selected_clips(
                     project_tracks,
                     engine,
                     ctx,
@@ -491,21 +480,23 @@ impl TimelineEditorState {
                 anchor,
                 new_start_beats,
             } => {
-                return self.op_trim_selected_clips_start(engine, ctx, anchor, new_start_beats);
+                *action = self.op_trim_selected_clips_start(engine, ctx, anchor, new_start_beats);
             }
             ArrangementMsg::DragClips { step, edit } => {
-                return self.drag_clips(project_tracks, engine, ctx, step, *edit);
+                *action = self.drag_clips(project_tracks, engine, ctx, step, *edit);
             }
             ArrangementMsg::DropClips { anchor } => {
                 self.clip_drag = None;
-                return self.op_drop_clips(engine, ctx, anchor);
+                {
+                    *action = self.op_drop_clips(engine, ctx, anchor);
+                }
             }
             ArrangementMsg::MoveSelectedClips {
                 anchor,
                 new_position_beats,
                 target_track,
             } => {
-                return self.move_selected_clips(
+                *action = self.move_selected_clips(
                     project_tracks,
                     engine,
                     ctx,
@@ -514,19 +505,19 @@ impl TimelineEditorState {
                     target_track,
                 );
             }
-            ArrangementMsg::SetTimeSelection {
-                start_beats,
-                end_beats,
-                track_id,
-            } => {
-                self.selection_start_beats = start_beats;
-                self.selection_end_beats = end_beats;
-                self.time_selection_active = true;
-                self.time_selection_track = track_id;
-                if let Some(tid) = track_id {
-                    self.selected_track = Some(tid);
-                }
-            }
+            other => self.update_part_3(other, project_tracks, engine, ctx, action),
+        }
+    }
+
+    fn update_part_3(
+        &mut self,
+        msg: ArrangementMsg,
+        project_tracks: &mut ProjectTracksState,
+        engine: &mut impl EngineHandle,
+        ctx: ArrangementCtx,
+        action: &mut ArrangementAction,
+    ) {
+        match msg {
             ArrangementMsg::SetSelectionAsLoop => {
                 // Transport owns the loop; hand the region over.
                 if self.time_selection_active
@@ -545,7 +536,7 @@ impl TimelineEditorState {
                 track_ids,
                 additive,
             } => {
-                return self.op_marquee_select(
+                *action = self.op_marquee_select(
                     ctx,
                     anchor_track,
                     start_beats,
@@ -585,13 +576,6 @@ impl TimelineEditorState {
                         .collect();
                 action.focus_clip_tab = !self.selected_clips.is_empty();
             }
-            ArrangementMsg::SetTimeSelectionActive(active) => {
-                if active {
-                    self.time_selection_active = true;
-                } else {
-                    self.clear_time_selection();
-                }
-            }
             ArrangementMsg::DuplicateNoteClip(track_id, clip_id) => {
                 let new_clip_id = ClipId::new();
                 let mut new_clip_data = None;
@@ -600,6 +584,7 @@ impl TimelineEditorState {
                     if let Some(clip) = track.note_clips.iter().find(|c| c.id == clip_id) {
                         let new_pos = clip.position_beats + clip.duration_beats;
                         new_clip_data = Some(UiNoteClip {
+                            controllers: clip.controllers.clone(),
                             muted: clip.muted,
                             id: new_clip_id,
                             name: clip.name.clone(),
@@ -627,22 +612,15 @@ impl TimelineEditorState {
                     action.status = Some("Duplicated clip".to_string());
                 }
             }
-            ArrangementMsg::SplitAudioClip {
-                track_id,
-                clip_id,
-                split_position,
-            } => {
-                return self.op_split_audio_clip(engine, ctx, track_id, clip_id, split_position);
-            }
             ArrangementMsg::SliceAudioClipAtMarkers {
                 track_id,
                 clip_id,
                 markers,
             } => {
-                return self.slice_audio_clip_at_markers(engine, track_id, clip_id, markers);
+                *action = self.slice_audio_clip_at_markers(engine, track_id, clip_id, markers);
             }
             ArrangementMsg::RequestSliceAudioClipToDrumRack { .. } => {
-                return ArrangementAction::default();
+                *action = ArrangementAction::default();
             }
             ArrangementMsg::SliceAudioClipToDrumRack {
                 track_id,
@@ -651,7 +629,7 @@ impl TimelineEditorState {
                 source,
                 audio,
             } => {
-                return self.slice_audio_clip_to_drum_rack(
+                *action = self.slice_audio_clip_to_drum_rack(
                     project_tracks,
                     track_id,
                     clip_id,
@@ -663,26 +641,20 @@ impl TimelineEditorState {
                     ctx,
                 );
             }
-            ArrangementMsg::SplitNoteClip {
-                track_id,
-                clip_id,
-                split_beat,
-            } => {
-                return self.op_split_note_clip(engine, ctx, track_id, clip_id, split_beat);
-            }
             ArrangementMsg::SplitSelectedAtPlayhead => {
                 if self.time_selection_active
                     && self.selection_end_beats > self.selection_start_beats
                 {
                     let (start, end) = (self.selection_start_beats, self.selection_end_beats);
-                    let mut action = ArrangementAction::default();
+                    let mut region_action = ArrangementAction::default();
                     for lane in self.selection_lanes() {
                         let split = self.op_split_clips_at_region(engine, ctx, start, end, lane);
                         if split.mark_dirty {
-                            action = split;
+                            region_action = split;
                         }
                     }
-                    return action;
+                    *action = region_action;
+                    return;
                 }
 
                 let clips: Vec<_> = self.selected_clips.iter().copied().collect();
@@ -713,60 +685,59 @@ impl TimelineEditorState {
                     }
                 }
             }
+            other => self.update_part_4(other, project_tracks, engine, ctx, action),
+        }
+    }
+
+    fn update_part_4(
+        &mut self,
+        msg: ArrangementMsg,
+        project_tracks: &mut ProjectTracksState,
+        engine: &mut impl EngineHandle,
+        ctx: ArrangementCtx,
+        action: &mut ArrangementAction,
+    ) {
+        match msg {
             ArrangementMsg::JoinSelectedClips => {
-                return self.op_join_selected_clips(engine, ctx);
+                *action = self.op_join_selected_clips(engine, ctx);
             }
             ArrangementMsg::ApplyAudioJoin { request, prepared } => {
-                return self.apply_audio_join(engine, &request, prepared);
+                *action = self.apply_audio_join(engine, &request, prepared);
             }
             ArrangementMsg::CrossfadeSelectedAudioClips => {
-                return self.crossfade_selected_audio_clips(engine);
+                *action = self.crossfade_selected_audio_clips(engine);
             }
             ArrangementMsg::TrimSelectedByTrackMutes => {
-                return self.op_trim_selected_by_track_mutes(engine, ctx);
+                *action = self.op_trim_selected_by_track_mutes(engine, ctx);
             }
             ArrangementMsg::DeleteClipsInRegion {
                 start_beats,
                 end_beats,
                 track_id,
             } => {
-                return self.op_delete_clips_in_region(
-                    engine,
-                    ctx,
-                    start_beats,
-                    end_beats,
-                    track_id,
-                );
+                *action =
+                    self.op_delete_clips_in_region(engine, ctx, start_beats, end_beats, track_id);
             }
             ArrangementMsg::SplitClipsAtRegion {
                 start_beats,
                 end_beats,
                 track_id,
             } => {
-                return self.op_split_clips_at_region(
-                    engine,
-                    ctx,
-                    start_beats,
-                    end_beats,
-                    track_id,
-                );
+                *action =
+                    self.op_split_clips_at_region(engine, ctx, start_beats, end_beats, track_id);
             }
             ArrangementMsg::CreateClipFromSelection => {
-                return self.op_create_clip_from_selection(project_tracks, engine, ctx);
+                *action = self.op_create_clip_from_selection(project_tracks, engine, ctx);
             }
             ArrangementMsg::CreateNoteClipFromSelection(track_id) => {
-                return self.op_create_note_clip_from_selection(
-                    project_tracks,
-                    engine,
-                    ctx,
-                    track_id,
-                );
+                *action =
+                    self.op_create_note_clip_from_selection(project_tracks, engine, ctx, track_id);
             }
             ArrangementMsg::CreateNoteClipAt {
                 track_id,
                 position_beats,
             } => {
-                return self.op_create_note_clip_at(
+                *action = self.op_create_note_clip_at(
                     project_tracks,
                     engine,
                     ctx,
@@ -779,20 +750,43 @@ impl TimelineEditorState {
                 clip_id,
                 color_index,
             } => {
-                return self.op_set_note_clip_color(track_id, clip_id, color_index);
+                *action = self.op_set_note_clip_color(track_id, clip_id, color_index);
+            }
+            ArrangementMsg::ClearClipControllers {
+                track_id,
+                clip_id,
+                only,
+            } => {
+                let cleared = |event: &foniq_core::midi_expression::ControllerEvent| {
+                    only.is_none_or(|kind| std::mem::discriminant(&event.expression) == kind)
+                };
+                let clip = self.find_content_mut(track_id).and_then(|content| {
+                    content
+                        .note_clips
+                        .iter_mut()
+                        .find(|clip| clip.id == clip_id && clip.controllers.iter().any(cleared))
+                });
+                if let Some(clip) = clip {
+                    clip.controllers.retain(|event| !cleared(event));
+                    let clip = clip.clone();
+                    // The engine takes the clip whole.
+                    engine.send(EngineCommand::RemoveNoteClip(track_id, clip_id));
+                    engine.send(clip.add_command(track_id));
+                    action.mark_dirty = true;
+                }
             }
             ArrangementMsg::SetAudioClipColor {
                 track_id,
                 clip_id,
                 color_index,
             } => {
-                return self.op_set_audio_clip_color(track_id, clip_id, color_index);
+                *action = self.op_set_audio_clip_color(track_id, clip_id, color_index);
             }
             ArrangementMsg::SetTrackColor {
                 track_id,
                 color_index,
             } => {
-                return self.op_set_track_color(project_tracks, track_id, color_index);
+                *action = self.op_set_track_color(project_tracks, track_id, color_index);
             }
             ArrangementMsg::AudioClipInspectorInputChanged {
                 clip_id,
@@ -812,47 +806,36 @@ impl TimelineEditorState {
                 track_id,
                 clip_id,
                 field,
-            } => return self.commit_audio_clip_inspector_field(engine, track_id, clip_id, field),
+            } => *action = self.commit_audio_clip_inspector_field(engine, track_id, clip_id, field),
             ArrangementMsg::SetAudioClipRotaryValue {
                 track_id,
                 clip_id,
                 field,
                 value,
-            } => return self.set_audio_clip_rotary_value(engine, track_id, clip_id, field, value),
+            } => {
+                *action = self.set_audio_clip_rotary_value(engine, track_id, clip_id, field, value)
+            }
             ArrangementMsg::PreviewAudioClipRotaryValue {
                 track_id,
                 clip_id,
                 field,
                 value,
             } => {
-                return self.preview_audio_clip_rotary_value(track_id, clip_id, field, value);
-            }
-            ArrangementMsg::SetClipNominalBpm {
-                track_id,
-                clip_id,
-                bpm,
-            } => {
-                if let Some(track) = self.find_content_mut(track_id) {
-                    if let Some(clip) = track.clips.iter_mut().find(|c| c.id == clip_id) {
-                        clip.original_bpm = Some(bpm);
-                    }
-                }
-                action.status = Some(format!("Clip BPM set to {:.1}", bpm));
-                action.mark_dirty = true;
+                *action = self.preview_audio_clip_rotary_value(track_id, clip_id, field, value);
             }
             ArrangementMsg::SetClipStretch {
                 track_id,
                 clip_id,
                 stretch,
             } => {
-                return self.set_clip_stretch(engine, track_id, clip_id, stretch);
+                *action = self.set_clip_stretch(engine, track_id, clip_id, stretch);
             }
             ArrangementMsg::ClearClipWarp { track_id, clip_id } => {
-                return self.apply_clear_clip_warp(engine, track_id, clip_id);
+                *action = self.apply_clear_clip_warp(engine, track_id, clip_id);
             }
-            _ => unreachable!("Project Track messages never enter the Timeline Editor"),
+            // Project Track messages never enter the Timeline Editor.
+            _ => {}
         }
-        action
     }
 }
 

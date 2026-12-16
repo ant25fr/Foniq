@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Generate the demo project shipped in `assets/` (used for the
 //! README screenshot). Run: cargo run -p foniq-ui --example make_demo
 
@@ -44,6 +45,7 @@ fn track(name: &str, kind: InstrumentKind, color_index: u8) -> TrackInfo {
         midi_effects: Default::default(),
         modulators: Vec::new(),
         midi_from: None,
+        midi_output: None,
     }
 }
 
@@ -55,6 +57,7 @@ fn clip(
     notes: Vec<MidiNote>,
 ) -> NoteClipInfo {
     NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         start_marker_beats: None,
         id: ClipId::new(),
@@ -171,6 +174,7 @@ fn main() {
     note_clips.push(clip(lead.id, "Hook", 32.0, 16.0, notes));
 
     let project = Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

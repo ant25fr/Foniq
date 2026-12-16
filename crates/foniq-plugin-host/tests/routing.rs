@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! Hosted plugin inputs preserve public routing and detector signal semantics.
 
 mod support;
@@ -653,6 +654,7 @@ fn loaded_plugins_preserve_trigger_history_in_selected_track_bounce() {
                 warped_to_bpm: None,
             };
             let notes = NoteClipInfo {
+                controllers: Default::default(),
                 muted: false,
                 id: ClipId::new(),
                 track_id: ghost.id,

@@ -1,4 +1,4 @@
-//! Arrange inner growth remains separate from live Section and launcher source boundaries.
+//! Arrange inner growth remains separate from live launcher source boundaries.
 
 use crate::playback_source::note_value_insertion_tests::{
     INSERTION_CONTROL_ALLOCATIONS, NOTE_ARRAY_ALLOCATIONS,
@@ -11,11 +11,7 @@ use crate::playback_source::note_value_insertion_tests::ClipSnapshot;
 
 #[test]
 fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct() {
-    for home in [
-        PendingHome::Section,
-        PendingHome::LauncherReplacement,
-        PendingHome::LauncherStop,
-    ] {
+    for home in [PendingHome::LauncherReplacement, PendingHome::LauncherStop] {
         let PendingHomeFixture {
             mut engine,
             mut commands,
@@ -24,13 +20,9 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
             calls,
             arrange,
             inactive,
-            initial_section,
             old_home,
             next_home,
-            next_section,
         } = prepare_pending_home(home);
-        // Section launch already returned and dropped its initial empty Box.
-        // Its historical address may be reused by the later queued source.
         let homes = [
             ("Arrange", arrange.source),
             ("inactive launcher", inactive.source),
@@ -41,17 +33,6 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
             for (other_name, other) in &homes[index + 1..] {
                 assert_ne!(source, other, "simultaneously live {name} and {other_name}");
             }
-            if !matches!(home, PendingHome::Section) {
-                assert_ne!(
-                    *source, initial_section.source,
-                    "live initial Section and {name}"
-                );
-            }
-        }
-        if matches!(home, PendingHome::Section) {
-            old_home.assert_unchanged(&engine.tracks()[0].section_playback_source);
-        } else {
-            initial_section.assert_unchanged(&engine.tracks()[0].section_playback_source);
         }
         let resident = &engine.tracks()[0].playback_source.note_clips[0];
         let original = ClipSnapshot::observe(resident);
@@ -118,25 +99,12 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
             let mut heard_perform = None;
             while let Ok(event) = events.pop() {
                 match event {
-                    EngineEvent::SectionTransitioned(crate::events::SectionTransitionedEvent {
-                        section_id,
-                        effective_at_samples,
-                        retired,
-                    }) => {
-                        assert!(matches!(home, PendingHome::Section));
-                        assert_eq!(section_id, next_section);
-                        assert_eq!(effective_at_samples, 32);
-                        old_home.assert_unchanged(&retired.tracks()[0].source);
-                        displaced += 1;
-                        drop(retired);
-                    }
                     EngineEvent::ClipTransitioned {
                         request_id,
                         effective_at_samples,
                         retired,
                         ..
                     } => {
-                        assert!(!matches!(home, PendingHome::Section));
                         assert_eq!(request_id, 2);
                         assert_eq!(effective_at_samples, 16);
                         old_home.assert_unchanged(&retired.unwrap().source);
@@ -157,12 +125,7 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
         assert_eq!(displaced, 1);
         let channel = &engine.tracks()[0];
         inactive.assert_unchanged(&channel.empty_launcher_source);
-        if matches!(home, PendingHome::Section) {
-            next_home.assert_unchanged(&channel.section_playback_source);
-        } else {
-            next_home.assert_unchanged(&channel.launcher_source);
-            initial_section.assert_unchanged(&channel.section_playback_source);
-        }
+        next_home.assert_unchanged(&channel.launcher_source);
         let before = calls.observed();
         let length = engine.transport().audio_length();
         request.fulfill();
@@ -214,12 +177,7 @@ fn pending_note_value_growth_keeps_all_source_homes_and_perform_clocks_distinct(
         assert!(channel.playback_source.removed_note_clips.is_empty());
         original.assert_appended(&channel.playback_source.note_clips[0], note);
         inactive.assert_unchanged(&channel.empty_launcher_source);
-        if matches!(home, PendingHome::Section) {
-            next_home.assert_unchanged(&channel.section_playback_source);
-        } else {
-            next_home.assert_unchanged(&channel.launcher_source);
-            initial_section.assert_unchanged(&channel.section_playback_source);
-        }
+        next_home.assert_unchanged(&channel.launcher_source);
         assert_eq!(
             calls.observed(),
             before,

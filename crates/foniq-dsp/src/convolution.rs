@@ -759,6 +759,19 @@ impl AudioEffect for ConvolutionEffect {
         self.quiet.note(heard_nothing, buffer, channels);
     }
 
+    fn settle(&mut self) {
+        if self.dirty {
+            self.start_build();
+            while self.build != Build::Ready {
+                self.build_step(usize::MAX);
+            }
+            self.active = self.free();
+            self.build = Build::Idle;
+            self.swap = Swap::Steady;
+        }
+        self.smoothed = self.targets();
+    }
+
     fn reset(&mut self) {
         self.quiet.wake();
         for line in &mut self.pre {

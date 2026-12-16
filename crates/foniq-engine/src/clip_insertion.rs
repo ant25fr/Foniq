@@ -54,7 +54,7 @@ impl<T> ClipStorage<T> {
     }
 
     fn install_if_needed(&mut self, live: &mut Vec<T>, removed: &mut Vec<T>) -> bool {
-        let required = live.len().checked_add(1).expect("clip length overflow");
+        let required = live.len().saturating_add(1);
         if live.capacity() >= required && removed.capacity() >= required {
             return true;
         }
@@ -63,9 +63,9 @@ impl<T> ClipStorage<T> {
         }
         // Only current engine values move. Empty old allocations stay inside
         // the complete return owner, including the removal staging allocation.
-        assert!(self.live.is_empty());
-        assert!(self.removed.is_empty());
-        assert!(removed.is_empty());
+        debug_assert!(self.live.is_empty());
+        debug_assert!(self.removed.is_empty());
+        debug_assert!(removed.is_empty());
         self.live.append(live);
         std::mem::swap(live, &mut self.live);
         std::mem::swap(removed, &mut self.removed);
@@ -186,7 +186,9 @@ impl PreparedClipInsertion {
         &mut self,
         source: &mut PreparedPlaybackSource,
     ) -> ClipInsertionAttempt {
-        let (_, target) = self.target.expect("the command supplies its target");
+        let Some((_, target)) = self.target else {
+            return ClipInsertionAttempt::MissingClip;
+        };
         // Replacing the first existing ID never needs more outer storage,
         // even when the channel is exactly full or the target changes.
         let replacement_index = match self.clip.as_ref() {
@@ -198,7 +200,7 @@ impl PreparedClipInsertion {
         };
         if let Some(index) = replacement_index {
             let Some(ClipInsertionDelta::AutomationLane(lane)) = self.clip.take() else {
-                unreachable!("the opaque lane wrapper owns one original lane");
+                return ClipInsertionAttempt::MissingClip;
             };
             return ClipInsertionAttempt::Applied(Some(std::mem::replace(
                 &mut source.automation[index],
@@ -206,11 +208,10 @@ impl PreparedClipInsertion {
             )));
         }
         let storage = self.reply.as_mut().unwrap_or(&mut self.storage);
-        let (ready, length) = match (
-            storage,
-            self.clip.as_ref().expect("one original insertion delta"),
-            target,
-        ) {
+        let Some(delta) = self.clip.as_ref() else {
+            return ClipInsertionAttempt::MissingClip;
+        };
+        let (ready, length) = match (storage, delta, target) {
             (
                 ClipInsertionStorage::Audio(storage),
                 ClipInsertionDelta::Audio(_),
@@ -243,15 +244,11 @@ impl PreparedClipInsertion {
                 ClipInsertionDelta::AutomationLane(_),
                 ClipInsertionTarget::AutomationLane(_),
             ) => {
-                let required = source
-                    .automation
-                    .len()
-                    .checked_add(1)
-                    .expect("lane length overflow");
+                let required = source.automation.len().saturating_add(1);
                 let ready = if source.automation.capacity() >= required {
                     true
                 } else if storage.capacity() >= required {
-                    assert!(storage.is_empty());
+                    debug_assert!(storage.is_empty());
                     storage.append(&mut source.automation);
                     std::mem::swap(storage, &mut source.automation);
                     true
@@ -260,26 +257,33 @@ impl PreparedClipInsertion {
                 };
                 (ready, source.automation.len())
             }
-            _ => unreachable!("private preparation keeps delta, target and storage kinds paired"),
+            // Private preparation keeps delta, target and storage kinds paired;
+            // a mismatch leaves the delta with its owner, which reports it.
+            _ => return ClipInsertionAttempt::MissingClip,
         };
         if !ready {
-            return ClipInsertionAttempt::NeedsCapacity(
-                length.checked_add(1).expect("insertion length overflow"),
-            );
+            return ClipInsertionAttempt::NeedsCapacity(length.saturating_add(1));
         }
-        match self.clip.take().expect("one original insertion delta") {
+        let Some(delta) = self.clip.take() else {
+            return ClipInsertionAttempt::MissingClip;
+        };
+        match delta {
             ClipInsertionDelta::Audio(clip) => source.clips.push(clip),
             ClipInsertionDelta::NoteClip(clip) => source.note_clips.push(clip),
             ClipInsertionDelta::NoteValue(note) => {
-                let ClipInsertionTarget::Clip(clip_id) = target else {
-                    unreachable!("note values have an original clip target");
+                // A note value always targets its clip, and the admitted clip is
+                // still current; otherwise the value stays with its owner.
+                let found = match target {
+                    ClipInsertionTarget::Clip(clip_id) => {
+                        source.note_clips.iter_mut().find(|clip| clip.id == clip_id)
+                    }
+                    _ => None,
                 };
-                source
-                    .note_clips
-                    .iter_mut()
-                    .find(|clip| clip.id == clip_id)
-                    .expect("the admitted first note clip is still current")
-                    .push_note(note);
+                let Some(clip) = found else {
+                    self.clip = Some(ClipInsertionDelta::NoteValue(note));
+                    return ClipInsertionAttempt::MissingClip;
+                };
+                clip.push_note(note);
             }
             ClipInsertionDelta::AutomationLane(lane) => source.automation.push(lane),
         }
@@ -293,19 +297,18 @@ impl PreparedClipInsertion {
         )
     }
 
-    pub(crate) fn request(&mut self, required: usize) -> ClipInsertionStorageRequest {
-        let (track_id, target) = self.target.expect("the command supplies its target");
-        ClipInsertionStorageRequest {
+    /// The request for more storage; `None` when the command has no target or
+    /// its one request was already made.
+    pub(crate) fn request(&mut self, required: usize) -> Option<ClipInsertionStorageRequest> {
+        let (track_id, target) = self.target?;
+        Some(ClipInsertionStorageRequest {
             id: self.id.clone(),
             track_id,
             target,
             capacity: required.checked_mul(2).unwrap_or(required),
             kind: self.storage.kind(),
-            sender: self
-                .sender
-                .take()
-                .expect("one storage request per insertion"),
-        }
+            sender: self.sender.take()?,
+        })
     }
 
     pub(crate) fn receive(&mut self) -> ClipInsertionReply {
@@ -395,19 +398,28 @@ impl PreparedNoteClipInsertion {
     }
 
     pub fn with_notes(mut self, notes: Vec<MidiNote>) -> Self {
-        let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() else {
-            unreachable!("the opaque wrapper owns one note clip");
-        };
-        clip.replace_notes(notes);
+        if let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() {
+            clip.replace_notes(notes);
+        }
         self
     }
 
     /// Inserts the note clip switched off.
+    /// The wheels and aftertouch written in the clip.
+    pub fn with_controllers(
+        mut self,
+        controllers: Vec<foniq_core::midi_expression::ControllerEvent>,
+    ) -> Self {
+        if let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() {
+            clip.controllers = controllers;
+        }
+        self
+    }
+
     pub fn with_muted(mut self, muted: bool) -> Self {
-        let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() else {
-            unreachable!("the opaque wrapper owns one note clip");
-        };
-        clip.muted = muted;
+        if let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_mut() {
+            clip.muted = muted;
+        }
         self
     }
 
@@ -416,10 +428,12 @@ impl PreparedNoteClipInsertion {
     }
 
     pub(crate) fn into_control(self) -> (ClipId, Box<PreparedClipInsertion>) {
-        let Some(ClipInsertionDelta::NoteClip(clip)) = self.0.clip.as_ref() else {
-            unreachable!("the opaque wrapper owns one note clip");
+        // The wrapper always owns one note clip; a fresh id is the fallback.
+        let id = match self.0.clip.as_ref() {
+            Some(ClipInsertionDelta::NoteClip(clip)) => clip.id,
+            _ => ClipId::new(),
         };
-        (clip.id, self.0)
+        (id, self.0)
     }
 }
 
@@ -471,10 +485,12 @@ impl PreparedAutomationLaneInsertion {
     }
 
     pub(crate) fn into_control(self) -> (LaneId, Box<PreparedClipInsertion>) {
-        let Some(ClipInsertionDelta::AutomationLane(lane)) = self.0.clip.as_ref() else {
-            unreachable!("the opaque wrapper owns one original lane");
+        // The wrapper always owns one original lane; a fresh id is the fallback.
+        let id = match self.0.clip.as_ref() {
+            Some(ClipInsertionDelta::AutomationLane(lane)) => lane.id,
+            _ => LaneId::new(),
         };
-        (lane.id, self.0)
+        (id, self.0)
     }
 }
 

@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use crate::midi::MidiNote;
+use crate::midi::{MidiNote, NOTE_CONTENT_END_BEATS};
+use crate::midi_expression::{ControllerEvent, MidiExpression};
 
 /// Extensions a file must carry to be offered as a MIDI file.
 const MIDI_FILE_EXTENSIONS: &[&str] = &["mid", "midi"];
@@ -24,6 +25,8 @@ pub struct MidiFileTrack {
     pub name: Option<String>,
     /// Sorted by start, then pitch.
     pub notes: Vec<MidiNote>,
+    /// Wheel and aftertouch moves, in beat order.
+    pub controllers: Vec<ControllerEvent>,
     /// Every note sits on the General MIDI percussion channel.
     pub on_drum_channel: bool,
 }
@@ -62,7 +65,41 @@ const WRITE_TICKS_PER_BEAT: u16 = 960;
 pub struct MidiExportTrack {
     pub name: String,
     pub notes: Vec<MidiNote>,
+    /// Wheel and aftertouch moves, on the timeline, in beat order.
+    pub controllers: Vec<ControllerEvent>,
     pub drums: bool,
+}
+
+/// The wheel and aftertouch moves an Arrangement note clip plays, timed on
+/// the timeline; each clip lets go of them where it ends.
+pub fn timeline_controllers(clip: &crate::midi::NoteClipInfo) -> Vec<ControllerEvent> {
+    let mut events = crate::midi_expression::played_controllers(
+        &clip.controllers,
+        crate::clip_timeline::BeatClipTimeline::new(
+            clip.resolved_start_marker_beats(),
+            clip.loop_start_beats,
+            clip.loop_end_beats,
+            clip.duration_beats,
+            clip.loop_enabled,
+        ),
+        clip.loop_enabled.then_some(clip.loop_start_beats),
+        0.0,
+        clip.duration_beats,
+    );
+    let held = crate::midi_expression::controllers_at(&events, clip.duration_beats);
+    events.extend(
+        held.into_iter()
+            .zip(MidiExpression::AT_REST)
+            .filter(|(held, rest)| held != rest)
+            .map(|(_, expression)| ControllerEvent {
+                beat: clip.duration_beats,
+                expression,
+            }),
+    );
+    for event in &mut events {
+        event.beat += clip.position_beats;
+    }
+    events
 }
 
 /// The notes an Arrangement note clip plays, timed on the timeline: loops
@@ -230,14 +267,27 @@ pub fn write_marked(
             0,
             TrackEventKind::Meta(MetaMessage::TrackName(track.name.as_bytes())),
         )];
+        // A gesture comes before the notes of its tick, which start with it.
+        let mut messages: Vec<(u32, u8, MidiMessage)> = edges
+            .into_iter()
+            .map(|(tick, on, pitch, velocity)| {
+                let (key, vel) = (u7::new(pitch), u7::new(velocity));
+                if on {
+                    (tick, 2, MidiMessage::NoteOn { key, vel })
+                } else {
+                    (tick, 0, MidiMessage::NoteOff { key, vel })
+                }
+            })
+            .chain(
+                track
+                    .controllers
+                    .iter()
+                    .map(|gesture| (ticks(gesture.beat), 1, channel_message(gesture.expression))),
+            )
+            .collect();
+        messages.sort_by_key(|&(tick, order, _)| (tick, order));
         let mut last = 0;
-        for (tick, on, pitch, velocity) in edges {
-            let (key, vel) = (u7::new(pitch), u7::new(velocity));
-            let message = if on {
-                MidiMessage::NoteOn { key, vel }
-            } else {
-                MidiMessage::NoteOff { key, vel }
-            };
+        for (tick, _, message) in messages {
             events.push(event(
                 tick - last,
                 TrackEventKind::Midi { channel, message },
@@ -251,6 +301,38 @@ pub fn write_marked(
     smf.write_std(&mut bytes)
         .map_err(|error| MidiFileError::Malformed(error.to_string()))?;
     Ok(bytes)
+}
+
+fn channel_message(expression: MidiExpression) -> midly::MidiMessage {
+    use midly::num::u7;
+    use midly::MidiMessage;
+    match expression.clamped() {
+        MidiExpression::PitchBend(value) => MidiMessage::PitchBend {
+            bend: midly::PitchBend::from_int(value),
+        },
+        MidiExpression::ModWheel(value) => MidiMessage::Controller {
+            controller: u7::new(crate::midi_expression::MODULATION_WHEEL_CC),
+            value: u7::new(value),
+        },
+        MidiExpression::Pressure(value) => MidiMessage::ChannelAftertouch {
+            vel: u7::new(value),
+        },
+    }
+}
+
+/// The gesture a file's channel message carries, if the instruments hear it.
+fn expression_of(message: midly::MidiMessage) -> Option<MidiExpression> {
+    use midly::MidiMessage;
+    match message {
+        MidiMessage::PitchBend { bend } => Some(MidiExpression::PitchBend(bend.as_int())),
+        MidiMessage::Controller { controller, value }
+            if controller.as_int() == crate::midi_expression::MODULATION_WHEEL_CC =>
+        {
+            Some(MidiExpression::ModWheel(value.as_int()))
+        }
+        MidiMessage::ChannelAftertouch { vel } => Some(MidiExpression::Pressure(vel.as_int())),
+        _ => None,
+    }
 }
 
 pub fn is_midi_file_path(path: &Path) -> bool {
@@ -283,7 +365,9 @@ impl MidiFile {
         if smf.header.format == midly::Format::Sequential {
             return Err(MidiFileError::SequentialPatterns);
         }
-        let beats = |tick: u64| tick as f64 / ticks_per_beat;
+        // A corrupt delta can end a track hundreds of millions of beats on:
+        // nothing is kept past what a note Clip can hold.
+        let beats = |tick: u64| (tick as f64 / ticks_per_beat).min(NOTE_CONTENT_END_BEATS);
         let mut end_tick = 0;
         let mut tracks = Vec::new();
         for events in &smf.tracks {
@@ -295,17 +379,29 @@ impl MidiFile {
             let mut notes: Vec<_> = track
                 .notes
                 .iter()
+                .filter(|note| beats(note.start) < NOTE_CONTENT_END_BEATS)
                 .map(|note| MidiNote {
                     pitch: note.pitch,
                     velocity: note.velocity,
                     start_beat: beats(note.start),
                     // A note ended on its own tick still sounds for one.
-                    duration_beats: beats((note.end - note.start).max(1)),
+                    duration_beats: beats((note.end - note.start).max(1))
+                        .min(NOTE_CONTENT_END_BEATS - beats(note.start)),
                     play: Default::default(),
                 })
                 .collect();
             MidiNote::sort(&mut notes);
+            let mut controllers: Vec<_> = track
+                .controllers
+                .iter()
+                .map(|&(tick, expression)| ControllerEvent {
+                    beat: beats(tick),
+                    expression,
+                })
+                .collect();
+            crate::midi_expression::sort_controllers(&mut controllers);
             tracks.push(MidiFileTrack {
+                controllers,
                 name: track.name,
                 on_drum_channel: track.notes.iter().all(|note| note.channel == DRUM_CHANNEL),
                 notes,
@@ -336,6 +432,17 @@ impl MidiFile {
         notes
     }
 
+    /// Every track's gestures as one list in beat order, for a single Clip.
+    pub fn merged_controllers(&self) -> Vec<ControllerEvent> {
+        let mut controllers: Vec<_> = self
+            .tracks
+            .iter()
+            .flat_map(|track| track.controllers.iter().copied())
+            .collect();
+        crate::midi_expression::sort_controllers(&mut controllers);
+        controllers
+    }
+
     /// Every track is on the drum channel.
     pub fn on_drum_channel(&self) -> bool {
         self.tracks.iter().all(|track| track.on_drum_channel)
@@ -355,6 +462,8 @@ struct TickNote {
 struct TickTrack {
     name: Option<String>,
     notes: Vec<TickNote>,
+    /// Wheel and aftertouch moves with their ticks.
+    controllers: Vec<(u64, MidiExpression)>,
     end_tick: u64,
 }
 
@@ -363,6 +472,7 @@ impl TickTrack {
         let mut reader = Self {
             name: None,
             notes: Vec::new(),
+            controllers: Vec::new(),
             end_tick: 0,
         };
         // Indices into `notes` still sounding, one queue per channel and key,
@@ -399,7 +509,11 @@ impl TickTrack {
                                 reader.notes[index].end = tick;
                             }
                         }
-                        _ => {}
+                        message => {
+                            if let Some(expression) = expression_of(message) {
+                                reader.controllers.push((tick, expression));
+                            }
+                        }
                     }
                 }
                 // midly reads on to the end of the chunk; whatever follows
@@ -435,6 +549,30 @@ mod export_tests {
     use super::*;
     use crate::id::{ClipId, TrackId};
     use crate::midi::NoteClipInfo;
+
+    #[test]
+    fn the_wheel_and_aftertouch_of_a_file_are_read_back() {
+        let moves = [
+            (0.0, MidiExpression::PitchBend(-4096)),
+            (1.0, MidiExpression::ModWheel(90)),
+            (1.5, MidiExpression::Pressure(40)),
+            (2.0, MidiExpression::PitchBend(0)),
+        ]
+        .map(|(beat, expression)| ControllerEvent { beat, expression });
+        let bytes = write(
+            &[MidiExportTrack {
+                name: "Lead".into(),
+                notes: vec![note(60, 0.0, 2.0)],
+                controllers: moves.to_vec(),
+                drums: false,
+            }],
+            120.0,
+        )
+        .unwrap();
+        let file = MidiFile::read(&bytes).unwrap();
+        assert_eq!(file.tracks[0].controllers, moves);
+        assert_eq!(file.merged_controllers(), moves);
+    }
 
     fn note(pitch: u8, start_beat: f64, duration_beats: f64) -> MidiNote {
         MidiNote {
@@ -481,6 +619,7 @@ mod export_tests {
     #[test]
     fn a_looped_clip_is_unrolled_and_reads_back() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
@@ -513,6 +652,7 @@ mod export_tests {
         );
         let bytes = write(
             &[MidiExportTrack {
+                controllers: Vec::new(),
                 name: "Keys".into(),
                 notes: notes.clone(),
                 drums: false,
@@ -527,6 +667,58 @@ mod export_tests {
     }
 
     #[test]
+    fn a_clip_s_wheel_is_exported_and_let_go_at_its_end() {
+        let at = |beat, expression| ControllerEvent { beat, expression };
+        let clip = NoteClipInfo {
+            controllers: vec![at(1.0, MidiExpression::ModWheel(80))],
+            muted: false,
+            id: ClipId::new(),
+            track_id: TrackId::new(),
+            name: "Wheel".into(),
+            position_beats: 4.0,
+            duration_beats: 4.0,
+            notes: vec![note(60, 0.0, 1.0)],
+            start_marker_beats: None,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 0.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        };
+        let controllers = timeline_controllers(&clip);
+        assert_eq!(
+            controllers,
+            [
+                at(5.0, MidiExpression::ModWheel(80)),
+                at(8.0, MidiExpression::ModWheel(0))
+            ]
+        );
+        let bytes = write(
+            &[MidiExportTrack {
+                name: "Keys".into(),
+                notes: timeline_notes(&clip),
+                controllers,
+                drums: false,
+            }],
+            120.0,
+        )
+        .unwrap();
+        let smf = midly::Smf::parse(&bytes).unwrap();
+        let wheel: Vec<u8> = smf.tracks[1]
+            .iter()
+            .filter_map(|event| match event.kind {
+                midly::TrackEventKind::Midi {
+                    message: midly::MidiMessage::Controller { value, .. },
+                    ..
+                } => Some(value.as_int()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(wheel, [80, 0]);
+    }
+
+    #[test]
     fn nothing_to_play_is_an_error() {
         assert_eq!(write(&[], 120.0), Err(MidiFileError::NoNotes));
     }
@@ -534,6 +726,7 @@ mod export_tests {
     #[test]
     fn a_pass_that_loses_its_draw_is_not_written() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
@@ -574,6 +767,7 @@ mod timed_export_tests {
     #[test]
     fn every_tempo_and_signature_lands_on_its_beat() {
         let track = MidiExportTrack {
+            controllers: Vec::new(),
             name: "Keys".into(),
             notes: vec![MidiNote {
                 pitch: 60,

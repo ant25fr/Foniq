@@ -8,7 +8,6 @@ impl AudioEngine {
         self.count_in = None;
         let capture_needs_closure = self.capture_needs_closure();
         self.cancel_presentation();
-        self.stop_section_record();
         if capture_needs_closure {
             self.stop_heard_capture(allowance);
         }
@@ -17,19 +16,10 @@ impl AudioEngine {
         self.arrangement_recording = false;
         self.clock_domain = ClockDomain::Arrange;
         self.performance_position = self.transport.position();
-        self.cancel_section_queue();
-        self.cancel_queued_track_mutes();
-        self.active_section = None;
         self.transport.set_audio_length(self.arrangement_end());
         for track in &mut self.tracks {
             track.flush_notes();
             track.routed_notes.release();
-        }
-        self.stopped_note_repeat_anchor = self
-            .has_active_note_repeats()
-            .then_some(self.performance_position);
-        if let Some(anchor) = self.stopped_note_repeat_anchor {
-            self.reanchor_note_repeats(anchor, self.performance_position);
         }
         self.present_event(EngineEvent::PlaybackStopped, allowance);
     }
@@ -84,9 +74,6 @@ impl AudioEngine {
             self.present_event(event, allowance);
         }
         self.performance_position = self.transport.position();
-        self.stopped_note_repeat_anchor = None;
-        let anchor = self.playing_note_repeat_anchor();
-        self.reanchor_note_repeats(anchor, self.performance_position);
         if was_clip_performance {
             self.clip_event(EngineEvent::PlaybackStarted, allowance);
         } else {
@@ -104,8 +91,7 @@ impl AudioEngine {
         // Capture there, as an immediate jump closes it.
         let arrange = self.transport.is_playing()
             && self.clock_domain == ClockDomain::Arrange
-            && !self.clip_performance
-            && self.active_section.is_none();
+            && !self.clip_performance;
         // A loop that wraps first would keep the playhead from ever reaching
         // `at`: its end is a boundary too.
         let position = self.transport.position();
@@ -136,7 +122,6 @@ impl AudioEngine {
         }
         if self.clock_domain == ClockDomain::Arrange {
             self.performance_position = pos;
-            self.reschedule_note_repeats();
         }
     }
 }

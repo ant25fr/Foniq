@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)]
 //! Generate the Psytrance demo shipped in `assets/`: an original piece in E
 //! Phrygian at 145 BPM, a rolling bass between the kicks, an acid line that
 //! opens over each section and a wide pad in the break, played by the
@@ -521,6 +522,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

@@ -115,6 +115,13 @@ fn a_broken_patch_is_made_playable() {
             to: 5,
             input: 0,
         }],
+        mods: vec![Modulation {
+            from: 40,
+            output: 0,
+            to: 5,
+            param: 1,
+            amount: f32::NAN,
+        }],
         samples: Vec::new(),
     };
     let clean = broken.sanitized();
@@ -122,6 +129,7 @@ fn a_broken_patch_is_made_playable() {
     assert_eq!((filter.x, filter.y), (0.0, 0.0));
     assert_eq!(filter.params, [2.0, 2_000.0, 0.0, 0.0]);
     assert!(clean.cables.is_empty());
+    assert!(clean.mods.is_empty());
     assert!(clean.modules.iter().any(|m| m.kind == ModuleKind::Output));
 }
 
@@ -474,4 +482,78 @@ fn a_patch_holds_sixty_four_modules_and_no_more() {
     while patch.add(ModuleKind::Lfo, 0.0, 0.0).is_some() {}
     assert_eq!(patch.modules.len(), 64);
     assert_eq!(patch.sanitized().modules.len(), 64);
+}
+
+/// What comes in, through an Amp closed by its knob, its gain moved by the
+/// note's velocity.
+fn velocity_opens_an_amp() -> (GridPatch, u8) {
+    let mut patch = GridPatch::effect();
+    patch.disconnect(0, 0);
+    let input = patch.modules.iter().find(|m| m.kind == ModuleKind::AudioIn);
+    let input = input.unwrap().id;
+    let amp = patch.add(ModuleKind::Amp, 100.0, 100.0).unwrap();
+    let note = patch.add(ModuleKind::NoteIn, 100.0, 300.0).unwrap();
+    assert!(patch.connect(input, 0, amp, 0));
+    assert!(patch.connect(amp, 0, 0, 0));
+    assert!(patch.set_param(amp, 0, 0.0));
+    assert!(patch.modulate(note, 2, amp, 0));
+    assert!(patch.set_amount(amp, 0, 0.5));
+    (patch, amp)
+}
+
+#[test]
+fn a_modulation_moves_its_parameter_around_the_knob() {
+    let (patch, amp) = velocity_opens_an_amp();
+    let mut program = GridProgram::new(&patch);
+    let mut voice = GridVoice::new(&program, RATE);
+    let input = GridInput {
+        audio: [0.4; 2],
+        velocity: 0.5,
+        ..Default::default()
+    };
+    // Half the velocity over half of a range of 2.
+    assert!((voice.tick(&program, &input)[0] - 0.2).abs() < 1.0e-6);
+    assert!(program.set_amount(amp, 0, -1.0));
+    assert_eq!(voice.tick(&program, &input)[0], 0.0, "held at the bottom");
+    assert!(!program.set_amount(amp, 3, 1.0));
+}
+
+#[test]
+fn a_frequency_is_modulated_by_ratio_and_stays_in_range() {
+    let filter = ModuleKind::Filter;
+    let up = filter.modulated(1, 1_000.0, 0.25);
+    let down = filter.modulated(1, 1_000.0, -0.25);
+    assert!((up * down - 1_000_000.0).abs() < 1_000.0, "{up} {down}");
+    assert_eq!(filter.modulated(1, 1_000.0, 64.0), 18_000.0);
+    assert_eq!(filter.modulated(0, 0.0, 0.4), 1.0, "a choice is whole");
+}
+
+#[test]
+fn a_modulation_is_wiring_and_its_depth_a_live_setting() {
+    let (patch, amp) = velocity_opens_an_amp();
+    let mut deeper = patch.clone();
+    assert!(deeper.set_amount(amp, 0, 1.0));
+    assert!(patch.same_wiring(&deeper));
+    assert_eq!(
+        patch.changed_params(&deeper),
+        vec![(amount_param(amp, 0), 1.0)]
+    );
+    let mut unplugged = patch.clone();
+    assert!(unplugged.unmodulate(amp, 0));
+    assert!(!patch.same_wiring(&unplugged));
+    assert_eq!(split_amount_param(amount_param(7, 3)), Some((7, 3)));
+    assert_eq!(split_module_param(amount_param(0, 0)), None);
+}
+
+#[test]
+fn a_modulation_cannot_close_a_loop_and_leaves_with_its_modules() {
+    let (mut patch, amp) = velocity_opens_an_amp();
+    let filter = patch.add(ModuleKind::Filter, 0.0, 0.0).unwrap();
+    assert!(patch.connect(amp, 0, filter, 0));
+    assert!(!patch.modulate(filter, 0, amp, 0));
+    assert!(!patch.modulate(amp, 0, amp, 0));
+    assert!(!patch.modulate(filter, 0, filter, 9));
+    assert_eq!(patch.sanitized().mods, patch.mods);
+    assert!(patch.remove(amp));
+    assert!(patch.mods.is_empty());
 }

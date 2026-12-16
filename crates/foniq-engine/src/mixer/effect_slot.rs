@@ -31,19 +31,6 @@ impl EffectSlot {
             self.levels.observe_output(samples, channels, generation);
         }
     }
-
-    pub(crate) fn process(
-        &mut self,
-        samples: &mut [f32],
-        channels: usize,
-        generation: Option<u64>,
-    ) {
-        self.observe_input(samples, channels, generation);
-        if !self.bypass {
-            self.effect.process(samples, channels);
-        }
-        self.observe_output(samples, channels, generation);
-    }
 }
 
 #[derive(Clone, Copy)]

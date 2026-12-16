@@ -150,6 +150,16 @@ impl App {
         // A freeze or bounce in place is one undo step with what follows,
         // the removal of a replaced track included.
         let in_place = self.pending_track_render.take();
+        // Another project opened while it rendered: its tracks are not the
+        // ones this audio was made from, whatever ids they share.
+        if self.bounce_document != self.save_runtime.project_revision().0 {
+            self.state.status_text = format!(
+                "The project changed: '{}' was not placed, its audio is at {}",
+                outcome.clip_name,
+                outcome.path.display()
+            );
+            return;
+        }
         let transaction = in_place.is_some() && self.begin_project_transaction();
         self.place_bounce(outcome, in_place);
         if transaction {

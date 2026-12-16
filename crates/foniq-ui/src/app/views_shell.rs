@@ -91,13 +91,14 @@ impl App {
         self.workspace_span().width
     }
 
-    /// What the workspace shows under it: Arrange's own choice, and the
-    /// detail card everywhere else.
+    /// What the workspace shows under it: Arrange's own choice, the detail
+    /// card or nothing in Perform, and the detail card in Mix.
     pub(super) fn arrange_lower_pane(&self) -> crate::state::ArrangeLowerPane {
-        if self.state.view.workspace == Workspace::Arrange {
-            self.state.view.arrange_lower
-        } else {
-            crate::state::ArrangeLowerPane::Detail
+        use crate::state::ArrangeLowerPane;
+        match self.state.view.workspace {
+            Workspace::Arrange => self.state.view.arrange_lower,
+            Workspace::Perform if self.state.view.perform_rack_hidden => ArrangeLowerPane::Hidden,
+            Workspace::Perform | Workspace::Mix => ArrangeLowerPane::Detail,
         }
     }
 
@@ -109,10 +110,23 @@ impl App {
             .max(crate::shell_layout::DETAIL_PANEL_MIN_HEIGHT)
     }
 
-    /// The two buttons beside the help that show the rack or the console
-    /// under Arrange, or neither so the sequencer takes the whole height.
-    fn view_arrange_panes(&self) -> Option<Element<'_, Message>> {
+    /// The buttons beside the help that show the rack or the console under
+    /// Arrange, or neither so the sequencer takes the whole height, and the
+    /// one that shows or hides the rack under Perform.
+    fn view_lower_panes(&self) -> Option<Element<'_, Message>> {
         use crate::state::ArrangeLowerPane;
+        if self.state.view.workspace == Workspace::Perform {
+            let shown = !self.state.view.perform_rack_hidden;
+            return Some(crate::widgets::help::help(
+                super::views_control_bar_style::segment_button(
+                    icons::icon(icons::LAYOUT_LIST).size(12),
+                    iced::Size::new(24.0, 18.0),
+                    shown.then(th::accent),
+                    Message::View(ViewMsg::TogglePerformRack),
+                ),
+                "Show or hide the clip editor and rack under Perform",
+            ));
+        }
         if self.state.view.workspace != Workspace::Arrange {
             return None;
         }
@@ -162,7 +176,7 @@ impl App {
             workspace => container(if workspace == Workspace::Arrange {
                 shell_card(self.view_arrangement()).into()
             } else {
-                self.view_perform()
+                self.view_clip_perform()
             })
             .height(Length::Fill)
             .into(),
@@ -318,8 +332,7 @@ impl App {
             self.view_context_menu_overlay()
         } else if self.state.view.editing_take_lane.is_some()
             || (self.state.view.editing_clip_name.is_some()
-                && !(self.state.view.workspace == Workspace::Perform
-                    && self.state.perform.layout == foniq_project::PerformLayout::Clips))
+                && self.state.view.workspace != Workspace::Perform)
         {
             self.view_rename_overlay()
         } else if self.state.devices.context_menu.is_some() {
@@ -335,10 +348,9 @@ impl App {
             || self.state.welcome.open
             || self.state.welcome.naming.is_some()
             || self.state.view.quick_add.is_some()
-            // A Grid's list is over a canvas the wheel would zoom.
-            || self.state.view.context_menu.as_ref().is_some_and(|menu| {
-                matches!(menu.target, crate::state::ContextMenuTarget::GridChoice { .. })
-            });
+            // The wheel scrolls or zooms nothing behind a menu either.
+            || self.state.view.context_menu.is_some()
+            || self.state.devices.context_menu.is_some();
         Some(if dialog {
             iced::widget::opaque(overlay)
         } else {
@@ -549,7 +561,7 @@ impl App {
         .height(Length::Fixed(STATUS_TEXT_SIZE * 1.3))
         .clip(true);
         let mut content = row![message]
-            .push_maybe(self.view_arrange_panes())
+            .push_maybe(self.view_lower_panes())
             .spacing(STATUS_SPACING)
             .align_y(iced::Alignment::Center);
         content = content.push_maybe(self.view_reenable_automation());

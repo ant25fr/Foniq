@@ -1,39 +1,3 @@
-/// Interleaved stereo audio buffer (used for engine I/O).
-#[derive(Debug, Clone)]
-pub struct AudioBuffer {
-    /// Interleaved samples: [L0, R0, L1, R1, ...]
-    pub data: Vec<f32>,
-    pub channels: usize,
-}
-
-impl AudioBuffer {
-    pub fn new(channels: usize, frames: usize) -> Self {
-        Self {
-            data: vec![0.0; channels * frames],
-            channels,
-        }
-    }
-
-    pub fn frames(&self) -> usize {
-        if self.channels == 0 {
-            return 0;
-        }
-        self.data.len() / self.channels
-    }
-
-    pub fn clear(&mut self) {
-        self.data.fill(0.0);
-    }
-
-    pub fn sample(&self, frame: usize, channel: usize) -> f32 {
-        self.data[frame * self.channels + channel]
-    }
-
-    pub fn set_sample(&mut self, frame: usize, channel: usize, value: f32) {
-        self.data[frame * self.channels + channel] = value;
-    }
-}
-
 /// Decoded audio data shared immutably between threads via Arc.
 #[derive(Debug, Clone)]
 pub struct DecodedAudio {
@@ -81,6 +45,65 @@ impl DecodedAudio {
         start + (end - start) * mix
     }
 
+    /// Read a fractional frame through the four nearest samples (Catmull-Rom
+    /// cubic), with no allocation. Far smoother than [`Self::sample_linear`]
+    /// when a Clip is played at another speed or pitch: linear interpolation
+    /// dulls the highs and folds aliasing back into the audible band. A whole
+    /// frame is returned as it is.
+    pub fn sample_cubic(&self, channel: usize, frame: f64) -> f32 {
+        if !frame.is_finite() || frame < 0.0 {
+            return 0.0;
+        }
+        let floor = frame.floor() as usize;
+        let t = (frame - floor as f64) as f32;
+        let y1 = self.sample(channel, floor);
+        if t <= f32::EPSILON {
+            return y1;
+        }
+        let y2 = self.sample(channel, floor.saturating_add(1));
+        // Before the first frame the line through the first two is carried on,
+        // so a Clip's start neither swings nor bends a ramp.
+        let y0 = if floor == 0 {
+            2.0 * y1 - y2
+        } else {
+            self.sample(channel, floor - 1)
+        };
+        let y3 = self.sample(channel, floor.saturating_add(2));
+        let a = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+        let b = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        let c = -0.5 * y0 + 0.5 * y2;
+        ((a * t + b) * t + c) * t + y1
+    }
+
+    /// Read a fractional frame through windowed-sinc interpolation, the
+    /// highest quality ([`crate::sinc`]): it keeps the highs that linear and
+    /// cubic reading dull. Call [`crate::sinc::prepare`] first, off the audio
+    /// thread.
+    pub fn sample_sinc(&self, channel: usize, frame: f64) -> f32 {
+        match self.channels.get(channel) {
+            Some(samples) => crate::sinc::read(samples, frame),
+            None => 0.0,
+        }
+    }
+
+    /// [`Self::sample_sinc`] for a source read `rate` frames at a time: past
+    /// normal speed it low-passes so the highs do not fold back as aliasing.
+    pub fn sample_sinc_at_rate(&self, channel: usize, frame: f64, rate: f64) -> f32 {
+        match self.channels.get(channel) {
+            Some(samples) => crate::sinc::read_filtered(samples, frame, rate),
+            None => 0.0,
+        }
+    }
+
+    /// A frame read through a [`crate::sinc::FilterWindow`] worked out once
+    /// for all channels.
+    pub fn sample_filtered(&self, channel: usize, window: &crate::sinc::FilterWindow) -> f32 {
+        match self.channels.get(channel) {
+            Some(samples) => window.apply(samples),
+            None => 0.0,
+        }
+    }
+
     /// Get peak amplitude for a range of frames (for waveform rendering).
     pub fn peak_in_range(&self, channel: usize, start: usize, end: usize) -> (f32, f32) {
         let ch = match self.channels.get(channel) {
@@ -109,21 +132,6 @@ impl DecodedAudio {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn audio_buffer_basics() {
-        let mut buf = AudioBuffer::new(2, 128);
-        assert_eq!(buf.frames(), 128);
-        assert_eq!(buf.data.len(), 256);
-
-        buf.set_sample(10, 0, 0.5);
-        buf.set_sample(10, 1, -0.3);
-        assert!((buf.sample(10, 0) - 0.5).abs() < 1e-10);
-        assert!((buf.sample(10, 1) - (-0.3)).abs() < 1e-10);
-
-        buf.clear();
-        assert_eq!(buf.sample(10, 0), 0.0);
-    }
 
     #[test]
     fn decoded_audio_basics() {
@@ -165,6 +173,38 @@ mod tests {
         assert_eq!(audio.sample_linear(0, 0.5), 0.5);
         assert_eq!(audio.sample_linear(0, 1.25), 0.75);
         assert_eq!(audio.sample_linear(0, -1.0), 0.0);
+    }
+
+    #[test]
+    fn cubic_reading_keeps_whole_frames_and_follows_a_curve_better_than_linear() {
+        let sine: Vec<f32> = (0..64)
+            .map(|n| (n as f32 * 0.4).sin())
+            .collect();
+        let audio = DecodedAudio {
+            channels: vec![sine],
+            sample_rate: 48_000,
+        };
+        assert_eq!(audio.sample_cubic(0, 10.0), audio.sample(0, 10));
+        assert_eq!(audio.sample_cubic(0, -1.0), 0.0);
+        assert_eq!(audio.sample_cubic(0, f64::NAN), 0.0);
+        let (mut linear, mut cubic) = (0.0_f32, 0.0_f32);
+        for step in 0..400 {
+            let frame = 5.0 + f64::from(step) * 0.1234;
+            let truth = (frame as f32 * 0.4).sin();
+            linear = linear.max((audio.sample_linear(0, frame) - truth).abs());
+            cubic = cubic.max((audio.sample_cubic(0, frame) - truth).abs());
+        }
+        assert!(cubic < linear / 10.0, "cubic {cubic} linear {linear}");
+    }
+
+    #[test]
+    fn cubic_reading_carries_the_first_slope_on_and_ends_in_silence() {
+        let audio = DecodedAudio {
+            channels: vec![vec![1.0, 1.0, 1.0]],
+            sample_rate: 48_000,
+        };
+        assert_eq!(audio.sample_cubic(0, 0.5), 1.0);
+        assert!(audio.sample_cubic(0, 100.5).abs() < 1e-6);
     }
 
     #[test]

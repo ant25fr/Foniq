@@ -1,6 +1,7 @@
 //! Heavier arrangement operations: warp/quantize result
 //! application, track-mute trims and note clip joining.
 
+use foniq_core::midi_expression::{sort_controllers, ControllerEvent, MidiExpression};
 use std::collections::HashSet;
 
 use crate::message::AudioQuantizeSuccess;
@@ -124,6 +125,8 @@ impl TimelineEditorState {
                             fragment.position_beats = start;
                             fragment.duration_beats = end - start;
                             fragment.notes = visible_notes(clip, local_start, local_end);
+                            fragment.controllers =
+                                visible_controllers(clip, local_start, local_end);
                             fragment.selected_notes.clear();
                             fragment.start_marker_beats = 0.0;
                             if fragment.loop_enabled {
@@ -491,6 +494,25 @@ impl TimelineEditorState {
             }
         }
 
+        // Each clip lets go of its wheels where it ends.
+        let mut merged_controllers = Vec::new();
+        for clip in clip_data.iter().filter(|clip| muted || !clip.muted) {
+            let offset = clip.position_beats - start_pos;
+            let held = visible_controllers(clip, 0.0, clip.duration_beats);
+            if held.is_empty() {
+                continue;
+            }
+            merged_controllers.extend(held.into_iter().map(|event| ControllerEvent {
+                beat: event.beat + offset,
+                ..event
+            }));
+            merged_controllers.extend(MidiExpression::AT_REST.map(|expression| ControllerEvent {
+                beat: offset + clip.duration_beats,
+                expression,
+            }));
+        }
+        sort_controllers(&mut merged_controllers);
+
         // Remove all originals
         for cid in &clip_ids {
             engine.send(EngineCommand::RemoveNoteClip(track_id, *cid));
@@ -513,6 +535,7 @@ impl TimelineEditorState {
         // Add joined clip
         let new_id = ClipId::new();
         let joined = UiNoteClip {
+            controllers: merged_controllers,
             muted,
             id: new_id,
             name: "Joined".to_string(),
@@ -707,6 +730,7 @@ impl TimelineEditorState {
                 left.name = format!("{} L", clip.name);
                 left.duration_beats = local_split;
                 left.notes = visible_notes(clip, 0.0, local_split);
+                left.controllers = visible_controllers(clip, 0.0, local_split);
                 left.selected_notes.clear();
                 left.start_marker_beats = 0.0;
 
@@ -716,6 +740,7 @@ impl TimelineEditorState {
                 right.position_beats = split_beat;
                 right.duration_beats = clip.duration_beats - local_split;
                 right.notes = visible_notes(clip, local_split, clip.duration_beats);
+                right.controllers = visible_controllers(clip, local_split, clip.duration_beats);
                 right.selected_notes.clear();
                 right.start_marker_beats = 0.0;
 

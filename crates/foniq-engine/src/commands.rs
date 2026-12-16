@@ -4,16 +4,14 @@ use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::effect::EffectType;
 use foniq_core::id::{ClipId, EffectId, TrackId};
 use foniq_core::midi::{InstrumentKind, MidiNote};
-use foniq_core::perform::{
-    GrooveGrid, NoteRepeatRate, SwingAmount, SwingOffset, TrackMuteQuantization,
-};
-use foniq_core::perform::{MusicalBoundary, SectionLaunchQuantization};
+use foniq_core::perform::MusicalBoundary;
+use foniq_core::perform::{GrooveGrid, SwingAmount, SwingOffset};
 use foniq_core::track::DrumPadState;
 use foniq_dsp::effect::AudioEffect;
 use foniq_instruments::Instrument;
 use std::sync::Arc;
 
-use crate::playback_source::{PreparedClipPlayback, PreparedSectionPlaybackSource};
+use crate::playback_source::PreparedClipPlayback;
 
 /// Automatic start policy selected by the Browser audition treatment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,8 +85,6 @@ pub enum EngineCommand {
     },
     /// Set Project Swing for generated events and opted-in MIDI clips.
     SetProjectSwing(SwingAmount),
-    /// Immediately activate a complete resident Section playback source.
-    LaunchSection(Box<PreparedSectionPlaybackSource>),
     /// All tracks in a row share one engine-owned launch boundary.
     QueueClips {
         clips: Vec<Box<PreparedClipPlayback>>,
@@ -132,30 +128,6 @@ pub enum EngineCommand {
         active: Box<PreparedClipPlayback>,
         queued: Box<PreparedClipPlayback>,
     },
-    /// Queue a complete resident Section for an engine-owned musical boundary.
-    QueueSection {
-        prepared: Box<PreparedSectionPlaybackSource>,
-        quantization: SectionLaunchQuantization,
-    },
-    /// Cancel the queued Section without activating it, as when its Section
-    /// is deleted while waiting for the boundary.
-    CancelQueuedSection,
-    /// Replace the currently active Section's resident source in place.
-    /// The engine preserves its local playhead and returns ownership of the
-    /// displaced source through `SectionSourceRefreshed`.
-    RefreshSection(Box<PreparedSectionPlaybackSource>),
-    /// Arm recording into a fixed Section/Project Track target. A prepared
-    /// source is supplied only when recording starts from stopped transport;
-    /// an already-playing Section remains resident and is never restarted.
-    ArmSectionRecord {
-        section_id: foniq_core::id::SectionId,
-        track_id: TrackId,
-        prepared: Option<Box<PreparedSectionPlaybackSource>>,
-        count_in_bars: u8,
-        replace_existing: bool,
-    },
-    /// Stop the current armed or active Section recording session.
-    StopSectionRecord,
     /// Mark the exact engine boundary where Capture into Arrange begins.
     StartPerformanceCapture,
     /// Mark the exact engine boundary where Capture into Arrange stops.
@@ -292,12 +264,6 @@ pub enum EngineCommand {
     SetTrackPan(TrackId, f32),
     /// Set the mute state for a track.
     SetTrackMute(TrackId, bool),
-    /// Queue a live Track Mute for an engine-owned musical boundary.
-    QueueTrackMute {
-        track_id: TrackId,
-        muted: bool,
-        quantization: TrackMuteQuantization,
-    },
     /// Enable or clear a manual override for one automated parameter.
     SetAutomationOverride {
         track_id: TrackId,
@@ -330,6 +296,14 @@ pub enum EngineCommand {
     /// Track Delay in milliseconds (`0..=MAX_TRACK_DELAY_MS`): the track, its
     /// sends included, sounds this much later. Not compensated.
     SetTrackDelay(TrackId, f32),
+    /// The hardware port and channel a track's notes are also sent to, or none.
+    SetTrackMidiOutput(TrackId, Option<foniq_core::track::TrackMidiOutput>),
+    /// What MIDI clock, transport messages and time code are sent, and to
+    /// which of the output slots (bit n is slot n).
+    SetMidiSync {
+        settings: foniq_core::midi_sync::SyncSettings,
+        slots: u8,
+    },
 
     // -- Busses (return channels) --
     /// Add a bus: a mixer-only channel fed by per-track sends.
@@ -354,10 +328,6 @@ pub enum EngineCommand {
     SetSampleRate(u32),
     /// Render independent track chains on the engine's render threads.
     SetMulticore(bool),
-    /// Select which track streams post-effects samples to the UI
-    /// spectrum analyser ring (`None` disables the tap).
-    /// `TrackId::MASTER` taps the summed master bus.
-    SetSpectrumTap(Option<TrackId>),
     /// Selection generations distinguish queued samples after an insert or source changes.
     SetEffectSpectrumTap(Option<crate::effect_spectrum::EffectSpectrumTarget>),
     /// The second effect analyser, with its own ring: it watches another
@@ -394,12 +364,6 @@ pub enum EngineCommand {
     // -- Instrument tracks --
     /// Remove the instrument from a track.
     RemoveTrackInstrument(TrackId),
-    /// Set note clip duration (for halve/double).
-    SetNoteClipDuration {
-        track_id: TrackId,
-        clip_id: ClipId,
-        duration_beats: f64,
-    },
     /// Commit a note clip's length, start and loop bounds without re-adding
     /// it or its notes.
     SetNoteClipBounds {
@@ -597,26 +561,6 @@ pub enum EngineCommand {
     /// pitch bend and modulation back at rest, and note repeats stop. Clips
     /// keep playing their next notes.
     AllNotesOff,
-    /// Begin engine-scheduled repeats after the already-played source note.
-    StartNoteRepeat {
-        id: u8,
-        track_id: TrackId,
-        pitch: u8,
-        velocity: u8,
-        rate: NoteRepeatRate,
-    },
-    /// Retime future repeats without firing a new source note.
-    UpdateNoteRepeatRate {
-        id: u8,
-        track_id: TrackId,
-        rate: NoteRepeatRate,
-    },
-    /// Stop scheduling one held pad. Its paired note-off remains a separate
-    /// live-input command so release ownership stays explicit.
-    StopNoteRepeat {
-        id: u8,
-        track_id: TrackId,
-    },
 
     // -- External plugins --
     /// Add a pre-loaded external plugin effect to a track.

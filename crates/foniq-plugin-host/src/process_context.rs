@@ -2,6 +2,7 @@ use foniq_core::audio_context::DeviceAudioContext;
 
 pub(crate) fn clap(context: DeviceAudioContext) -> clap_sys::events::clap_event_transport {
     use clap_sys::events::*;
+    // SAFETY: this C struct holds only integers and flags, for which all-zero is a valid value.
     let mut transport: clap_event_transport = unsafe { std::mem::zeroed() };
     transport.header.size = std::mem::size_of::<clap_event_transport>() as u32;
     transport.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
@@ -24,6 +25,7 @@ pub(crate) fn clap(context: DeviceAudioContext) -> clap_sys::events::clap_event_
 #[allow(clippy::unnecessary_cast)]
 pub(crate) fn vst3(context: DeviceAudioContext) -> vst3::Steinberg::Vst::ProcessContext {
     use vst3::Steinberg::Vst::ProcessContext_::StatesAndFlags_::*;
+    // SAFETY: this C struct holds only integers and flags, for which all-zero is a valid value.
     let mut transport: vst3::Steinberg::Vst::ProcessContext = unsafe { std::mem::zeroed() };
     transport.state = (kTempoValid | kProjectTimeMusicValid | kContTimeValid) as u32;
     if context.playing {

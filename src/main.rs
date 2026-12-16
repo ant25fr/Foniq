@@ -14,6 +14,8 @@ fn hide_console_window() {
     if wants_console_output {
         return;
     }
+    // SAFETY: `GetConsoleWindow` and `ShowWindow(hwnd, SW_HIDE)` take no pointer of ours;
+    // `hwnd` is checked for null first and belongs to this process.
     unsafe {
         let hwnd = GetConsoleWindow();
         if !hwnd.is_null() {

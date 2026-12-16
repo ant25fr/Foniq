@@ -106,7 +106,7 @@ in the router layer as iced Tasks in topic modules under
 math happens in the domains. Replaceable router work uses one `TrackedRequest`
 lifecycle for monotonic tokens, stale-result rejection, cancellation, optional
 iced task abortion, and abort-on-drop. Remote import, Remote materialization,
-Browser import preparation, Remote catalog refresh, and Section residency keep
+Browser import preparation, and Remote catalog refresh keep
 separate tracker instances but do not duplicate request IDs, generations, or
 abort handles.
 
@@ -119,99 +119,39 @@ cannot dismiss a menu accidentally. Buttons remain native iced controls for
 focus and keyboard activation; device and plug-in menus retain their separate
 domain-owned lifecycles.
 
-Perform follows the same boundary. `PerformState` owns runtime-only mode, bank,
-selection, and editor-focus state alongside an `Arc<SectionStore>` that enters
-project persistence and undo. Each Section owns its properties and an
-independent `ArrangementTimeline` keyed by the same shared Project `TrackId`s;
-duplicating a Section remints every editable content identity while immutable
-decoded audio remains shared. `PerformMsg` changes that slice through the
-router and `EngineHandle`. A Section launch returns a semantic action; the
-router prepares the complete playback source on a cancellable background task,
-then sends only the resident owner and launch policy to the engine. A newer
-launch cancels and invalidates stale residency work without coupling the
-Perform interaction slice to engine storage. Perform is a sibling of Arrange
-and Mix in the shared shell, and all three retain their
-interaction state when producers switch between them. Track Mute pad slots
-retain stable `TrackId` assignments across
-track additions and deletions. A pad press resolves inside Perform to a narrow
-mute request; the router applies that request to the one project-owned mute
-field used by Arrange and Mix instead of storing a second Perform value.
+Perform follows the same boundary. `PerformState` owns runtime-only selection,
+queue and editor-focus state; the Clip grid itself is project data, so it enters
+persistence and undo. `PerformMsg` changes that slice through the router and
+`EngineHandle`. Perform offers Clips only. Projects saved with the former
+Sections layout are converted to Clips when they open
+(`app/perform_clips_adoption.rs`), and their Section data is kept and saved back
+so nothing is lost. Perform is a sibling of Arrange and Mix in the shared shell,
+and all three retain their interaction state when producers switch between
+them.
 
-Perform input adapters resolve physical controls before mode semantics. The
-computer-key adapter maps physical key codes through the global
-`PerformInputMapping`, suppresses auto-repeat, pairs releases with the original
-press, and emits a timestamped `PadGesture` containing Pad Position, state,
-optional velocity, and source identity. The domain consumes the gesture
-synchronously to mirror pressed state in the Pad Surface. Instrument mode also
-resolves the project-wide selected Track through the playable MIDI Project
-Track filter and sends paired live note commands through `EngineHandle`,
-without deriving input from rendered state or the 60 fps engine-event pump.
-Each held key remembers its original Track and pitch so target changes, mode
-changes, and Section transitions cannot redirect its note-off. The Shift target
-overlay and on-screen selector update the same selection used by the Section
-overview, while per-mode target banks remain runtime interaction state.
-Window focus loss drains all held computer keys through matching note-offs and
-clears the Shift overlay so OS-level focus changes cannot leave a note sounding.
-Keys on the hardware MIDI input likewise remember the Track each press played,
-so selecting another Track cannot redirect or drop the release.
-Widget-captured presses are not forwarded, so text fields suppress pad input.
-The mapping and fixed computer-key velocity (default 100) persist in the user's
-`ui.json` settings and are absent from the project document and undo snapshots.
-
-Instrument Pad Gestures resolve through one live note-transform boundary before
-they become paired engine note commands. Full Level supplies the effective
-velocity there for every input adapter. A 16 Levels Assignment combines one
-remembered source pitch, one generic sixteen-step range, and a data descriptor
-whose apply function owns either pitch or velocity; adding a future parameter
-does not add branches to Pad Surface semantics. The held-note record retains the
-resolved Track and pitch, so changing a range, assignment, or Instrument Target
-cannot redirect its eventual note-off. These controls and their source memory
-are runtime performance state rather than project content.
-
-Instrument Note Repeat crosses the same input boundary without introducing a
-UI clock. Holding `N` or a future mapped control, or enabling the on-screen
-latch, starts fixed-capacity repeat voices in the audio engine after the source
-note has sounded. The engine schedules straight and triplet subdivisions on its
-sample clock, accepts rate changes without an immediate retrigger, and emits
-`NoteRepeated` events with both the audible sample timestamp and its canonical
-straight-clock timestamp. Pad release owns the matching stop and note-off even
-when the latch remains enabled.
-
-Section Record keeps its destination fixed when it is armed: the engine-owned
-playing Section and the then-current Instrument Target. From stopped transport,
-the router prepares the selected Section off the audio thread and transfers the
-resident owner with an Off/one-bar/two-bar count-in. During playback the engine
-arms at the next local Section bar without restarting it. `SectionRecordArmed`,
-`SectionRecordStarted`, monitored note, repeated-note, and stop events all carry
-engine sample timestamps; the 60 fps UI tick never supplies recorded timing.
-The UI collects one runtime session, applies Overdub or the first crossed
-Replace span on stop, and writes full-Section MIDI clips grouped by Groove Grid.
-Free notes bake their selected input quantization while preserving performed
-duration and keep Groove Grid Off. `1/8` and `1/16` Note Repeat stores the
-canonical straight position with its matching Groove Grid, so playback applies
-live Swing once and later Swing edits remain effective.
+The computer-key adapter maps physical key codes, suppresses auto-repeat, and
+pairs releases with the original press. Each held key remembers its original
+Track and pitch so a target change cannot redirect its note-off, and window
+focus loss releases every held key so OS-level focus changes cannot leave a note
+sounding. Keys on the hardware MIDI input likewise remember the Track each press
+played. Widget-captured presses are not forwarded, so text fields suppress note
+input.
 
 Capture into Arrange is a separate runtime log over the Perform clock. The
 engine owns two explicit clock domains: the canonical Arrange cursor advances
 only while Arrange renders, while a zero-based monotonic Perform clock advances
-during Section playback and stopped-start count-in. Section queue, Record,
-Note Repeat, monitored input, Track Mute, and Capture events use the latter.
-While Clips play, instruments and effects also hear it as their song position,
-delayed by their compensated input latency, so a Clip loop never restarts a
-tempo-synced device; Clip content and Clip automation keep the Clip's own clock.
-`PlaybackPosition` therefore always means Arrange cursor;
-`PerformancePosition` is the independent value shown as Performance time.
-`PerformanceCaptureStarted`, `SectionTransitioned`, and
-`PerformanceCaptureStopped` report exact effective samples, including a
-transition that splits an audio callback and a Capture begun partway through an
-already-playing Section. The UI snapshots each canonical Section timeline at
-the boundary where it becomes audible. On stop, it flattens those snapshots
-across Section loop passes into newly identified Arrange audio and MIDI clips,
-offset from the fixed Arrange cursor captured at session start. Elapsed Perform
-time is mapped onto that destination, so rehearsal and Section loops cannot
-move it. The copied clips
-share only immutable decoded audio; they retain no Section identity or mutable
-reference, so later Section edits and launches cannot rewrite Arrange.
+while Clips play and during a stopped-start count-in. Clip Record, monitored
+input and Capture events use the latter. While Clips play, instruments and
+effects also hear it as their song position, delayed by their compensated input
+latency, so a Clip loop never restarts a tempo-synced device; Clip content and
+Clip automation keep the Clip's own clock. `PlaybackPosition` therefore always
+means Arrange cursor; `PerformancePosition` is the independent value shown as
+Performance time. `PerformanceCaptureStarted` and `PerformanceCaptureStopped`
+report exact effective samples, including a Capture begun partway through an
+already-playing Clip. On stop, the recorded spans are flattened into newly
+identified Arrange audio and MIDI clips, offset from the fixed Arrange cursor
+captured at session start. The copied clips share only immutable decoded audio,
+so later Clip edits cannot rewrite Arrange.
 
 Capture treats every Project Track controlled by Perform as punch-replace,
 including tracks that produced silence. At the confirmed stop boundary it
@@ -224,15 +164,11 @@ restores the pre-take manual state.
 
 Live Instrument input and pointer automation join that same engine-timestamped
 Capture log. Free notes retain their audible onset, velocity, and duration with
-Groove Grid Off; Note Repeat retains the canonical straight-clock onset and
-matching Groove Grid so Track Swing is applied exactly once. Notes already held
-at the Capture boundary are excluded, open notes truncate at stop, and live
-notes remain independent from coincident Section notes and Section Record's
-quantized copy. A resident Section source refresh reports both its exact
-Perform timestamp and local Section playhead so Capture can close the old span
-and re-snapshot the newly audible source without rewriting earlier passes.
+Groove Grid Off. Notes already held
+at the Capture boundary are excluded, open notes truncate at stop, and live notes remain independent from coincident Clip notes and from Clip
+Record's quantized copy.
 
-On Perform-controlled Project Tracks, the resident Section automation is the
+On Perform-controlled Project Tracks, the playing Clip's automation is the
 baseline while a pointer gesture temporarily owns its target. The audio thread
 stores active target ownership in fixed-capacity channel-strip state, so
 automation evaluation cannot overwrite gain, pan, Track Swing, or device
@@ -240,7 +176,7 @@ parameters during the gesture. Gesture events carry effective values and
 sample timestamps back to Capture; materialization thins each curve, pins the
 copied baseline around the gesture, and writes an immediate yield-back step on
 release. Transport Stop ends active ownership before closing Capture. Arrange
-automation remains suspended for those resident tracks and stays active on
+automation remains suspended for those tracks and stays active on
 tracks outside Perform. Project Swing has no control in the interface, so it
 cannot change during a Capture session.
 
@@ -248,23 +184,14 @@ The project document persists the immutable `mpc_2000xl_v1` Groove Profile,
 Project Swing, and optional Project Track Swing offsets as canonical project
 data and undo state. Swing uses the profile's native `50..75%` long/short pair
 ratio and the Project Track offset adds percentage points before clamping to
-that range. Generated `1/8` and `1/16` events resolve on the profile's 96 PPQN
-clock; `1/4`, `1/32`, and triplet rates remain exact. MIDI clips opt into the
+that range. Swung events resolve on the profile's 96 PPQN clock. MIDI clips opt into the
 same live transform with a persisted `Off | 1/8 | 1/16` Groove Grid; `Off` is
 the legacy and new-clip default. The render scheduler maps both endpoints
 through a monotonic pair shape whose midpoint is the same 96 PPQN Swing tick,
 so stored beat positions remain canonical and free human timing needs no
 tolerance heuristic. Swing is latched at each clip-local pair boundary, applied
-at the shared Arrange/Section event read, and never baked into prepared Section
-content. Shortened sources drop mapped onsets beyond their boundary, and mapped
+at the shared event read, and never baked into prepared content. Shortened sources drop mapped onsets beyond their boundary, and mapped
 note-offs are clamped to the next same-pitch onset.
-While transport plays, the first repeated hit comes from the active musical
-grid and an Immediate Section transition establishes a new grid origin. FONIQ
-deliberately extends MPC Note Repeat to stopped transport: the first pad sounds
-immediately as step zero, later pads share that anchor, and the anchor clears
-when the final repeated pad stops. Tempo and rate changes reschedule future hits
-without changing the anchor. Swing and Project Track offset edits preserve the
-scheduled in-flight pair and become audible when the next pair begins.
 
 Swing UI uses two views of that same model rather than introducing a third
 value: Project Swing is only loaded and saved (straight in a new project),
@@ -275,28 +202,15 @@ from `-25..+25` percentage points; while a lane has a value it takes precedence
 over the manual offset and the Target control is read-only and marked `AUTO`.
 Automation is evaluated at the existing render-block boundary, then the Groove
 scheduler latches the effective result for each musical pair. Consequently a
-change cannot retime an in-flight pair, and both Note Repeat and opted-in clips
-adopt it at their next pair boundary.
+change cannot retime an in-flight pair, and opted-in clips adopt it at their next pair boundary.
 
 Track Swing is not owned by the Perform workspace. The Instrument rail edits
-the current Instrument Target, while the shared Arrange/Section Clip inspector
+the current Instrument Target, while the Clip inspector
 edits the selected MIDI clip's parent Project Track through the same explicit
 Track identity. The inspector presents the relationship as one unit: Track
 Swing supplies the effective amount, and `OFF | 1/8 | 1/16` decides whether and
 on which grid that individual clip follows it. With no MIDI clip selected, the
 Track control remains available but clip application is withheld.
-
-Track Mute Pad Gestures use a global `Immediate | 1 Beat | 1 Bar` interaction
-preference; `Immediate` is the compatibility default and stopped transport
-always applies directly. During playback the UI sends the requested state and
-quantization without mutating the Project Track. Each shared engine channel
-holds at most one allocation-free pending change, resolves its musical boundary
-from the active engine clock, and splits rendering at that exact sample. A
-second pre-boundary gesture cancels it. Queue, cancellation, and effective
-events mirror pending UI state, while only `EngineEvent::TrackMuteChanged`
-updates the Project Track, opens the undo step, and enters an active Capture
-log. The pending state survives Section transitions because Track Mute remains
-live Perform state rather than Section content.
 
 `track_mute` automation is stepped: it imposes nothing before its first point
 and changes state at exact in-buffer sample boundaries. Both manual and
@@ -313,26 +227,23 @@ runtime UI/engine state and is not persisted.
 
 ## Project Tracks and timeline content
 
-### Clip Project prototype
+### Clip grid
 
-The prototype branch adds a project-owned `PerformLayout`: Sections or Clips.
-New Project chooses it once; opening an existing project restores it. Missing
-layout fields default to Sections. The Instrument and Track Mutes modes are
-no longer reachable from the header or F1 to F3 (removed on request); their
-code remains behind `PerformMode` and is not shown.
+Every project is a Clip project (`PerformLayout::Clips`). The `Sections` value
+of `PerformLayout` only serves to read older files, which are converted when
+they open; such a project keeps document version 1 while it holds no Clip data.
 
 Clip Projects own a separate `ClipStore`, keyed by stable Clip identities with
-Project Track and row coordinates. No Section is created to represent a Clip
-slot. Each slot supplies local content to the existing Timeline Editor;
+Project Track and row coordinates.  Each slot supplies local content to the existing Timeline Editor;
 `PerformState` resolves the selected source at the application boundary.
-Arrange, Section and Clip sources share editing operations while only Arrange
+Arrange and Clip sources share editing operations while only Arrange
 edits directly update Arrange playback. Background editor results retain their
 `TimelineLocation`, including the independent `LauncherClip` location.
 
 The Clip store participates in copy-on-write Undo snapshots and the Project
 document's common timeline traversal for media collection, hydration and ID
 discovery. Clip Project containers use document version 2 inside the unchanged
-SQLite container schema. Section Projects keep document version 1. Earlier
+SQLite container schema. Earlier
 builds reject version 2 instead of silently discarding unfamiliar Clip data.
 Clip projects can only be saved as `.foniq`; legacy Clip JSON remains readable
 for migration, but saving it requires Save As to a container.
@@ -355,14 +266,13 @@ immediately. Launches and toggle stops take effect at the next boundary.
 F5 toggles Capture. Space starts a silent Perform clock or stops playback and
 finishes the take. Clips follow a change of tempo while they play: the engine
 rescales every Perform-clock position so that it keeps its musical time
-(`engine_clip_tempo`). Sections, Clip takes and Capture hold their tempo.
+(`engine_clip_tempo`). Clip takes and Capture hold their tempo.
 
 Capture snapshots the exact source associated with each engine transition,
 including independent local offsets when recording starts mid-loop. Per-Track
 spans feed the existing timeline-window materializer, producing independent
 Arrange clips and preserving silence, live notes, mutes and mixer automation.
-A completed take remains one Undo transaction. This does not create or derive
-Sections. Runtime Clip playheads, queues and editor selection are not persisted.
+A completed take remains one Undo transaction.  Runtime Clip playheads, queues and editor selection are not persisted.
 Committed Clip edits refresh matching active and queued sources at the next
 engine callback, preserving local playheads and queued launch boundaries. The
 application compares canonical Clip timelines after each message, so shared
@@ -386,12 +296,11 @@ Track and Clip names edit in place on double-click and commit on click-away.
 Arrow keys remain grid navigation while the piano roll is open. This is an
 intentional keyboard-first prototype choice: producers can edit notes with the
 pointer without losing the movable 4-by-4 launch window. It retains the agreed
-Clip bindings through dogfooding; note nudging by arrow keys remains available
-in Section projects. Clicking in the Browser gives its
+Clip bindings through dogfooding; the arrow keys do not nudge notes there. Clicking in the Browser gives its
 Results the arrow keys for selection and audition; clicking outside returns
 navigation to the workspace. Playing Clips
 show a progress line in the grid and their shared Audio/MIDI inspector.
-The former Instrument and Track Mutes pad docks are no longer reachable.
+
 Arrange's lower pane (`ViewState::arrange_lower`, kept in `ui.json`) is the
 detail card, the mixing console or nothing, chosen by the two buttons beside
 the help in the status bar.
@@ -414,15 +323,13 @@ Each completed take is one Undo transaction. Capture into Arrange and direct
 Clip recording are separate takes and cannot run simultaneously.
 
 `LoopRecordState<T>` shares note pairing, quantization, count-in settings and
-held-note handling between the existing Section coordinator and Clip recording.
-Clip passes use the same recorder with Clip identities. A MIDI cell remains one
+held-note handling for Clip passes, keyed by Clip identities. A MIDI cell remains one
 editable part: its Pocket grid applies to overdubbed notes; an empty part adopts
 the first recorded grid. Audio reuses the input bridge, source routing, live
 peak preview, WAV finalizer and media staging. Its monotonic output-clock stamp
 lets the finalizer remove count-in frames and callback tail samples precisely.
 The Clip renderer passes live input and resampling buffers through its normal
-channel strip at every boundary. Sections retain their recording controls and
-layout.
+channel strip at every boundary.
 
 Cells default to Loop. The cell's repeat/one-shot icon changes the same loop property
 used by its shared editor and saved timeline. One-shot playback stops at the
@@ -431,7 +338,7 @@ its saved playback mode when recording finishes.
 
 Recorded Clip audio is embedded in `.foniq` containers. Clip projects cannot be
 saved as legacy JSON because older readers would silently discard their slots.
-Legacy Section projects still preserve generated media in a sibling directory.
+
 
 Clip settings and start/stop decisions use the Perform action pipeline. The
 Clip take state owns pass advancement, typed note input, and preview revisions;
@@ -455,53 +362,33 @@ state. Arrange does not own or duplicate those channels.
 clips, and automation associated with that Project Track in one timeline.
 Track order is therefore independent from timeline storage, and a timeline
 edit cannot clone instruments, effects, routing, or mixer state. Arrange owns
-one `TimelineContent`, while every Perform Section owns another store with the
-same shape and shared Project `TrackId`s.
+one `TimelineContent`, while every Clip slot owns its own content, keyed by the
+same shared Project `TrackId`s.
 
 `TimelineEditorState` is the shared editing boundary around that content. It
 owns clip/note selection, time selection, and other timeline-local interaction
 state; clip operations, piano-roll editing, automation editing, and timeline
 view behavior receive this already-resolved target. `AppState` owns one runtime
-Clip clipboard shared by Arrange and every Section editor. The application
+Clip clipboard shared by Arrange and the Clip editor. The application
 resolves clipboard shortcuts and the paste playhead from the focused editor,
 then supplies both at the editor boundary. The earliest clipboard Clip anchors
 at that playhead and all other musical and Track offsets remain relative.
-Arrange uses its transport edit cursor; the runtime Section editor remembers
-an independent edit cursor per Section across selection changes and canonical
-reloads, so selected and playing Sections cannot redirect one another.
+Arrange uses its transport edit cursor.
 `ArrangementState` is a thin adapter that retains Arrange's Project
 Track/channel controls and implements `TimelineEditorAdapter` to resolve its
 editor. The editor never asks which workspace is active and contains no
-`Arrange | Section` branch.
-
-The selected Perform Section provides the editor adapter through a
-runtime-only `SectionTimelineEditor`. Selecting a Section resolves its
-persisted Timeline Content into the adapter while preserving the project-wide
-Project Track selection; clip and piano-roll selection remain local to the
-resolved Section editor. The adapter also retains an independent runtime-only
-`TimelineViewport` and edit cursor for every Section. Section ruler, minimap,
-clip lanes, automation, recording preview, edit cursor, and engine-owned
-playback playhead all resolve through that viewport; edit and playback markers
-remain distinct. The ruler and minimap sit outside the vertically scrolling
-Track body. Every edit commits the adapter's copy-on-write
-Timeline Content back into the selected Section store for undo and project
-persistence. Section authoring still uses a discarding engine handle so edits
-to a selected, non-playing Section cannot mutate either resident audio source;
-a launch prepares a fresh resident adapter from canonical Section content.
+`Arrange | Clip` branch.
 
 Every horizontal editor surface uses `TimelineGeometry` for beat-to-pixel,
 pixel-to-beat, fitted viewport, visible-range, and beat-width conversions.
 Ruler, clip lanes, automation, piano roll, minimap, drag/drop, and auto-scroll
 therefore share one geometry implementation even when they use different
 resolved scales. Clip gestures compensate for viewport motion, while one
-tick-driven edge-zone policy scrolls only the active Arrange or Section
-viewport at a bounded musical rate. A generic conformance harness currently
-runs against the Arrange adapter and is reusable unchanged by the Section
-adapter.
+tick-driven edge-zone policy scrolls only the active viewport at a bounded
+musical rate. A generic conformance harness runs against the Arrange adapter.
 
 `SnapTargets` (`timeline_snap.rs`) is the one snap layer above that geometry.
-Each timeline builds its targets once per view (`for_arrangement`,
-`for_section`): the grid, every Clip edge, the time selection, and that
+Each timeline builds its targets once per view (`for_arrangement`): the grid, every Clip edge, the time selection, and that
 timeline's markers. Clicks, Clip moves and edge drags, fades and loop brace
 drags all ask it where they land, so a magnet within its radius beats the
 grid everywhere, Alt bypasses every target, and an edge drag never leaves a
@@ -512,18 +399,17 @@ flowchart LR
     PT["ProjectTracksState<br/>TrackId + channel/devices/mixer"]
     AA["ArrangementState<br/>thin adapter + channel controls"]
     TE["TimelineEditorState<br/>selection + resolved TimelineContent"]
-    SS["SectionStore<br/>Section → TimelineContent"]
-    SE["SectionTimelineEditor<br/>second editor adapter"]
+    CS["ClipStore<br/>slot → content"]
+    
     TG["TimelineGeometry<br/>one beat/pixel layer"]
     PT -- "shared TrackId" --> TE
-    PT -- "shared TrackId" --> SS
-    SS -- "selected content" --> SE
+    PT -- "shared TrackId" --> CS
+    CS -- "selected slot" --> TE
     AA -- "resolves once" --> TE
     TG --> TE
 ```
 
-Undo snapshots retain the Project Track store, Arrange Timeline Content, and
-Section store as separate `Arc` values. Copy-on-write happens only in the store
+Undo snapshots retain the Project Track store, Arrange Timeline Content, and Clip store as separate `Arc` values. Copy-on-write happens only in the store
 being edited. Meters, decoded device media, waveform/runtime caches, and UI
 selection are UI runtime state; they are not fields of persisted timeline
 content.
@@ -535,9 +421,7 @@ exactly one undo step. Abandon returns that state for rollback without changing
 history. Transactions do not nest: a multi-store operation encountered inside
 an existing recording transaction participates in the outer transaction.
 Project Track deletion removes the shared identity from Project Tracks,
-Arrange, and every Section before committing one step. Section Record is the
-long-lived consumer: it opens before residency/arming and commits the complete
-Overdub or Replace session on the engine-confirmed stop as one undo step.
+Arrange and Clips before committing one step. Clip Record is a long-lived consumer: it commits the complete session on the engine-confirmed stop as one undo step.
 Editor selections, meters, decoded/runtime caches, and live plugin pointers are
 outside the transaction snapshot and are neither cloned nor restored.
 Capture opens the same transaction before requesting its engine start boundary,
@@ -558,7 +442,7 @@ The engine lives on the cpal audio callback. Its rules:
   transport ring. A content edit waiting for storage pauses the main ring, but
   a transport command overtakes it and the content and channel edits queued
   behind it (`EngineCommand::transport_may_overtake`). Each one is stamped
-  with the number of other commands sent before it, such as tempo, Section or
+  with the number of other commands sent before it, such as tempo or
   Capture commands, and waits for those.
 - A note clip is sent as one prepared insertion that carries all its notes;
   `AddNote` is for single edits.
@@ -717,7 +601,7 @@ reason, held routed notes end at the next block start. Clip notes and routed
 notes play one instrument, so a note-off from either ends a pitch both hold.
 Each admitted
 note is also reported as the receiver's `SourceNoteInput` and
-`InstrumentNoteInput` at its exact sample, so Section Record, Clip Record and
+`InstrumentNoteInput` at its exact sample, so Clip Record and
 Capture record it like played input. A Project Track saves its MIDI From as
 an optional `midi_from` value (absent from older projects); choosing one is a
 single undo step, only plugin-instrument MIDI Tracks that would not form a
@@ -760,46 +644,21 @@ seconds of its Arrange offline, without plugins, in a background task
 `EngineTrack` is the shared project channel strip: it owns the instrument,
 effects, sends, gain/pan, mute/solo, meters, and preallocated render scratch.
 Time-based content is a separate `PreparedPlaybackSource` behind an owned
-pointer. `ArrangementPlaybackSource` and the active Section adapter feed the
-same channel renderer, so there is no second clip, note, automation,
-instrument, effect, or send implementation. A complete
-`PreparedSectionPlaybackSource` contains one resident source for every Project
-Track, including empty sources that mean intentional silence. It holds decoded
-clip `Arc`s and exposes no loader or I/O API.
+pointer. The Arrange source and the playing Clip source feed the same channel renderer, so there is no second clip, note, automation,
+instrument, effect, or send implementation.
 
-`EngineCommand::LaunchSection` retains the immediate Card 10 path.
-`EngineCommand::QueueSection` transfers a prepared owner plus its Immediate,
-beat, bar, or end-of-Section policy. The engine computes and owns the pending
-absolute Perform-sample boundary, returns displaced queued owners to the UI
-thread, and
-splits rendering when that boundary falls partway through a callback. Only then
-does it swap the resident pointers, reset the local Section playhead, and emit a
-sample-timestamped `SectionTransitioned` event. `SectionQueued` is likewise the
-only source of queued-pad and pending-boundary UI state. The callback never
-loads, locks, performs I/O, or drops a resident source. Section loop wraps split
-inside a callback at the playable boundary, flush sounding notes, and continue
-from local sample zero. Empty sources still run the shared device chain,
-allowing existing effect tails to decay naturally. Live Project Track mutes
-remain channel state across transitions, and the engine plus Transport domain
-hold one Project BPM until Perform playback stops.
-
-`EngineCommand::ArmSectionRecord` adds a separate engine-clock state machine.
-An already-playing Section computes the next bar from its local playhead. A
-stopped-start count-in advances the monotonic Perform clock without touching
-the Arrange cursor and, if its boundary falls inside a callback, renders the
-prefix before activating the resident Section at local sample zero for the
-suffix. Recording does not route notes through a
-second renderer: monitored input stays on the existing instrument path while
-`InstrumentNoteInput` and enriched `NoteRepeated` events report the exact
-effective/local positions. `StopSectionRecord` returns a cancelled resident
-owner to the UI or closes the active session without allocating or dropping it
-in the callback. Section launches and BPM changes are held while this fixed
-recording target is armed.
+A launched Clip is prepared on the UI side, with its decoded audio already held,
+and sent to the engine with its boundary. The engine computes and owns the
+pending absolute Perform-sample boundary, splits rendering when it falls partway
+through a callback, and only then swaps the resident pointers. Displaced owners
+return to the UI thread through events: the callback never loads, locks,
+performs I/O, or drops a source. Empty and stopped Tracks still run the shared
+device chain, so existing effect tails decay naturally.
 
 ```mermaid
 flowchart LR
     A["Arrange adapter"] --> P["PreparedPlaybackSource<br/>audio + note clips + automation"]
-    S["Section adapter<br/>one source per Project Track"] --> P
+    S["Clip adapter<br/>one source per Project Track"] --> P
     P -- "resident pointer swap" --> C["EngineTrack channel strip<br/>instrument + effects + sends + mixer"]
     C --> M["metering + master"]
     C -- "timestamped transition + retired owners" --> U["UI mirror + off-thread drop"]
@@ -947,20 +806,17 @@ quantized launch, so the engine needs nothing new and Capture records it.
 
 - Projects are JSON (`foniq-project`): Project Tracks remain in the existing
   `tracks`/`master`/`buses` fields. The canonical document contains Arrange
-  Timeline Content plus an ordered Section store, with each Section carrying
-  its properties and Timeline Content. Arrange audio and note clips stay
+  Timeline Content plus the Clip grid (and the Section data of older projects, kept as it was). Arrange audio and note clips stay
   flattened into the existing `clips`/`note_clips` keys for compatibility;
   legacy track automation is migrated into Arrange Timeline Content on load.
   Project Groove data persists as the versioned `groove_profile`, native
   `swing` ratio, optional Project Track `swing_offset` fields, and each MIDI
   clip's opt-in `groove_grid`.
-  Existing project bytes therefore load with an empty Section store and no
-  format migration.
+  Older project bytes load without a format migration.
 - Save, load, media collection and hydration, unresolved-media preservation,
   ID discovery, and runtime projection consume the document's single timeline
-  traversal. A media source referenced by Arrange and Sections is embedded once
-  in the `.foniq` container. Only Arrange content is replayed to the engine until
-  Section launch/playback is implemented.
+  traversal. A media source referenced more than once is embedded once
+  in the `.foniq` container.
 - An Audio Clip's `stretch` (`ClipStretch`) holds a length ratio and a
   `StretchMode`; every mode but Re-Pitch leaves the pitch alone
   (`foniq-dsp/src/stretch_modes.rs`). The stretch handle and marker preview a
@@ -1020,7 +876,7 @@ quantized launch, so the engine needs nothing new and Capture records it.
   as Project Media off the UI thread before its Clip is inserted, because
   save, reopen and sample-rate conversion all rebuild Clips from their media.
 - Undo/redo keeps independently shared snapshots of Project Tracks, Arrange
-  Timeline Content, and Sections (audio is also shared via `Arc`). When the
+  Timeline Content, and Clips (audio is also shared via `Arc`). When the
   snapshot's Project Tracks hold the same channels and devices as the current
   ones (`same_channel_layout`), restoring it sends the mixer values, send
   levels and built-in device and drum pad values that differ as control
@@ -1134,8 +990,8 @@ quantized launch, so the engine needs nothing new and Capture records it.
   skips their nodes and renders groups, returns and the master, which read
   their outputs as before. A track tied to another channel or to a single
   reader of the engine stays in the walk: sidechain input, MIDI From either
-  way, a device being recovered, a frozen render, Note Repeat.
-- **Watched tracks render apart too.** The track spectrum, an effect's
+  way, a device being recovered, a frozen render.
+- **Watched tracks render apart too.** An effect's
   analysers, a capture and an offline stem read what a chain left in its
   nodes once the jobs are done (`tap_chain`): an effect's input from its one
   incoming edge, its output from its node. A watched effect with several

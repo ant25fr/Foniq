@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! Hosted instruments return unsupported native media without callback destruction.
 
 mod support;

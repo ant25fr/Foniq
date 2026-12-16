@@ -44,6 +44,7 @@ pub(super) fn timeline_info_from_ui(timeline: &ArrangementTimeline) -> TimelineI
                     .note_clips
                     .iter()
                     .map(|clip| foniq_core::midi::NoteClipInfo {
+                        controllers: clip.controllers.clone(),
                         muted: clip.muted,
                         id: clip.id,
                         track_id,
@@ -165,7 +166,8 @@ pub(super) fn timeline_without_audio(info: &TimelineInfo) -> ArrangementTimeline
     }
     for clip in &info.note_clips {
         timeline.ensure(clip.track_id).note_clips.push(UiNoteClip {
-            muted: false,
+            controllers: clip.controllers.clone(),
+            muted: clip.muted,
             id: clip.id,
             name: clip.name.clone(),
             position_beats: clip.position_beats,
@@ -211,15 +213,12 @@ pub(super) fn install_loaded_clip(
         .saturating_add(loaded.info.duration)
         .min(loaded.audio.num_frames() as u64);
     let mut warp_markers = loaded.info.warp_markers;
-    let identity_timeline_end = loaded
-        .info
-        .duration
-        .min((loaded.audio.num_frames() as u64).saturating_sub(source_offset));
-    warp_markers.sanitize_for_clip(
-        source_offset,
-        loaded.audio.num_frames() as u64,
-        identity_timeline_end,
-    );
+    let clip_end = if loaded.info.loop_enabled {
+        0
+    } else {
+        loaded.info.duration
+    };
+    warp_markers.sanitize_for_clip(source_offset, loaded.audio.num_frames() as u64, clip_end);
     let source_end = warp_markers.source_end(identity_source_end);
     let mut transient_markers = loaded.info.transient_markers;
     transient_markers.retain_source_range(source_offset, source_end);
@@ -296,6 +295,48 @@ fn valid_crossfade_pair(
         && incoming.fades.crossfade_in_from() == Some(outgoing.id)
         && outgoing.fades.fade_out_frames() == overlap
         && incoming.fades.fade_in_frames() == overlap
+}
+
+/// Drops what no version writes and the engine refuses the whole routing
+/// over, leaving a project that neither plays nor exports: a channel written
+/// twice, and the group output or send that would close a circle.
+pub(super) fn sanitize_loaded_routing(project: &mut foniq_project::Project) {
+    let mut channels = std::collections::HashSet::from([TrackId::MASTER]);
+    project.tracks.retain(|track| channels.insert(track.id));
+    project.buses.retain(|bus| channels.insert(bus.id));
+    let mut wires: Vec<(TrackId, TrackId)> = Vec::new();
+    // Whether `from` already feeds `to`.
+    let feeds = |wires: &[(TrackId, TrackId)], from: TrackId, to: TrackId| {
+        let mut pending = vec![from];
+        let mut seen = Vec::new();
+        while let Some(at) = pending.pop() {
+            if at == to {
+                return true;
+            }
+            if !seen.contains(&at) {
+                seen.push(at);
+                pending.extend(wires.iter().filter(|(a, _)| *a == at).map(|(_, b)| *b));
+            }
+        }
+        false
+    };
+    for channel in project.tracks.iter_mut().chain(&mut project.buses) {
+        let id = channel.id;
+        if let Some(group) = channel.output {
+            if feeds(&wires, group, id) {
+                channel.output = None;
+            } else {
+                wires.push((id, group));
+            }
+        }
+        channel.sends.retain(|&(bus, _)| {
+            let kept = !feeds(&wires, bus, id);
+            if kept {
+                wires.push((id, bus));
+            }
+            kept
+        });
+    }
 }
 
 pub(super) fn sanitize_loaded_crossfades(clips: &mut [crate::message::LoadedTimelineClip]) {
@@ -464,6 +505,33 @@ mod tests {
     }
 
     #[test]
+    fn a_muted_midi_clip_of_perform_is_read_back_muted() {
+        let track_id = TrackId::new();
+        let mut timeline = ArrangementTimeline::default();
+        timeline.ensure(track_id).note_clips.push(UiNoteClip {
+            controllers: Default::default(),
+            muted: true,
+            id: ClipId::new(),
+            name: "Silent".into(),
+            position_beats: 0.0,
+            duration_beats: 4.0,
+            notes: Vec::new(),
+            selected_notes: HashSet::new(),
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 4.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        });
+
+        let restored = timeline_without_audio(&timeline_info_from_ui(&timeline));
+
+        assert!(restored.get(track_id).unwrap().note_clips[0].muted);
+    }
+
+    #[test]
     fn take_lanes_round_trip_beside_the_comp() {
         let track_id = TrackId::new();
         let mut timeline = ArrangementTimeline::default();
@@ -501,11 +569,12 @@ mod tests {
     #[test]
     fn authored_section_midi_projects_to_document_and_back() {
         let track_id = TrackId::new();
-        let mut section = Section::new(2);
+        let mut section = crate::domains::perform::capture::test_sources::row(2);
         Arc::make_mut(&mut section.timeline)
             .ensure(track_id)
             .note_clips
             .push(UiNoteClip {
+                controllers: Default::default(),
                 muted: false,
                 id: ClipId::new(),
                 name: "Kick Pattern".into(),

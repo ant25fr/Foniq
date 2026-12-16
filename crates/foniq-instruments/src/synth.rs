@@ -5,6 +5,7 @@
 
 use crate::pitch_bend::PitchBend;
 use foniq_core::effect::ParamDescriptor;
+#[cfg(test)]
 use foniq_core::midi::MidiNote;
 
 use crate::envelope::Times;
@@ -47,6 +48,7 @@ pub fn lfo(shape: usize, phase: f64) -> f32 {
     }
 }
 
+#[cfg(test)]
 /// The filter's gain in dB at `frequency` for the synth's settings.
 pub fn filter_response_db(params: &[f32], frequency: f32, sample_rate: f32) -> f32 {
     let value = |index: usize| {
@@ -358,6 +360,7 @@ impl SubtractiveSynth {
         sum * c[param::VOLUME] * tremolo
     }
 
+    #[cfg(test)]
     /// Render notes from a clip into the given interleaved buffer.
     pub fn render_block(
         &mut self,

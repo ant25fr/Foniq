@@ -9,7 +9,6 @@ use crate::state::Workspace;
 fn launcher() -> App {
     let mut app = app();
     app.state.view.workspace = Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     app
 }
 

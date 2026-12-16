@@ -249,3 +249,47 @@ fn groups_nest_gather_and_take_members() {
     send(&mut a, ArrangementMsg::RemoveBus(inner));
     assert_eq!(project(&a).sender(ids[2]).unwrap().output, Some(outer));
 }
+
+#[test]
+fn a_group_left_empty_removes_itself() {
+    let mut a = arrangement_with_tracks(3);
+    let ids: Vec<_> = a.tracks.iter().map(|track| track.id).collect();
+    // Two tracks in a group: removing both tracks removes it.
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    send(&mut a, ArrangementMsg::ToggleChannelSelection(ids[1]));
+    send(&mut a, ArrangementMsg::GroupSelectedTracks);
+    assert_eq!(a.buses.iter().filter(|bus| bus.is_group).count(), 1);
+    send(&mut a, ArrangementMsg::RemoveTrack(ids[0]));
+    assert_eq!(a.buses.iter().filter(|bus| bus.is_group).count(), 1);
+    send(&mut a, ArrangementMsg::RemoveTrack(ids[1]));
+    assert!(a.buses.iter().all(|bus| !bus.is_group));
+
+    // Moving the last track out removes the group; the one around it too.
+    let mut a = arrangement_with_tracks(3);
+    let ids: Vec<_> = a.tracks.iter().map(|track| track.id).collect();
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    send(&mut a, ArrangementMsg::GroupSelectedTracks);
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    send(&mut a, ArrangementMsg::GroupSelectedTracks);
+    assert_eq!(a.buses.iter().filter(|bus| bus.is_group).count(), 2);
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    send(&mut a, ArrangementMsg::RemoveSelectionFromGroup);
+    send(&mut a, ArrangementMsg::RemoveSelectionFromGroup);
+    assert!(a.buses.iter().all(|bus| !bus.is_group));
+    assert!(a.tracks.iter().all(|track| track.output.is_none()));
+}
+
+#[test]
+fn a_group_the_project_already_held_empty_stays() {
+    let mut a = arrangement_with_tracks(3);
+    let ids: Vec<_> = a.tracks.iter().map(|track| track.id).collect();
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    send(&mut a, ArrangementMsg::GroupSelectedTracks);
+    let group = a.buses.iter().find(|bus| bus.is_group).unwrap().id;
+    send(&mut a, ArrangementMsg::SelectTrack(ids[0]));
+    // Emptied by hand outside Arrange, as an older file could be.
+    a.tracks[0].output = None;
+    send(&mut a, ArrangementMsg::SelectTrack(ids[1]));
+    send(&mut a, ArrangementMsg::MoveSelectionTo(TrackPlace::After(ids[2])));
+    assert!(a.buses.iter().any(|bus| bus.id == group));
+}

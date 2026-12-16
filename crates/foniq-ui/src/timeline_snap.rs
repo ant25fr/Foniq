@@ -140,17 +140,6 @@ impl SnapTargets {
             .with_marker(transport.loop_end_beats, SnapTargetKind::LoopEnd)
     }
 
-    /// A Section editor's targets: its Clips and time selection, and its
-    /// edit cursor.
-    pub fn for_section(
-        editor: &TimelineEditorState,
-        samples_per_beat: f64,
-        edit_cursor_beats: f64,
-    ) -> Self {
-        Self::for_editor(editor, samples_per_beat)
-            .with_marker(edit_cursor_beats, SnapTargetKind::Playhead)
-    }
-
     pub fn with_marker(mut self, beat: f64, kind: SnapTargetKind) -> Self {
         let moved_by = match kind {
             SnapTargetKind::LoopStart | SnapTargetKind::LoopEnd => Moves::Loop,

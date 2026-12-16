@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Ordered validation and post-stop recovery sampling preserve failure and handoff boundaries.
 
 use super::*;

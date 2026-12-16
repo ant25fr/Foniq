@@ -5,7 +5,7 @@
 //! - [`list_midi_input_ports`] returns the names of available MIDI
 //!   inputs the OS is advertising (USB keyboards, virtual MIDI cables,
 //!   Ableton Push, etc.).
-//! - [`open_midi_input`] connects to a named port and returns a
+//! - [`open_midi_input_with`] connects to a named port and returns a
 //!   [`MidiInputHandle`] whose `rx` channel yields parsed
 //!   [`MidiEvent`]s from a midir-managed background thread.
 //!
@@ -102,7 +102,7 @@ pub struct MidiInputHandle {
 }
 
 /// Enumerate MIDI input ports visible to the OS right now. The names
-/// returned are what should be passed to [`open_midi_input`].
+/// returned are what should be passed to [`open_midi_input_with`].
 pub fn list_midi_input_ports() -> Result<Vec<String>, String> {
     let input = MidiInput::new("foniq-midi-scan").map_err(|e| e.to_string())?;
     let ports = input.ports();
@@ -135,17 +135,9 @@ pub fn stable_port_name(name: &str) -> &str {
     }
 }
 
-/// Open the MIDI input port whose name matches `target_name`. The
-/// callback converts raw MIDI bytes into [`MidiEvent`]s and forwards
-/// them over the returned channel. The caller keeps the handle alive
-/// for as long as it wants to receive events.
-pub fn open_midi_input(target_name: &str) -> Result<MidiInputHandle, String> {
-    open_midi_input_with(target_name, None)
-}
-
-/// [`open_midi_input`], offering each event to `direct` first, on the
-/// driver's thread: what it plays reaches the engine without waiting for the
-/// interface, which is told of it all the same.
+/// Connects to the port named `target_name`, offering each event to `direct`
+/// first, on the driver's thread: what it plays reaches the engine without
+/// waiting for the interface, which is told of it all the same.
 pub fn open_midi_input_with(
     target_name: &str,
     direct: Option<DirectHook>,

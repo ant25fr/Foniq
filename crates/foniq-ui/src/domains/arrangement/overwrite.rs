@@ -139,7 +139,7 @@ impl TimelineEditorState {
 
     /// Each of `placed` overwrites the other Clips under it on its lane.
     /// Returns whether any Clip was overwritten.
-    pub(super) fn overwrite_under(
+    pub(crate) fn overwrite_under(
         &mut self,
         engine: &mut impl EngineHandle,
         placed: &[ArrangementSelection],

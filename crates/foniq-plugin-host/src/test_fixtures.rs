@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 use crate::gui::GuiApi;
 use clap_sys::ext::gui::{clap_plugin_gui, clap_window};
 use clap_sys::plugin::clap_plugin;

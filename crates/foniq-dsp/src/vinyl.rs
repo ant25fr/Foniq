@@ -58,6 +58,9 @@ const REST_SECONDS: f32 = 0.5;
 /// With the record stopped, the output under this is only its dust.
 const IDLE_CEILING: f32 = 0.02;
 
+/// Where the crackle's random run starts, at creation and at every reset.
+const RANDOM_SEED: u32 = 0x2F6B_4A1D;
+
 pub struct VinylEffect {
     params: [f32; param::COUNT],
     sample_rate: f32,
@@ -100,7 +103,7 @@ impl VinylEffect {
             click: [0.0; 2],
             // A click dies in about a third of a millisecond.
             click_decay: (-1.0 / (0.000_3 * sample_rate)).exp(),
-            random: 0x2F6B_4A1D,
+            random: RANDOM_SEED,
             dirty: true,
             playing: false,
             quiet: Quiet::default(),
@@ -203,6 +206,9 @@ impl AudioEffect for VinylEffect {
                     .idle
                     .rests(heard_nothing, REST_SECONDS, self.sample_rate))
         {
+            // The motor turns on: wow stays where the time puts it.
+            let turns = (buffer.len() / channels) as f64 * f64::from(WOW_HZ / self.sample_rate);
+            self.wow_phase = (f64::from(self.wow_phase) + turns).fract() as f32;
             return;
         }
         if self.dirty {
@@ -278,6 +284,11 @@ impl AudioEffect for VinylEffect {
         self.quiet.wake();
         self.idle.wake();
         self.wow.iter_mut().for_each(|line| line.fill(0.0));
+        // The wobble and the crackle start over, so a restart sounds as the
+        // first start does.
+        self.wow_write = 0;
+        self.wow_phase = 0.0;
+        self.random = RANDOM_SEED;
         self.click = [0.0; 2];
         for side in 0..2 {
             self.tracing[side].clear();
@@ -367,5 +378,20 @@ mod tests {
         let mut buffer = input.clone();
         vinyl.process(&mut buffer, 2);
         assert_eq!(buffer, input);
+    }
+
+    #[test]
+    fn a_reset_record_sounds_as_a_new_one_does() {
+        let play = |vinyl: &mut VinylEffect| {
+            vinyl.set_audio_context(context(true));
+            let mut buffer = tone(440.0);
+            vinyl.process(&mut buffer, 2);
+            buffer
+        };
+        let mut used = VinylEffect::new(RATE);
+        play(&mut used);
+        used.reset();
+        let mut fresh = VinylEffect::new(RATE);
+        assert_eq!(play(&mut used), play(&mut fresh));
     }
 }

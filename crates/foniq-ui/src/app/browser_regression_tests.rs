@@ -151,22 +151,6 @@ fn the_keyboard_finds_what_an_accented_search_lists() {
 }
 
 #[test]
-fn only_a_local_file_shows_as_loading() {
-    let mut app = app(&[]);
-    let cloud = MediaSourceRef::DropboxFile {
-        path_lower: "/x.wav".into(),
-        display_path: "/x.wav".into(),
-        rev: None,
-    };
-
-    let _ = app.update(Message::Browser(BrowserMsg::SelectSampleBrowserEntry(
-        cloud,
-    )));
-
-    assert!(!app.state.browser.waveform_loading);
-}
-
-#[test]
 fn a_tag_for_a_missing_folder_is_not_kept() {
     let mut app = app(&[]);
     let before = app.state.browser.tags.len();

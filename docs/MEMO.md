@@ -1,5 +1,148 @@
 # Mémo du 03/12/2026
 
+## Demande : manques face à Cubase 16 (16/12/2026)
+
+Relevé dans le code (mots-clés) : pas de surround (rendu stéréo, `engine_graph_layout.rs`),
+pas de MIDI 2.0 ni de sortie MIDI (`midir` en entrée seulement), pas de surface de
+contrôle, pas de Control Room. Points 60 à 62 ajoutés à `docs/PRIORITES.md`.
+
+## Demande : geler le format de projet (15/12/2026)
+
+`foniq-project/src/format_policy.rs` : `schema_revision` dans le document (absent = 0),
+chaîne `MIGRATIONS` appliquée au JSON brut avant `Project`, révision plus récente
+refusée sans toucher le fichier ; `load_document_migrated` ; écriture toujours à la
+révision courante. Règles et limites : `docs/PROJECT_FORMAT.md`. Tests :
+`tests/format_freeze.rs` + `tests/compat/baseline.json` (jamais régénéré) + démos
+de `assets/`. Les anciennes versions de FONIQ ignorent `schema_revision`.
+
+## Demande : autres fichiers (16/12/2026)
+
+Treize fichiers sous 1 000 lignes ; reste `engine.rs` (registre de `mod`).
+
+## Demande : render_routing_graph scindée (16/12/2026)
+
+`engine_graph_nodes.rs` : une méthode par étape de nœud, `NodePass` porte le contexte du bloc.
+
+## Demande : quatre fichiers de plus (16/12/2026)
+
+`shortcuts`, `helper`, `browser`, `audio_clip_detail` ; restent `engine.rs` et `engine_graph.rs`.
+
+## Demande : six fichiers de plus, suite (16/12/2026)
+
+`mixer`, `view`, `stems` (tests à côté) ; `update_media`, `grid_editor`,
+`piano_roll/mod` répartis par sujet. 19 fichiers restent au-dessus de 1 000.
+
+## Demande : six fichiers de plus (16/12/2026)
+
+Tests de `project/lib.rs`, `track.rs` et `keyboard.rs` déplacés dans un fichier
+voisin (`#[path]`) ; trois fichiers de tests découpés par thème.
+
+## Demande : trois grandes fonctions scindées (16/12/2026)
+
+Chargement de projet (`project_io_rebuild.rs`), `update` du piano roll
+(`piano_roll_update.rs`, parties chaînées, dernière sans joker) et `App::new`
+(`mod_new.rs`). Voir REVUE-UNWRAP-ET-FICHIERS.md.
+
+## Demande : six fichiers de code découpés (16/12/2026)
+
+Méthode : déplacer des blocs `impl` entiers dans des enfants (`use super::*;`,
+méthodes privées passées en `pub(super)`), jamais le type : l'enfant voit les
+champs privés du parent. Fichiers : voir REVUE-UNWRAP-ET-FICHIERS.md.
+
+## Demande : six fichiers de tests découpés (16/12/2026)
+
+Six fichiers de tests (moteur et interface) sous 1 000 lignes ; astuce : un
+module déclaré sans `#[path]` (`mod audio_markers;`) cherche ses enfants dans
+le dossier du même nom. Voir `REVUE-UNWRAP-ET-FICHIERS.md`.
+
+## Demande : noyaux précalculés (16/12/2026)
+
+`sinc::fast_kernels` (table par vitesse, pas d'un huitième) et `FilterWindow`
+allégé ; mesures dans BUGS.md.
+
+## Demande : filtre passe-bas à l'accélération (15/12/2026)
+
+`sinc::read_filtered` / `DecodedAudio::sample_sinc_at_rate` ; le moteur estime
+la vitesse sur le pas source (`playback_source.rs`, boucle de rendu des Clips).
+
+## Demande : interpolation sinc (15/12/2026)
+
+`foniq-core/src/sinc.rs` + `DecodedAudio::sample_sinc`, utilisé par le moteur et
+le Drum Rack ; `sample_cubic` et `sample_linear` restent disponibles.
+
+## Demande : qualité de la sortie audio (15/12/2026)
+
+Interpolation cubique pour la lecture des Clips (`sample_cubic`, moteur et Drum
+Rack) et tramage + plafonnement en sortie pour les périphériques entiers
+(`output_dither.rs`, branché dans `build_converting_stream`).
+
+## Demande : deux défauts (15/12/2026)
+
+Note bloquée avec le Humanizer (`midi_effects.rs`, ordre note-off / note-on
+retardé) et fige du tempo (`tempo.rs`, somme plafonnée à 65 536 battements).
+Méthode : test jetable à propriétés (aucune note ne reste allumée après
+`release_all`, avec réduction du cas) ; supprimé après correction.
+
+## Demande : bouton Follow de la barre de transport (15/12/2026)
+
+`app/follow_playhead.rs` (logique de défilement, testée), bouton dans
+`app/views_transport.rs`, état `AppState::follow_playhead` et réglage
+`UiSettings::follow_playhead` (par défaut allumé), message
+`Message::ToggleFollowPlayhead`.
+
+## Demande : six gros fichiers découpés, cinq défauts (15/12/2026)
+
+Six fichiers découpés (journal dans `docs/REVUE-UNWRAP-ET-FICHIERS.md`) et cinq
+défauts de valeurs extrêmes corrigés dans `foniq-core` (voir `docs/BUGS.md`,
+chapitre 5). Méthode des défauts : un test jetable qui appelle les fonctions
+publiques avec NaN, infini et `u64::MAX` en comptant les paniques ; on le
+supprime après correction. Le routage des messages de `app/update.rs` est
+protégé par `app/update_coverage_tests.rs`.
+
+## Demande : revue des unwrap et découpe des gros fichiers (15/12/2026)
+
+- Le compte de 1 292 `unwrap()` n'est pas celui du code de production : 57, tous remplacés ; reste 84 `expect(`. Suivi : `docs/REVUE-UNWRAP-ET-FICHIERS.md`, mesure par `scripts/compter_unwrap.py`.
+- Un module enfant lit les éléments privés de son parent (`use super::*`) : pour découper un gros fichier, déplacer les fonctions dans un enfant et les passer en `pub(super)`.
+
+## Demande : couleur par bande du Parametric EQ, 20 bugs, code mort (15/12/2026)
+
+- Un test « `reset()` égale une instance neuve » sur chaque effet et chaque
+  instrument a donné six défauts d'un coup (voir BUGS.md, chapitre 5).
+- Fichiers orphelins : un script qui suit les `mod` depuis `lib.rs` trouve les
+  fichiers jamais compilés (restes des Sections et de Note Repeat).
+- DAWproject : `value="-inf"` en décibels est le silence, pas la valeur par défaut.
+- Seuls dix défauts prouvés ; les balayages de propriétés n'ont rien trouvé d'autre.
+
+## Demande : « Bounce In Place » et code mort (13/12/2026)
+
+- Le bouton est dans le menu de l'en-tête de piste (`bounce_menu`).
+- Un message que seule la suite de tests envoie est du code mort : faire passer
+  le test par le geste réel (sélection puis raccourci, menu, clic).
+- `cargo build -p foniq-plugin-host --all-targets` demande la fonction
+  `test-support` du moteur ; la compilation du workspace le masquait.
+- Doubler un clip écrase ce qu'il recouvre (`PianoRollAction::grown_clip`).
+
+## Demande : retirer le code mort (13/12/2026)
+
+- Perform est en Clips seuls : `PerformLayout::Sections` ne sert plus qu'à lire
+  les anciens projets (`perform_clips_adoption.rs`).
+- Piège : `AppState::default` était en mode Sections, et les tests avec lui.
+  Ils couvraient un état que l'application n'atteint jamais, ce qui cachait un
+  bug d'enregistrement. `test_support::app()` s'ouvre maintenant sur Arrange.
+- Avant de supprimer des tests qui ne compilent plus, regarder ce qu'ils
+  vérifient : beaucoup visaient une fonction active à travers une Section
+  (`capture::test_sources` les fait maintenant passer par des clips).
+- Comparer à la version d'avant : `git stash create`, puis `git archive` dans un
+  dossier temporaire et les mêmes tests, pour distinguer régression et défaut
+  antérieur.
+- Moteur nettoyé : plus de lecture de Sections, de Note Repeat ni de mute
+  quantifié. Les tests lancent la lecture avec `test_support::launch_row`.
+- Différence à connaître : un Clip en une fois n'arrête pas le transport à sa
+  fin (une Section le faisait) ; les tests envoient `Stop`.
+- Piège : avant de supprimer un fichier de tests entier, lire la liste de ses
+  tests ; le swing sur les Clips n'était vérifié que dans les tests de Note
+  Repeat (rétablis dans `engine_swing_tests.rs`).
+
 ## Demande : listes déroulantes de Grid, 20 défauts (12/12/2026)
 
 - Un réglage à choix d'un module Grid ouvre `ContextMenuTarget::GridChoice` au
@@ -1824,3 +1967,68 @@ cargo run --bin foniq
   `saved_file::with_file_extension`, jamais `set_extension` (il coupe au dernier
   point). La branche `dev` garde l'ancien site : un envoi sur `dev` qui touche
   `site/` remettrait la vidéo en ligne.
+
+- 12/12/2026 : dans Grid, une sortie se câble sur tout réglage (`GridPatch::mods`,
+  une source par réglage). Profondeur de -100 à +100 % de la plage, par rapport
+  pour les fréquences et les temps (`ModuleKind::modulated`). Référence :
+  Bitwig (modulation par glisser sur un potard). La profondeur s'envoie en
+  direct à l'index `amount_param`. Compilé et testé le 12/12/2026, pas encore essayé dans l'application.
+  Le manuel n'en parle pas encore.
+
+- 12/12/2026 : tout ce qui remplace le projet (`clear_project_runtime`,
+  `replay_snapshot`) doit aussi défaire ce que le moteur garde hors des pistes
+  (automation du master, boucle) et annuler ce qui attend (bounce, Capture,
+  apprentissage MIDI). Un effet à construction différée se termine dans
+  `AudioEffect::settle`, sinon l'export prend ses réglages par défaut.
+
+- 12/12/2026 : une commande qui peut ne rien changer a sa règle dans
+  `app/unchanged_edits.rs`, sinon elle laisse une étape d'annulation vide et
+  efface le rétablissement. Un résultat différé qui recharge le projet vérifie
+  `save_runtime.project_revision().0`.
+
+- 12/12/2026 : une édition de piste (couleur) classée « message d'éditeur de
+  clip » est ignorée dans Perform sans clip ouvert (`update_timeline.rs`). Le
+  test `app()` démarre en disposition Sections, pas l'application : poser
+  `perform.layout = Clips` pour tester Perform comme à l'écran.
+
+- 13/12/2026 : priorités 26 (`foniq-project/src/backup.rs`), 31 (patchs de
+  Grid, `app/grid_presets.rs`) et 47 (contrôleurs dans les clips MIDI : tout ce
+  qui découpe ou réunit des notes passe aussi par `visible_controllers`).
+- Les temps lus d'un fichier pilotent des boucles : les borner à la lecture
+  (`bounded_beats`), sinon un projet abîmé fige l'application.
+
+- 13/12/2026 : DAWproject — tout réglage sans champ dans le format passe par un
+  commentaire `foniq-…=` (piste, notes, tempo, maître) ; tout ce qui s'écrit à
+  l'export doit avoir son test de relecture. Un fichier étranger compte parfois
+  le volume en dB, le panoramique de −1 à 1 et les notes en secondes.
+
+- 14/12/2026 : onglet « Step Sequencer » (`domains/piano_roll/steps.rs`,
+  `widgets/step_sequencer.rs`, `app/views_step_sequencer.rs`) : il n'a pas de
+  données propres, il édite les notes du clip. Ce qui agit sur le piano roll ou
+  relève un appareil passe par `clip_tab_shown` ou `rack_shown` (un panneau
+  masqué ne reçoit rien). Une opacité hors de 0 à 1 fait paniquer le rendu
+  logiciel : passer par `theme::with_alpha`. Les deux tests de
+  `foniq-stem-worker` (`tiny_model`) échouent sur cette machine faute d'ONNX
+  Runtime. Compilé et testé le 14/12/2026, sans compilation de version ni essai
+  dans l'application.
+- 14/12/2026 (suite) : tout ce qu'un fichier apporte doit être borné au
+  chargement (réglages, boucles, câblage, identifiants) : `hostile_project_tests`
+  ouvre des projets abîmés et dessine l'écran au rendu logiciel, y ajouter les
+  cas nouveaux. L'Imager a un réglage Solo (hors presets, pour garder les
+  anciens presets chargeables). Testé, non essayé dans l'application.
+- 14/12/2026 (pads) : `drum_pad_labels` rend « Pad N » pour un pad vide, jamais
+  une chaîne vide : pour savoir si un pad est garni, lire `source`, `audio` et
+  `name`.
+- 14/12/2026 (gel) : un message qui change les appareils d'une piste sans être
+  un `DevicesMsg` doit être ajouté à `refuse_frozen_edit`. Un geste qui peut ne
+  rien changer doit l'être à `changes_nothing`.
+- 14/12/2026 (cibles) : quand un appareil disparaît, passer par
+  `retarget_targets` (automation, Perform, mappings MIDI, modulateurs).
+- 14/12/2026 (scènes) : le moteur prend lui-même le tempo d'une scène. Tout
+  refus de tempo ajouté dans l'interface doit aussi filtrer `scene_change`.
+- 16/12/2026 (`expect`) : `clippy::expect_used` est en `warn` (0 avertissement hors tests). Un `expect()` nouveau se remplace par `let … else { return }` ou une valeur de repli ; la CI (`-D warnings`) refuse tout nouveau. Garder un `#[allow(clippy::expect_used, reason = …)]` seulement pour un invariant de démarrage.
+- 16/12/2026 (fichiers) : plus aucun fichier propre au projet > 1 000 lignes (`engine.rs` 877). Un `impl AudioEngine` peut s'étendre dans un enfant `use super::*;` sans changer les chemins `super::` des tests ; `third_party/` n'est pas concerné.
+- 16/12/2026 (panic) : `clippy::panic/unreachable/todo/unimplemented` en `deny` hors tests. Un message de routage inattendu ne fait rien (`_ => {}`) ; pas d'`assert!` sur le thread audio, `debug_assert!` à la place.
+- 16/12/2026 (unsafe) : tout `unsafe` hors tests exige `// SAFETY:` (clippy `deny`) ; les tests mettent `#[allow(clippy::undocumented_unsafe_blocks)]`.
+- 16/12/2026 (sortie MIDI) : le moteur écrit des `MidiOutMessage` (bloc, image, fréquence) dans un anneau (`foniq-engine/src/midi_out.rs`) ; un fil de `foniq-audio-io` les envoie à l'heure. Horloge, Start/Stop, SPP et MTC viennent de `foniq-core/src/midi_sync.rs` (pur, testé sans moteur). Une piste sans port ne coûte rien (`hardware_notes` vidé) ; `flush_notes()` demande la libération des notes tenues. Une commande moteur nouvelle doit figurer dans `engine_command_allocation_tests.rs`. Dans un test de moteur, un `Play` envoyé avant le premier bloc est perdu : lancer un bloc d'abord.
+- 16/12/2026 (plugins) : tout pointeur brut de plugin gardé hors de son instance (`PluginStatePtr`, `PluginRawPtr`, `PluginGuiHandle`) porte un `PluginLife` et le vérifie avant usage ; une nouvelle poignée de ce genre doit faire pareil. `PluginRawPtr` n'est plus `Copy` (`.clone()`).

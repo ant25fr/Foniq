@@ -674,14 +674,10 @@ fn capture_admission_uses_applied_plan_validity_instead_of_global_processing_gat
                     crate::events::PerformanceCaptureStartedEvent {
                         offsets,
                         effective_at_samples,
-                        section_id,
-                        section_position_samples,
                     },
                 ) => {
                     assert!(allowed, "{start:?}");
                     assert_eq!(effective_at_samples, capture_start);
-                    assert_eq!(section_id, None);
-                    assert_eq!(section_position_samples, None);
                     assert!(Arc::ptr_eq(
                         &offsets,
                         &fixture.engine.routing.capture_offsets

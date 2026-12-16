@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 //! Prepared storage rejects over-budget graphs before allocating audio history.
 
 use foniq_core::{

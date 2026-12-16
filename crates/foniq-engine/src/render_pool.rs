@@ -9,6 +9,34 @@
 //!
 //! A job that panics still counts as done, so the audio thread never waits
 //! forever; its chain is silent for that block.
+//!
+//! # Why the hand-off is sound
+//! The task and deadline cells are plain memory shared with the workers, and
+//! the task points into the caller's stack. Four facts keep that safe:
+//! 1. *Each job is taken once.* A job is taken by a compare-and-swap on the
+//!    whole `next` word (run and index), which a late worker cannot win after
+//!    the word changed. Only after 2^31 runs while one worker stood still
+//!    between its load and its swap could the word repeat; at one run per
+//!    audio block that is over two months of a thread not being scheduled.
+//! 2. *A reader sees the task it belongs to.* The caller writes task and
+//!    deadline, then `count` and `done`, then publishes with a Release store
+//!    on `next`; a worker reads them only after an Acquire swap that took a
+//!    job of that run, so it sees those writes or later ones of the same run.
+//! 3. *Nobody reads a task after its run.* `run` returns only when `done`
+//!    equals `count`; a worker adds to `done` (Release) only after its task
+//!    call returned, and takes no job afterwards because the index of a
+//!    finished run equals `count`. The caller's next writes follow its Acquire
+//!    load of `done`, so they come after every worker's last read.
+//! 4. *The caller never waits on a worker that is not there.* The caller
+//!    takes jobs too, so every job not taken by a worker is run by it. A
+//!    taken job is counted by a guard (`Counted`) that works on unwinding
+//!    too, so it ends with `done` even if something outside the task panics
+//!    (a panic payload whose drop panics, say); a worker survives such a
+//!    panic, and the caller waits out its own.
+//!
+//! The caller deliberately has no timeout: a worker that is merely slow
+//! still holds the task, which lives on the caller's stack, so giving up
+//! early would be a use after free. Waiting is the only sound way out.
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -34,11 +62,12 @@ struct Shared {
     quit: AtomicBool,
 }
 
-// The task is written only by the audio thread before it publishes a run
+// SAFETY: the task is written only by the audio thread before it publishes a run
 // (Release on `next`) and read only by a worker that took a job of that run
 // (Acquire on `next`); the run cannot end, nor the task change, before that
 // worker reports the job done.
 unsafe impl Sync for Shared {}
+// SAFETY: see the `Sync` impl above; the same single-writer hand-off covers moving it.
 unsafe impl Send for Shared {}
 
 const INDEX_BITS: u32 = 32;
@@ -72,9 +101,17 @@ impl Shared {
         }
     }
 
+    /// Works on run `run` until no job is left, going on after a panic
+    /// outside the task: the jobs the panic left untaken are still owed, and
+    /// the caller waits for every one.
+    fn work_through(&self, run: u64) {
+        while std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.work(run))).is_err() {}
+    }
+
     fn work(&self, run: u64) {
         let mut scope = None;
         while let Some(index) = self.take(run) {
+            let _counted = Counted(&self.done);
             if scope.is_none() {
                 // SAFETY: as the task below: written before the run was
                 // published and unchanged until every job taken is done.
@@ -86,11 +123,21 @@ impl Shared {
             // its task, published before it, is alive until `done` counts
             // this job.
             if let Some(task) = unsafe { *self.task.get() } {
+                // SAFETY: same as the read above: the run is open, so its task is alive until
+                // `done` counts this job.
                 let task = unsafe { &*task };
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| task(index)));
             }
-            self.done.fetch_add(1, Ordering::Release);
         }
+    }
+}
+
+/// Counts a taken job as done when dropped, so a panic cannot leave it open.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -145,13 +192,16 @@ impl RenderPool {
     }
 
     /// Runs `task(0)` … `task(count - 1)`, each exactly once, on the caller
-    /// and the workers; returns when all are done. Allocation-free.
+    /// and the workers; returns when all are done. Allocation-free. The
+    /// module documentation gives the proof that the hand-off is sound.
     pub fn run(&mut self, count: usize, task: &(dyn Fn(usize) + Sync)) {
         if count == 0 {
             return;
         }
-        if count == 1 {
-            task(0);
+        // A run packs its job index in 32 bits; a longer list never happens
+        // (one job per track) and is run here rather than overflow the word.
+        if count == 1 || count >= INDEX_MASK as usize {
+            (0..count).for_each(task);
             return;
         }
         let shared = &*self.shared;
@@ -180,7 +230,9 @@ impl RenderPool {
         for thread in &self.threads {
             thread.unpark();
         }
-        shared.work(self.run);
+        // A panic outside the task must not unwind past the wait below: the
+        // workers still hold the task, which lives in this frame.
+        shared.work_through(self.run);
         let mut spins = 0u32;
         while shared.done.load(Ordering::Acquire) < count {
             spins += 1;
@@ -208,7 +260,9 @@ fn worker(shared: Arc<Shared>, sample_rate: u32) {
             continue;
         }
         seen = run;
-        shared.work(run);
+        // A panic outside the task ends that run's work here, not the thread;
+        // the guard has counted the job.
+        shared.work_through(run);
     }
 }
 
@@ -314,6 +368,80 @@ mod tests {
             });
         }
         assert!(threads.lock().unwrap().len() > 1);
+    }
+
+    /// Jobs write their own slot through a raw pointer, as chains do, and the
+    /// caller reads every slot between runs: a double run, a late write or a
+    /// write the caller cannot see would show as a wrong value.
+    #[test]
+    fn jobs_write_their_own_slot_and_the_caller_sees_it_after_each_run() {
+        struct Slots(*mut u64);
+        // SAFETY: each job writes only its own slot, as the test checks.
+        unsafe impl Sync for Slots {}
+        impl Slots {
+            fn slot(&self, index: usize) -> *mut u64 {
+                // SAFETY: the caller passes an index inside the vector.
+                unsafe { self.0.add(index) }
+            }
+        }
+        let mut pool = RenderPool::new(3, 48_000).unwrap();
+        let mut slots = vec![0u64; 16];
+        for round in 1..=5_000u64 {
+            let jobs = 2 + (round as usize) % 15;
+            let shared = Slots(slots.as_mut_ptr());
+            pool.run(jobs, &|index| {
+                // SAFETY: `index < jobs <= 16`, and no other job has this index.
+                let slot = unsafe { &mut *shared.slot(index) };
+                assert_eq!(*slot, if round == 1 { 0 } else { slot_before(round, index) });
+                *slot = round;
+            });
+            for (index, slot) in slots.iter().enumerate() {
+                let expected = if index < jobs { round } else { slot_before(round, index) };
+                assert_eq!(*slot, expected, "round {round} slot {index}");
+            }
+        }
+    }
+
+    /// The last round before `round` that ran job `index`.
+    fn slot_before(round: u64, index: usize) -> u64 {
+        (1..round)
+            .rev()
+            .find(|&before| index < 2 + (before as usize) % 15)
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_panic_outside_the_task_still_ends_the_run_and_keeps_the_workers() {
+        /// A payload whose drop panics, which happens outside the task's own guard.
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                if !std::thread::panicking() {
+                    panic!("payload drop");
+                }
+            }
+        }
+        let mut pool = RenderPool::new(2, 48_000).unwrap();
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let ran = AtomicU32::new(0);
+        pool.run(8, &|index| {
+            ran.fetch_add(1, Ordering::Relaxed);
+            if index % 2 == 0 {
+                std::panic::panic_any(Bomb);
+            }
+        });
+        std::panic::set_hook(previous);
+        assert_eq!(ran.load(Ordering::Relaxed), 8);
+        // The workers are alive and the pool goes on.
+        let again = AtomicU32::new(0);
+        for _ in 0..100 {
+            pool.run(8, &|_| {
+                again.fetch_add(1, Ordering::Relaxed);
+            });
+        }
+        assert_eq!(again.load(Ordering::Relaxed), 800);
+        assert!(pool.handles.iter().all(|handle| !handle.is_finished()));
     }
 
     #[test]

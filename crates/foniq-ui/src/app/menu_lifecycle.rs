@@ -152,10 +152,7 @@ mod tests {
         app.state.project.file_menu_open = true;
 
         let _ = app.update(Message::View(ViewMsg::CursorMoved(50.0, 75.0)));
-        let _ = app.update(Message::EngineMetering {
-            peak_l: 0.25,
-            peak_r: 0.5,
-        });
+        let _ = app.update(Message::Tick);
 
         assert!(app.state.view.context_menu.is_some());
         assert!(app.state.project.file_menu_open);

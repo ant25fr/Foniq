@@ -177,3 +177,44 @@ fn each_patch_keeps_its_own_view_and_fit_is_counted_for_one_only() {
     let fits: Vec<u32> = editor.seen.lock().unwrap().iter().map(|l| l.fits).collect();
     assert_eq!(fits, [1, 0]);
 }
+
+#[test]
+fn a_depth_reaches_the_running_instrument_without_rebuilding_it() {
+    let (mut tracks, target) = grid_track();
+    let mut engine = RecordingEngine::default();
+    let mut editor = GridEditorState::default();
+    let mut send = |editor: &mut GridEditorState, engine: &mut RecordingEngine, edit| {
+        editor.update(GridMsg::Edit(target, edit), engine, &mut tracks, 48_000)
+    };
+    send(&mut editor, &mut engine, GridEdit::Add(ModuleKind::Lfo));
+    // The LFO is the instrument's sixth module; its filter the third.
+    let wired = send(
+        &mut editor,
+        &mut engine,
+        GridEdit::Modulate {
+            from: 5,
+            output: 0,
+            to: 2,
+            param: 1,
+        },
+    );
+    assert!(wired);
+
+    engine.0.clear();
+    let rebuilt = send(
+        &mut editor,
+        &mut engine,
+        GridEdit::SetDepth {
+            to: 2,
+            param: 1,
+            amount: 0.5,
+        },
+    );
+    assert!(!rebuilt);
+    let index = foniq_core::grid::amount_param(2, 1);
+    assert!(matches!(
+        engine.0.as_slice(),
+        [EngineCommand::SetInstrumentParam { param_index, value, .. }]
+            if *param_index == index && *value == 0.5
+    ));
+}

@@ -18,7 +18,6 @@ fn tracks(count: usize) -> Vec<ProjectTrack> {
 
 fn launcher() -> PerformState {
     PerformState {
-        layout: PerformLayout::Clips,
         ..Default::default()
     }
 }
@@ -27,7 +26,6 @@ fn ctx(tracks: &[ProjectTrack]) -> PerformCtx<'_> {
     PerformCtx {
         workspace_visible: true,
         project_tracks: tracks,
-        ..Default::default()
     }
 }
 

@@ -140,8 +140,6 @@ impl AudioEngine {
         if !self.clip_performance {
             self.begin_performance_clock(allowance);
             self.clip_performance = true;
-            self.stopped_note_repeat_anchor = None;
-            self.reanchor_note_repeats(self.performance_position, self.performance_position);
             for track in &mut self.tracks {
                 track.flush_notes();
             }
@@ -185,10 +183,9 @@ impl AudioEngine {
                     self.pending_source_cleanup = true;
                     continue;
                 };
-                let queued = self.tracks[index]
-                    .queued_clip
-                    .take()
-                    .expect("queued Clip owner");
+                let Some(queued) = self.tracks[index].queued_clip.take() else {
+                    continue;
+                };
                 let physical = self.output_position + self.rendered_callback_frames as u64;
                 admission.publish_clip(
                     [Some(EngineEvent::ClipRequestRetired(queued.prepared))],
@@ -230,7 +227,10 @@ impl AudioEngine {
                 };
                 let track = &mut self.tracks[index];
                 let event = if queued_due {
-                    let mut prepared = track.queued_clip.take().expect("due Clip").prepared;
+                    let Some(queued) = track.queued_clip.take() else {
+                        break;
+                    };
+                    let mut prepared = queued.prepared;
                     track.start_launcher_clip(&mut prepared);
                     EngineEvent::ClipTransitioned {
                         track_id: prepared.track_id,
@@ -464,6 +464,7 @@ mod segment_tests {
 }
 
 #[cfg(test)]
+#[allow(clippy::unreachable)]
 mod clip_event_timing_tests {
     use super::ClipEventContext;
     use crate::events::EngineEvent;

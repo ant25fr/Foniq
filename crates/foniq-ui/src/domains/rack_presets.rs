@@ -48,7 +48,7 @@ pub fn read(path: &Path) -> Result<RackPreset, String> {
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut preset: RackPreset =
         serde_json::from_str(&text).map_err(|error| format!("Not a rack preset: {error}"))?;
-    preset.rack = preset.rack.sanitized();
+    preset.rack = crate::domains::rack::fit_to_devices(preset.rack);
     // The file names the rack, whatever it says inside.
     if let Some(stem) = path.file_stem() {
         preset.name = stem.to_string_lossy().into_owned();

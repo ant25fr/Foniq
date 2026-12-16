@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
-use foniq_core::id::{ClipId, SectionId, TrackId};
+use foniq_core::id::{ClipId, TrackId};
 
 use super::*;
-use crate::playback_source::{EngineClip, PreparedPlaybackSource, PreparedSectionPlaybackSource};
+use crate::playback_source::{EngineClip, PreparedPlaybackSource};
 use graph_test_support::{graph_engine, routing_channel};
 
 fn constant_audio(frames: usize) -> Arc<DecodedAudio> {
@@ -208,40 +208,37 @@ fn perform_gesture_uses_the_active_section_lane_not_arrange_automation() {
         curve: 0.0,
     });
     commands
-        .push(EngineCommand::LaunchSection(Box::new(
-            PreparedSectionPlaybackSource::new(
-                SectionId::new(),
-                4.0,
-                true,
-                vec![(
-                    track_id,
-                    PreparedPlaybackSource::new(
-                        vec![EngineClip {
-                            gain_envelope: Default::default(),
-                            muted: false,
-                            tempo_rate: 1.0,
-                            follows_tempo: false,
-                            audition: false,
-                            id: ClipId::new(),
-                            audio: constant_audio(512),
-                            position: 0,
-                            source_offset: 0,
-                            start_marker: 0,
-                            duration: 512,
-                            loop_enabled: false,
-                            loop_start: 0,
-                            loop_end: 0,
-                            linear_gain: 1.0,
-                            fades: Default::default(),
-                            playback_direction: Default::default(),
-                            warp_markers: Default::default(),
-                        }],
-                        Vec::new(),
-                        vec![section_pan],
-                    ),
-                )],
-            ),
-        )))
+        .push(crate::test_support::launch_row(
+            vec![(
+                track_id,
+                PreparedPlaybackSource::new(
+                    vec![EngineClip {
+                        gain_envelope: Default::default(),
+                        muted: false,
+                        tempo_rate: 1.0,
+                        follows_tempo: false,
+                        audition: false,
+                        id: ClipId::new(),
+                        audio: constant_audio(512),
+                        position: 0,
+                        source_offset: 0,
+                        start_marker: 0,
+                        duration: 512,
+                        loop_enabled: false,
+                        loop_start: 0,
+                        loop_end: 0,
+                        linear_gain: 1.0,
+                        fades: Default::default(),
+                        playback_direction: Default::default(),
+                        warp_markers: Default::default(),
+                    }],
+                    Vec::new(),
+                    vec![section_pan],
+                ),
+            )],
+            (4.0_f64 * 100.0) as u64,
+            true,
+        ))
         .unwrap();
 
     let mut output = vec![0.0; 16 * 2];
@@ -272,4 +269,29 @@ fn perform_gesture_uses_the_active_section_lane_not_arrange_automation() {
     output.fill(0.0);
     engine.process(&mut output, 2);
     assert!(output[0].abs() > output[1].abs());
+}
+
+#[test]
+fn mute_change_reports_engine_effective_state_and_sample_time() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let track_id = TrackId::new();
+    commands.push(EngineCommand::add_track(track_id)).unwrap();
+    commands.push(EngineCommand::Play).unwrap();
+    engine.process(&mut [0.0; 8], 2);
+    while events.pop().is_ok() {}
+    assert_eq!(engine.transport().position(), 4);
+
+    commands
+        .push(EngineCommand::SetTrackMute(track_id, true))
+        .unwrap();
+    engine.process(&mut [0.0; 8], 2);
+
+    assert!(matches!(
+        events.pop(),
+        Ok(EngineEvent::TrackMuteChanged(crate::events::TrackMuteChangedEvent {
+            track_id: event_track,
+            muted: true,
+            effective_at_samples: 4,
+        })) if event_track == track_id
+    ));
 }

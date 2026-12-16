@@ -476,6 +476,9 @@ impl PluckedString {
         for voice in &mut self.voices {
             voice.clear();
         }
+        // The notes' random choices start over too, so a restart sounds as the
+        // first start does.
+        self.age = 0;
         self.volume = self.params[param::VOLUME_DB];
         self.gain = 10f32.powf(self.volume / 20.0);
     }

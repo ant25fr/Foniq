@@ -103,11 +103,6 @@ async fn assert_a_playable_set(file: &str, tempo: f64, buses: usize) {
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let mut app = super::test_support::app();
     app.rebuild_from_loaded_project(loaded);
-
-    assert_eq!(
-        app.state.perform.layout,
-        foniq_project::PerformLayout::Clips
-    );
     let clips = &app.state.perform.clips;
     for track in &app.state.project_tracks.tracks {
         assert!(

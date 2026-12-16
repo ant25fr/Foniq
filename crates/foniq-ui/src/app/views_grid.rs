@@ -79,7 +79,17 @@ impl App {
                 "Replace the patch with this starting point (undo brings yours back)",
             ));
         }
-        header = header.push(iced::widget::horizontal_space()).push(help(
+        header = header
+            .push(iced::widget::horizontal_space())
+            .push(help(
+                chip("Save Patch", Message::Grid(GridMsg::SavePatch(target))),
+                "Save this patch to a file, to load it on another Grid",
+            ))
+            .push(help(
+                chip("Load Patch", Message::Grid(GridMsg::LoadPatch(target))),
+                "Replace the patch with a saved one (undo brings yours back)",
+            ));
+        header = header.push(help(
             chip("Fit", Message::Grid(GridMsg::Fit(target))),
             "See the whole patch",
         ));

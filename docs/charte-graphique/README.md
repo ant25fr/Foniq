@@ -42,7 +42,7 @@ Ne pas recolorer, déformer ou redessiner l'icône. Son orange `#c67c33`, repris
 
 Toute couleur vient de la palette courante (`crates/foniq-ui/src/theme.rs`, accesseurs `th::…`). Les thèmes se changent à l'exécution.
 
-Seule exception : Grid colore ses modules, câbles et potards par famille, quel que soit le thème (`widgets/grid_art.rs`, `module_color`) : entrées vert, sources orange, filtre bleu, niveau jaune, effets rose, modulation violet, calcul turquoise, sortie rouge.
+Exceptions : le Parametric EQ colore chacune de ses bandes (`band_color`, `widgets/parametric_eq_device.rs`), quel que soit le thème ; Grid colore ses modules, câbles et potards par famille, quel que soit le thème (`widgets/grid_art.rs`, `module_color`) : entrées vert, sources orange, filtre bleu, niveau jaune, effets rose, modulation violet, calcul turquoise, sortie rouge.
 
 ### Rôles (valeurs Charcoal, thème par défaut)
 

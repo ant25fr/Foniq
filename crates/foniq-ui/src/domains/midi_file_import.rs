@@ -100,7 +100,10 @@ impl MidiFileImport {
         layout: MidiFileLayout,
         bar_beats: f64,
     ) -> Vec<PlannedMidiClip> {
-        let clip = |name: &str, notes| self.clip(name, notes, position_beats, bar_beats);
+        let clip = |name: &str, notes, controllers| UiNoteClip {
+            controllers,
+            ..self.clip(name, notes, position_beats, bar_beats)
+        };
         if layout == MidiFileLayout::TrackPerFileTrack && self.offers_layouts() {
             return self
                 .file
@@ -108,7 +111,7 @@ impl MidiFileImport {
                 .iter()
                 .zip(self.track_names())
                 .map(|(track, name)| PlannedMidiClip {
-                    clip: clip(&name, track.notes.clone()),
+                    clip: clip(&name, track.notes.clone(), track.controllers.clone()),
                     track: MidiClipTrack::New {
                         name,
                         drum_rack: track.on_drum_channel,
@@ -125,7 +128,11 @@ impl MidiFileImport {
         };
         vec![PlannedMidiClip {
             track,
-            clip: clip(&self.name, self.file.merged_notes()),
+            clip: clip(
+                &self.name,
+                self.file.merged_notes(),
+                self.file.merged_controllers(),
+            ),
         }]
     }
 
@@ -148,6 +155,7 @@ impl MidiFileImport {
             .max((last_start / bar_beats).floor() + 1.0)
             * bar_beats;
         UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             name: name.to_string(),

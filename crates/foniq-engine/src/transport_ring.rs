@@ -58,7 +58,6 @@ impl EngineCommand {
                 | Self::BeginContentRebuild
                 | Self::EndContentRebuild
                 | Self::MoveNoteClip { .. }
-                | Self::SetNoteClipDuration { .. }
                 | Self::SetNoteClipBounds { .. }
                 | Self::SetNoteClipGrooveGrid { .. }
                 | Self::SetNoteClipLoop { .. }
@@ -85,6 +84,7 @@ impl EngineCommand {
                 | Self::SetMidiEffects(..)
                 | Self::SetTrackSwingOffset(..)
                 | Self::SetTrackDelay(..)
+                | Self::SetTrackMidiOutput(..)
                 | Self::SetAutomationOverride { .. }
                 | Self::SetSend { .. }
                 | Self::SetSendPreFader { .. }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
 use foniq_core::perform::MusicalBoundary;
-use foniq_project::{PerformLayout, TimelineLocation};
+use foniq_project::TimelineLocation;
 use iced::Task;
 
 use crate::domains::perform::LauncherClip;
@@ -112,7 +112,7 @@ impl App {
     /// What `request` changes in the engine as its Clips start: nothing for a
     /// launch the usual commands carry, otherwise a scene with the tempo it
     /// brings while playing and the signature it counts in, if any.
-    fn scene_change(
+    pub(super) fn scene_change(
         &mut self,
         request: &crate::domains::perform::ClipLaunchRequest,
     ) -> Option<(Option<f64>, Option<foniq_core::meter::TimeSignature>)> {
@@ -134,8 +134,10 @@ impl App {
             | ClipLaunchRequest::Group { .. } => return None,
         };
         let tempo = tempo.filter(|tempo| {
-            let kept =
-                self.transport_ctx().perform_tempo_locked || self.state.tempo_lane().is_some();
+            let ctx = self.transport_ctx();
+            // The engine takes a scene's tempo itself: one the interface
+            // would refuse must not reach it.
+            let kept = ctx.perform_tempo_locked || ctx.tempo_automated || ctx.tempo_frozen;
             if kept {
                 self.state.status_text =
                     format!("The tempo holds for now: the scene's {tempo:.0} BPM waits");
@@ -188,9 +190,6 @@ impl App {
 
     /// Launch the follow actions whose time is coming up.
     pub(super) fn run_follow_actions(&mut self) {
-        if self.state.perform.layout != PerformLayout::Clips {
-            return;
-        }
         let position = self.state.perform.performance_position_samples;
         let samples_per_beat = self.state.transport.samples_per_beat();
         for due in self
@@ -223,9 +222,6 @@ impl App {
     ) -> bool {
         use crate::domains::perform::ClipLaunchRequest;
         use foniq_engine::{commands::EngineCommand, playback_source::PreparedClipPlayback};
-        if self.state.perform.layout != PerformLayout::Clips {
-            return false;
-        }
         // Stopping a Clip is always allowed.
         if matches!(
             request,
@@ -415,10 +411,7 @@ pub(super) fn refresh_edited_clips(
     engine: &mut impl crate::domains::EngineHandle,
 ) {
     use foniq_engine::commands::EngineCommand;
-    if perform.layout != PerformLayout::Clips
-        || !perform.clip_editor.running
-        || Arc::ptr_eq(before, &perform.clips)
-    {
+    if !perform.clip_editor.running || Arc::ptr_eq(before, &perform.clips) {
         return;
     }
     for removed in before
@@ -501,7 +494,6 @@ mod live_edit_tests {
                 4.0,
             );
             let mut state = crate::domains::perform::PerformState::default();
-            state.layout = PerformLayout::Clips;
             Arc::make_mut(&mut state.clips).clips.push(clip.clone());
             state.clip_editor.running = true;
             let other = ClipId::new();
@@ -542,7 +534,6 @@ mod live_edit_tests {
             foniq_engine::transport_ring::transport_ring().0,
         );
         app.state.view.workspace = crate::state::Workspace::Perform;
-        app.state.perform.layout = PerformLayout::Clips;
         let track = TrackId::new();
         std::sync::Arc::make_mut(&mut app.state.project_tracks)
             .tracks
@@ -590,7 +581,6 @@ mod live_edit_tests {
 
         let mut app = super::super::test_support::app();
         app.state.view.workspace = crate::state::Workspace::Perform;
-        app.state.perform.layout = PerformLayout::Clips;
         let track = TrackId::new();
         let clip = |row| {
             crate::domains::perform::clip_record::empty_midi_clip(
@@ -662,7 +652,6 @@ mod live_edit_tests {
         );
         clip.launch.mode = Some(ClipLaunchMode::AtEnd);
         let mut state = crate::domains::perform::PerformState::default();
-        state.layout = PerformLayout::Clips;
         Arc::make_mut(&mut state.clips).clips.push(clip.clone());
         state.edit_track_launch(track, |options| options.mode = ClipLaunchMode::Legato);
         state.clip_editor.running = true;
@@ -691,7 +680,6 @@ mod live_edit_tests {
             4.0,
         );
         let mut state = crate::domains::perform::PerformState::default();
-        state.layout = PerformLayout::Clips;
         Arc::make_mut(&mut state.clips).clips.push(clip.clone());
         state.clip_editor.running = true;
         state.clip_editor.playing.insert(track, clip.clone());
@@ -718,7 +706,6 @@ mod live_edit_tests {
         let mut fill = empty_midi_clip(ClipId::new(), track, 1, "Fill".into(), 4.0);
         fill.launch.quantization = Some(MusicalBoundary::Sixteenth);
         let mut state = crate::domains::perform::PerformState::default();
-        state.layout = PerformLayout::Clips;
         Arc::make_mut(&mut state.clips)
             .clips
             .extend([playing.clone(), fill.clone()]);
@@ -743,7 +730,6 @@ mod live_edit_tests {
     #[test]
     fn piano_roll_edit_publishes_new_source_without_relaunching() {
         let mut state = AppState::default();
-        state.perform.layout = PerformLayout::Clips;
         let track = TrackId::new();
         let mut project_track = crate::state::ProjectTrack::new(track, "Test".into(), 0);
         project_track.kind = foniq_core::midi::TrackKind::Midi;
@@ -758,7 +744,6 @@ mod live_edit_tests {
             PerformCtx {
                 workspace_visible: true,
                 project_tracks: &tracks,
-                ..Default::default()
             },
         );
         let id = state.perform.clip_editor.selected.unwrap();
@@ -862,7 +847,6 @@ mod clipboard_tests {
             .tracks
             .push(track);
         app.state.view.workspace = Workspace::Perform;
-        app.state.perform.layout = foniq_project::PerformLayout::Clips;
         let clips = |msg| Message::Perform(PerformMsg::Clips(msg));
 
         let _ = app.update(clips(ClipMsg::CreateMidi { track_id, row: 0 }));
@@ -887,7 +871,6 @@ mod clipboard_tests {
             .tracks
             .extend([midi, audio]);
         app.state.view.workspace = Workspace::Perform;
-        app.state.perform.layout = foniq_project::PerformLayout::Clips;
         let clips = |msg| Message::Perform(PerformMsg::Clips(msg));
         let _ = app.update(clips(ClipMsg::CreateMidi {
             track_id: midi_id,

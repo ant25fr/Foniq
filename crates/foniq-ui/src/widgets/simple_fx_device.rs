@@ -300,6 +300,12 @@ impl<'a> SimpleFxView<'a> {
                 param.switch("Auto Tune")
             }
             (SimpleKind::DeEsser, foniq_dsp::de_esser::param::LISTEN) => param.switch("Listen"),
+            (SimpleKind::Imager, foniq_dsp::imager::param::SOLO) => column![
+                heading("Solo"),
+                param.choices(&foniq_dsp::imager::SOLO_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
             _ => param.column(KNOB),
         }
     }

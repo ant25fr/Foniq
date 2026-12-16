@@ -3,10 +3,9 @@
 use super::*;
 use crate::events::SourceRecordingPosition;
 use crate::events::{
-    InstrumentNoteInputEvent, NoteRepeatedEvent, PerformanceCaptureStartedEvent,
-    SectionTransitionedEvent, SourceNoteInputEvent, SourceNoteRepeatedEvent, TrackMuteChangedEvent,
+    InstrumentNoteInputEvent, PerformanceCaptureStartedEvent, SourceNoteInputEvent,
+    TrackMuteChangedEvent,
 };
-use crate::playback_source::PreparedSectionPlaybackSource;
 
 fn start_capture_through_command(
     engine: &mut AudioEngine,
@@ -26,18 +25,13 @@ fn start_capture_through_command(
     let EngineEvent::PerformanceCaptureStarted(crate::events::PerformanceCaptureStartedEvent {
         offsets,
         effective_at_samples,
-        section_id,
-        section_position_samples,
     }) = events.pop().unwrap()
     else {
         panic!("expected real Capture command acknowledgement");
     };
     assert!(Arc::ptr_eq(&offsets, &engine.routing.capture_offsets));
     assert!(offsets.is_empty());
-    assert_eq!(
-        (effective_at_samples, section_id, section_position_samples),
-        (0, None, None)
-    );
+    assert_eq!(effective_at_samples, 0);
     assert_eq!(
         Arc::strong_count(&engine.routing.capture_offsets),
         offset_owners + 1
@@ -77,65 +71,6 @@ fn in_segment_source_feed_does_not_wait_for_a_future_heard_deadline() {
 }
 
 #[test]
-fn in_segment_repeat_source_is_immediate_without_advancing_its_heard_copy() {
-    use foniq_core::perform::NoteRepeatRate;
-    let (mut engine, _, mut events) = AudioEngine::new();
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(1)
-            .expect("fixture admits its original owner-return budget");
-        engine.present_event_after(EngineEvent::PlaybackStarted, 137, &mut retirement_allowance)
-    };
-    let track_id = TrackId::new();
-    let rate = NoteRepeatRate::Sixteenth;
-    let source = EngineEvent::SourceNoteRepeated(SourceNoteRepeatedEvent {
-        track_id,
-        pitch: 60,
-        velocity: 100,
-        rate,
-        position: SourceRecordingPosition::default(),
-    });
-    let heard = EngineEvent::NoteRepeated(NoteRepeatedEvent {
-        track_id,
-        pitch: 60,
-        velocity: 100,
-        rate,
-        effective_at_samples: 0,
-        canonical_at_samples: 0,
-        section_id: None,
-        section_position_samples: None,
-        canonical_section_position_samples: None,
-    });
-    assert_eq!(
-        crate::retirement::tests::allocations(|| {
-            assert!(presentation_queue::emit_pair(
-                source,
-                heard,
-                &mut engine.event_tx,
-                &mut engine.scheduled_presentation,
-                200,
-                337,
-                0
-            ));
-        }),
-        (0, 0)
-    );
-    assert!(matches!(
-        events.pop(),
-        Ok(EngineEvent::SourceNoteRepeated(_))
-    ));
-    assert!(events.pop().is_err());
-    engine.output_position = 137;
-    engine.flush_presentation();
-    assert!(matches!(events.pop(), Ok(EngineEvent::PlaybackStarted)));
-    assert!(events.pop().is_err());
-    engine.output_position = 337;
-    engine.flush_presentation();
-    assert!(matches!(events.pop(), Ok(EngineEvent::NoteRepeated(_))));
-}
-
-#[test]
 fn due_capture_notes_precede_closure_and_continuing_pad_feedback_survives() {
     for closure in 0..3 {
         let (mut engine, mut commands, mut events) = AudioEngine::new();
@@ -148,8 +83,6 @@ fn due_capture_notes_precede_closure_and_continuing_pad_feedback_survives() {
                 velocity: 100,
                 on: true,
                 effective_at_samples: pitch as u64,
-                section_id: None,
-                section_position_samples: None,
             })
         };
         {
@@ -242,8 +175,6 @@ fn accepted_due_capture_start_reaches_the_ui_before_its_note_and_closure() {
             engine.present_event(
                 EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
                     effective_at_samples: 0,
-                    section_id: None,
-                    section_position_samples: None,
                     offsets: Arc::clone(&offsets),
                 }),
                 &mut retirement_allowance,
@@ -261,8 +192,6 @@ fn accepted_due_capture_start_reaches_the_ui_before_its_note_and_closure() {
                     velocity: 100,
                     on: true,
                     effective_at_samples: 100,
-                    section_id: None,
-                    section_position_samples: None,
                 }),
                 100,
                 &mut retirement_allowance,
@@ -484,140 +413,4 @@ fn source_recording_feed_does_not_wait_for_future_heard_state() {
     engine.output_position = 521;
     engine.flush_presentation();
     assert!(matches!(events.pop(), Ok(EngineEvent::PlaybackStarted)));
-}
-
-#[test]
-fn capture_only_cancellation_retains_offsets_and_public_section_owner() {
-    let (mut engine, _, mut events) = AudioEngine::new();
-    let section_id = SectionId::new();
-    let offsets: Arc<[(TrackId, u32)]> = vec![(TrackId::new(), 384)].into();
-    let prepared = Box::new(PreparedSectionPlaybackSource::new(
-        section_id,
-        8.0,
-        true,
-        vec![],
-    ));
-    let original = &*prepared as *const PreparedSectionPlaybackSource;
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(1)
-            .expect("fixture admits its original owner-return budget");
-        engine.present_event_after(
-            EngineEvent::SectionTransitioned(SectionTransitionedEvent {
-                section_id,
-                effective_at_samples: 521,
-                retired: crate::events::DisposalCell::new(prepared),
-            }),
-            521,
-            &mut retirement_allowance,
-        )
-    };
-    let track_id = TrackId::new();
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(1)
-            .expect("fixture admits its original owner-return budget");
-        engine.present_event_after(
-            EngineEvent::TrackMuteChanged(TrackMuteChangedEvent {
-                track_id,
-                muted: true,
-                effective_at_samples: 64,
-            }),
-            64,
-            &mut retirement_allowance,
-        )
-    };
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(1)
-            .expect("fixture admits its original owner-return budget");
-        engine.present_event_after(
-            EngineEvent::SectionCaptureSource {
-                section_id,
-                effective_at_samples: 521,
-                section_position_samples: 0,
-                refreshed: false,
-                offsets: Arc::clone(&offsets),
-            },
-            137,
-            &mut retirement_allowance,
-        )
-    };
-    while engine
-        .event_tx
-        .push(EngineEvent::PlaybackPosition(0))
-        .is_ok()
-    {}
-    let position = SourceRecordingPosition {
-        effective_at_samples: 0,
-        ..Default::default()
-    };
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(1)
-            .expect("fixture admits its original owner-return budget");
-        engine.present_event(
-            EngineEvent::SourceNoteInput(SourceNoteInputEvent {
-                track_id: TrackId::new(),
-                pitch: 60,
-                velocity: 100,
-                on: true,
-                position,
-            }),
-            &mut retirement_allowance,
-        )
-    };
-    assert_eq!(
-        crate::retirement::tests::allocations(|| engine.close_capture_for_device_failure()),
-        (0, 0)
-    );
-    assert_eq!(Arc::strong_count(&offsets), 2);
-    while events.pop().is_ok() {}
-    engine.flush_presentation();
-    let mut source_seen = false;
-    while let Ok(event) = events.pop() {
-        match event {
-            EngineEvent::SourceNoteInput(SourceNoteInputEvent {
-                position: actual, ..
-            }) => {
-                assert_eq!(actual, position);
-                source_seen = true;
-            }
-            EngineEvent::TrackMuteChanged(_) => {
-                panic!("future public mute arrived early")
-            }
-            EngineEvent::CaptureTimingRetired(_) => panic!("future owner retirement arrived early"),
-            _ => {}
-        }
-    }
-    assert!(source_seen);
-    engine.output_position = 64;
-    engine.flush_presentation();
-    assert!(
-        matches!(events.pop(), Ok(EngineEvent::TrackMuteChanged(TrackMuteChangedEvent { track_id: actual, muted: true, .. })) if actual == track_id)
-    );
-    assert!(events.pop().is_err());
-    engine.output_position = 137;
-    engine.flush_presentation();
-    let retired_offsets = std::iter::from_fn(|| events.pop().ok()).find_map(|event| match event {
-        EngineEvent::CaptureTimingRetired(offsets) => Some(offsets),
-        _ => None,
-    });
-    assert!(retired_offsets.is_some());
-    drop(retired_offsets);
-    assert_eq!(Arc::strong_count(&offsets), 1);
-    engine.output_position = 521;
-    engine.flush_presentation();
-    let retired = std::iter::from_fn(|| events.pop().ok()).find_map(|event| match event {
-        EngineEvent::SectionTransitioned(SectionTransitionedEvent { retired, .. }) => Some(retired),
-        _ => None,
-    });
-    assert_eq!(
-        &*retired.unwrap() as *const PreparedSectionPlaybackSource,
-        original
-    );
 }

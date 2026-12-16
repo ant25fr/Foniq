@@ -1,7 +1,6 @@
 //! Running monitoring changes retain audio already waiting on direct paths.
 
 use super::*;
-use crate::events::{NoteRepeatedEvent, SourceNoteRepeatedEvent};
 use crate::test_support::DelayProbe;
 use foniq_core::id::{ClipId, EffectId};
 use foniq_core::routing::*;
@@ -121,98 +120,6 @@ fn prepared_plan_change_blends_to_new_audio_without_a_silent_wait() {
         .windows(2)
         .all(|pair| (pair[1] - pair[0]).abs() <= 0.25 / 64.0));
     assert_eq!(output[510], 0.25);
-}
-
-#[test]
-fn reduced_repeat_coordinates_follow_arrange_history_across_loop_wrap() {
-    use crate::test_support::DelayProbeInstrument;
-    use foniq_core::perform::NoteRepeatRate;
-    let (mut engine, mut commands, mut events) = AudioEngine::new();
-    engine.sample_rate = 100;
-    engine.transport.set_bpm(60.0);
-    engine.transport.set_loop_region(0, 512);
-    engine.transport.set_loop_enabled(true);
-    let dry = TrackId::new();
-    let delayed = TrackId::new();
-    let effect = EffectId::new();
-    let mut dry_track = EngineTrack::new(dry);
-    dry_track.instrument = Some(Box::new(DelayProbeInstrument::new(0, 0.1)));
-    engine.tracks.push(Box::new(dry_track));
-    let mut delayed_track = EngineTrack::new(delayed);
-    delayed_track.effects.push(EffectSlot {
-        levels: Default::default(),
-        id: effect,
-        bypass: false,
-        effect: Box::new(DelayProbe::new(137)),
-    });
-    engine.tracks.push(Box::new(delayed_track));
-    let channels: Vec<_> = [dry, delayed, TrackId::MASTER]
-        .into_iter()
-        .map(|id| RoutingChannel {
-            id,
-            is_bus: id.is_master(),
-            sends: vec![],
-            effects: if id == delayed {
-                vec![RoutingEffect {
-                    id: effect,
-                    inputs: vec![],
-                    assignments: vec![],
-                    inactive_inputs: vec![],
-                }]
-            } else {
-                vec![]
-            },
-            output: None,
-            midi_from: None,
-        })
-        .collect();
-    let reports = [(
-        RoutingNode {
-            channel: delayed,
-            stage: NodeStage::Effect(effect),
-        },
-        137,
-    )];
-    engine.routing =
-        crate::routing::PreparedRouting::prepare_compensated(&channels, 512, &reports, &[dry], 1)
-            .unwrap();
-    engine.project_routing_published = true;
-    engine.transport.play();
-    engine.process(&mut [0.0; 1000], 2);
-    while events.pop().is_ok() {}
-    commands
-        .push(EngineCommand::StartNoteRepeat {
-            id: 1,
-            track_id: dry,
-            pitch: 60,
-            velocity: 100,
-            rate: NoteRepeatRate::Sixteenth,
-        })
-        .unwrap();
-    engine.process(&mut [0.0; 64], 2);
-    let mut heard = Vec::new();
-    let mut raw = Vec::new();
-    while let Ok(event) = events.pop() {
-        match event {
-            EngineEvent::SourceNoteRepeated(SourceNoteRepeatedEvent { position, .. }) => {
-                raw.push(position.effective_at_samples)
-            }
-            EngineEvent::NoteRepeated(NoteRepeatedEvent {
-                effective_at_samples,
-                ..
-            }) => heard.push(effective_at_samples),
-            _ => {}
-        }
-    }
-    assert!(
-        raw.contains(&0),
-        "repeat delivery must cross the source loop boundary: {raw:?}"
-    );
-    assert!(
-        heard.contains(&375),
-        "heard delivery must retain the preceding loop coordinate: {heard:?}"
-    );
-    assert!(!heard.contains(&0));
 }
 
 #[test]

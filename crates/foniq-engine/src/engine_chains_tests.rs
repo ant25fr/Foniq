@@ -221,7 +221,6 @@ fn chains_tied_to_another_channel_stay_in_the_walk() {
 /// Everything the watching readers took from `engine` over `blocks`.
 struct Taps {
     output: Vec<f32>,
-    spectrum: Vec<f32>,
     effect_input: Vec<f32>,
     effect_output: Vec<f32>,
     side: Vec<f32>,
@@ -245,17 +244,14 @@ fn watch(project: &Project, engine: &mut AudioEngine, blocks: usize) -> Taps {
             generation: 1,
         })
     };
-    engine.spectrum_track = Some(watched);
     engine
         .side_spectrum
         .select(target(EffectSpectrumPosition::Output));
     engine.collect_offline_stems(&[watched], 256 * blocks);
-    let mut spectrum_rx = engine.take_spectrum_consumer().unwrap();
     let mut effect_rx = engine.take_effect_spectrum_consumer().unwrap();
     let mut side_rx = engine.take_side_spectrum_consumer().unwrap();
     let mut taps = Taps {
         output: Vec::new(),
-        spectrum: Vec::new(),
         effect_input: Vec::new(),
         effect_output: Vec::new(),
         side: Vec::new(),
@@ -272,9 +268,6 @@ fn watch(project: &Project, engine: &mut AudioEngine, blocks: usize) -> Taps {
         engine.effect_spectrum.select(target(position));
         engine.process(&mut output, 2);
         taps.output.extend_from_slice(&output);
-        while let Ok(value) = spectrum_rx.pop() {
-            taps.spectrum.push(value);
-        }
         while let Ok(sample) = effect_rx.pop() {
             match position {
                 EffectSpectrumPosition::Input => taps.effect_input.push(sample.value),
@@ -307,7 +300,6 @@ fn a_watched_track_renders_apart_and_its_readers_hear_the_same() {
     assert_eq!(threaded.routing.chain_jobs.len(), 8);
     for (name, a, b) in [
         ("output", &before.output, &after.output),
-        ("spectrum", &before.spectrum, &after.spectrum),
         ("effect input", &before.effect_input, &after.effect_input),
         ("effect output", &before.effect_output, &after.effect_output),
         ("side", &before.side, &after.side),

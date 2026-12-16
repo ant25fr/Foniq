@@ -32,7 +32,6 @@ use localize::{backtrack_to_energy_minima, canonicalize_onsets};
 pub struct TransientSensitivity(u8);
 
 impl TransientSensitivity {
-    pub const MIN_PERCENT: u8 = 0;
     pub const MAX_PERCENT: u8 = 100;
     pub const DEFAULT: Self = Self(50);
 

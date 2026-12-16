@@ -129,8 +129,11 @@ fn scan_in_subprocess(
 
     // Drain stdout/stderr on threads so a chatty plugin cannot fill
     // the pipe and deadlock against our timeout polling.
-    let mut stdout = child.stdout.take().expect("stdout piped");
-    let mut stderr = child.stderr.take().expect("stderr piped");
+    let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("scan helper pipes are not available".into());
+    };
     let out_thread = std::thread::spawn(move || {
         let mut buf = String::new();
         let _ = stdout.read_to_string(&mut buf);

@@ -99,7 +99,9 @@ impl App {
                 }
                 self.state.devices.last_routing = Some(channels);
                 self.state.devices.last_timing = Some(timing);
-                self.state.devices.compensation_generation = generation.unwrap();
+                if let Some(generation) = generation {
+                    self.state.devices.compensation_generation = generation;
+                }
                 self.send_command(EngineCommand::ResumeDeviceReconfiguration { device, routing });
                 self.state.status_text = if recovering {
                     format!("Recovered {name} processing")
