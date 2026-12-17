@@ -290,3 +290,43 @@ fn the_rows_grow_with_what_the_project_uses() {
 
     assert_eq!(app.launcher_rows(), 28);
 }
+
+#[test]
+fn a_scene_colour_is_replaced_by_the_next_one_chosen() {
+    let mut app = launcher();
+
+    for index in [2, 5, 9] {
+        clips(
+            &mut app,
+            ClipMsg::SetSceneColor {
+                row: 1,
+                color_index: Some(index),
+            },
+        );
+        assert_eq!(
+            app.state.perform.clips.scene(1).and_then(|s| s.color_index),
+            Some(index)
+        );
+    }
+}
+
+#[test]
+fn a_scene_colour_survives_the_next_ticks_and_the_menu_closing() {
+    let mut app = launcher();
+    for index in [2, 5] {
+        let _ = app.update(Message::menu_item(
+            crate::message::MenuOverlay::ArrangementContext,
+            Message::Perform(PerformMsg::Clips(ClipMsg::SetSceneColor {
+                row: 0,
+                color_index: Some(index),
+            })),
+        ));
+        for _ in 0..3 {
+            let _ = app.update(Message::Tick);
+        }
+        assert_eq!(
+            app.state.perform.clips.scene(0).and_then(|s| s.color_index),
+            Some(index)
+        );
+    }
+}

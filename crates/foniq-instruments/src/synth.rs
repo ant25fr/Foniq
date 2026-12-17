@@ -317,8 +317,9 @@ impl SubtractiveSynth {
         } else {
             lfo(self.choice(param::LFO_SHAPE), self.lfo_phase) * c[param::LFO_AMOUNT]
         };
-        self.lfo_phase =
-            (self.lfo_phase + f64::from(p[param::LFO_RATE]) / f64::from(self.sample_rate)).fract();
+        self.lfo_phase = crate::synth_oscillator::fract(
+            self.lfo_phase + f64::from(p[param::LFO_RATE]) / f64::from(self.sample_rate),
+        );
         let target = self.choice(param::LFO_TARGET);
         let bend = self.bend.tick();
         let frame = Frame {

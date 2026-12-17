@@ -23,6 +23,14 @@ impl Waveform {
     }
 }
 
+/// The fractional part of a phase, as `x - x.trunc()`: the same value for
+/// any finite phase a voice can reach, but the conversion is one instruction
+/// where `f64::fract` is a library call on the baseline x86-64 target.
+#[inline(always)]
+pub fn fract(x: f64) -> f64 {
+    x - (x as i64) as f64
+}
+
 /// One sample at `phase` cycles, stepping `increment` cycles a sample.
 pub fn sample(waveform: Waveform, phase: f64, increment: f64) -> f32 {
     if !(0.0..0.5).contains(&increment) {
@@ -33,7 +41,7 @@ pub fn sample(waveform: Waveform, phase: f64, increment: f64) -> f32 {
     if waveform == Waveform::Sine || increment >= 0.25 {
         return (phase * std::f64::consts::TAU).sin() as f32;
     }
-    let half = (phase + 0.5).fract();
+    let half = fract(phase + 0.5);
     let value = match waveform {
         Waveform::Saw => 2.0 * phase - 1.0 - blep(phase, increment),
         Waveform::Square => {
@@ -73,5 +81,22 @@ fn blamp(phase: f64, increment: f64) -> f64 {
         t * t * t / 3.0
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fract;
+
+    #[test]
+    fn fract_matches_the_library_for_every_phase_a_voice_reaches() {
+        let mut phase = -3.0;
+        while phase < 3.0 {
+            assert_eq!(fract(phase), phase.fract(), "phase {phase}");
+            phase += 0.000_731_9;
+        }
+        for phase in [0.0, 1.0, -1.0, 0.999_999_999_9, 1.000_000_000_1, 1e12 + 0.25] {
+            assert_eq!(fract(phase), phase.fract(), "phase {phase}");
+        }
     }
 }

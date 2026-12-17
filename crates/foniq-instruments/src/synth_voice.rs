@@ -3,7 +3,7 @@
 
 use crate::envelope::{Envelope, Times};
 use crate::synth_filter::{Coefficients, Svf};
-use crate::synth_oscillator::{sample, Waveform};
+use crate::synth_oscillator::{fract, sample, Waveform};
 use crate::synth_params::filter_type;
 
 /// A moving cutoff is worked out again every this many samples, well
@@ -202,7 +202,7 @@ impl Voice {
             raw += frame.noise * (self.noise as f32 / u32::MAX as f32 * 2.0 - 1.0);
         }
         for (phase, increment) in self.phases.iter_mut().zip(increments) {
-            *phase = (*phase + increment).fract();
+            *phase = fract(*phase + increment);
         }
 
         let octaves = opening * frame.filter_env + frame.cutoff_octaves + self.slide_octaves;

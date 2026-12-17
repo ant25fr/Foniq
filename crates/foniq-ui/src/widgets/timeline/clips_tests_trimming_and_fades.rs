@@ -558,3 +558,18 @@ fn a_right_click_in_a_scrolled_lane_asks_for_the_menu_at_the_pointer() {
         other => panic!("no menu asked: {other:?}"),
     }
 }
+
+#[test]
+fn a_lanes_cached_layer_is_redrawn_when_a_clip_is_given_another_colour() {
+    let mut content = TrackTimelineContent::default();
+    content.note_clips.push(note_clip(0.0));
+    let resting = cached_layer_key(&content, |_| {});
+
+    content.note_clips[0].color_index = Some(2);
+    let first = cached_layer_key(&content, |_| {});
+    content.note_clips[0].color_index = Some(5);
+    let second = cached_layer_key(&content, |_| {});
+
+    assert_ne!(first, resting);
+    assert_ne!(second, first);
+}
