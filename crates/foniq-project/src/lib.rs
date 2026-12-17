@@ -257,7 +257,9 @@ impl Project {
                 .tracks
                 .iter()
                 .any(|track| match &track.native_instrument {
-                    Some(InstrumentStateInfo::Sampler { source, .. }) => source.is_some(),
+                    Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
+                        source.is_some() || !zones.is_empty()
+                    }
                     Some(InstrumentStateInfo::DrumRack { pads }) => {
                         pads.iter().any(|pad| pad.source.is_some())
                     }

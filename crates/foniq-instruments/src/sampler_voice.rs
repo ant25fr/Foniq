@@ -68,6 +68,8 @@ pub struct SamplerVoice {
     /// The note count when this voice started; smallest is oldest.
     pub age: u64,
     pub one_shot: bool,
+    /// Which sample it plays: 0 is the sampler's main one, `n` the zone `n - 1`.
+    pub zone: u8,
     gain: f32,
     position: f64,
     /// The sounding pitch in semitones from the root, gliding to the note.
@@ -97,7 +99,9 @@ impl SamplerVoice {
         glide_frames: u32,
         one_shot: bool,
         region: Region,
+        zone: u8,
     ) {
+        self.zone = zone;
         if !self.amp.active() {
             self.filters = [[Svf::default(); 2]; 2];
         }

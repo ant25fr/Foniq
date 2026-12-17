@@ -529,6 +529,11 @@ pub enum ContextMenuTarget {
         module: u8,
         param: usize,
     },
+    /// The list of a Grid family's modules, to add one to the patch.
+    GridFamily {
+        target: crate::domains::grid::GridTarget,
+        family: foniq_core::grid::ModuleFamily,
+    },
     /// The metronome button: its count-in, as Live's metronome menu.
     Metronome,
     /// Free space on a track's row in Arrange: a track added from here goes

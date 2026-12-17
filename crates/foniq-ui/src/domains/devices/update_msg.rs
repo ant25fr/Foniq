@@ -346,6 +346,7 @@ impl DevicesState {
                     track.sample_name = None;
                     track.sample_source = None;
                     track.sample_audio = None;
+                    track.sample_zones.clear();
                     track.instrument_params = instrument_params.clone();
                     track.grid = (instrument_kind == InstrumentKind::Grid)
                         .then(foniq_core::grid::GridPatch::instrument);
@@ -398,6 +399,7 @@ impl DevicesState {
                     track.sample_name = None;
                     track.sample_source = None;
                     track.sample_audio = None;
+                    track.sample_zones.clear();
                     track.instrument_params.clear();
                     track.drum_rack_pads = crate::state::default_drum_rack_pads();
                     track.selected_drum_pad = 0;

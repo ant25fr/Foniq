@@ -73,6 +73,7 @@ impl App {
         // port. Silent on failure: the user can still work without
         // MIDI, and Settings → Audio lets them pick manually later.
         let midi_ports = midi_ports::MidiPorts::restore(
+            ui_settings.mpe,
             ui_settings.midi_inputs.as_deref(),
             ui_settings.preferred_midi_input.as_deref(),
             direct_midi.clone(),
@@ -146,6 +147,7 @@ impl App {
             browser_import_request: Default::default(),
             drop_gates: Default::default(),
             midi_ports,
+            link: link::LinkState::new(ui_settings.link),
             dragged_header: None,
             dragged_device_card: None,
             device_title_clicks: Default::default(),

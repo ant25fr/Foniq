@@ -406,6 +406,7 @@ impl App {
                 clips: Vec::new(),
                 unresolved_clips: Vec::new(),
                 sampler_samples: Vec::new(),
+                sampler_zones: Vec::new(),
                 drum_rack_pad_samples: Vec::new(),
                 warnings: Vec::new(),
             });

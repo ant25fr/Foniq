@@ -419,6 +419,15 @@ impl AudioEngine {
                 sample,
                 sample_name,
             } => self.command_load_sampler_sample(track_id, sample, sample_name, allowance),
+            EngineCommand::AddSamplerZone {
+                track_id,
+                sample,
+                sample_name,
+                spec,
+            } => self.command_add_sampler_zone(track_id, sample, sample_name, spec, allowance),
+            EngineCommand::RemoveSamplerZone { track_id, index } => {
+                self.command_remove_sampler_zone(track_id, index, allowance)
+            }
             EngineCommand::LoadDrumRackPadSample {
                 track_id,
                 pad_index,
@@ -681,6 +690,7 @@ impl AudioEngine {
             | EngineCommand::ExternalPitchBend { .. }
             | EngineCommand::ExternalExpression { .. }
             | EngineCommand::ExternalModulation { .. }
+            | EngineCommand::ExternalNoteExpression { .. }
             | EngineCommand::ExternalNoteOn { .. }
             | EngineCommand::ExternalNoteOff { .. }
             | EngineCommand::ArmClipRecord { .. }
@@ -766,6 +776,8 @@ impl AudioEngine {
             | EngineCommand::EditNote { .. }
             | EngineCommand::SetInstrumentParam { .. }
             | EngineCommand::LoadSamplerSample { .. }
+            | EngineCommand::AddSamplerZone { .. }
+            | EngineCommand::RemoveSamplerZone { .. }
             | EngineCommand::LoadDrumRackPadSample { .. }
             | EngineCommand::ClearDrumRackPad { .. }
             | EngineCommand::SetDrumRackPadState { .. }

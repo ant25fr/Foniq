@@ -123,6 +123,16 @@ impl HardwareKeys {
                 self.modulation.entry(port).or_default().0 = value;
                 self.swing(port, target, MidiExpression::ModWheel(value), engine);
             }
+            MidiEvent::NoteExpression { pitch, expression } => {
+                // Only to the Track this note went down on.
+                if let Some(&track_id) = self.held.get(&(port, pitch)) {
+                    engine.send(EngineCommand::ExternalNoteExpression {
+                        track_id,
+                        pitch,
+                        expression,
+                    });
+                }
+            }
             MidiEvent::ChannelPressure { value } => {
                 self.modulation.entry(port).or_default().1 = value;
                 self.swing(port, target, MidiExpression::Pressure(value), engine);
@@ -431,6 +441,44 @@ mod tests {
             })
             .collect();
         assert_eq!(bends, [(first, 2.0), (first, 0.0), (second, -2.0)]);
+    }
+
+    #[test]
+    fn a_note_gesture_goes_to_the_track_its_note_went_down_on_and_only_then() {
+        use foniq_core::mpe::NoteExpression;
+        let (a, b) = (TrackId::new(), TrackId::new());
+        let mut keys = HardwareKeys::default();
+        let mut engine = RecordingEngine::default();
+        let bend = MidiEvent::NoteExpression {
+            pitch: C4,
+            expression: NoteExpression::Bend(3.0),
+        };
+        // Nothing held: nothing to bend.
+        keys.play(0, bend, Some(a), &mut engine);
+        keys.play(0, press(C4), Some(a), &mut engine);
+        // The target changed since: the note keeps its own track.
+        keys.play(0, bend, Some(b), &mut engine);
+        let got: Vec<_> = engine
+            .0
+            .iter()
+            .filter_map(|command| match command {
+                EngineCommand::ExternalNoteExpression {
+                    track_id, pitch, ..
+                } => Some((*track_id, *pitch)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got, [(a, C4)]);
+        keys.play(0, release(C4), Some(b), &mut engine);
+        keys.play(0, bend, Some(a), &mut engine);
+        assert_eq!(
+            engine
+                .0
+                .iter()
+                .filter(|c| matches!(c, EngineCommand::ExternalNoteExpression { .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]

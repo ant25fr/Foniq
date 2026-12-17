@@ -10,7 +10,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, event, Event, Frame, Path, Stroke, Text};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::domains::grid::{GridEdit, GridMsg, GridTarget};
+use crate::domains::grid::{GridEdit, GridMsg, GridTarget, Pick, Wire};
 use crate::domains::view::{ViewMsg, AT_POINTER};
 use crate::message::Message;
 use crate::shortcuts::GridGestures;
@@ -73,6 +73,8 @@ enum Hit {
     File(u8),
     /// The dot of a modulated parameter.
     Depth(u8, usize),
+    /// A cable, away from every module.
+    Wire(Wire),
 }
 
 fn near(a: Point, b: Point) -> bool {
@@ -80,8 +82,8 @@ fn near(a: Point, b: Point) -> bool {
 }
 
 fn hit(patch: &GridPatch, at: Point) -> Option<Hit> {
-    // The module drawn last is on top.
-    patch.modules.iter().rev().find_map(|module| {
+    // The module drawn last is on top; a cable passes behind them.
+    let on_module = patch.modules.iter().rev().find_map(|module| {
         let id = module.id;
         if module.kind != ModuleKind::Output && close_rect(module).contains(at) {
             return Some(Hit::Close(id));
@@ -118,7 +120,8 @@ fn hit(patch: &GridPatch, at: Point) -> Option<Hit> {
             return Some(Hit::Param(id, param));
         }
         module_rect(module).contains(at).then_some(Hit::Module(id))
-    })
+    });
+    on_module.or_else(|| wire_at(patch, at).map(Hit::Wire))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -280,6 +283,8 @@ pub struct GridCanvas<'a> {
     pub gestures: GridGestures,
     /// Told what the surface shows, for the place a new module takes.
     pub seen: Option<crate::domains::grid::SeenArea>,
+    /// The cable picked, which the Delete key takes out.
+    pub selected: Option<Pick>,
 }
 
 impl GridCanvas<'_> {
@@ -385,9 +390,16 @@ impl GridCanvas<'_> {
                 return None;
             }
             self.start_pan(state, screen, mouse::Button::Left);
-            return None;
+            // The bare surface drops the cable picked.
+            return self
+                .selected
+                .map(|_| Message::Grid(GridMsg::Select(None)));
         };
         match found {
+            Hit::Wire(wire) => Some(Message::Grid(GridMsg::Select(Some((
+                self.target,
+                Pick::Wire(wire),
+            ))))),
             Hit::Close(id) => Some(self.edit(GridEdit::Remove(id))),
             Hit::Output(from, output) => {
                 state.drag = Some(Drag::Cable {
@@ -478,7 +490,9 @@ impl GridCanvas<'_> {
                     grab: at - Point::new(module.x, module.y),
                     gesture: UndoGestureId::new(),
                 });
-                None
+                // Pressed, the module is the one Delete takes out.
+                (self.selected != Some(Pick::Module(id)))
+                    .then(|| Message::Grid(GridMsg::Select(Some((self.target, Pick::Module(id))))))
             }
         }
     }
@@ -657,7 +671,9 @@ impl canvas::Program<Message> for GridCanvas<'_> {
             return mouse::Interaction::default();
         };
         match hit(self.patch, self.view_of(state).patch_point(at)) {
-            Some(Hit::Close(_) | Hit::Output(..) | Hit::Input(..)) => mouse::Interaction::Pointer,
+            Some(Hit::Close(_) | Hit::Output(..) | Hit::Input(..) | Hit::Wire(_)) => {
+                mouse::Interaction::Pointer
+            }
             Some(Hit::Param(id, param))
                 if self
                     .patch
@@ -711,10 +727,29 @@ impl canvas::Program<Message> for GridCanvas<'_> {
         };
         for module in &self.patch.modules {
             self.draw_module(&mut frame, module, turning);
+            if self.selected == Some(Pick::Module(module.id)) {
+                let rect = module_rect(module);
+                frame.stroke(
+                    &Path::rounded_rectangle(rect.position(), rect.size(), RADIUS.into()),
+                    Stroke::default().with_color(th::text()).with_width(2.0),
+                );
+            }
         }
         for held in &self.patch.mods {
             let ends = self.patch.module(held.from).zip(self.patch.module(held.to));
             if let Some((from, to)) = ends {
+                if self.selected
+                    == Some(Pick::Wire(Wire::Modulation {
+                        to: held.to,
+                        param: usize::from(held.param),
+                    }))
+                {
+                    highlight(
+                        &mut frame,
+                        output_port(from, usize::from(held.output)),
+                        depth_point(to, usize::from(held.param)),
+                    );
+                }
                 // Thinner than a signal's cable: it moves a setting.
                 frame.stroke(
                     &cable_path(
@@ -733,6 +768,18 @@ impl canvas::Program<Message> for GridCanvas<'_> {
                 .module(cable.from)
                 .zip(self.patch.module(cable.to));
             if let Some((from, to)) = ends {
+                if self.selected
+                    == Some(Pick::Wire(Wire::Cable {
+                        to: cable.to,
+                        input: cable.input,
+                    }))
+                {
+                    highlight(
+                        &mut frame,
+                        output_port(from, usize::from(cable.output)),
+                        input_port(to, usize::from(cable.input)),
+                    );
+                }
                 draw_cable(
                     &mut frame,
                     output_port(from, usize::from(cable.output)),

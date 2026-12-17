@@ -1,10 +1,10 @@
 //! The Grid editor, laid over the Arrange or Session view.
 
-use foniq_core::grid::{GridPatch, ModuleKind};
+use foniq_core::grid::{GridPatch, ModuleFamily};
 use iced::widget::{button, canvas, column, container, opaque, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
-use crate::domains::grid::{patch_of, GridEdit, GridMsg, GridTarget};
+use crate::domains::grid::{is_useless_here, patch_of, GridEdit, GridMsg, GridTarget};
 use crate::message::Message;
 use crate::theme as th;
 use crate::widgets::control_style;
@@ -101,21 +101,31 @@ impl App {
         let mut palette = row![text("Add").size(11).color(th::text_dim())]
             .spacing(4)
             .align_y(Alignment::Center);
-        for kind in ModuleKind::ADDABLE {
-            // An instrument hears nothing coming in, an effect no key.
-            let useless = match kind {
-                ModuleKind::AudioIn => target.effect_id.is_none(),
-                ModuleKind::NoteIn => target.effect_id.is_some(),
-                _ => false,
-            };
-            if useless {
+        for family in ModuleFamily::ALL {
+            let usable = family
+                .kinds()
+                .iter()
+                .any(|kind| !is_useless_here(*kind, target));
+            if !usable {
                 continue;
             }
-            let add = Message::Grid(GridMsg::Edit(target, GridEdit::Add(kind)));
-            // Marked with the colour its module will have.
-            let color = module_color(kind);
-            let marked = button(text(kind.name()).size(11))
-                .on_press(add)
+            // Marked with the colour its modules have; the list drops down
+            // under the pointer.
+            let color = module_color(family.kinds()[0]);
+            let open = Message::View(crate::domains::view::ViewMsg::ShowContextMenu {
+                x: crate::domains::view::AT_POINTER,
+                y: crate::domains::view::AT_POINTER,
+                target: crate::state::ContextMenuTarget::GridFamily { target, family },
+            });
+            let marked = button(
+                row![
+                    text(family.name()).size(11),
+                    crate::icons::icon(crate::icons::CHEVRON_DOWN).size(11),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+                .on_press(open)
                 .padding([3, 10])
                 .style(move |_theme: &iced::Theme, status| {
                     let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -132,7 +142,7 @@ impl App {
                         ..Default::default()
                     }
                 });
-            palette = palette.push(help(marked, "Add this module to the patch"));
+            palette = palette.push(help(marked, "Pick a module of this family to add"));
         }
 
         let gestures =
@@ -142,12 +152,18 @@ impl App {
             target,
             gestures,
             seen: Some(self.state.grid.seen.clone()),
+            selected: self
+                .state
+                .grid
+                .selected
+                .filter(|(picked, pick)| *picked == target && pick.exists_in(patch))
+                .map(|(_, pick)| pick),
         })
         .width(Length::Fill)
         .height(Length::Fill);
         let surface = help(
             surface,
-            "Cable: output to input · knob: drag, double-click resets · wheel zooms, wheel \
+            "Cable: output to input, click one to select it (Delete removes it) · knob: drag, double-click resets · wheel zooms, wheel \
              button or two fingers move · double-click the background to see everything",
         );
 

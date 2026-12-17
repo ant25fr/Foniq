@@ -143,6 +143,9 @@ mod stems_and_delay;
 #[path = "render_plugin_tests.rs"]
 mod plugin_tests;
 
+#[path = "render_sampler_zones_tests.rs"]
+mod sampler_zones_tests;
+
 #[path = "render_sidechain_tests.rs"]
 mod sidechain_tests;
 

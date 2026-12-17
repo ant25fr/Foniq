@@ -217,7 +217,7 @@ impl App {
                     self.send_grid_instrument(track_info.id, &patch, params);
                     track.grid = Some(patch);
                 }
-                InstrumentStateInfo::Sampler { params, source } => {
+                InstrumentStateInfo::Sampler { params, source, .. } => {
                     let params = restored_instrument_params(params, track_info.instrument);
                     track.instrument_params = params.clone();
                     track.sample_source = source.clone();
@@ -551,6 +551,7 @@ impl App {
     pub(super) fn restore_samples(
         &mut self,
         sampler_samples: Vec<crate::message::LoadedSamplerData>,
+        sampler_zones: Vec<crate::message::LoadedSamplerZone>,
         drum_rack_pad_samples: Vec<crate::message::LoadedDrumRackPadData>,
     ) {
         for sampler in sampler_samples {
@@ -563,6 +564,23 @@ impl App {
                 track_id: sampler.track_id,
                 sample: sampler.audio,
                 sample_name: sampler.name,
+            });
+        }
+
+        for zone in sampler_zones {
+            if let Some(track) = self.state.find_track_mut(zone.track_id) {
+                track.sample_zones.push(crate::state::UiSampleZone {
+                    name: zone.name.clone(),
+                    source: zone.source.clone(),
+                    audio: Arc::clone(&zone.audio),
+                    spec: zone.spec,
+                });
+            }
+            self.send_command(EngineCommand::AddSamplerZone {
+                track_id: zone.track_id,
+                sample: zone.audio,
+                sample_name: zone.name,
+                spec: zone.spec,
             });
         }
 

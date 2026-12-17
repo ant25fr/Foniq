@@ -290,6 +290,25 @@ impl super::App {
                 ref key, modifiers, ..
             } = event
             {
+                // The cable picked on the surface goes with its own key.
+                if self.shortcuts.matches_key(
+                    crate::shortcuts::ShortcutAction::GridDeleteWire,
+                    key,
+                    modifiers,
+                    ON_MACOS,
+                ) {
+                    let picked = self.state.grid.selected.filter(|(target, pick)| {
+                        crate::domains::grid::patch_of(&self.state.project_tracks, *target)
+                            .is_some_and(|patch| pick.exists_in(patch))
+                    });
+                    self.state.grid.selected = None;
+                    return match picked {
+                        Some((target, pick)) => self.update(Message::Grid(
+                            crate::domains::grid::GridMsg::Edit(target, pick.removal()),
+                        )),
+                        None => iced::Task::none(),
+                    };
+                }
                 let reaches = *key == iced::keyboard::Key::Named(Named::Escape)
                     || reaches_past_the_grid(self.shortcuts.action_for(key, modifiers, ON_MACOS));
                 if !reaches {

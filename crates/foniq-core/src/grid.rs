@@ -151,6 +151,10 @@ const PAN: [ParamDescriptor; 2] = [
     knob("Pan", -1.0, 1.0, 0.0, ""),
     knob("Mod", -1.0, 1.0, 1.0, ""),
 ];
+const WIDTH: [ParamDescriptor; 2] = [
+    knob("Width", 0.0, 2.0, 1.0, ""),
+    knob("Level", 0.0, 2.0, 1.0, ""),
+];
 const OUTPUT: [ParamDescriptor; 1] = [knob("Level", 0.0, 2.0, 1.0, "")];
 const WAVETABLE: [ParamDescriptor; 4] = [
     knob("Table", 0.0, (TABLE_NAMES.len() - 1) as f32, 0.0, ""),
@@ -201,11 +205,92 @@ pub enum ModuleKind {
     Wavetable,
     /// A sample from a file, played at the pitch asked of it.
     Sampler,
+    /// An envelope reduced to its four knobs.
+    Adsr,
+    /// Takes a stereo signal apart: left, right and their middle.
+    Split,
+    /// Puts two signals on the left and right sides.
+    Merge,
+    /// Narrows a stereo signal to mono or widens it (mid/side).
+    Width,
+}
+
+/// The families the Grid offers its modules by, each a drop-down of the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModuleFamily {
+    Input,
+    Source,
+    Filter,
+    Level,
+    Effect,
+    Modulator,
+    Utility,
+}
+
+impl ModuleFamily {
+    pub const ALL: [Self; 7] = [
+        Self::Input,
+        Self::Source,
+        Self::Filter,
+        Self::Level,
+        Self::Effect,
+        Self::Modulator,
+        Self::Utility,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Input => "Input",
+            Self::Source => "Source",
+            Self::Filter => "Filter",
+            Self::Level => "Level",
+            Self::Effect => "Effect",
+            Self::Modulator => "Modulator",
+            Self::Utility => "Utility",
+        }
+    }
+
+    /// The modules of the family, in the order its list shows them.
+    pub const fn kinds(self) -> &'static [ModuleKind] {
+        match self {
+            Self::Input => &[ModuleKind::NoteIn, ModuleKind::AudioIn],
+            Self::Source => &[
+                ModuleKind::Oscillator,
+                ModuleKind::Wavetable,
+                ModuleKind::Sampler,
+                ModuleKind::Noise,
+            ],
+            Self::Filter => &[ModuleKind::Filter],
+            Self::Level => &[ModuleKind::Amp, ModuleKind::Mixer],
+            Self::Effect => &[
+                ModuleKind::Shaper,
+                ModuleKind::Delay,
+                ModuleKind::Folder,
+                ModuleKind::Crusher,
+            ],
+            Self::Modulator => &[
+                ModuleKind::Envelope,
+                ModuleKind::Adsr,
+                ModuleKind::Lfo,
+                ModuleKind::Steps,
+                ModuleKind::Clock,
+                ModuleKind::Random,
+            ],
+            Self::Utility => &[
+                ModuleKind::Math,
+                ModuleKind::Slew,
+                ModuleKind::Pan,
+                ModuleKind::Split,
+                ModuleKind::Merge,
+                ModuleKind::Width,
+            ],
+        }
+    }
 }
 
 impl ModuleKind {
     /// The kinds a user may add, in the order they are offered.
-    pub const ADDABLE: [Self; 21] = [
+    pub const ADDABLE: [Self; 25] = [
         Self::NoteIn,
         Self::AudioIn,
         Self::Oscillator,
@@ -227,7 +312,23 @@ impl ModuleKind {
         Self::Folder,
         Self::Crusher,
         Self::Pan,
+        Self::Adsr,
+        Self::Split,
+        Self::Merge,
+        Self::Width,
     ];
+
+    /// The family whose list offers this module; the Output is in none.
+    pub fn family(self) -> Option<ModuleFamily> {
+        ModuleFamily::ALL
+            .into_iter()
+            .find(|family| family.kinds().contains(&self))
+    }
+
+    /// Whether the module shapes a level from the gate, as an envelope.
+    pub const fn is_envelope(self) -> bool {
+        matches!(self, Self::Envelope | Self::Adsr)
+    }
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -253,6 +354,10 @@ impl ModuleKind {
             Self::Output => "Output",
             Self::Wavetable => "Wavetable",
             Self::Sampler => "Sampler",
+            Self::Adsr => "ADSR",
+            Self::Split => "Split",
+            Self::Merge => "Merge",
+            Self::Width => "Width",
         }
     }
 
@@ -265,10 +370,12 @@ impl ModuleKind {
             Self::Amp => &["In", "Mod"],
             Self::Mixer => &["A", "B", "C", "D"],
             Self::Shaper | Self::Delay | Self::Output => &["In"],
-            Self::Slew | Self::Folder | Self::Crusher => &["In"],
+            Self::Slew | Self::Folder | Self::Crusher | Self::Width => &["In"],
             Self::Random => &["Clock"],
             Self::Pan => &["In", "Mod"],
-            Self::Envelope => &["Gate"],
+            Self::Envelope | Self::Adsr => &["Gate"],
+            Self::Split => &["In"],
+            Self::Merge => &["Left", "Right"],
             Self::Math => &["A", "B"],
             Self::Steps => &["Clock"],
             Self::NoteIn | Self::Noise | Self::AudioIn | Self::Lfo | Self::Clock => &[],
@@ -279,6 +386,7 @@ impl ModuleKind {
         match self {
             Self::NoteIn => &["Pitch", "Gate", "Velocity"],
             Self::Output => &[],
+            Self::Split => &["Left", "Right", "Mid"],
             _ => &["Out"],
         }
     }
@@ -292,7 +400,7 @@ impl ModuleKind {
             Self::Mixer => &MIXER,
             Self::Shaper => &SHAPER,
             Self::Delay => &DELAY,
-            Self::Envelope => &ENVELOPE,
+            Self::Envelope | Self::Adsr => &ENVELOPE,
             Self::Lfo => &LFO,
             Self::Math => &MATH,
             Self::Steps => &STEPS,
@@ -303,9 +411,10 @@ impl ModuleKind {
             Self::Crusher => &CRUSHER,
             Self::Pan => &PAN,
             Self::Output => &OUTPUT,
+            Self::Width => &WIDTH,
             Self::Wavetable => &WAVETABLE,
             Self::Sampler => &SAMPLER,
-            Self::NoteIn | Self::AudioIn => &[],
+            Self::NoteIn | Self::AudioIn | Self::Split | Self::Merge => &[],
         }
     }
 
@@ -982,7 +1091,7 @@ impl GridPatch {
 /// A position the editor can show.
 fn place(value: f32) -> f32 {
     if value.is_finite() {
-        value.clamp(0.0, 4_000.0)
+        value.clamp(-4_000.0, 4_000.0)
     } else {
         0.0
     }

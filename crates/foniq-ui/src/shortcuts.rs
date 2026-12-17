@@ -286,6 +286,8 @@ pub enum ShortcutAction {
     GridZoomOut,
     /// Drag the Grid's patching surface with a mouse button held.
     GridPan,
+    /// Remove the cable selected in the Grid's patching surface.
+    GridDeleteWire,
 }
 
 impl ShortcutAction {
@@ -344,6 +346,7 @@ impl ShortcutAction {
         ShortcutAction::GridZoomIn,
         ShortcutAction::GridZoomOut,
         ShortcutAction::GridPan,
+        ShortcutAction::GridDeleteWire,
     ];
 
     pub fn id(&self) -> &'static str {
@@ -402,6 +405,7 @@ impl ShortcutAction {
             ShortcutAction::GridZoomIn => "grid-zoom-in",
             ShortcutAction::GridZoomOut => "grid-zoom-out",
             ShortcutAction::GridPan => "grid-pan",
+            ShortcutAction::GridDeleteWire => "grid-delete-wire",
         }
     }
 
@@ -463,6 +467,7 @@ impl ShortcutAction {
             ShortcutAction::GridZoomIn => "Zoom in the patch (wheel)",
             ShortcutAction::GridZoomOut => "Zoom out the patch (wheel)",
             ShortcutAction::GridPan => "Move the patch view (mouse)",
+            ShortcutAction::GridDeleteWire => "Delete the selected cable",
         }
     }
 
@@ -499,9 +504,10 @@ impl ShortcutAction {
             | ShortcutAction::OverviewZoomOut
             | ShortcutAction::ToggleFullscreen
             | ShortcutAction::VisualMixPan => "View and transport",
-            ShortcutAction::GridZoomIn | ShortcutAction::GridZoomOut | ShortcutAction::GridPan => {
-                "Grid"
-            }
+            ShortcutAction::GridZoomIn
+            | ShortcutAction::GridZoomOut
+            | ShortcutAction::GridPan
+            | ShortcutAction::GridDeleteWire => "Grid",
             ShortcutAction::TogglePianoRollEditMode => "Piano roll",
             ShortcutAction::ToggleMetronome
             | ShortcutAction::MetronomeLouder
@@ -543,6 +549,12 @@ impl ShortcutAction {
             self,
             ShortcutAction::GridZoomIn | ShortcutAction::GridZoomOut | ShortcutAction::GridPan
         )
+    }
+
+    /// Whether this is one of the Grid editor's keys, which covers the window
+    /// and so may share a key with the rest of the application.
+    pub fn is_grid_key(&self) -> bool {
+        matches!(self, ShortcutAction::GridDeleteWire)
     }
 
     /// Whether this action is a mouse gesture.
@@ -593,6 +605,10 @@ impl ShortcutAction {
             ShortcutAction::VisualMixPan | ShortcutAction::GridPan => {
                 vec![KeyCombo::new(MOUSE_MIDDLE, false, false, false)]
             }
+            ShortcutAction::GridDeleteWire => vec![
+                KeyCombo::new("Delete", false, false, false),
+                KeyCombo::new("Backspace", false, false, false),
+            ],
             ShortcutAction::GridZoomIn => vec![KeyCombo::new(WHEEL_UP, false, false, false)],
             ShortcutAction::GridZoomOut => vec![KeyCombo::new(WHEEL_DOWN, false, false, false)],
             ShortcutAction::ZoomToFit => vec![c("0")],
@@ -679,7 +695,8 @@ impl ShortcutAction {
             | ShortcutAction::EnvelopePoint
             | ShortcutAction::GridZoomIn
             | ShortcutAction::GridZoomOut
-            | ShortcutAction::GridPan => Message::Tick,
+            | ShortcutAction::GridPan
+            | ShortcutAction::GridDeleteWire => Message::Tick,
             ShortcutAction::ZoomToFit => Message::View(ViewMsg::ZoomToFit),
             ShortcutAction::ZoomToSelection => Message::View(ViewMsg::ZoomToSelection),
             ShortcutAction::ZoomBack => Message::View(ViewMsg::ZoomBack),
@@ -781,6 +798,19 @@ impl Shortcuts {
         })
     }
 
+    /// Whether the key event is one of `action`'s bindings.
+    pub fn matches_key(
+        &self,
+        action: ShortcutAction,
+        key: &Key,
+        modifiers: Modifiers,
+        on_macos: bool,
+    ) -> bool {
+        self.combos_for(action)
+            .iter()
+            .any(|combo| combo.matches_event_with(key, modifiers, on_macos, false))
+    }
+
     pub fn combos_for(&self, action: ShortcutAction) -> Vec<KeyCombo> {
         self.overrides
             .get(&action)
@@ -798,7 +828,9 @@ impl Shortcuts {
             combos.clone()
         };
         for &other in ShortcutAction::ALL {
-            if other == action || other.is_grid() != action.is_grid() {
+            let same_group = other.is_grid() == action.is_grid()
+                && other.is_grid_key() == action.is_grid_key();
+            if other == action || !same_group {
                 continue;
             }
             let mut kept = self.combos_for(other);

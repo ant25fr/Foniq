@@ -126,7 +126,8 @@ fn a_broken_patch_is_made_playable() {
     };
     let clean = broken.sanitized();
     let filter = clean.module(5).unwrap();
-    assert_eq!((filter.x, filter.y), (0.0, 0.0));
+    // A place left of or above the origin is allowed; a NaN is not.
+    assert_eq!((filter.x, filter.y), (0.0, -20.0));
     assert_eq!(filter.params, [2.0, 2_000.0, 0.0, 0.0]);
     assert!(clean.cables.is_empty());
     assert!(clean.mods.is_empty());
@@ -556,4 +557,107 @@ fn a_modulation_cannot_close_a_loop_and_leaves_with_its_modules() {
     assert_eq!(patch.sanitized().mods, patch.mods);
     assert!(patch.remove(amp));
     assert!(patch.mods.is_empty());
+}
+
+#[test]
+fn every_addable_module_is_in_exactly_one_family() {
+    for kind in ModuleKind::ADDABLE {
+        let homes = ModuleFamily::ALL
+            .iter()
+            .filter(|family| family.kinds().contains(&kind))
+            .count();
+        assert_eq!(homes, 1, "{}", kind.name());
+        assert!(kind.family().is_some());
+    }
+    let listed: usize = ModuleFamily::ALL.iter().map(|f| f.kinds().len()).sum();
+    assert_eq!(listed, ModuleKind::ADDABLE.len());
+}
+
+#[test]
+fn an_adsr_shapes_the_voice_like_an_envelope() {
+    for kind in [ModuleKind::Envelope, ModuleKind::Adsr] {
+        let (patch, _) = lone(kind);
+        let program = GridProgram::new(&patch);
+        let mut voice = GridVoice::new(&program, RATE);
+        let mut input = GridInput {
+            gate: true,
+            ..Default::default()
+        };
+        for _ in 0..2_000 {
+            voice.tick(&program, &input);
+        }
+        assert!(!voice.envelopes_idle(&program), "{}", kind.name());
+        input.gate = false;
+        for _ in 0..8_000 {
+            voice.tick(&program, &input);
+        }
+        assert!(voice.envelopes_idle(&program), "{}", kind.name());
+    }
+    assert_eq!(ModuleKind::Adsr.params().len(), 4);
+}
+
+#[test]
+fn a_split_takes_the_two_sides_apart() {
+    for (output, expected) in [(0u8, [0.5, 0.5]), (1, [-0.25, -0.25]), (2, [0.125, 0.125])] {
+        let mut patch = GridPatch::effect();
+        for id in patch.modules.iter().map(|m| m.id).collect::<Vec<_>>() {
+            patch.remove(id);
+        }
+        let source = patch.add(ModuleKind::AudioIn, 0.0, 0.0).unwrap();
+        let split = patch.add(ModuleKind::Split, 0.0, 0.0).unwrap();
+        assert!(patch.connect(source, 0, split, 0));
+        assert!(patch.connect(split, output, 0, 0));
+        let program = GridProgram::new(&patch);
+        let mut voice = GridVoice::new(&program, RATE);
+        let input = GridInput {
+            audio: [0.5, -0.25],
+            ..Default::default()
+        };
+        assert_eq!(voice.tick(&program, &input), expected, "output {output}");
+    }
+}
+
+#[test]
+fn a_module_can_sit_left_of_and_above_the_origin() {
+    let mut patch = GridPatch::default();
+    let id = patch.add(ModuleKind::Filter, -300.0, -120.0).unwrap();
+    let module = patch.module(id).unwrap();
+    assert_eq!((module.x, module.y), (-300.0, -120.0));
+    assert!(patch.move_to(id, -500.0, 10.0));
+    assert_eq!(patch.module(id).unwrap().x, -500.0);
+    // Farther than the surface reaches is brought back.
+    patch.move_to(id, -99_999.0, 0.0);
+    assert_eq!(patch.module(id).unwrap().x, -4_000.0);
+    assert_eq!(patch.sanitized().module(id).unwrap().x, -4_000.0);
+}
+
+#[test]
+fn a_merge_puts_its_two_inputs_on_the_two_sides() {
+    let mut patch = GridPatch::effect();
+    for id in patch.modules.iter().map(|m| m.id).collect::<Vec<_>>() {
+        patch.remove(id);
+    }
+    let source = patch.add(ModuleKind::AudioIn, 0.0, 0.0).unwrap();
+    let split = patch.add(ModuleKind::Split, 0.0, 0.0).unwrap();
+    let merge = patch.add(ModuleKind::Merge, 0.0, 0.0).unwrap();
+    assert!(patch.connect(source, 0, split, 0));
+    // Swapped: right on the left side, left on the right.
+    assert!(patch.connect(split, 1, merge, 0));
+    assert!(patch.connect(split, 0, merge, 1));
+    assert!(patch.connect(merge, 0, 0, 0));
+    let program = GridProgram::new(&patch);
+    let mut voice = GridVoice::new(&program, RATE);
+    let input = GridInput {
+        audio: [0.5, -0.25],
+        ..Default::default()
+    };
+    assert_eq!(voice.tick(&program, &input), [-0.25, 0.5]);
+}
+
+#[test]
+fn a_width_narrows_to_mono_keeps_or_widens_the_sides() {
+    let heard = |width: f32| run_one(ModuleKind::Width, &[(0, width)], |_| [0.75, 0.25], 1)[0];
+    assert_eq!(heard(0.0), [0.5, 0.5]);
+    assert_eq!(heard(1.0), [0.75, 0.25]);
+    assert_eq!(heard(2.0), [1.0, 0.0]);
 }

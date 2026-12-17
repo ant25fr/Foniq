@@ -238,6 +238,9 @@ pub struct MidiSync {
     expected_beat: f64,
     next_clock: i64,
     next_quarter_frame: i64,
+    /// Where a stopped device was last told the song is, in beats: moving the
+    /// playhead while stopped tells it again (Song Position).
+    told_beat: Option<f64>,
 }
 
 /// A jump bigger than this many beats from where the last block ended is a
@@ -252,6 +255,7 @@ impl MidiSync {
             expected_beat: 0.0,
             next_clock: 0,
             next_quarter_frame: 0,
+            told_beat: None,
         }
     }
 
@@ -274,11 +278,15 @@ impl MidiSync {
     /// The messages that fall in `block`, in the order they are to be sent.
     pub fn process(&mut self, block: SyncBlock, out: &mut impl FnMut(SyncEvent)) {
         let settings = self.settings;
+        if !block.playing && !self.running {
+            self.tell_stopped_position(block, settings, out);
+        }
         if block.playing && !self.running {
             self.running = true;
             self.locate(block, false, settings, out);
         } else if !block.playing && self.running {
             self.running = false;
+            self.told_beat = Some(block.start_beat);
             if settings.transport {
                 out(SyncEvent {
                     frame: 0,
@@ -300,6 +308,33 @@ impl MidiSync {
         if let Some(rate) = settings.mtc {
             self.emit_quarter_frames(block, rate, out);
         }
+    }
+
+    /// A device that is stopped is told where the playhead went: the Song
+    /// Position of a stopped playhead that moved. The first stopped block only
+    /// notes where it is, so nothing is sent just for being open.
+    fn tell_stopped_position(
+        &mut self,
+        block: SyncBlock,
+        settings: SyncSettings,
+        out: &mut impl FnMut(SyncEvent),
+    ) {
+        if !settings.transport {
+            self.told_beat = None;
+            return;
+        }
+        match self.told_beat {
+            Some(told) if (block.start_beat - told).abs() > LOCATE_TOLERANCE_BEATS => {
+                let sixteenths = (block.start_beat * SONG_POSITIONS_PER_BEAT).floor();
+                out(SyncEvent {
+                    frame: 0,
+                    message: SyncMessage::SongPosition(sixteenths.clamp(0.0, 16383.0) as u16),
+                });
+            }
+            Some(_) => return,
+            None => {}
+        }
+        self.told_beat = Some(block.start_beat);
     }
 
     /// Playback starts, or jumps, at the start of `block`.

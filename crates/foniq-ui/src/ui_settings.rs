@@ -140,6 +140,12 @@ pub struct UiSettings {
     /// single `preferred_midi_input` of older settings still applies.
     #[serde(default)]
     pub midi_inputs: Option<Vec<String>>,
+    /// Share the tempo and start and stop with Ableton Link peers.
+    #[serde(default)]
+    pub link: bool,
+    /// MPE controllers: a channel per note, read as that note's gestures.
+    #[serde(default)]
+    pub mpe: foniq_core::mpe::MpeSettings,
     /// The MIDI outputs, the sync sent to them and its delay.
     #[serde(default)]
     pub midi_out: crate::app::midi_out::MidiOutSettings,
@@ -310,6 +316,8 @@ impl Default for UiSettings {
             warp_confidence_threshold: default_warp_confidence_threshold(),
             preferred_midi_input: None,
             midi_inputs: None,
+            link: false,
+            mpe: Default::default(),
             midi_out: Default::default(),
             preferred_audio_input: None,
             audio_backend: AudioBackend::default(),

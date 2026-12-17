@@ -238,3 +238,23 @@ fn a_silent_project_writes_nothing_even_while_playing() {
     assert!(rig.heard().is_empty());
     assert_eq!(rig.engine.midi_out_dropped(), 0);
 }
+
+#[test]
+fn a_count_in_sends_nothing_and_the_start_comes_with_the_take() {
+    let mut rig = Rig::new(1.0);
+    rig.send(clock_and_transport(1));
+    // One bar at 120 bpm: 96 000 samples, 187.5 blocks.
+    rig.send(EngineCommand::PlayWithCountIn { bars: 1 });
+    rig.run(180);
+    assert!(
+        rig.heard().is_empty(),
+        "no Start and no pulse while the count-in holds the transport"
+    );
+    // The take begins inside the next dozen blocks: Start first, once, then
+    // the clock, and nothing of the count-in is counted as playing.
+    rig.run(12);
+    let heard = rig.heard();
+    assert_eq!(heard.first(), Some(&(0, vec![0xFA])), "{heard:?}");
+    assert_eq!(heard.iter().filter(|(_, bytes)| *bytes == vec![0xFA]).count(), 1);
+    assert!(heard.iter().any(|(_, bytes)| *bytes == vec![0xF8]));
+}

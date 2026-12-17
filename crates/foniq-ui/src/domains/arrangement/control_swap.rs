@@ -69,6 +69,7 @@ pub fn swap_changed_controls(
         sample_name: _,
         sample_source: _,
         sample_audio: _,
+        sample_zones: _,
         selected_drum_pad: _,
         plugin_instrument_name: _,
         plugin_instrument_ref: _,

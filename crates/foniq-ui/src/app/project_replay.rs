@@ -434,6 +434,14 @@ impl App {
                             sample_name: track.sample_name.clone().unwrap_or_default(),
                         });
                     }
+                    for zone in &track.sample_zones {
+                        self.send_command(EngineCommand::AddSamplerZone {
+                            track_id: track.id,
+                            sample: Arc::clone(&zone.audio),
+                            sample_name: zone.name.clone(),
+                            spec: zone.spec,
+                        });
+                    }
                 }
                 InstrumentKind::DrumRack => {
                     for (pad_index, pad) in track.drum_rack_pads.iter().enumerate() {

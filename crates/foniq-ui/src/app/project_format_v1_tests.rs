@@ -334,6 +334,7 @@ async fn warp_sampler_import_bakes_heard_audio_into_project_media() {
     .unwrap();
     assert!(original.is_none(), "device media is the baked WARP buffer");
     track.native_instrument = Some(InstrumentStateInfo::Sampler {
+zones: Vec::new(),
         params: Vec::new(),
         source: Some(staged),
     });

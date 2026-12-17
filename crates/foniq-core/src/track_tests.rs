@@ -487,3 +487,36 @@ fn drum_pad_sampler_controls_round_trip() {
         .unwrap()
         .contains("params"));
 }
+
+#[test]
+fn a_sampler_state_without_zones_loads_and_zones_survive_a_round_trip() {
+    // A project saved before multisamples has no `zones` key.
+    let old = r#"{"kind":"sampler","params":[0.5],"source":null}"#;
+    let state: InstrumentStateInfo = serde_json::from_str(old).unwrap();
+    match &state {
+        InstrumentStateInfo::Sampler { zones, params, .. } => {
+            assert!(zones.is_empty());
+            assert_eq!(params, &[0.5]);
+        }
+        other => panic!("not a sampler: {other:?}"),
+    }
+    // And one without zones is saved without the key, as before.
+    assert!(!serde_json::to_string(&state).unwrap().contains("zones"));
+
+    let with = InstrumentStateInfo::Sampler {
+        params: Vec::new(),
+        source: None,
+        zones: vec![SamplerZoneInfo {
+            source: MediaSourceRef::LocalFile {
+                path: "piano_C4.wav".into(),
+            },
+            root: 60,
+            key_low: 55,
+            key_high: 66,
+            velocity_low: 1,
+            velocity_high: 127,
+        }],
+    };
+    let text = serde_json::to_string(&with).unwrap();
+    assert_eq!(serde_json::from_str::<InstrumentStateInfo>(&text).unwrap(), with);
+}

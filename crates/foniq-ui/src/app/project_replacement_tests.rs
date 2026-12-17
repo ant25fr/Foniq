@@ -266,6 +266,7 @@ fn a_relink_of_a_project_since_left_does_not_replace_the_new_one() {
                 clips: Vec::new(),
                 unresolved_clips: Vec::new(),
                 sampler_samples: Vec::new(),
+                sampler_zones: Vec::new(),
                 drum_rack_pad_samples: Vec::new(),
                 warnings: Vec::new(),
             },
@@ -314,6 +315,7 @@ fn reopening_a_project_keeps_the_patches_of_its_grid_effects() {
         clips: Vec::new(),
         unresolved_clips: Vec::new(),
         sampler_samples: Vec::new(),
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: Vec::new(),
         warnings: Vec::new(),
     });
@@ -351,6 +353,7 @@ fn the_master_takes_a_colour_and_keeps_it() {
         clips: Vec::new(),
         unresolved_clips: Vec::new(),
         sampler_samples: Vec::new(),
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: Vec::new(),
         warnings: Vec::new(),
     });
@@ -487,6 +490,7 @@ fn a_channel_eq_removed_from_the_master_stays_removed() {
         clips: Vec::new(),
         unresolved_clips: Vec::new(),
         sampler_samples: Vec::new(),
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: Vec::new(),
         warnings: Vec::new(),
     });
@@ -512,6 +516,7 @@ fn a_channel_eq_removed_from_a_track_stays_removed() {
         clips: Vec::new(),
         unresolved_clips: Vec::new(),
         sampler_samples: Vec::new(),
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: Vec::new(),
         warnings: Vec::new(),
     });

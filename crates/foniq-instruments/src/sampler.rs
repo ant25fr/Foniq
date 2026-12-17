@@ -13,6 +13,13 @@ use foniq_core::midi::InstrumentKind;
 use crate::envelope::Times;
 pub use crate::sampler_params::{filter_type, is_whole, param, SAMPLER_PARAMS};
 use crate::sampler_voice::{Frame, Region, SamplerVoice};
+use crate::sampler_zones::{SampleZoneSpec, Zone, MAX_ZONES};
+
+/// What a voice with nothing to play reads.
+static NO_AUDIO: DecodedAudio = DecodedAudio {
+    channels: Vec::new(),
+    sample_rate: 44_100,
+};
 use crate::synth::lfo;
 use crate::synth_filter::Coefficients;
 use crate::synth_params::{lfo_target, LFO_CUTOFF_OCTAVES, LFO_PITCH_SEMITONES};
@@ -68,6 +75,8 @@ pub struct Sampler {
     /// Worked out on each edit, not each frame, as the engine renders one
     /// frame at a time.
     region: Option<Region>,
+    /// The zones of a multisample, beside the main sample.
+    zones: Vec<Zone>,
 }
 
 impl Sampler {
@@ -95,6 +104,7 @@ impl Sampler {
             filter_for: (f32::NAN, f32::NAN),
             coefficients: Coefficients::new(sample_rate, 1_000.0, 1.0),
             region: None,
+            zones: Vec::with_capacity(MAX_ZONES),
         };
         sampler.retime();
         sampler
@@ -125,7 +135,10 @@ impl Sampler {
     /// The part of the sample a note plays, from the trim, loop and
     /// direction controls.
     fn find_region(&self) -> Option<Region> {
-        let sample = self.sample.as_ref()?;
+        self.region_of(self.sample.as_ref()?)
+    }
+
+    fn region_of(&self, sample: &DecodedAudio) -> Option<Region> {
         let frames = sample.num_frames() as f64;
         let at = |index: usize| f64::from(self.params[index]) * frames;
         let (start, end) = (at(param::START), at(param::END));
@@ -167,8 +180,12 @@ impl Sampler {
     /// Starts a voice `semitones` from the root, on a free voice, else the
     /// oldest released one, else the oldest; `take_over` first reuses a
     /// voice already playing `pitch`.
-    fn start(&mut self, pitch: u8, semitones: f32, velocity: u8, take_over: bool) {
-        let Some(region) = self.region else {
+    fn start(&mut self, pitch: u8, semitones: f32, velocity: u8, take_over: bool, zone: u8) {
+        let region = match zone {
+            0 => self.region,
+            n => self.zones.get(usize::from(n) - 1).and_then(|zone| zone.region),
+        };
+        let Some(region) = region else {
             return;
         };
         let p = &self.params;
@@ -186,13 +203,18 @@ impl Sampler {
         let all = 0..MAX_VOICES;
         let index = all
             .clone()
-            .find(|&index| take_over && voices[index].active() && voices[index].pitch == pitch)
+            .find(|&index| {
+                take_over
+                    && voices[index].active()
+                    && voices[index].pitch == pitch
+                    && voices[index].zone == zone
+            })
             .or_else(|| all.clone().find(|&index| !voices[index].active()))
             .or_else(|| oldest(&mut all.clone().filter(|&index| voices[index].released())))
             .or_else(|| oldest(&mut all.clone()))
             .unwrap_or(0);
         self.voices[index].start(
-            pitch, semitones, gain, self.age, from, glide, one_shot, region,
+            pitch, semitones, gain, self.age, from, glide, one_shot, region, zone,
         );
     }
 
@@ -200,7 +222,7 @@ impl Sampler {
     /// is hit: repeated hits ring together rather than cutting each other.
     pub fn strike(&mut self, velocity: u8) {
         if velocity > 0 {
-            self.start(PAD_NOTE, 0.0, velocity, false);
+            self.start(PAD_NOTE, 0.0, velocity, false, 0);
         }
     }
 
@@ -231,6 +253,13 @@ impl Sampler {
     /// smooth, so edits land at once.
     pub fn sounding(&self) -> bool {
         self.voices.iter().any(SamplerVoice::active)
+    }
+
+    fn regions_of_zones(&mut self) {
+        for index in 0..self.zones.len() {
+            let region = self.region_of(&self.zones[index].audio);
+            self.zones[index].region = region;
+        }
     }
 
     fn in_zone(&self, pitch: u8, velocity: u8) -> bool {
@@ -275,6 +304,7 @@ impl Instrument for Sampler {
         }
         self.retime();
         self.region = self.find_region();
+        self.regions_of_zones();
         true
     }
 
@@ -287,11 +317,21 @@ impl Instrument for Sampler {
             self.note_off(pitch);
             return;
         }
+        // Every zone of a multisample that covers the note plays, so layers
+        // of velocity or of timbre sound together.
+        for index in 0..self.zones.len() {
+            let zone = &self.zones[index];
+            if zone.spec.contains(pitch, velocity) {
+                let semitones = f32::from(pitch) - f32::from(zone.spec.root);
+                // `index` is below MAX_ZONES, which fits a byte.
+                self.start(pitch, semitones, velocity, true, index as u8 + 1);
+            }
+        }
         if !self.in_zone(pitch, velocity) {
             return;
         }
         let semitones = f32::from(pitch) - self.params[param::ROOT_NOTE];
-        self.start(pitch, semitones, velocity, true);
+        self.start(pitch, semitones, velocity, true, 0);
     }
 
     fn note_off(&mut self, pitch: u8) {
@@ -311,9 +351,16 @@ impl Instrument for Sampler {
     }
 
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
-        let Some(region) = self.region else {
+        let region = self.region.unwrap_or(Region {
+            start: 0.0,
+            end: 0.0,
+            looped: None,
+            reverse: false,
+            crossfade: 0.0,
+        });
+        if self.region.is_none() && self.zones.is_empty() {
             return;
-        };
+        }
         if channels == 0 {
             return;
         }
@@ -327,10 +374,8 @@ impl Instrument for Sampler {
         }
         // Moved out while the voices borrow `self`, and back after: cloning
         // the Arc would cost two atomics every frame on every pad of a rack.
-        let Some(audio) = self.sample.take() else {
-            return;
-        };
-        let base_speed = f64::from(audio.sample_rate.max(1)) / f64::from(self.sample_rate);
+        let audio = self.sample.take();
+        let main: &DecodedAudio = audio.as_deref().unwrap_or(&NO_AUDIO);
         for out in buffer.chunks_exact_mut(channels) {
             for index in SMOOTHED {
                 self.current[index] += (self.params[index] - self.current[index]) * self.smoothing;
@@ -352,10 +397,10 @@ impl Instrument for Sampler {
             .fract();
             let target = self.choice(param::LFO_TARGET);
             let bend = self.bend.tick();
-            let frame = Frame {
-                audio: &audio,
+            let mut frame = Frame {
+                audio: main,
                 region,
-                base_speed,
+                base_speed: 1.0,
                 offset_semitones: bend
                     + p[param::TUNE]
                     + p[param::FINE] / 100.0
@@ -385,6 +430,26 @@ impl Instrument for Sampler {
             let (mut left, mut right) = (0.0f32, 0.0f32);
             for voice in &mut self.voices {
                 if voice.active() {
+                    match voice.zone {
+                        0 => {
+                            frame.audio = main;
+                            frame.region = region;
+                        }
+                        n => {
+                            let Some((zone_audio, zone_region)) = self
+                                .zones
+                                .get(usize::from(n) - 1)
+                                .and_then(|zone| Some((&*zone.audio, zone.region?)))
+                            else {
+                                voice.release();
+                                continue;
+                            };
+                            frame.audio = zone_audio;
+                            frame.region = zone_region;
+                        }
+                    }
+                    frame.base_speed =
+                        f64::from(frame.audio.sample_rate.max(1)) / f64::from(self.sample_rate);
                     let (l, r) = voice.generate(&frame);
                     left += l;
                     right += r;
@@ -404,7 +469,7 @@ impl Instrument for Sampler {
                 *second += right * gain * (1.0 + pan).min(1.0);
             }
         }
-        self.sample = Some(audio);
+        self.sample = audio;
     }
 
     fn reset(&mut self) {
@@ -426,6 +491,47 @@ impl Instrument for Sampler {
 
     fn sample_name(&self) -> Option<&str> {
         self.sample_name.as_deref()
+    }
+
+    fn add_sample_zone(
+        &mut self,
+        sample: Arc<DecodedAudio>,
+        name: String,
+        spec: SampleZoneSpec,
+    ) -> InstrumentMediaOwners {
+        if self.zones.len() >= MAX_ZONES {
+            // Full: the sample goes back to its owner untouched.
+            return InstrumentMediaOwners::incoming(sample, name);
+        }
+        let mut zone = Zone {
+            audio: sample,
+            name,
+            spec: spec.clamped(),
+            region: None,
+        };
+        zone.region = self.region_of(&zone.audio);
+        self.zones.push(zone);
+        InstrumentMediaOwners::default()
+    }
+
+    fn remove_sample_zone(&mut self, index: usize) -> InstrumentMediaOwners {
+        if index >= self.zones.len() {
+            return InstrumentMediaOwners::default();
+        }
+        // Voices count zones by place: none may outlive the shift.
+        self.reset();
+        let zone = self.zones.remove(index);
+        InstrumentMediaOwners {
+            sample: Some(zone.audio),
+            name: Some(zone.name),
+        }
+    }
+
+    fn sample_zones(&self) -> Vec<(String, SampleZoneSpec)> {
+        self.zones
+            .iter()
+            .map(|zone| (zone.name.clone(), zone.spec))
+            .collect()
     }
 }
 
@@ -722,3 +828,137 @@ mod quality_tests;
 #[cfg(test)]
 #[path = "sampler_controls_tests.rs"]
 mod controls_tests;
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    fn sine(freq: f64) -> Arc<DecodedAudio> {
+        let data: Vec<f32> = (0..88_200)
+            .map(|i| (2.0 * std::f64::consts::PI * freq * f64::from(i) / 44_100.0).sin() as f32)
+            .collect();
+        Arc::new(DecodedAudio {
+            channels: vec![data.clone(), data],
+            sample_rate: 44_100,
+        })
+    }
+
+    fn spec(root: u8, keys: (u8, u8), velocities: (u8, u8)) -> SampleZoneSpec {
+        SampleZoneSpec {
+            root,
+            key_low: keys.0,
+            key_high: keys.1,
+            velocity_low: velocities.0,
+            velocity_high: velocities.1,
+        }
+    }
+
+    fn hz(sampler: &mut Sampler) -> f32 {
+        let mut buf = vec![0.0_f32; 44_100 * 2];
+        sampler.render(&mut buf, 2);
+        buf.chunks(2)
+            .map(|frame| frame[0])
+            .collect::<Vec<_>>()
+            .windows(2)
+            .filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0)
+            .count() as f32
+    }
+
+    fn zones_only() -> Sampler {
+        let mut sampler = Sampler::new(44_100.0);
+        // Two samples, each recorded at its own root, covering halves.
+        drop(sampler.add_sample_zone(sine(220.0), "low".into(), spec(57, (0, 63), (1, 127))));
+        drop(sampler.add_sample_zone(sine(880.0), "high".into(), spec(81, (64, 127), (1, 127))));
+        sampler
+    }
+
+    #[test]
+    fn each_zone_plays_its_own_sample_at_its_own_root() {
+        let mut sampler = zones_only();
+        sampler.note_on(57, 100);
+        assert!((hz(&mut sampler) - 220.0).abs() < 2.0);
+        sampler.reset();
+        sampler.note_on(81, 100);
+        assert!((hz(&mut sampler) - 880.0).abs() < 2.0);
+        sampler.reset();
+        // A note beside the root of its zone is shifted from that root.
+        sampler.note_on(93, 100);
+        assert!((hz(&mut sampler) - 1760.0).abs() < 4.0);
+    }
+
+    #[test]
+    fn velocity_picks_the_layer() {
+        let mut sampler = Sampler::new(44_100.0);
+        drop(sampler.add_sample_zone(sine(220.0), "soft".into(), spec(57, (0, 127), (1, 60))));
+        drop(sampler.add_sample_zone(sine(440.0), "hard".into(), spec(57, (0, 127), (61, 127))));
+        sampler.note_on(57, 30);
+        assert!((hz(&mut sampler) - 220.0).abs() < 2.0);
+        sampler.reset();
+        sampler.note_on(57, 120);
+        // Recorded at 440 Hz and played at its root.
+        assert!((hz(&mut sampler) - 440.0).abs() < 2.0);
+    }
+
+    #[test]
+    fn overlapping_zones_sound_together_and_a_note_outside_all_is_silent() {
+        let mut sampler = Sampler::new(44_100.0);
+        drop(sampler.add_sample_zone(sine(220.0), "a".into(), spec(57, (50, 60), (1, 127))));
+        drop(sampler.add_sample_zone(sine(220.0), "b".into(), spec(57, (55, 70), (1, 127))));
+        sampler.note_on(58, 100);
+        assert_eq!(sampler.voices.iter().filter(|v| v.active()).count(), 2);
+        sampler.reset();
+        sampler.note_on(100, 100);
+        assert!(!sampler.sounding());
+    }
+
+    #[test]
+    fn a_main_sample_and_zones_play_side_by_side() {
+        let mut sampler = Sampler::new(44_100.0);
+        drop(sampler.load_sample(sine(440.0), "main".into()));
+        sampler.set_param(param::ROOT_NOTE, 69.0);
+        drop(sampler.add_sample_zone(sine(220.0), "z".into(), spec(57, (0, 127), (1, 127))));
+        sampler.note_on(60, 100);
+        assert_eq!(sampler.voices.iter().filter(|v| v.active()).count(), 2);
+        let mut buf = vec![0.0_f32; 512];
+        sampler.render(&mut buf, 2);
+        assert!(buf.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn zones_are_listed_removed_and_handed_back_and_the_table_has_a_limit() {
+        let mut sampler = zones_only();
+        let listed = Instrument::sample_zones(&sampler);
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].0, "low");
+        sampler.note_on(57, 100);
+        let back = sampler.remove_sample_zone(0);
+        assert_eq!(back.name.as_deref(), Some("low"));
+        assert!(!sampler.sounding());
+        assert_eq!(Instrument::sample_zones(&sampler).len(), 1);
+        assert!(sampler.remove_sample_zone(9).is_empty());
+        for index in 0..MAX_ZONES {
+            drop(sampler.add_sample_zone(
+                sine(220.0),
+                format!("z{index}"),
+                spec(60, (0, 127), (1, 127)),
+            ));
+        }
+        assert_eq!(Instrument::sample_zones(&sampler).len(), MAX_ZONES);
+        let full = sampler.add_sample_zone(sine(1.0), "extra".into(), spec(60, (0, 127), (1, 127)));
+        assert_eq!(full.name.as_deref(), Some("extra"));
+    }
+
+    #[test]
+    fn the_trim_applies_to_every_zone_and_hostile_specs_stay_in_range() {
+        let mut sampler = zones_only();
+        sampler.set_param(param::END, 0.01);
+        sampler.note_on(57, 100);
+        let mut buf = vec![0.0_f32; 44_100 * 2];
+        sampler.render(&mut buf, 2);
+        assert!(buf.iter().all(|s| s.is_finite()));
+        // A hostile spec is put in order and range.
+        let odd = spec(200, (90, 10), (0, 255)).clamped();
+        assert_eq!((odd.root, odd.key_low, odd.key_high), (127, 10, 90));
+        assert_eq!((odd.velocity_low, odd.velocity_high), (1, 127));
+    }
+}

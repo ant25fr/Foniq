@@ -82,6 +82,25 @@ pub struct LoadedSamplerData {
     pub name: String,
 }
 
+/// A folder read as a multisample.
+#[derive(Debug, Clone)]
+pub struct LoadedMultisample {
+    pub zones: Vec<LoadedSamplerZone>,
+    /// Files that told no root note, or that could not be read, or that did
+    /// not fit, left out.
+    pub left_out: Vec<String>,
+}
+
+/// A zone of a multisample Sampler, read when a project was opened.
+#[derive(Debug, Clone)]
+pub struct LoadedSamplerZone {
+    pub track_id: TrackId,
+    pub source: MediaSourceRef,
+    pub audio: Arc<DecodedAudio>,
+    pub name: String,
+    pub spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+}
+
 #[derive(Debug, Clone)]
 pub struct LoadedDrumRackPadData {
     pub track_id: TrackId,
@@ -312,6 +331,7 @@ pub struct ProjectLoadResult {
     /// of the arrangement but must survive the next save for relinking.
     pub unresolved_clips: Vec<UnresolvedTimelineClip>,
     pub sampler_samples: Vec<LoadedSamplerData>,
+    pub sampler_zones: Vec<LoadedSamplerZone>,
     pub drum_rack_pad_samples: Vec<LoadedDrumRackPadData>,
     pub warnings: Vec<String>,
 }

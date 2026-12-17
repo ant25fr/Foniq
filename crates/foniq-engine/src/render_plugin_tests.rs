@@ -70,6 +70,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
     let mut commands = Vec::new();
     request.tracks[0].instrument = Some(InstrumentKind::Sampler);
     request.tracks[0].native_instrument = Some(InstrumentStateInfo::Sampler {
+zones: Vec::new(),
         params: Vec::new(),
         source: None,
     });
@@ -86,7 +87,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
     });
     request
         .sampler_audio
-        .insert(tid, (Arc::clone(&sample), "Vox".into()));
+        .insert(tid, crate::render::SamplerMedia::of_main(Arc::clone(&sample), "Vox".into()));
     let clip = NoteClipInfo {
         controllers: Default::default(),
         muted: false,

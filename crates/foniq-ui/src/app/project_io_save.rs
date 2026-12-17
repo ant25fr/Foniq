@@ -73,6 +73,8 @@ impl App {
             warp_confidence_threshold: self.state.warp_confidence_threshold,
             preferred_midi_input: None,
             midi_inputs: Some(self.midi_ports.wanted.clone()),
+            mpe: self.midi_ports.mpe().get(),
+            link: self.link.on,
             midi_out: self.midi_out_settings(),
             // Legacy read-only migration fields. New saves use the per-backend
             // map below and deliberately omit these values from JSON.
@@ -425,8 +427,11 @@ impl App {
                 }
             }
             match &saved_track.native_instrument {
-                Some(InstrumentStateInfo::Sampler { source, .. }) => {
+                Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
                     track.sample_source = source.clone();
+                    for (slot, saved) in track.sample_zones.iter_mut().zip(zones) {
+                        slot.source = saved.source.clone();
+                    }
                 }
                 Some(InstrumentStateInfo::DrumRack { pads }) => {
                     for (slot, saved_pad) in track.drum_rack_pads.iter_mut().zip(pads) {

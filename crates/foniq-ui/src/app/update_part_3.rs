@@ -262,8 +262,10 @@ impl App {
             Message::Tick => {
                 self.show_midi_out_reports();
                 let tick = self.handle_tick();
+                let link = self.poll_link();
                 return Task::batch([
                     tick,
+                    link,
                     self.scroll_dragged_chain(),
                     self.scroll_dragged_header(),
                 ]);

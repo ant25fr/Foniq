@@ -23,6 +23,7 @@ pub mod meter;
 pub mod midi;
 pub mod midi_effects;
 pub mod midi_expression;
+pub mod mpe;
 pub mod midi_file;
 pub mod midi_sync;
 pub mod midi_from;

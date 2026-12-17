@@ -90,13 +90,17 @@ fn instrument_samples(
     let mut pads = HashMap::new();
     for track in &project.tracks {
         match &track.native_instrument {
-            Some(InstrumentStateInfo::Sampler {
-                source: Some(source),
-                ..
-            }) => {
-                if let Some(audio) = read(source) {
-                    samplers.insert(track.id, (audio, source.display_name()));
-                }
+            Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
+                let main = source
+                    .as_ref()
+                    .and_then(|source| read(source).map(|audio| (audio, source.display_name())));
+                let zones = zones
+                    .iter()
+                    .map(|zone| {
+                        read(&zone.source).map(|audio| (audio, zone.source.display_name()))
+                    })
+                    .collect();
+                samplers.insert(track.id, foniq_engine::render::SamplerMedia { main, zones });
             }
             Some(InstrumentStateInfo::DrumRack { pads: states }) => {
                 for (index, pad) in states.iter().enumerate() {
@@ -155,7 +159,7 @@ fn read_media(source: &MediaSourceRef, path: Option<&Path>) -> Option<DecodedAud
 /// The samples of the Samplers, by track, and of the Drum Rack pads, by
 /// track and pad.
 pub(crate) type InstrumentAudio = (
-    HashMap<foniq_core::id::TrackId, (Arc<DecodedAudio>, String)>,
+    HashMap<foniq_core::id::TrackId, foniq_engine::render::SamplerMedia>,
     HashMap<(foniq_core::id::TrackId, usize), (Arc<DecodedAudio>, String)>,
 );
 

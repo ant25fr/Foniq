@@ -223,6 +223,7 @@ pub(in crate::app) async fn hydrate_project_async(
     let mut clips = Vec::new();
     let mut unresolved_clips = Vec::new();
     let mut sampler_samples = Vec::new();
+    let mut sampler_zones = Vec::new();
     let mut drum_rack_pad_samples = Vec::new();
     let mut warnings = Vec::new();
 
@@ -269,28 +270,53 @@ pub(in crate::app) async fn hydrate_project_async(
     for track in &project.tracks {
         if let Some(native) = &track.native_instrument {
             match native {
-                InstrumentStateInfo::Sampler {
-                    source: Some(source),
-                    ..
-                } => match hydrate_saved_source(
-                    container_path.as_ref(),
-                    source,
-                    &track.name,
-                    sample_rate,
-                )
-                .await
-                {
-                    Ok(audio) => sampler_samples.push(LoadedSamplerData {
-                        track_id: track.id,
-                        source: source.clone(),
-                        audio: Arc::new(audio),
-                        name: source.display_name(),
-                    }),
-                    Err(err) => warnings.push(format!(
-                        "Skipped sampler source on '{}' ({})",
-                        track.name, err
-                    )),
-                },
+                InstrumentStateInfo::Sampler { source, zones, .. } => {
+                    if let Some(source) = source {
+                        match hydrate_saved_source(
+                            container_path.as_ref(),
+                            source,
+                            &track.name,
+                            sample_rate,
+                        )
+                        .await
+                        {
+                            Ok(audio) => sampler_samples.push(LoadedSamplerData {
+                                track_id: track.id,
+                                source: source.clone(),
+                                audio: Arc::new(audio),
+                                name: source.display_name(),
+                            }),
+                            Err(err) => warnings.push(format!(
+                                "Skipped sampler source on '{}' ({})",
+                                track.name, err
+                            )),
+                        }
+                    }
+                    for zone in zones {
+                        match hydrate_saved_source(
+                            container_path.as_ref(),
+                            &zone.source,
+                            &track.name,
+                            sample_rate,
+                        )
+                        .await
+                        {
+                            Ok(audio) => sampler_zones.push(crate::message::LoadedSamplerZone {
+                                track_id: track.id,
+                                source: zone.source.clone(),
+                                audio: Arc::new(audio),
+                                name: zone.source.display_name(),
+                                spec: crate::state::UiSampleZone::spec_of(zone),
+                            }),
+                            Err(err) => warnings.push(format!(
+                                "Skipped multisample zone {} on '{}' ({})",
+                                zone.source.display_name(),
+                                track.name,
+                                err
+                            )),
+                        }
+                    }
+                }
                 InstrumentStateInfo::DrumRack { pads } => {
                     for (pad_index, pad) in pads.iter().enumerate() {
                         let Some(source) = &pad.source else {
@@ -348,6 +374,7 @@ pub(in crate::app) async fn hydrate_project_async(
         clips,
         unresolved_clips,
         sampler_samples,
+        sampler_zones,
         drum_rack_pad_samples,
         warnings,
     }

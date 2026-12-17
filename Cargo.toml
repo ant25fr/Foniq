@@ -116,6 +116,9 @@ serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 serde_json = "1"
 notify = "8.2"
+# Ableton Link (GPL-2.0-or-later, compatible with GPL-3.0-or-later); builds the
+# vendored C++ SDK, which needs cmake and libclang.
+rusty_link = "0.4"
 
 [package]
 name = "foniq"

@@ -34,6 +34,7 @@ pub(super) fn context_menu_width(target: &ContextMenuTarget) -> f32 {
             crate::app::views_grid_menu::TIMELINE_MENU_WIDTH + CONTEXT_MENU_CARD_PADDING
         }
         ContextMenuTarget::GridChoice { .. }
+        | ContextMenuTarget::GridFamily { .. }
         | ContextMenuTarget::AudioClipDetail { .. }
         | ContextMenuTarget::TrackHeader { .. }
         | ContextMenuTarget::LauncherScene { .. }

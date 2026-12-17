@@ -103,15 +103,62 @@ struct Port {
     connection: MidiOutputConnection,
 }
 
+/// What identifies a port across a replug: the name without what the system
+/// numbers by plug position. Windows puts "2- " before the name of a second
+/// device of a kind or one on another socket, and ALSA ends it with the
+/// client and port numbers ("20:0"), both of which change.
+pub fn port_identity(name: &str) -> String {
+    let mut name = name.trim();
+    // "2- Name", "10- Name".
+    if let Some((number, rest)) = name.split_once("- ") {
+        if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) {
+            name = rest.trim_start();
+        }
+    }
+    // "Name 20:0".
+    if let Some((rest, ids)) = name.rsplit_once(' ') {
+        let numbers = ids.split_once(':');
+        if numbers.is_some_and(|(client, port)| {
+            !client.is_empty()
+                && !port.is_empty()
+                && client.chars().chain(port.chars()).all(|c| c.is_ascii_digit())
+        }) {
+            name = rest.trim_end();
+        }
+    }
+    name.to_lowercase()
+}
+
+/// The index of the port `wanted` names among `available`: the same name, or
+/// else the only one with the same identity (see [`port_identity`]), so a
+/// device replugged under a new number is found again, and two alike are not
+/// mistaken for one another.
+pub fn find_port(available: &[String], wanted: &str) -> Option<usize> {
+    if let Some(exact) = available.iter().position(|name| name == wanted) {
+        return Some(exact);
+    }
+    let identity = port_identity(wanted);
+    let mut like = available
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| port_identity(name) == identity)
+        .map(|(index, _)| index);
+    let first = like.next()?;
+    like.next().is_none().then_some(first)
+}
+
 fn connect(name: &str) -> Result<MidiOutputConnection, String> {
     let output = MidiOutput::new("foniq-midi-out").map_err(|e| e.to_string())?;
-    let port = output
-        .ports()
-        .into_iter()
-        .find(|port| output.port_name(port).is_ok_and(|n| n == name))
+    let ports = output.ports();
+    let names: Vec<String> = ports
+        .iter()
+        .map(|port| output.port_name(port).unwrap_or_default())
+        .collect();
+    let port = find_port(&names, name)
+        .and_then(|index| ports.get(index))
         .ok_or_else(|| format!("MIDI port not found: {name}"))?;
     output
-        .connect(&port, "foniq-midi-sender")
+        .connect(port, "foniq-midi-sender")
         .map_err(|e| e.to_string())
 }
 
@@ -234,6 +281,31 @@ mod timer {
 mod tests {
     use super::*;
     use foniq_engine::midi_out::{midi_out_ring, MidiOutWriter};
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_port_replugged_under_a_new_number_is_found_again() {
+        // Windows numbers the sockets, ALSA the clients.
+        let windows = names(&["Microsoft GS Wavetable Synth", "3- USB MIDI Interface"]);
+        assert_eq!(find_port(&windows, "2- USB MIDI Interface"), Some(1));
+        assert_eq!(find_port(&windows, "USB MIDI Interface"), Some(1));
+        let alsa = names(&["Midi Through:Midi Through Port-0 14:0", "Synth:Synth MIDI 1 28:0"]);
+        assert_eq!(find_port(&alsa, "Synth:Synth MIDI 1 24:0"), Some(1));
+    }
+
+    #[test]
+    fn the_same_name_wins_and_two_alike_are_not_guessed() {
+        let two = names(&["2- Pad", "3- Pad"]);
+        assert_eq!(find_port(&two, "3- Pad"), Some(1));
+        // Neither is the one asked for: leave it unfound rather than pick.
+        assert_eq!(find_port(&two, "4- Pad"), None);
+        assert_eq!(find_port(&two, "Other"), None);
+        assert_eq!(port_identity("Pad 2"), "pad 2");
+        assert_eq!(port_identity("5- 2- odd"), "2- odd");
+    }
 
     #[test]
     fn listing_ports_does_not_panic_without_a_device() {

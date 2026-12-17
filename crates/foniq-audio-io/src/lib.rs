@@ -24,6 +24,7 @@ pub mod audio_stream;
 pub mod export_encode;
 mod export_tags;
 pub mod file_io;
+pub mod link;
 pub mod midi_input;
 pub mod midi_output;
 pub mod realtime;

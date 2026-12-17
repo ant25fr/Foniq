@@ -422,6 +422,19 @@ pub enum EngineCommand {
         sample: Arc<DecodedAudio>,
         sample_name: String,
     },
+    /// Add a zone to a multisample Sampler: a sample on the keys and
+    /// velocities of `spec`, tuned from its root.
+    AddSamplerZone {
+        track_id: TrackId,
+        sample: Arc<DecodedAudio>,
+        sample_name: String,
+        spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+    },
+    /// Remove the zone at `index` of a multisample Sampler.
+    RemoveSamplerZone {
+        track_id: TrackId,
+        index: usize,
+    },
     LoadDrumRackPadSample {
         track_id: TrackId,
         pad_index: usize,
@@ -541,6 +554,13 @@ pub enum EngineCommand {
     ExternalExpression {
         track_id: TrackId,
         expression: foniq_core::midi_expression::MidiExpression,
+    },
+    /// One gesture of one held note, from an MPE controller, applied to the
+    /// voice of that note on a track's instrument.
+    ExternalNoteExpression {
+        track_id: TrackId,
+        pitch: u8,
+        expression: foniq_core::mpe::NoteExpression,
     },
     ExternalNoteOn {
         track_id: TrackId,

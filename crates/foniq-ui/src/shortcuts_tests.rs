@@ -206,3 +206,27 @@ fn taking_another_actions_default_combo_leaves_that_one_unbound() {
     );
     assert!(shortcuts.combos_for(ShortcutAction::Duplicate).is_empty());
 }
+
+#[test]
+fn the_grid_deletes_a_cable_with_a_key_that_deletion_elsewhere_shares() {
+    let mut shortcuts = Shortcuts::default();
+    let delete = Key::Named(Named::Delete);
+    assert!(shortcuts.matches_key(
+        ShortcutAction::GridDeleteWire,
+        &delete,
+        Modifiers::empty(),
+        false
+    ));
+    assert_eq!(
+        shortcuts.action_for(&delete, Modifiers::empty(), false),
+        Some(ShortcutAction::Delete)
+    );
+    // Rebinding it leaves the general Delete alone.
+    shortcuts.set_binding(
+        ShortcutAction::GridDeleteWire,
+        vec![KeyCombo::new("w", false, false, false)],
+    );
+    assert!(shortcuts
+        .combos_for(ShortcutAction::Delete)
+        .contains(&KeyCombo::new("Delete", false, false, false)));
+}

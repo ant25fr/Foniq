@@ -172,6 +172,7 @@ fn makes_sound_alone(nodes: &[Node]) -> bool {
             | ModuleKind::Noise
             | ModuleKind::Delay
             | ModuleKind::Envelope
+            | ModuleKind::Adsr
             | ModuleKind::Lfo
             | ModuleKind::NoteIn
             | ModuleKind::Math
@@ -201,7 +202,7 @@ fn echoes_ring_out(nodes: &[Node]) -> bool {
         let fed = (0..MAX_INPUTS)
             .filter_map(source)
             .any(|from| endless.get(from) == Some(&true));
-        let envelope = |from: usize| nodes.get(from).map(|n| n.kind) == Some(ModuleKind::Envelope);
+        let envelope = |from: usize| nodes.get(from).map(|n| n.kind).is_some_and(ModuleKind::is_envelope);
         // An Amp closed by its knob and opened by an envelope is as shaped.
         let enveloped = node.kind == ModuleKind::Amp
             && (source(1).is_some_and(envelope)
@@ -332,9 +333,9 @@ impl GridVoice {
     /// sample played once is left to reach its end.
     pub fn envelopes_idle(&self, program: &GridProgram) -> bool {
         let nodes = || program.nodes.iter().zip(&self.states);
-        let enveloped = nodes().any(|(node, _)| node.kind == ModuleKind::Envelope);
+        let enveloped = nodes().any(|(node, _)| node.kind.is_envelope());
         nodes().all(|(node, state)| match node.kind {
-            ModuleKind::Envelope => state.stage == Stage::Idle,
+            kind if kind.is_envelope() => state.stage == Stage::Idle,
             // A modulated Mode may be looping: not waited for either.
             ModuleKind::Sampler if !enveloped => {
                 !state.playing || node.params[0] as u8 == LOOP || node.mods[0].is_some()
@@ -442,7 +443,7 @@ impl GridVoice {
                         });
                     }
                 }
-                ModuleKind::Envelope => {
+                ModuleKind::Envelope | ModuleKind::Adsr => {
                     // As the Sampler's: a released key closes a cabled gate too, so
                     // the voice it holds can end.
                     let gate = input.gate && ports[0].is_none_or(|signal| signal[0] > 0.5);
@@ -560,6 +561,25 @@ impl GridVoice {
                         out[0] = sample_tick(state, audio, p, gate, octaves, rate);
                     }
                     state.held = gate;
+                }
+                ModuleKind::Split => {
+                    let source = ports[0].unwrap_or(SILENCE);
+                    out[0] = [source[0]; 2];
+                    out[1] = [source[1]; 2];
+                    let middle = (source[0] + source[1]) * 0.5;
+                    out[2] = [middle; 2];
+                }
+                ModuleKind::Width => {
+                    let source = ports[0].unwrap_or(SILENCE);
+                    // Middle and sides: 0 keeps the middle alone, 1 is as it came.
+                    let middle = (source[0] + source[1]) * 0.5;
+                    let side = (source[0] - source[1]) * 0.5 * p[0];
+                    out[0] = [(middle + side) * p[1], (middle - side) * p[1]];
+                }
+                ModuleKind::Merge => {
+                    // Each side takes the middle of the signal cabled to it.
+                    let side = |slot: usize| ports[slot].map_or(0.0, |s| (s[0] + s[1]) * 0.5);
+                    out[0] = [side(0), side(1)];
                 }
                 ModuleKind::Output => {
                     let source = ports[0].unwrap_or(SILENCE);

@@ -33,11 +33,11 @@ pub fn module_color(kind: ModuleKind) -> Color {
         ModuleKind::Filter => [0x45, 0xc4, 0xf0],
         ModuleKind::Amp | ModuleKind::Mixer => [0xf2, 0xd0, 0x4f],
         ModuleKind::Shaper | ModuleKind::Delay => [0xf4, 0x6d, 0xa8],
-        ModuleKind::Envelope | ModuleKind::Lfo => [0xa9, 0x8b, 0xff],
+        ModuleKind::Envelope | ModuleKind::Adsr | ModuleKind::Lfo => [0xa9, 0x8b, 0xff],
         ModuleKind::Math => [0x4f, 0xd6, 0xc0],
         ModuleKind::Steps => [0xa8, 0x8b, 0xfa],
         ModuleKind::Clock | ModuleKind::Random => [0xc3, 0x8d, 0xff],
-        ModuleKind::Slew | ModuleKind::Pan => [0x7a, 0xe0, 0x9a],
+        ModuleKind::Slew | ModuleKind::Pan | ModuleKind::Split | ModuleKind::Merge | ModuleKind::Width => [0x7a, 0xe0, 0x9a],
         ModuleKind::Folder | ModuleKind::Crusher => [0xff, 0x7f, 0x8f],
         ModuleKind::Output => [0xff, 0x6b, 0x61],
     };

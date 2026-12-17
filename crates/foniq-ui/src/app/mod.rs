@@ -143,6 +143,8 @@ struct App {
     // External MIDI input (USB keyboard, Ableton Push, virtual cable...).
     // Dropping the handle closes the port.
     midi_ports: midi_ports::MidiPorts,
+    /// Ableton Link: the tempo and start and stop shared with other apps.
+    link: link::LinkState,
     /// The Arrange header being dragged.
     dragged_header: Option<header_drag::HeaderDrag>,
     /// The device being dragged along its chain.
@@ -862,6 +864,7 @@ mod midi_effect_devices;
 mod midi_input;
 pub(crate) mod midi_mapping;
 pub(crate) mod midi_out;
+mod link;
 mod midi_ports;
 mod midi_recording;
 mod modulator_devices;

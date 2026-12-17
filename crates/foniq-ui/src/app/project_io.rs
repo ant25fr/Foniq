@@ -61,6 +61,7 @@ impl App {
             clips,
             unresolved_clips,
             sampler_samples,
+            sampler_zones,
             drum_rack_pad_samples,
             warnings,
         } = loaded;
@@ -79,7 +80,7 @@ impl App {
         }
         self.install_loaded_clips(clips);
         self.restore_note_clips(&project);
-        self.restore_samples(sampler_samples, drum_rack_pad_samples);
+        self.restore_samples(sampler_samples, sampler_zones, drum_rack_pad_samples);
         self.finish_load(
             &project,
             &path,
@@ -98,7 +99,10 @@ fn first_remote_provenance_label(project: &Project) -> Option<String> {
         .flat_map(|track| track.grid_samples().map(|sample| &sample.source));
     let track_sources = project.tracks.iter().flat_map(|track| {
         let sampler = match &track.native_instrument {
-            Some(InstrumentStateInfo::Sampler { source, .. }) => source.iter().collect::<Vec<_>>(),
+            Some(InstrumentStateInfo::Sampler { source, zones, .. }) => source
+                .iter()
+                .chain(zones.iter().map(|zone| &zone.source))
+                .collect::<Vec<_>>(),
             Some(InstrumentStateInfo::DrumRack { pads }) => {
                 pads.iter().filter_map(|pad| pad.source.as_ref()).collect()
             }

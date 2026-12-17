@@ -274,6 +274,16 @@ pub(super) fn draw_cable(frame: &mut Frame, from: Point, to: Point, color: Color
     frame.stroke(&path, wire(2.0, 0.95));
 }
 
+/// The halo of a cable picked.
+pub(super) fn highlight(frame: &mut Frame, from: Point, to: Point) {
+    frame.stroke(
+        &cable_path(from, to),
+        Stroke::default()
+            .with_color(th::with_alpha(th::text(), 0.55))
+            .with_width(8.0),
+    );
+}
+
 pub(super) fn cable_path(from: Point, to: Point) -> Path {
     let reach = ((to.x - from.x).abs() * 0.5).max(30.0);
     Path::new(|path| {

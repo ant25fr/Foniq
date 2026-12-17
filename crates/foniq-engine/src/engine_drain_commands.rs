@@ -247,6 +247,20 @@ impl AudioEngine {
                     instrument.expression(expression);
                 }
             }
+            EngineCommand::ExternalNoteExpression {
+                track_id,
+                pitch,
+                expression,
+            } => {
+                if let Some(instrument) = self
+                    .tracks
+                    .iter_mut()
+                    .find(|track| track.id == track_id)
+                    .and_then(|track| track.instrument.as_mut())
+                {
+                    instrument.set_note_expression(pitch, expression);
+                }
+            }
             EngineCommand::ExternalModulation { track_id, amount } => {
                 if let Some(instrument) = self
                     .tracks

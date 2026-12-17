@@ -52,6 +52,9 @@ pub struct ProjectTrack {
     /// Decoded audio for the sampler, kept UI-side so offline bounce can
     /// re-seed a fresh sampler instance.
     pub sample_audio: Option<Arc<DecodedAudio>>,
+    /// The zones of a multisample Sampler, in the order the engine holds
+    /// them.
+    pub sample_zones: Vec<UiSampleZone>,
     pub instrument_params: Vec<f32>,
     /// The patch of a Grid instrument.
     pub grid: Option<foniq_core::grid::GridPatch>,
@@ -115,6 +118,7 @@ impl ProjectTrack {
             sample_name: None,
             sample_source: None,
             sample_audio: None,
+            sample_zones: Vec::new(),
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),
             selected_drum_pad: 0,
@@ -163,6 +167,7 @@ impl ProjectTrack {
             sample_name: None,
             sample_source: None,
             sample_audio: None,
+            sample_zones: Vec::new(),
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),
             selected_drum_pad: 0,

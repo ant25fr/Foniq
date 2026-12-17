@@ -141,6 +141,81 @@ pub(super) fn close_rect(module: &Module) -> Rectangle {
     )
 }
 
+/// How near a press must be to a cable to pick it.
+const WIRE_REACH: f32 = 6.0;
+
+fn segment_distance(a: Point, b: Point, at: Point) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length = dx * dx + dy * dy;
+    let share = if length <= f32::EPSILON {
+        0.0
+    } else {
+        (((at.x - a.x) * dx + (at.y - a.y) * dy) / length).clamp(0.0, 1.0)
+    };
+    at.distance(Point::new(a.x + dx * share, a.y + dy * share))
+}
+
+/// Whether `at` is on the cable drawn from `from` to `to`, as
+/// [`cable_path`] bends it.
+fn on_cable(from: Point, to: Point, at: Point) -> bool {
+    let reach = ((to.x - from.x).abs() * 0.5).max(30.0);
+    let (c1, c2) = (
+        Point::new(from.x + reach, from.y),
+        Point::new(to.x - reach, to.y),
+    );
+    const STEPS: usize = 32;
+    let point = |step: usize| {
+        let t = step as f32 / STEPS as f32;
+        let u = 1.0 - t;
+        let blend = |a: f32, b: f32, c: f32, d: f32| {
+            u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
+        };
+        Point::new(
+            blend(from.x, c1.x, c2.x, to.x),
+            blend(from.y, c1.y, c2.y, to.y),
+        )
+    };
+    (0..STEPS).any(|step| segment_distance(point(step), point(step + 1), at) <= WIRE_REACH)
+}
+
+/// The cable under `at`, a cable of a signal before one of a modulation.
+pub(super) fn wire_at(patch: &GridPatch, at: Point) -> Option<Wire> {
+    let cable = patch.cables.iter().rev().find(|cable| {
+        let ends = patch.module(cable.from).zip(patch.module(cable.to));
+        ends.is_some_and(|(from, to)| {
+            on_cable(
+                output_port(from, usize::from(cable.output)),
+                input_port(to, usize::from(cable.input)),
+                at,
+            )
+        })
+    });
+    if let Some(cable) = cable {
+        return Some(Wire::Cable {
+            to: cable.to,
+            input: cable.input,
+        });
+    }
+    patch
+        .mods
+        .iter()
+        .rev()
+        .find(|held| {
+            let ends = patch.module(held.from).zip(patch.module(held.to));
+            ends.is_some_and(|(from, to)| {
+                on_cable(
+                    output_port(from, usize::from(held.output)),
+                    depth_point(to, usize::from(held.param)),
+                    at,
+                )
+            })
+        })
+        .map(|held| Wire::Modulation {
+            to: held.to,
+            param: usize::from(held.param),
+        })
+}
+
 /// The share of its segment a time takes on the envelope's curve.
 pub(super) fn time_share(ms: f32) -> f32 {
     (ms.max(0.0) / ENVELOPE_MAX_MS).sqrt().min(1.0)

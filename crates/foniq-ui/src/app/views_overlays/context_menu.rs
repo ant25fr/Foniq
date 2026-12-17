@@ -521,6 +521,22 @@ impl App {
                 }
                 col.into()
             }
+            ContextMenuTarget::GridFamily { target, family } => {
+                let (target, family) = (*target, *family);
+                let mut col = column![].spacing(0).width(Length::Fixed(200.0));
+                for kind in family.kinds() {
+                    if crate::domains::grid::is_useless_here(*kind, target) {
+                        continue;
+                    }
+                    let add = crate::domains::grid::GridEdit::Add(*kind);
+                    col = col.push(menu_btn(
+                        ' ',
+                        kind.name().to_string(),
+                        Message::Grid(crate::domains::grid::GridMsg::Edit(target, add)),
+                    ));
+                }
+                col.into()
+            }
             ContextMenuTarget::Metronome => {
                 let now = self.state.record_count_in;
                 let mut col = column![].spacing(0).width(Length::Fixed(200.0));

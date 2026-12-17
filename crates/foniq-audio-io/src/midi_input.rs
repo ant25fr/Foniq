@@ -87,6 +87,66 @@ pub enum MidiEvent {
     ChannelPressure {
         value: u8,
     },
+    /// A gesture of one held note, from an MPE controller: the wheel,
+    /// pressure or slide of the channel that note was played on.
+    NoteExpression {
+        pitch: u8,
+        expression: foniq_core::mpe::NoteExpression,
+    },
+}
+
+/// What one message becomes: at most a note and the three gestures it
+/// starts with.
+pub type Translated = [Option<MidiEvent>; 4];
+
+/// Reads `message` as an MPE controller sends it: on a member channel, the
+/// wheel, pressure and CC 74 are the gestures of the note held there, not
+/// of the whole keyboard. Anything else is read as it always was.
+pub fn translate_mpe(
+    tracker: &mut foniq_core::mpe::MpeTracker,
+    settings: foniq_core::mpe::MpeSettings,
+    message: &[u8],
+) -> Translated {
+    use foniq_core::mpe::{MpeTracker, NoteGesture, SLIDE_CC};
+    let mut out: Translated = [None; 4];
+    let Some(event) = parse_midi_message(message) else {
+        return out;
+    };
+    let channel = message[0] & 0x0F;
+    if !settings.enabled || !MpeTracker::is_member(channel) {
+        out[0] = Some(event);
+        return out;
+    }
+    let as_event = |gesture: Option<NoteGesture>| {
+        gesture.map(|gesture| MidiEvent::NoteExpression {
+            pitch: gesture.pitch,
+            expression: gesture.expression,
+        })
+    };
+    match event {
+        MidiEvent::NoteOn { .. } => {
+            let MidiEvent::NoteOn { pitch, .. } = event else {
+                return out;
+            };
+            out[0] = Some(event);
+            for (slot, gesture) in out[1..].iter_mut().zip(tracker.note_on(channel, pitch)) {
+                *slot = as_event(gesture);
+            }
+        }
+        MidiEvent::NoteOff { .. } => {
+            tracker.note_off(channel);
+            out[0] = Some(event);
+        }
+        MidiEvent::PitchBend { value } => {
+            out[0] = as_event(tracker.bend(channel, value, settings.bend_semitones));
+        }
+        MidiEvent::ChannelPressure { value } => out[0] = as_event(tracker.pressure(channel, value)),
+        MidiEvent::ControlChange { cc: SLIDE_CC, value } => {
+            out[0] = as_event(tracker.slide(channel, value));
+        }
+        other => out[0] = Some(other),
+    }
+    out
 }
 
 /// Active MIDI input connection. Dropping this closes the port and
@@ -142,6 +202,16 @@ pub fn open_midi_input_with(
     target_name: &str,
     direct: Option<DirectHook>,
 ) -> Result<MidiInputHandle, String> {
+    open_midi_input_mpe(target_name, direct, Arc::default())
+}
+
+/// As [`open_midi_input_with`], reading MPE gestures when `mpe` says so; the
+/// settings may change while the port is open.
+pub fn open_midi_input_mpe(
+    target_name: &str,
+    direct: Option<DirectHook>,
+    mpe: Arc<foniq_core::mpe::SharedMpe>,
+) -> Result<MidiInputHandle, String> {
     let mut input = MidiInput::new("foniq-midi-in").map_err(|e| e.to_string())?;
     // Ignore SysEx, time, and active-sensing clutter: keeps the
     // parser focused on playing notes.
@@ -163,12 +233,22 @@ pub fn open_midi_input_with(
         .unwrap_or_else(|_| target_name.to_string());
     let (tx, rx) = mpsc::channel::<Heard>();
 
+    let mut tracker = foniq_core::mpe::MpeTracker::default();
     let conn = input
         .connect(
             &port,
             "foniq-midi-listener",
             move |_timestamp, message, _user_data| {
-                if let Some(event) = parse_midi_message(message) {
+                let settings = mpe.get();
+                if !settings.enabled {
+                    // A tracker left over from an MPE session must not
+                    // hold notes of its own into the next.
+                    tracker.reset();
+                }
+                for event in translate_mpe(&mut tracker, settings, message)
+                    .into_iter()
+                    .flatten()
+                {
                     let arrived = Instant::now();
                     let played = direct.as_ref().and_then(|direct| direct(arrived, event));
                     // If the receiver is gone the send silently fails;
@@ -358,6 +438,84 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn mpe_on() -> foniq_core::mpe::MpeSettings {
+        foniq_core::mpe::MpeSettings {
+            enabled: true,
+            bend_semitones: 48.0,
+        }
+    }
+
+    fn events(
+        tracker: &mut foniq_core::mpe::MpeTracker,
+        settings: foniq_core::mpe::MpeSettings,
+        message: &[u8],
+    ) -> Vec<MidiEvent> {
+        translate_mpe(tracker, settings, message)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    #[test]
+    fn on_a_member_channel_the_wheel_bends_the_note_held_there() {
+        use foniq_core::mpe::NoteExpression;
+        let mut tracker = foniq_core::mpe::MpeTracker::default();
+        let on = events(&mut tracker, mpe_on(), &[0x91, 60, 100]);
+        assert!(matches!(on[..], [MidiEvent::NoteOn { pitch: 60, velocity: 100 }]));
+        // Full wheel up on that channel: 48 semitones on that note alone.
+        let bent = events(&mut tracker, mpe_on(), &[0xE1, 0x7F, 0x7F]);
+        assert!(matches!(
+            bent[..],
+            [MidiEvent::NoteExpression {
+                pitch: 60,
+                expression: NoteExpression::Bend(b)
+            }] if (b - 48.0).abs() < 1e-3
+        ));
+        let slid = events(&mut tracker, mpe_on(), &[0xB1, 74, 127]);
+        assert!(matches!(
+            slid[..],
+            [MidiEvent::NoteExpression { pitch: 60, expression: NoteExpression::Slide(s) }] if s == 1.0
+        ));
+        let pressed = events(&mut tracker, mpe_on(), &[0xD1, 127]);
+        assert!(matches!(
+            pressed[..],
+            [MidiEvent::NoteExpression { pitch: 60, expression: NoteExpression::Pressure(p) }] if p == 1.0
+        ));
+        let off = events(&mut tracker, mpe_on(), &[0x81, 60, 0]);
+        assert!(matches!(off[..], [MidiEvent::NoteOff { pitch: 60 }]));
+        // With the note gone, the channel's wheel has nothing to bend.
+        assert!(events(&mut tracker, mpe_on(), &[0xE1, 0x7F, 0x7F]).is_empty());
+    }
+
+    #[test]
+    fn the_master_channel_and_a_keyboard_without_mpe_read_as_before() {
+        let mut tracker = foniq_core::mpe::MpeTracker::default();
+        // Channel 1 is the master: its wheel is the keyboard's.
+        let master = events(&mut tracker, mpe_on(), &[0xE0, 0x7F, 0x7F]);
+        assert!(matches!(master[..], [MidiEvent::PitchBend { value: 8191 }]));
+        // MPE off: a note on channel 2 and its wheel are the plain events.
+        let off = foniq_core::mpe::MpeSettings::default();
+        let plain = events(&mut tracker, off, &[0xE1, 0x7F, 0x7F]);
+        assert!(matches!(plain[..], [MidiEvent::PitchBend { value: 8191 }]));
+        let note = events(&mut tracker, off, &[0x91, 60, 90]);
+        assert!(matches!(note[..], [MidiEvent::NoteOn { pitch: 60, velocity: 90 }]));
+        assert!(events(&mut tracker, off, &[0xF0, 1, 2]).is_empty());
+    }
+
+    #[test]
+    fn a_gesture_sent_before_its_note_comes_after_the_note_on() {
+        use foniq_core::mpe::NoteExpression;
+        let mut tracker = foniq_core::mpe::MpeTracker::default();
+        assert!(events(&mut tracker, mpe_on(), &[0xE2, 0x00, 0x60]).is_empty());
+        let on = events(&mut tracker, mpe_on(), &[0x92, 64, 80]);
+        assert!(matches!(on[0], MidiEvent::NoteOn { pitch: 64, .. }));
+        assert!(matches!(
+            on[1],
+            MidiEvent::NoteExpression { pitch: 64, expression: NoteExpression::Bend(_) }
+        ));
+        assert_eq!(on.len(), 2);
     }
 
     #[test]

@@ -264,3 +264,154 @@ impl App {
         }))
     }
 }
+
+impl App {
+    /// Asks for a folder of samples and reads it as a multisample: each
+    /// file's root note and velocity layer come from its name.
+    pub(in crate::app) fn on_load_sampler_multisample(&mut self, track_id: TrackId) -> Task<Message> {
+        let sample_rate = self.state.transport.sample_rate;
+        Task::perform(
+            async move {
+                let folder = rfd::AsyncFileDialog::new()
+                    .set_title("Load Multisample Folder")
+                    .pick_folder()
+                    .await?
+                    .path()
+                    .to_path_buf();
+                Some(read_multisample(folder, sample_rate).await)
+            },
+            move |result| match result {
+                Some(result) => Message::SamplerZonesLoaded(track_id, result.map(Box::new)),
+                None => Message::SamplerFileSelected(track_id, None),
+            },
+        )
+    }
+
+    pub(in crate::app) fn on_sampler_zones_loaded(
+        &mut self,
+        track_id: TrackId,
+        result: Result<Box<crate::message::LoadedMultisample>, String>,
+    ) {
+        let loaded = match result {
+            Ok(loaded) => *loaded,
+            Err(error) => {
+                self.state.status_text = format!("Multisample load error: {error}");
+                return;
+            }
+        };
+        if self.state.find_track(track_id).is_none() {
+            return;
+        }
+        // The new layout replaces the old.
+        self.clear_sampler_zones(track_id);
+        let count = loaded.zones.len();
+        for zone in loaded.zones {
+            if let Some(track) = self.state.find_track_mut(track_id) {
+                track.sample_zones.push(crate::state::UiSampleZone {
+                    name: zone.name.clone(),
+                    source: zone.source.clone(),
+                    audio: Arc::clone(&zone.audio),
+                    spec: zone.spec,
+                });
+            }
+            self.send_command(EngineCommand::AddSamplerZone {
+                track_id,
+                sample: zone.audio,
+                sample_name: zone.name,
+                spec: zone.spec,
+            });
+        }
+        self.state.status_text = if loaded.left_out.is_empty() {
+            format!("Loaded multisample: {count} zones")
+        } else {
+            format!(
+                "Loaded multisample: {count} zones; left out {} ({})",
+                loaded.left_out.len(),
+                loaded.left_out.join(", ")
+            )
+        };
+    }
+
+    pub(in crate::app) fn clear_sampler_zones(&mut self, track_id: TrackId) {
+        let count = self
+            .state
+            .find_track_mut(track_id)
+            .map(|track| std::mem::take(&mut track.sample_zones).len())
+            .unwrap_or(0);
+        // Each removal shifts the rest down, so the first goes `count` times.
+        for _ in 0..count {
+            self.send_command(EngineCommand::RemoveSamplerZone { track_id, index: 0 });
+        }
+    }
+}
+
+/// The audio files of `folder`, in name order, read and placed by name.
+async fn read_multisample(
+    folder: std::path::PathBuf,
+    sample_rate: u32,
+) -> Result<crate::message::LoadedMultisample, String> {
+    use foniq_instruments::sampler_zones::MAX_ZONES;
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&folder)
+        .map_err(|error| error.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path.extension().is_some_and(|extension| {
+                    let extension = extension.to_string_lossy().to_ascii_lowercase();
+                    foniq_core::audio_format::SUPPORTED_AUDIO_EXTENSIONS
+                        .iter()
+                        .any(|supported| *supported == extension)
+                })
+        })
+        .collect();
+    files.sort();
+    let names: Vec<String> = files
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let placed = foniq_instruments::sampler_layout::layout(&refs);
+    let mut left_out = Vec::new();
+    let mut reading = Vec::new();
+    for ((path, name), spec) in files.into_iter().zip(&names).zip(placed) {
+        match spec {
+            Some(spec) if reading.len() < MAX_ZONES => {
+                let name = name.clone();
+                reading.push((
+                    name,
+                    spec,
+                    tokio::spawn(decode_and_stage_local_async(
+                        path,
+                        sample_rate,
+                    )),
+                ));
+            }
+            _ => left_out.push(name.clone()),
+        }
+    }
+    let mut zones = Vec::new();
+    for (name, spec, handle) in reading {
+        match handle.await {
+            Ok(Ok((audio, source))) => zones.push(crate::message::LoadedSamplerZone {
+                track_id: foniq_core::id::TrackId::new(),
+                source,
+                audio: Arc::new(audio),
+                name,
+                spec,
+            }),
+            _ => left_out.push(name),
+        }
+    }
+    if zones.is_empty() {
+        return Err(format!(
+            "no sample in '{}' tells its note (name them like Piano_C4.wav)",
+            folder.display()
+        ));
+    }
+    Ok(crate::message::LoadedMultisample { zones, left_out })
+}

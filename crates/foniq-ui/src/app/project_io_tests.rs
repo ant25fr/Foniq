@@ -16,6 +16,7 @@ fn legacy_dual_instrument_record_replays_the_native_sampler() {
     let mut track = TrackInfo::new("MIDI 1");
     track.instrument = Some(InstrumentKind::Sampler);
     track.native_instrument = Some(InstrumentStateInfo::Sampler {
+zones: Vec::new(),
         params: Vec::new(),
         source: None,
     });
@@ -137,6 +138,7 @@ fn stale_warp_markers_do_not_reach_the_engine_when_a_project_opens() {
         }],
         unresolved_clips: vec![],
         sampler_samples: vec![],
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: vec![],
         warnings: vec![],
     });

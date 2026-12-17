@@ -331,6 +331,18 @@ impl Default for DrumPadState {
     }
 }
 
+/// One zone of a multisample Sampler as the project holds it: a sample and
+/// the keys and velocities it plays on, tuned from its root.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SamplerZoneInfo {
+    pub source: MediaSourceRef,
+    pub root: u8,
+    pub key_low: u8,
+    pub key_high: u8,
+    pub velocity_low: u8,
+    pub velocity_high: u8,
+}
+
 /// Persisted state for native instruments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -366,6 +378,9 @@ pub enum InstrumentStateInfo {
     Sampler {
         params: Vec<f32>,
         source: Option<MediaSourceRef>,
+        /// The zones of a multisample, beside the main sample.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        zones: Vec<SamplerZoneInfo>,
     },
     DrumRack {
         pads: Vec<DrumPadState>,

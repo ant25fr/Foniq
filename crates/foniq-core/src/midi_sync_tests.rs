@@ -7,13 +7,15 @@ const BLOCK: u32 = 512;
 fn block_at(start: u64, bpm: f64, playing: bool) -> SyncBlock {
     let seconds = |sample: u64| sample as f64 / RATE;
     let beats = |sample: u64| seconds(sample) * bpm / 60.0;
+    // A stopped playhead stays where it is: the block spans no time.
+    let advance = if playing { u64::from(BLOCK) } else { 0 };
     SyncBlock {
         frames: BLOCK,
         playing,
         start_beat: beats(start),
-        end_beat: beats(start + u64::from(BLOCK)),
+        end_beat: beats(start + advance),
         start_seconds: seconds(start),
-        end_seconds: seconds(start + u64::from(BLOCK)),
+        end_seconds: seconds(start + advance),
     }
 }
 
@@ -28,7 +30,7 @@ fn run(
 ) -> Vec<(u64, SyncMessage)> {
     let mut events = Vec::new();
     for index in 0..blocks {
-        let start = from + index * u64::from(BLOCK);
+        let start = from + if playing { index * u64::from(BLOCK) } else { 0 };
         sync.process(block_at(start, bpm, playing), &mut |event| {
             events.push((start + u64::from(event.frame), event.message));
         });
@@ -85,6 +87,44 @@ fn a_change_of_tempo_changes_the_pulse_spacing() {
         let gap = pair[1] as i64 - pair[0] as i64;
         assert!((1999..=2001).contains(&gap), "gap {gap}");
     }
+}
+
+#[test]
+fn a_stopped_device_is_told_where_the_playhead_moved() {
+    let mut sync = MidiSync::new(transport_and_clock());
+    // Open and stopped at the start: nothing to say.
+    assert!(run(&mut sync, 0, 3, 120.0, false).is_empty());
+    // The playhead is moved to beat 8 (4 s at 120 BPM): one Song Position, in
+    // sixteenths, and not again while it stays there.
+    let moved = 4 * 48_000;
+    assert_eq!(
+        run(&mut sync, moved, 3, 120.0, false)
+            .iter()
+            .map(|(_, message)| *message)
+            .collect::<Vec<_>>(),
+        vec![SyncMessage::SongPosition(32)]
+    );
+}
+
+#[test]
+fn the_song_position_of_a_stopped_playhead_follows_the_transport_setting() {
+    let mut sync = MidiSync::new(clock_only());
+    assert!(run(&mut sync, 0, 1, 120.0, false).is_empty());
+    assert!(run(&mut sync, 4 * 48_000, 1, 120.0, false).is_empty());
+    // Turned on later, it only notes where the playhead is.
+    sync.set_settings(transport_and_clock());
+    assert!(run(&mut sync, 4 * 48_000, 1, 120.0, false).is_empty());
+}
+
+#[test]
+fn the_playhead_stopped_where_it_played_to_is_not_told_again() {
+    let mut sync = MidiSync::new(transport_and_clock());
+    let played = run(&mut sync, 0, 4, 120.0, true);
+    assert_eq!(played[0].1, SyncMessage::Start);
+    // It stops one block later, where the playhead stands: Stop, and no
+    // Song Position for staying put.
+    let stopped = run(&mut sync, 4 * 512, 3, 120.0, false);
+    assert_eq!(stopped, vec![(4 * 512, SyncMessage::Stop)]);
 }
 
 #[test]

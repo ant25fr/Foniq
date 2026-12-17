@@ -84,6 +84,7 @@ fn a_project_holds_audio_through_a_clip_or_a_sampled_device() {
 
     let mut sampler = TrackInfo::new("Keys");
     sampler.native_instrument = Some(InstrumentStateInfo::Sampler {
+zones: Vec::new(),
         params: Vec::new(),
         source: Some(MediaSourceRef::LocalFile {
             path: PathBuf::from("keys.wav"),

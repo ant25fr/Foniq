@@ -61,6 +61,7 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::SetSendPreFader { .. }
         | C::ExternalPitchBend { .. }
         | C::ExternalModulation { .. }
+        | C::ExternalNoteExpression { .. }
         | C::ExternalExpression { .. }
         | C::StampMidiInput { .. }
         | C::SetProjectSwing(_)
@@ -129,6 +130,8 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::EditNote { .. }
         | C::SetInstrumentParam { .. }
         | C::LoadSamplerSample { .. }
+        | C::AddSamplerZone { .. }
+        | C::RemoveSamplerZone { .. }
         | C::LoadDrumRackPadSample { .. }
         | C::ClearDrumRackPad { .. }
         | C::SetDrumRackPadState { .. }
@@ -788,6 +791,22 @@ fn cases() -> Vec<Case> {
                 sample_name: "Hit".into(),
             }
         ),
+        case!("AddSamplerZone", false, |f| C::AddSamplerZone {
+            track_id: f.empty,
+            sample: audio(1024),
+            sample_name: "Zone".into(),
+            spec: foniq_instruments::sampler_zones::SampleZoneSpec {
+                root: 60,
+                key_low: 0,
+                key_high: 127,
+                velocity_low: 1,
+                velocity_high: 127,
+            },
+        }),
+        case!("RemoveSamplerZone", false, |f| C::RemoveSamplerZone {
+            track_id: f.empty,
+            index: 0,
+        }),
         case!("LoadDrumRackPadSample", false, |f| {
             C::LoadDrumRackPadSample {
                 track_id: f.drums,

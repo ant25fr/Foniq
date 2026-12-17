@@ -187,6 +187,44 @@ impl AudioEngine {
         self.retire_instrument_media(retired, allowance);
     }
 
+    pub(super) fn command_add_sampler_zone(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        sample: std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
+        sample_name: String,
+        spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+        allowance: &mut RetirementAllowance,
+    ) {
+        let retired = match self
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.instrument.as_mut())
+        {
+            Some(instrument) => instrument.add_sample_zone(sample, sample_name, spec),
+            None => foniq_instruments::InstrumentMediaOwners::incoming(sample, sample_name),
+        };
+        self.retire_instrument_media(retired, allowance);
+    }
+
+    pub(super) fn command_remove_sampler_zone(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        index: usize,
+        allowance: &mut RetirementAllowance,
+    ) {
+        let retired = match self
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.instrument.as_mut())
+        {
+            Some(instrument) => instrument.remove_sample_zone(index),
+            None => foniq_instruments::InstrumentMediaOwners::default(),
+        };
+        self.retire_instrument_media(retired, allowance);
+    }
+
     fn retire_instrument_media(
         &mut self,
         retired: foniq_instruments::InstrumentMediaOwners,

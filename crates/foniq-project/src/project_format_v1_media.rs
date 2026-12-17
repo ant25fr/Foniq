@@ -20,10 +20,14 @@ pub(super) fn visit_sources_mut(project: &mut Project, visit: &mut dyn FnMut(&mu
         .chain(project.buses.iter_mut());
     for track in tracks {
         match &mut track.native_instrument {
-            Some(InstrumentStateInfo::Sampler {
-                source: Some(source),
-                ..
-            }) => visit(source),
+            Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
+                if let Some(source) = source {
+                    visit(source);
+                }
+                for zone in zones {
+                    visit(&mut zone.source);
+                }
+            }
             Some(InstrumentStateInfo::DrumRack { pads }) => {
                 for pad in pads {
                     if let Some(source) = &mut pad.source {
@@ -162,10 +166,14 @@ pub(super) fn prepare_track_sources(
     staged_media: &mut Vec<StagedMedia>,
 ) -> Result<(), ProjectFormatError> {
     match &mut track.native_instrument {
-        Some(InstrumentStateInfo::Sampler {
-            source: Some(source),
-            ..
-        }) => prepare_source(source, staged_media)?,
+        Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
+            if let Some(source) = source {
+                prepare_source(source, staged_media)?;
+            }
+            for zone in zones {
+                prepare_source(&mut zone.source, staged_media)?;
+            }
+        }
         Some(InstrumentStateInfo::DrumRack { pads }) => {
             for pad in pads {
                 if let Some(source) = &mut pad.source {

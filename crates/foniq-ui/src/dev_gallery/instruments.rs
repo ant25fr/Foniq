@@ -436,6 +436,7 @@ impl SamplerGallery {
                 track_id,
                 device,
                 load: Message::LoadSamplerSample(track_id),
+                multisample: None,
                 audio: track.sample_audio.as_ref(),
                 sample_name: track.sample_name.clone(),
                 accent,

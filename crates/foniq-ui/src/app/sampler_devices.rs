@@ -33,6 +33,11 @@ impl App {
                 track_id,
                 device,
                 load: Message::LoadSamplerSample(track_id),
+                multisample: Some((
+                    Message::LoadSamplerMultisample(track_id),
+                    Message::ClearSamplerZones(track_id),
+                    track.sample_zones.len(),
+                )),
                 audio: track.sample_audio.as_ref(),
                 sample_name: track.sample_name.clone(),
                 accent,
@@ -90,6 +95,71 @@ mod tests {
         app.state.view.detail_panel_tab = DetailPanelTab::Devices;
         app.state.project.history = Default::default();
         (app, id)
+    }
+
+    fn loaded(track_id: TrackId, count: u8) -> crate::message::LoadedMultisample {
+        let zones = (0..count)
+            .map(|i| crate::message::LoadedSamplerZone {
+                track_id,
+                source: foniq_core::track::MediaSourceRef::LocalFile {
+                    path: format!("piano_{i}.wav").into(),
+                },
+                audio: Arc::new(foniq_core::audio_buffer::DecodedAudio {
+                    channels: vec![vec![0.0; 64]],
+                    sample_rate: 48_000,
+                }),
+                name: format!("piano_{i}.wav"),
+                spec: foniq_instruments::sampler_zones::SampleZoneSpec {
+                    root: 48 + i * 12,
+                    key_low: i * 20,
+                    key_high: i * 20 + 19,
+                    velocity_low: 1,
+                    velocity_high: 127,
+                },
+            })
+            .collect();
+        crate::message::LoadedMultisample {
+            zones,
+            left_out: vec!["kick.wav".into()],
+        }
+    }
+
+    #[test]
+    fn a_loaded_multisample_fills_the_track_replaces_the_old_and_is_saved() {
+        let (mut app, id) = sampler_app();
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 3)))));
+        assert_eq!(app.state.find_track(id).unwrap().sample_zones.len(), 3);
+        assert!(app.state.status_text.contains("3 zones"));
+        assert!(app.state.status_text.contains("kick.wav"));
+        // The saved state carries the zones, with their places.
+        let track = app.state.find_track(id).unwrap().clone();
+        let info = app.track_info_from_ui(&track);
+        let Some(foniq_core::track::InstrumentStateInfo::Sampler { zones, .. }) =
+            info.native_instrument
+        else {
+            panic!("a sampler saves as a sampler");
+        };
+        assert_eq!(zones.len(), 3);
+        assert_eq!((zones[1].root, zones[1].key_low, zones[1].key_high), (60, 20, 39));
+        // A second folder replaces the first rather than adding to it.
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        assert_eq!(app.state.find_track(id).unwrap().sample_zones.len(), 2);
+        let _ = app.update(Message::ClearSamplerZones(id));
+        assert!(app.state.find_track(id).unwrap().sample_zones.is_empty());
+    }
+
+    #[test]
+    fn a_failed_multisample_load_changes_nothing_and_says_so() {
+        let (mut app, id) = sampler_app();
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        let _ = app.update(Message::SamplerZonesLoaded(id, Err("no note".into())));
+        assert_eq!(app.state.find_track(id).unwrap().sample_zones.len(), 2);
+        assert!(app.state.status_text.contains("no note"));
+        // A track that is gone is left alone.
+        let _ = app.update(Message::SamplerZonesLoaded(
+            TrackId::new(),
+            Ok(Box::new(loaded(id, 1))),
+        ));
     }
 
     #[test]

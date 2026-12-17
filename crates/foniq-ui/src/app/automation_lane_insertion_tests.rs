@@ -310,6 +310,7 @@ fn loaded_lane_payloads_reach_engine_after_real_app_request_servicing() {
         clips: vec![],
         unresolved_clips: vec![],
         sampler_samples: vec![],
+        sampler_zones: Vec::new(),
         drum_rack_pad_samples: vec![],
         warnings: vec![],
     });

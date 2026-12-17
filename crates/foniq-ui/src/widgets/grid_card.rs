@@ -370,6 +370,7 @@ mod tests {
                 target,
                 gestures: Default::default(),
                 seen: None,
+                selected: None,
             })
             .width(Length::Fill)
             .height(Length::Fill)

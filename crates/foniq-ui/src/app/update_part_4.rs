@@ -71,6 +71,22 @@ impl App {
                 self.persist_ui_settings();
             }
             Message::ToggleComputerKeyboard => self.toggle_computer_keyboard(),
+            Message::SetLink(on) => {
+                self.link.on = on;
+                if !on {
+                    self.link.session = None;
+                }
+                self.persist_ui_settings();
+                self.state.status_text = if on {
+                    "Ableton Link on".into()
+                } else {
+                    "Ableton Link off".into()
+                };
+            }
+            Message::SetMpe(settings) => {
+                self.midi_ports.mpe().set(settings);
+                self.persist_ui_settings();
+            }
             Message::Panic => self.panic(),
             Message::ToggleMidiTrackArm(track_id) => {
                 return self.toggle_midi_track_arm(track_id);
@@ -92,6 +108,13 @@ impl App {
             Message::SamplerFileSelected(track_id, path) => {
                 return self.on_sampler_file_selected(track_id, path)
             }
+            Message::LoadSamplerMultisample(track_id) => {
+                return self.on_load_sampler_multisample(track_id)
+            }
+            Message::SamplerZonesLoaded(track_id, result) => {
+                self.on_sampler_zones_loaded(track_id, result)
+            }
+            Message::ClearSamplerZones(track_id) => self.clear_sampler_zones(track_id),
             Message::SamplerSampleDecoded(track_id, audio, name, source) => {
                 self.apply_sampler_sample_loaded(track_id, audio, name, source);
             }

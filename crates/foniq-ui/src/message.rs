@@ -264,6 +264,11 @@ pub enum Message {
     NudgeMidiTimingOffset(i32),
     /// Plays instrument tracks from the computer keyboard, or stops.
     ToggleComputerKeyboard,
+    /// Settings: read MPE controllers (a channel per note) or not, and how far
+    /// their wheels bend.
+    SetMpe(foniq_core::mpe::MpeSettings),
+    /// Settings: share tempo and start and stop with Ableton Link peers.
+    SetLink(bool),
     /// Every note still sounding let go: the panic button.
     Panic,
     /// The pointer entered a control, which says what it is, or left it.
@@ -287,6 +292,13 @@ pub enum Message {
     SamplerFileSelected(TrackId, Option<PathBuf>),
     SamplerSampleDecoded(TrackId, Arc<DecodedAudio>, String, MediaSourceRef),
     SamplerDecodeError(TrackId, String),
+    /// Sampler: pick a folder of samples and lay it out as a multisample.
+    LoadSamplerMultisample(TrackId),
+    /// Sampler: the folder's samples, read and placed by their names, with
+    /// the names that told no note and so were left out.
+    SamplerZonesLoaded(TrackId, Result<Box<crate::message::LoadedMultisample>, String>),
+    /// Sampler: drop every zone of the multisample.
+    ClearSamplerZones(TrackId),
     /// The file picked for a Grid's Sampler module, decoded.
     GridPatchSaved(Result<usize, String>),
     GridPatchLoaded(

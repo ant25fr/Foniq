@@ -484,6 +484,39 @@ impl AudioClipRotaryField {
     }
 }
 
+/// A zone of a multisample Sampler as the interface holds it.
+#[derive(Debug, Clone)]
+pub struct UiSampleZone {
+    pub name: String,
+    pub source: MediaSourceRef,
+    pub audio: Arc<DecodedAudio>,
+    pub spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+}
+
+impl UiSampleZone {
+    pub fn to_info(&self) -> foniq_core::track::SamplerZoneInfo {
+        foniq_core::track::SamplerZoneInfo {
+            source: self.source.clone(),
+            root: self.spec.root,
+            key_low: self.spec.key_low,
+            key_high: self.spec.key_high,
+            velocity_low: self.spec.velocity_low,
+            velocity_high: self.spec.velocity_high,
+        }
+    }
+
+    pub fn spec_of(info: &foniq_core::track::SamplerZoneInfo) -> foniq_instruments::sampler_zones::SampleZoneSpec {
+        foniq_instruments::sampler_zones::SampleZoneSpec {
+            root: info.root,
+            key_low: info.key_low,
+            key_high: info.key_high,
+            velocity_low: info.velocity_low,
+            velocity_high: info.velocity_high,
+        }
+        .clamped()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UiDrumPad {
     pub name: Option<String>,
