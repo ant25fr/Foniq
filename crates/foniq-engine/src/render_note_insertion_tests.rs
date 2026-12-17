@@ -20,6 +20,7 @@ fn offline_note_channel_prepares_actual_content_and_grows_live_and_staging_at_bo
             input_monitoring: Default::default(),
             swing_offset: None,
             track_delay_ms: 0.0,
+            midi_output: None,
             effects: Vec::new(),
             kind: TrackKind::Audio,
             color_index: 0,
@@ -47,6 +48,7 @@ fn offline_note_channel_prepares_actual_content_and_grows_live_and_staging_at_bo
                 .map(|index| {
                     let clip = resident_clip(index, ClipId::new());
                     NoteClipInfo {
+                        controllers: Default::default(),
                         muted: false,
                         id: clip.id,
                         track_id,

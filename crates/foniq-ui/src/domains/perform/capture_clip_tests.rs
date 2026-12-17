@@ -5,6 +5,7 @@ fn source(track_id: TrackId, pitch: u8, beats: f64) -> LauncherClip {
     let id = ClipId::new();
     let mut timeline = ArrangementTimeline::default();
     timeline.ensure(track_id).note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id,
         name: "Part".into(),
@@ -47,7 +48,7 @@ fn a_clip_switched_off_is_not_heard_when_launched_nor_once_captured() {
     let mut capture = CaptureState::default();
     capture.update(CaptureMsg::Toggle);
     capture.prepare(0, 8, 120.0);
-    capture.start(0, None);
+    capture.start(0);
     capture.clip_transition(
         track,
         Some(CapturedTimelineSource::from_clip(&clip, 4.0)),
@@ -71,7 +72,7 @@ fn independent_combinations_capture_mid_loop_replacements_and_silence() {
     capture.update(CaptureMsg::Toggle);
     capture.prepare(40, 8, 120.0);
     capture.prepare_controlled_tracks([(bass, false), (hat, false)]);
-    capture.start(6, None);
+    capture.start(6);
     capture.clip_transition(
         bass,
         Some(CapturedTimelineSource::from_clip(&bass_clip, 4.0)),
@@ -130,7 +131,7 @@ fn independent_loops_write_one_clip_per_launch_without_moving_other_tracks_bound
     let mut capture = CaptureState::default();
     capture.update(CaptureMsg::Toggle);
     capture.prepare(0, 8, 120.0);
-    capture.start(0, None);
+    capture.start(0);
     capture.clip_transition(
         a,
         Some(CapturedTimelineSource::from_clip(&source(a, 36, 1.0), 4.0)),
@@ -163,7 +164,7 @@ fn the_signatures_perform_played_in_reach_arrange_at_their_positions() {
     let mut capture = CaptureState::default();
     capture.update(CaptureMsg::Toggle);
     capture.prepare(40, 8, 120.0);
-    capture.start(6, None);
+    capture.start(6);
     capture.signature_changed(TimeSignature::FOUR_FOUR, 6);
     // Reported again unchanged: nothing new.
     capture.signature_changed(TimeSignature::FOUR_FOUR, 10);

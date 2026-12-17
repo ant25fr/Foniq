@@ -76,3 +76,38 @@ fn a_map_round_trips_and_rejects_bad_signatures() {
     assert_eq!(serde_json::from_str::<MeterMap>(&json).unwrap(), map);
     assert!(serde_json::from_str::<MeterMap>(r#"[{"bar":0,"signature":[4,5]}]"#).is_err());
 }
+
+#[test]
+fn counted_from_a_bar_keeps_the_later_changes_at_their_distance() {
+    let three = signature(3, 4);
+    let mut map = MeterMap::default();
+    map.set_change(4, three);
+    let local = map.counted_from(map.bar_start(2));
+    assert_eq!(local.signature_at_bar(1), TimeSignature::FOUR_FOUR);
+    assert_eq!(local.signature_at_bar(2), three);
+    assert_eq!(map.counted_from(map.bar_start(5)), MeterMap::uniform(three));
+}
+
+#[test]
+fn a_change_that_repeats_the_signature_in_effect_is_not_kept() {
+    let four = TimeSignature::FOUR_FOUR;
+    let three = TimeSignature::new(3, 4).unwrap();
+    let mut map = MeterMap::default();
+    assert!(map.set_change(4, three));
+    assert!(map.set_change(8, four));
+    // Bar 4 back to 4/4 leaves nothing to change at bar 8 or at bar 4.
+    assert!(map.set_change(4, four));
+    assert!(map.is_default());
+    assert_eq!(map.changes().len(), 1);
+    // Taking out the 3/4 between two 4/4 leaves one 4/4.
+    assert!(map.set_change(2, three));
+    assert!(map.set_change(6, four));
+    assert!(map.remove_change(2));
+    assert!(map.is_default());
+    // A change at bar 0 that now matches the next one absorbs it.
+    assert!(map.set_change(3, three));
+    assert!(map.set_change(0, three));
+    assert_eq!(map.changes().len(), 1);
+    assert_eq!(map.signature_at_bar(10), three);
+}
+

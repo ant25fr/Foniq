@@ -625,22 +625,6 @@ pub fn dropdown<'a, T: Clone + ToString + PartialEq + 'a>(
         .into()
 }
 
-/// The "Advanced" switch that opens a device's less used controls.
-pub fn disclosure<'a>(open: bool, message: Message, accent: Color) -> Element<'a, Message> {
-    toggle(
-        row![
-            text(if open { "\u{25BE}" } else { "\u{25B8}" }).size(9),
-            text("Advanced").size(LABEL_SIZE),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .into(),
-        open,
-        message,
-        accent,
-    )
-}
-
 /// A divider between the sections of a device body.
 pub fn rule<'a>() -> Element<'a, Message> {
     container(Space::new(Length::Fill, 1.0))

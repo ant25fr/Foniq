@@ -10,7 +10,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::canvas::{self, event, Event, Frame, Path, Stroke, Text};
 use iced::{mouse, Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-use crate::domains::grid::{GridEdit, GridMsg, GridTarget};
+use crate::domains::grid::{GridEdit, GridMsg, GridTarget, Pick, Wire};
 use crate::domains::view::{ViewMsg, AT_POINTER};
 use crate::message::Message;
 use crate::shortcuts::GridGestures;
@@ -35,6 +35,9 @@ const PORT_R: f32 = 4.5;
 const REACH: f32 = 8.0;
 /// Pixels of vertical drag that cross a parameter's whole range.
 const DRAG_SPAN: f32 = 160.0;
+/// The dot of a modulated parameter, and how near a press must be to it.
+const DOT_R: f32 = 3.5;
+const DOT_REACH: f32 = 6.0;
 const ENVELOPE_MAX_MS: f32 = 5_000.0;
 /// The spacing of the surface's dots.
 const DOT_STEP: f32 = 20.0;
@@ -47,235 +50,15 @@ const PAN_REACH: f32 = 4_000.0;
 /// The room left around a patch framed whole.
 const FIT_MARGIN: f32 = 12.0;
 
-fn port_rows(kind: ModuleKind) -> usize {
-    kind.inputs().len().max(kind.outputs().len())
-}
 
-fn screen_height(kind: ModuleKind) -> f32 {
-    if kind == ModuleKind::Wavetable {
-        TABLE_SCREEN_H
-    } else if grid_art::has_screen(kind) {
-        SCREEN_H
-    } else {
-        0.0
-    }
-}
+#[path = "grid_editor_geometry.rs"]
+mod geometry;
+pub use geometry::module_rect;
+use geometry::*;
 
-fn is_choice(kind: ModuleKind, param: usize) -> bool {
-    kind.choices(param).is_some()
-}
-
-/// How many of a module's parameters are choices, and how many knobs.
-fn controls_of(kind: ModuleKind) -> (usize, usize) {
-    let choices = (0..kind.params().len())
-        .filter(|&i| is_choice(kind, i))
-        .count();
-    (choices, kind.params().len() - choices)
-}
-
-/// The row naming a Sampler's file, under its screen.
-fn file_height(kind: ModuleKind) -> f32 {
-    if kind == ModuleKind::Sampler {
-        CHOICE_H
-    } else {
-        0.0
-    }
-}
-
-fn file_rect(module: &Module) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            module.x + 8.0,
-            screen_top(module) + screen_height(module.kind) + 1.0,
-        ),
-        Size::new(MODULE_W - 16.0, CHOICE_H - 3.0),
-    )
-}
-
-/// Whether a module's screen carries a point dragged across it, which sets
-/// its second parameter.
-fn has_marker(kind: ModuleKind) -> bool {
-    matches!(kind, ModuleKind::Wavetable | ModuleKind::Sampler)
-}
-
-/// The share across the screen a pointer at `x` is.
-fn marker_share(module: &Module, x: f32) -> f32 {
-    let area = screen_rect(module);
-    ((x - area.x - 3.0) / (area.width - 6.0)).clamp(0.0, 1.0)
-}
-
-/// Where the screen starts, under the ports.
-fn screen_top(module: &Module) -> f32 {
-    module.y + HEADER_H + port_rows(module.kind) as f32 * ROW_H
-}
-
-pub fn module_rect(module: &Module) -> Rectangle {
-    let (choices, knobs) = controls_of(module.kind);
-    let height = screen_top(module) - module.y
-        + screen_height(module.kind)
-        + file_height(module.kind)
-        + choices as f32 * CHOICE_H
-        + if knobs > 0 { KNOB_H } else { 0.0 }
-        + 6.0;
-    Rectangle::new(Point::new(module.x, module.y), Size::new(MODULE_W, height))
-}
-
-fn input_port(module: &Module, index: usize) -> Point {
-    Point::new(module.x, module.y + HEADER_H + (index as f32 + 0.5) * ROW_H)
-}
-
-fn output_port(module: &Module, index: usize) -> Point {
-    Point::new(
-        module.x + MODULE_W,
-        module.y + HEADER_H + (index as f32 + 0.5) * ROW_H,
-    )
-}
-
-fn screen_rect(module: &Module) -> Rectangle {
-    Rectangle::new(
-        Point::new(module.x + 8.0, screen_top(module) + 3.0),
-        Size::new(MODULE_W - 16.0, screen_height(module.kind) - 7.0),
-    )
-}
-
-/// The envelope's curve, inside its screen so its points stay on it.
-fn curve_rect(module: &Module) -> Rectangle {
-    let screen = screen_rect(module);
-    Rectangle::new(
-        Point::new(screen.x + 4.0, screen.y + 4.0),
-        Size::new(screen.width - 8.0, screen.height - 8.0),
-    )
-}
-
-/// Where a parameter is set: a choice's pill, or its knob's cell.
-fn param_rect(module: &Module, index: usize) -> Rectangle {
-    let kind = module.kind;
-    let (choices, knobs) = controls_of(kind);
-    let before = (0..index).filter(|&i| is_choice(kind, i)).count();
-    let top = screen_top(module) + screen_height(kind) + file_height(kind);
-    if is_choice(kind, index) {
-        return Rectangle::new(
-            Point::new(module.x + 8.0, top + before as f32 * CHOICE_H + 1.0),
-            Size::new(MODULE_W - 16.0, CHOICE_H - 3.0),
-        );
-    }
-    let width = (MODULE_W - 4.0) / knobs.max(1) as f32;
-    Rectangle::new(
-        Point::new(
-            module.x + 2.0 + (index - before) as f32 * width,
-            top + choices as f32 * CHOICE_H,
-        ),
-        Size::new(width, KNOB_H),
-    )
-}
-
-fn close_rect(module: &Module) -> Rectangle {
-    Rectangle::new(
-        Point::new(module.x + MODULE_W - HEADER_H, module.y),
-        Size::new(HEADER_H, HEADER_H),
-    )
-}
-
-/// The share of its segment a time takes on the envelope's curve.
-fn time_share(ms: f32) -> f32 {
-    (ms.max(0.0) / ENVELOPE_MAX_MS).sqrt().min(1.0)
-}
-
-fn share_time(share: f32) -> f32 {
-    share.clamp(0.0, 1.0).powi(2) * ENVELOPE_MAX_MS
-}
-
-/// The envelope's three draggable points: the attack's peak, where the decay
-/// meets the sustain, and the release's end.
-fn envelope_points(module: &Module) -> [Point; 3] {
-    let area = curve_rect(module);
-    let segment = area.width / 4.0;
-    let [attack, decay, sustain, release] = module.params;
-    let peak = Point::new(area.x + time_share(attack) * segment, area.y);
-    let held = Point::new(
-        peak.x + time_share(decay) * segment,
-        area.y + area.height * (1.0 - sustain),
-    );
-    let end = Point::new(
-        held.x + segment * 0.5 + time_share(release) * segment,
-        area.y + area.height,
-    );
-    [peak, held, end]
-}
-
-/// The parameters a drag of envelope point `which` to `to` sets.
-fn envelope_drag(module: &Module, which: usize, to: Point) -> Vec<(usize, f32)> {
-    let area = curve_rect(module);
-    let segment = area.width / 4.0;
-    let [peak, held, _] = envelope_points(module);
-    match which {
-        0 => vec![(0, share_time((to.x - area.x) / segment))],
-        1 => vec![
-            (1, share_time((to.x - peak.x) / segment)),
-            (2, 1.0 - ((to.y - area.y) / area.height).clamp(0.0, 1.0)),
-        ],
-        _ => vec![(3, share_time((to.x - held.x - segment * 0.5) / segment))],
-    }
-}
-
-/// Whether a parameter is dragged by ratio, as frequencies and times are.
-fn is_ratio(kind: ModuleKind, param: usize) -> bool {
-    kind.params()
-        .get(param)
-        .is_some_and(|d| d.min > 0.0 && d.max / d.min >= 100.0)
-}
-
-/// `start` moved by a drag of `up` pixels.
-fn dragged_value(kind: ModuleKind, param: usize, start: f32, up: f32) -> f32 {
-    let Some(d) = kind.params().get(param) else {
-        return start;
-    };
-    if is_ratio(kind, param) {
-        return (start * (d.max / d.min).powf(up / DRAG_SPAN)).clamp(d.min, d.max);
-    }
-    (start + up / DRAG_SPAN * (d.max - d.min)).clamp(d.min, d.max)
-}
-
-fn shown_value(kind: ModuleKind, param: usize, value: f32) -> String {
-    if let Some(names) = kind.choices(param) {
-        return names
-            .get(value as usize)
-            .copied()
-            .unwrap_or_default()
-            .to_string();
-    }
-    let unit = kind.params().get(param).map_or("", |d| d.unit);
-    // Short enough to sit under a knob.
-    if unit == "Hz" && value >= 1_000.0 {
-        return format!("{:.1} kHz", value / 1_000.0);
-    }
-    if unit == "ms" && value >= 1_000.0 {
-        return format!("{:.2} s", value / 1_000.0);
-    }
-    let number = if value.abs() >= 100.0 {
-        format!("{value:.0}")
-    } else if value.abs() >= 10.0 {
-        format!("{value:.1}")
-    } else {
-        format!("{value:.2}")
-    };
-    if unit.is_empty() {
-        number
-    } else {
-        format!("{number} {unit}")
-    }
-}
-
-/// A file name short enough for a module.
-fn short_name(name: &str) -> String {
-    const MOST: usize = 18;
-    if name.chars().count() <= MOST {
-        name.to_string()
-    } else {
-        let head: String = name.chars().take(MOST - 1).collect();
-        format!("{head}…")
-    }
-}
+#[path = "grid_editor_draw.rs"]
+mod draw;
+use draw::*;
 
 /// What the pointer is on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -288,6 +71,10 @@ enum Hit {
     Module(u8),
     Marker(u8),
     File(u8),
+    /// The dot of a modulated parameter.
+    Depth(u8, usize),
+    /// A cable, away from every module.
+    Wire(Wire),
 }
 
 fn near(a: Point, b: Point) -> bool {
@@ -295,8 +82,8 @@ fn near(a: Point, b: Point) -> bool {
 }
 
 fn hit(patch: &GridPatch, at: Point) -> Option<Hit> {
-    // The module drawn last is on top.
-    patch.modules.iter().rev().find_map(|module| {
+    // The module drawn last is on top; a cable passes behind them.
+    let on_module = patch.modules.iter().rev().find_map(|module| {
         let id = module.id;
         if module.kind != ModuleKind::Output && close_rect(module).contains(at) {
             return Some(Hit::Close(id));
@@ -322,13 +109,19 @@ fn hit(patch: &GridPatch, at: Point) -> Option<Hit> {
         if module.kind == ModuleKind::Sampler && file_rect(module).contains(at) {
             return Some(Hit::File(id));
         }
+        if let Some(param) = (0..module.kind.params().len()).find(|&i| {
+            patch.modulation(id, i).is_some() && depth_point(module, i).distance(at) <= DOT_REACH
+        }) {
+            return Some(Hit::Depth(id, param));
+        }
         if let Some(param) =
             (0..module.kind.params().len()).find(|&i| param_rect(module, i).contains(at))
         {
             return Some(Hit::Param(id, param));
         }
         module_rect(module).contains(at).then_some(Hit::Module(id))
-    })
+    });
+    on_module.or_else(|| wire_at(patch, at).map(Hit::Wire))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -364,6 +157,13 @@ enum Drag {
     },
     Marker {
         id: u8,
+        gesture: UndoGestureId,
+    },
+    Depth {
+        id: u8,
+        param: usize,
+        from_y: f32,
+        start: f32,
         gesture: UndoGestureId,
     },
 }
@@ -483,6 +283,8 @@ pub struct GridCanvas<'a> {
     pub gestures: GridGestures,
     /// Told what the surface shows, for the place a new module takes.
     pub seen: Option<crate::domains::grid::SeenArea>,
+    /// The cable picked, which the Delete key takes out.
+    pub selected: Option<Pick>,
 }
 
 impl GridCanvas<'_> {
@@ -588,9 +390,16 @@ impl GridCanvas<'_> {
                 return None;
             }
             self.start_pan(state, screen, mouse::Button::Left);
-            return None;
+            // The bare surface drops the cable picked.
+            return self
+                .selected
+                .map(|_| Message::Grid(GridMsg::Select(None)));
         };
         match found {
+            Hit::Wire(wire) => Some(Message::Grid(GridMsg::Select(Some((
+                self.target,
+                Pick::Wire(wire),
+            ))))),
             Hit::Close(id) => Some(self.edit(GridEdit::Remove(id))),
             Hit::Output(from, output) => {
                 state.drag = Some(Drag::Cable {
@@ -650,6 +459,21 @@ impl GridCanvas<'_> {
                 });
                 None
             }
+            Hit::Depth(id, param) => {
+                // The dot clicked twice unplugs.
+                if double {
+                    state.double_click.clear();
+                    return Some(self.edit(GridEdit::Unmodulate { to: id, param }));
+                }
+                state.drag = Some(Drag::Depth {
+                    id,
+                    param,
+                    from_y: screen.y,
+                    start: self.patch.modulation(id, param)?.amount,
+                    gesture: UndoGestureId::new(),
+                });
+                None
+            }
             Hit::File(id) => Some(Message::Grid(GridMsg::PickSample(self.target, id))),
             // The point jumps to the press and follows the drag.
             Hit::Marker(id) => {
@@ -666,7 +490,9 @@ impl GridCanvas<'_> {
                     grab: at - Point::new(module.x, module.y),
                     gesture: UndoGestureId::new(),
                 });
-                None
+                // Pressed, the module is the one Delete takes out.
+                (self.selected != Some(Pick::Module(id)))
+                    .then(|| Message::Grid(GridMsg::Select(Some((self.target, Pick::Module(id))))))
             }
         }
     }
@@ -716,6 +542,21 @@ impl GridCanvas<'_> {
                 let edit = self.params_edit(*id, vec![(1, share)]);
                 Some(edit.in_undo_gesture(*gesture))
             }
+            Some(Drag::Depth {
+                id,
+                param,
+                from_y,
+                start,
+                gesture,
+            }) => {
+                let amount = (*start + (*from_y - screen.y) / DRAG_SPAN).clamp(-1.0, 1.0);
+                let edit = self.edit(GridEdit::SetDepth {
+                    to: *id,
+                    param: *param,
+                    amount,
+                });
+                Some(edit.in_undo_gesture(*gesture))
+            }
             Some(Drag::Cable { .. }) | None => None,
         }
     }
@@ -738,265 +579,24 @@ impl GridCanvas<'_> {
                     }));
                     Some(plug.in_undo_gesture(gesture))
                 }
+                // Dropped on a setting, the cable modulates it.
+                Hit::Param(to, param) | Hit::Depth(to, param) => {
+                    let plug = self.edit(GridEdit::Modulate {
+                        from,
+                        output,
+                        to,
+                        param,
+                    });
+                    Some(plug.in_undo_gesture(gesture))
+                }
                 _ => None,
             },
             _ => None,
         }
     }
 
-    fn draw_module(&self, frame: &mut Frame, module: &Module) {
-        let rect = module_rect(module);
-        let color = module_color(module.kind);
-        let shadow = Path::rounded_rectangle(
-            rect.position() + Vector::new(0.0, 3.0),
-            rect.size(),
-            RADIUS.into(),
-        );
-        frame.fill(&shadow, th::with_alpha(Color::BLACK, 0.25));
-        let body = Path::rounded_rectangle(rect.position(), rect.size(), RADIUS.into());
-        frame.fill(&body, th::bg_elevated());
-        let header = Path::rounded_rectangle(
-            rect.position(),
-            Size::new(rect.width, HEADER_H),
-            iced::border::Radius {
-                top_left: RADIUS,
-                top_right: RADIUS,
-                bottom_right: 0.0,
-                bottom_left: 0.0,
-            },
-        );
-        frame.fill(&header, color);
-        frame.stroke(
-            &body,
-            Stroke::default().with_color(th::with_alpha(color, 0.7)),
-        );
-        label(
-            frame,
-            module.kind.name(),
-            Point::new(rect.x + 10.0, rect.y + HEADER_H / 2.0),
-            grid_art::INK,
-            Horizontal::Left,
-        );
-        if module.kind != ModuleKind::Output {
-            let close = close_rect(module).center();
-            label(frame, "×", close, grid_art::INK, Horizontal::Center);
-        }
-        for (index, name) in module.kind.inputs().iter().enumerate() {
-            let at = input_port(module, index);
-            // A wired input takes the colour of what feeds it.
-            let source = self
-                .patch
-                .cable_into(module.id, index as u8)
-                .and_then(|cable| self.patch.module(cable.from))
-                .map(|from| module_color(from.kind));
-            port(frame, at, source.unwrap_or_else(th::text_muted));
-            label(
-                frame,
-                name,
-                Point::new(at.x + 9.0, at.y),
-                th::text_dim(),
-                Horizontal::Left,
-            );
-        }
-        for (index, name) in module.kind.outputs().iter().enumerate() {
-            let at = output_port(module, index);
-            port(frame, at, color);
-            label(
-                frame,
-                name,
-                Point::new(at.x - 9.0, at.y),
-                th::text_dim(),
-                Horizontal::Right,
-            );
-        }
-        if module.kind == ModuleKind::Envelope {
-            grid_art::screen_back(frame, screen_rect(module));
-            let area = curve_rect(module);
-            let points = envelope_points(module);
-            let [peak, held, end] = points;
-            let release_from = Point::new(held.x + area.width / 8.0, held.y);
-            let floor = area.y + area.height;
-            let curve = [Point::new(area.x, floor), peak, held, release_from, end];
-            grid_art::glow_curve(frame, &curve, floor, color);
-            for point in points {
-                frame.fill(&Path::circle(point, 3.0), th::text());
-            }
-        } else if module.kind == ModuleKind::Sampler {
-            self.draw_sampler(frame, module);
-        } else if grid_art::has_screen(module.kind) {
-            grid_art::screen(frame, module, screen_rect(module));
-        }
-        for index in 0..module.kind.params().len() {
-            self.draw_param(frame, module, index);
-        }
-    }
-
-    /// A Sampler's waveform, and the row that loads its file.
-    fn draw_sampler(&self, frame: &mut Frame, module: &Module) {
-        let area = screen_rect(module);
-        let sample = self.patch.sample(module.id);
-        match sample.and_then(|sample| sample.audio.as_ref()) {
-            Some(sound) => grid_art::waveform(frame, module, area, &sound.peaks),
-            None => grid_art::screen(frame, module, area),
-        }
-        let color = module_color(module.kind);
-        let row = file_rect(module);
-        let pill = Path::rounded_rectangle(row.position(), row.size(), (row.height / 2.0).into());
-        frame.fill(&pill, th::with_alpha(color, 0.18));
-        frame.stroke(
-            &pill,
-            Stroke::default().with_color(th::with_alpha(color, 0.6)),
-        );
-        let name = match sample {
-            None => "Load sample…".to_string(),
-            Some(sample) => {
-                let name = short_name(&sample.source.display_name());
-                if sample.audio.is_some() {
-                    name
-                } else {
-                    format!("Missing: {name}")
-                }
-            }
-        };
-        label(frame, &name, row.center(), th::text(), Horizontal::Center);
-    }
-
-    fn draw_param(&self, frame: &mut Frame, module: &Module, index: usize) {
-        let Some(descriptor) = module.kind.params().get(index) else {
-            return;
-        };
-        let color = module_color(module.kind);
-        let area = param_rect(module, index);
-        let value = module.params[index];
-        let shown = shown_value(module.kind, index, value);
-        if is_choice(module.kind, index) {
-            let pill =
-                Path::rounded_rectangle(area.position(), area.size(), (area.height / 2.0).into());
-            frame.fill(&pill, th::with_alpha(color, 0.18));
-            frame.stroke(
-                &pill,
-                Stroke::default().with_color(th::with_alpha(color, 0.6)),
-            );
-            label(frame, &shown, area.center(), th::text(), Horizontal::Center);
-            // The arrow that says there are others to pick from.
-            let at = Point::new(area.x + area.width - 11.0, area.center_y());
-            let arrow = Path::new(|b| {
-                b.move_to(Point::new(at.x - 4.0, at.y - 2.0));
-                b.line_to(Point::new(at.x + 4.0, at.y - 2.0));
-                b.line_to(Point::new(at.x, at.y + 3.0));
-                b.close();
-            });
-            frame.fill(&arrow, th::text_dim());
-            return;
-        }
-        let share_of = |value: f32| {
-            if is_ratio(module.kind, index) {
-                (value / descriptor.min).ln() / (descriptor.max / descriptor.min).ln()
-            } else {
-                (value - descriptor.min) / (descriptor.max - descriptor.min)
-            }
-        };
-        // A knob that goes both ways lights from zero.
-        let origin = if descriptor.min < 0.0 {
-            share_of(0.0)
-        } else {
-            0.0
-        };
-        let x = area.center_x();
-        grid_art::knob(
-            frame,
-            Point::new(x, area.y + 15.0),
-            share_of(value),
-            origin,
-            color,
-        );
-        small_label(
-            frame,
-            descriptor.name,
-            Point::new(x, area.y + 33.0),
-            th::text_dim(),
-        );
-        small_label(frame, &shown, Point::new(x, area.y + 43.0), th::text());
-    }
 }
 
-fn port(frame: &mut Frame, at: Point, color: Color) {
-    frame.fill(&Path::circle(at, PORT_R + 1.5), th::bg_dark());
-    frame.fill(&Path::circle(at, PORT_R), color);
-}
-
-fn label(frame: &mut Frame, content: &str, at: Point, color: Color, align: Horizontal) {
-    text_at(frame, content, at, color, align, 10.0);
-}
-
-fn small_label(frame: &mut Frame, content: &str, at: Point, color: Color) {
-    text_at(frame, content, at, color, Horizontal::Center, 8.5);
-}
-
-fn text_at(
-    frame: &mut Frame,
-    content: &str,
-    at: Point,
-    color: Color,
-    align: Horizontal,
-    size: f32,
-) {
-    frame.fill_text(Text {
-        content: content.to_string(),
-        position: at,
-        color,
-        size: size.into(),
-        horizontal_alignment: align,
-        vertical_alignment: Vertical::Center,
-        ..Text::default()
-    });
-}
-
-/// The surface's dots, which slide and zoom with the patch.
-fn dots(frame: &mut Frame, size: Size, view: View) {
-    let mut step = DOT_STEP * view.zoom;
-    // Zoomed out, every other dot: they stay apart and few to draw.
-    if step < 14.0 {
-        step *= 2.0;
-    }
-    let first = |slide: f32| slide.rem_euclid(step);
-    let pan = view.pan;
-    let all = Path::new(|path| {
-        let mut y = first(pan.y);
-        while y < size.height {
-            let mut x = first(pan.x);
-            while x < size.width {
-                path.rectangle(Point::new(x, y), Size::new(1.5, 1.5));
-                x += step;
-            }
-            y += step;
-        }
-    });
-    frame.fill(&all, th::with_alpha(th::text_muted(), 0.35));
-}
-
-fn draw_cable(frame: &mut Frame, from: Point, to: Point, color: Color) {
-    let path = cable_path(from, to);
-    let wire = |width: f32, alpha: f32| {
-        Stroke::default()
-            .with_color(th::with_alpha(color, alpha))
-            .with_width(width)
-    };
-    frame.stroke(&path, wire(6.0, 0.2));
-    frame.stroke(&path, wire(2.0, 0.95));
-}
-
-fn cable_path(from: Point, to: Point) -> Path {
-    let reach = ((to.x - from.x).abs() * 0.5).max(30.0);
-    Path::new(|path| {
-        path.move_to(from);
-        path.bezier_curve_to(
-            Point::new(from.x + reach, from.y),
-            Point::new(to.x - reach, to.y),
-            to,
-        );
-    })
-}
 
 impl canvas::Program<Message> for GridCanvas<'_> {
     type State = GridState;
@@ -1060,7 +660,9 @@ impl canvas::Program<Message> for GridCanvas<'_> {
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
         match state.drag {
-            Some(Drag::Param { .. }) => return mouse::Interaction::ResizingVertically,
+            Some(Drag::Param { .. } | Drag::Depth { .. }) => {
+                return mouse::Interaction::ResizingVertically
+            }
             Some(Drag::Marker { .. }) => return mouse::Interaction::ResizingHorizontally,
             Some(_) => return mouse::Interaction::Grabbing,
             None => {}
@@ -1069,7 +671,9 @@ impl canvas::Program<Message> for GridCanvas<'_> {
             return mouse::Interaction::default();
         };
         match hit(self.patch, self.view_of(state).patch_point(at)) {
-            Some(Hit::Close(_) | Hit::Output(..) | Hit::Input(..)) => mouse::Interaction::Pointer,
+            Some(Hit::Close(_) | Hit::Output(..) | Hit::Input(..) | Hit::Wire(_)) => {
+                mouse::Interaction::Pointer
+            }
             Some(Hit::Param(id, param))
                 if self
                     .patch
@@ -1078,7 +682,7 @@ impl canvas::Program<Message> for GridCanvas<'_> {
             {
                 mouse::Interaction::Pointer
             }
-            Some(Hit::Param(..)) => mouse::Interaction::ResizingVertically,
+            Some(Hit::Param(..) | Hit::Depth(..)) => mouse::Interaction::ResizingVertically,
             Some(Hit::Marker(_)) => mouse::Interaction::ResizingHorizontally,
             Some(Hit::File(_)) => mouse::Interaction::Pointer,
             Some(Hit::Point(..) | Hit::Module(_)) => mouse::Interaction::Grab,
@@ -1117,8 +721,46 @@ impl canvas::Program<Message> for GridCanvas<'_> {
         dots(&mut frame, bounds.size(), view);
         frame.translate(view.pan);
         frame.scale(view.zoom);
+        let turning = match state.drag {
+            Some(Drag::Depth { id, param, .. }) => Some((id, param)),
+            _ => None,
+        };
         for module in &self.patch.modules {
-            self.draw_module(&mut frame, module);
+            self.draw_module(&mut frame, module, turning);
+            if self.selected == Some(Pick::Module(module.id)) {
+                let rect = module_rect(module);
+                frame.stroke(
+                    &Path::rounded_rectangle(rect.position(), rect.size(), RADIUS.into()),
+                    Stroke::default().with_color(th::text()).with_width(2.0),
+                );
+            }
+        }
+        for held in &self.patch.mods {
+            let ends = self.patch.module(held.from).zip(self.patch.module(held.to));
+            if let Some((from, to)) = ends {
+                if self.selected
+                    == Some(Pick::Wire(Wire::Modulation {
+                        to: held.to,
+                        param: usize::from(held.param),
+                    }))
+                {
+                    highlight(
+                        &mut frame,
+                        output_port(from, usize::from(held.output)),
+                        depth_point(to, usize::from(held.param)),
+                    );
+                }
+                // Thinner than a signal's cable: it moves a setting.
+                frame.stroke(
+                    &cable_path(
+                        output_port(from, usize::from(held.output)),
+                        depth_point(to, usize::from(held.param)),
+                    ),
+                    Stroke::default()
+                        .with_color(th::with_alpha(module_color(from.kind), 0.55))
+                        .with_width(1.5),
+                );
+            }
         }
         for cable in &self.patch.cables {
             let ends = self
@@ -1126,6 +768,18 @@ impl canvas::Program<Message> for GridCanvas<'_> {
                 .module(cable.from)
                 .zip(self.patch.module(cable.to));
             if let Some((from, to)) = ends {
+                if self.selected
+                    == Some(Pick::Wire(Wire::Cable {
+                        to: cable.to,
+                        input: cable.input,
+                    }))
+                {
+                    highlight(
+                        &mut frame,
+                        output_port(from, usize::from(cable.output)),
+                        input_port(to, usize::from(cable.input)),
+                    );
+                }
                 draw_cable(
                     &mut frame,
                     output_port(from, usize::from(cable.output)),
@@ -1139,12 +793,27 @@ impl canvas::Program<Message> for GridCanvas<'_> {
                 self.patch.module(from),
                 cursor.position_from(bounds.position()),
             ) {
+                let at = view.patch_point(at);
                 draw_cable(
                     &mut frame,
                     output_port(module, usize::from(output)),
-                    view.patch_point(at),
+                    at,
                     module_color(module.kind),
                 );
+                // The setting the cable would take is framed.
+                if let Some(Hit::Param(id, param) | Hit::Depth(id, param)) = hit(self.patch, at) {
+                    if let Some(target) = self.patch.module(id) {
+                        let area = param_rect(target, param);
+                        let outline =
+                            Path::rounded_rectangle(area.position(), area.size(), 6.0.into());
+                        frame.stroke(
+                            &outline,
+                            Stroke::default()
+                                .with_color(module_color(module.kind))
+                                .with_width(1.5),
+                        );
+                    }
+                }
             }
         }
         vec![frame.into_geometry()]

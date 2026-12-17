@@ -410,11 +410,14 @@ fn finish_effect_init_inner(
                 strict_state_restore,
             )
             .map_err(|e| format!("CLAP init failed on UI thread: {e}"))?;
+        let life = clap_inst.life();
         let raw_ptr = Some(PluginRawPtr::Clap(
-            clap_inst.plugin_ptr() as *const std::ffi::c_void
+            clap_inst.plugin_ptr() as *const std::ffi::c_void,
+            life.clone(),
         ));
         result.state_ptr = Some(foniq_plugin_host::PluginStatePtr::Clap(
             clap_inst.plugin_ptr() as *const std::ffi::c_void,
+            life,
         ));
         let wrapper = foniq_plugin_host::PluginEffectWrapper::new(Box::new(clap_inst));
         return Ok(Some((Box::new(wrapper), raw_ptr)));
@@ -433,10 +436,11 @@ fn finish_effect_init_inner(
         let raw_ptr = if ctrl.is_null() {
             None
         } else {
-            Some(PluginRawPtr::Vst3(ctrl))
+            Some(PluginRawPtr::Vst3(ctrl, vst3_inst.life()))
         };
         result.state_ptr = Some(foniq_plugin_host::PluginStatePtr::Vst3Component(
             vst3_inst.component_ptr(),
+            vst3_inst.life(),
         ));
         let wrapper = foniq_plugin_host::PluginEffectWrapper::new(Box::new(vst3_inst));
         return Ok(Some((Box::new(wrapper), raw_ptr)));
@@ -477,11 +481,14 @@ fn finish_instrument_init_inner(
                 strict_state_restore,
             )
             .map_err(|e| format!("CLAP instrument init failed on UI thread: {e}"))?;
+        let life = clap_inst.life();
         let raw_ptr = Some(PluginRawPtr::Clap(
-            clap_inst.plugin_ptr() as *const std::ffi::c_void
+            clap_inst.plugin_ptr() as *const std::ffi::c_void,
+            life.clone(),
         ));
         result.state_ptr = Some(foniq_plugin_host::PluginStatePtr::Clap(
             clap_inst.plugin_ptr() as *const std::ffi::c_void,
+            life,
         ));
         let wrapper = foniq_plugin_host::PluginInstrumentWrapper::new(Box::new(clap_inst));
         return Ok(Some((Box::new(wrapper), raw_ptr)));
@@ -500,10 +507,11 @@ fn finish_instrument_init_inner(
         let raw_ptr = if ctrl.is_null() {
             None
         } else {
-            Some(PluginRawPtr::Vst3(ctrl))
+            Some(PluginRawPtr::Vst3(ctrl, vst3_inst.life()))
         };
         result.state_ptr = Some(foniq_plugin_host::PluginStatePtr::Vst3Component(
             vst3_inst.component_ptr(),
+            vst3_inst.life(),
         ));
         let wrapper = foniq_plugin_host::PluginInstrumentWrapper::new(Box::new(vst3_inst));
         return Ok(Some((Box::new(wrapper), raw_ptr)));

@@ -256,6 +256,7 @@ impl App {
             return;
         }
         self.forget_device_controls(track_id, None);
+        self.release_instrument_lanes(track_id);
         let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
         if let Some(track) = Arc::make_mut(&mut self.state.project_tracks)
             .tracks
@@ -308,6 +309,36 @@ mod tests {
 
         let left = &app.state.project_tracks.midi_mappings;
         assert_eq!(left.iter().map(|m| m.cc).collect::<Vec<_>>(), [22]);
+    }
+
+    #[test]
+    fn removing_a_return_unlinks_the_modulators_of_its_send() {
+        let (mut app, track) = app_with_track();
+        let bus = ProjectTrack::new(TrackId::new(), "Return".into(), 1);
+        let bus_id = bus.id;
+        let project = Arc::make_mut(&mut app.state.project_tracks);
+        project.buses.push(bus);
+        let link = |target| foniq_core::modulation::ModulationLink {
+            target,
+            amount: 0.5,
+        };
+        project.tracks[0]
+            .modulators
+            .push(foniq_core::modulation::Modulator {
+                settings: Default::default(),
+                links: vec![
+                    link(AutomationTarget::Send { bus_id }),
+                    link(AutomationTarget::TrackPan),
+                ],
+            });
+
+        let _ = app.update(Message::Arrangement(ArrangementMsg::RemoveBus(bus_id)));
+
+        let links = &app.state.find_track(track).unwrap().modulators[0].links;
+        assert_eq!(
+            links.iter().map(|link| link.target).collect::<Vec<_>>(),
+            [AutomationTarget::TrackPan]
+        );
     }
 
     fn app_with_track() -> (App, TrackId) {

@@ -145,3 +145,35 @@ fn the_eq_curve_follows_its_bands() {
     assert!((eq_response_db(&params, 25.0) + 12.0).abs() < 0.5);
     assert!((eq_response_db(&params, 19_000.0) - 6.0).abs() < 0.8);
 }
+
+/// An export makes its effect and plays it at once: the first samples must
+/// already be in the chosen space, not the default one still being replaced.
+#[test]
+fn an_effect_made_with_settings_sounds_them_from_its_first_block() {
+    use foniq_core::effect::EffectType;
+    let mut params: Vec<f32> = CONVOLUTION_PARAMS.iter().map(|d| d.default).collect();
+    params[param::SPACE] = (SPACES.len() - 1) as f32;
+    params[param::MIX] = 1.0;
+    let mut made =
+        crate::factory::create_effect_with_params(EffectType::Convolution, RATE, &params);
+    let mut settled = ConvolutionEffect::new(RATE);
+    for (index, value) in params.iter().enumerate() {
+        settled.set_param(index, *value);
+    }
+    // Long enough on silence for the live device to have built and swapped.
+    let mut silence = vec![0.0; 2 * RATE as usize * 3];
+    settled.process(&mut silence, 2);
+    let input: Vec<f32> = (0..2 * 9_600)
+        .map(|i| if i < 2 { 1.0 } else { 0.0 })
+        .collect();
+    let (mut a, mut b) = (input.clone(), input);
+    made.process(&mut a, 2);
+    settled.process(&mut b, 2);
+    assert!(
+        b.iter().skip(2).any(|s| s.abs() > 1e-4),
+        "no tail to compare"
+    );
+    for (index, (a, b)) in a.iter().zip(&b).enumerate() {
+        assert!((a - b).abs() < 1e-4, "sample {index}: {a} {b}");
+    }
+}

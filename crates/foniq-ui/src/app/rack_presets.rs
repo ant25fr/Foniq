@@ -87,6 +87,11 @@ impl App {
         match rack_presets::read(path) {
             Ok(preset) => {
                 let name = preset.name.clone();
+                let last = |app: &App| {
+                    let track = app.state.find_track(track_id)?;
+                    track.effects.last().map(|effect| effect.id)
+                };
+                let before = last(self);
                 let task = self.update(Message::Devices(DevicesMsg::AddRackPreset(
                     track_id,
                     Box::new(preset),
@@ -96,7 +101,7 @@ impl App {
                     .state
                     .find_track(track_id)
                     .and_then(|track| track.effects.last())
-                    .filter(|effect| effect.rack.is_some())
+                    .filter(|effect| effect.rack.is_some() && Some(effect.id) != before)
                 {
                     self.state.rack_preset_names.insert(added.id, name);
                 }
@@ -147,14 +152,22 @@ impl App {
     ) -> Task<Message> {
         match rack_presets::read(path) {
             Ok(preset) => {
-                self.state
-                    .rack_preset_names
-                    .insert(effect_id, preset.name.clone());
-                self.update(Message::Devices(DevicesMsg::ReplaceRack(
+                let (name, rack) = (preset.name.clone(), preset.rack.clone());
+                let task = self.update(Message::Devices(DevicesMsg::ReplaceRack(
                     track_id,
                     effect_id,
                     Box::new(preset),
-                )))
+                )));
+                let loaded = self.state.find_track(track_id).is_some_and(|track| {
+                    track
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == effect_id && effect.rack.as_ref() == Some(&rack))
+                });
+                if loaded {
+                    self.state.rack_preset_names.insert(effect_id, name);
+                }
+                task
             }
             Err(error) => {
                 self.state.status_text = format!("Could not open the rack: {error}");

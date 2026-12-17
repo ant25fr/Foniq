@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 foniq-core = { workspace = true }
 foniq-engine = { workspace = true }
@@ -14,6 +17,7 @@ mp3lame-encoder = { workspace = true }
 rubato = { workspace = true }
 audio_thread_priority = { workspace = true }
 midir = { workspace = true }
+rusty_link = { workspace = true }
 serde = { workspace = true }
 
 [target.'cfg(not(target_os = "windows"))'.dependencies]

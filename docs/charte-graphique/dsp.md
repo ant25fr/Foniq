@@ -143,7 +143,9 @@ Course de 270° (de 135° à 405°). Anneau `knob_track` de 2,5 ; arc de valeur 
 | Key Finder | cadran du cercle des quintes (tonalités majeures dehors, mineures dedans, cellule éclairée selon l'ajustement, tonalité trouvée au centre) et barres des 12 classes de hauteur | ajustement 0 à 1 ; poids relatif | — (pas de courbe) |
 | Imager | en haut, courbe en marches de la largeur de chaque bande ; en dessous, un scope par bande (spectre après l'effet, 96 barres de 20 Hz à 20 kHz) sous son palier | largeur 0 à 2 ; 0 à −90 dB | poignée de palier = Width de la bande, poignée de croisement = Xover |
 
-Les bandes du Multiband Dynamics et de l'EQ utilisent les couleurs `eq_*`, seule exception à l'accent unique.
+Les bandes du Multiband Dynamics et de l'EQ utilisent les couleurs `eq_*`, exception à l'accent unique.
+
+Le Parametric EQ donne une couleur à chacune de ses 24 bandes (`band_color` dans `widgets/parametric_eq_device.rs`) : pastille et cadre du tableau, aire et nœud du tracé, potards de la bande choisie. Les teintes sont espacées pour que deux bandes voisines ne se ressemblent pas et valent pour tous les thèmes ; en bypass, tout redevient `text_muted`. La somme des bandes reste à la couleur du texte.
 
 ### Spectre de l'EQ
 

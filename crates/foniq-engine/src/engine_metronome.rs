@@ -116,10 +116,7 @@ impl AudioEngine {
     /// of its way until the take starts.
     fn count_in_is_clicking(&self) -> bool {
         let before = |boundary: u64| self.performance_position < boundary;
-        self.pending_section_record.as_ref().is_some_and(|pending| {
-            pending.prepared.is_some() && before(pending.effective_at_samples)
-        }) || self
-            .clip_count_in_timing()
+        self.clip_count_in_timing()
             .is_some_and(|timing| before(timing.boundary))
     }
 }

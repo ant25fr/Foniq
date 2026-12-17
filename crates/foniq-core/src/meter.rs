@@ -179,8 +179,15 @@ impl MeterMap {
             .map_or_else(TimeSignature::default, |change| change.signature)
     }
 
-    pub fn has_change_at(&self, bar: u32) -> bool {
-        self.changes().iter().any(|change| change.bar == bar)
+    /// The signatures as counted from the bar holding `beat`: what an editor
+    /// opened on a Clip that starts there counts its bars in.
+    pub fn counted_from(&self, beat: f64) -> Self {
+        let at = self.position_at(beat);
+        let mut map = Self::uniform(at.signature);
+        for change in self.changes().iter().filter(|change| change.bar > at.bar) {
+            map.set_change(change.bar - at.bar, change.signature);
+        }
+        map
     }
 
     /// Put `signature` into effect from `bar`. Returns whether the map
@@ -192,6 +199,7 @@ impl MeterMap {
                 return false;
             }
             self.changes[index].signature = signature;
+            self.merge_repeats();
             return true;
         }
         if self.len == MAX_METER_CHANGES || self.signature_at_bar(bar) == signature {
@@ -200,7 +208,25 @@ impl MeterMap {
         self.changes.copy_within(index..self.len, index + 1);
         self.changes[index] = MeterChange { bar, signature };
         self.len += 1;
+        self.merge_repeats();
         true
+    }
+
+    /// Drops the changes that keep the signature already in effect, which
+    /// would otherwise mark a bar where nothing changes and keep a plain 4/4
+    /// from reading as the default.
+    fn merge_repeats(&mut self) {
+        let mut kept = 1;
+        for index in 1..self.len {
+            if self.changes[index].signature != self.changes[kept - 1].signature {
+                self.changes[kept] = self.changes[index];
+                kept += 1;
+            }
+        }
+        for slot in kept..self.len {
+            self.changes[slot] = MeterChange::default();
+        }
+        self.len = kept;
     }
 
     /// Remove the change at `bar`. Bar 0 always keeps a signature.
@@ -214,6 +240,7 @@ impl MeterMap {
         self.changes.copy_within(index + 1..self.len, index);
         self.len -= 1;
         self.changes[self.len] = MeterChange::default();
+        self.merge_repeats();
         true
     }
 

@@ -84,9 +84,6 @@ impl PerformState {
     }
 
     pub(super) fn update_clip_record(&mut self, msg: ClipRecordMsg) -> PerformAction {
-        if self.layout != foniq_project::PerformLayout::Clips {
-            return PerformAction::default();
-        }
         let record = &mut self.clip_record;
         match msg {
             ClipRecordMsg::Slot(track_id, row) => {
@@ -165,6 +162,7 @@ pub fn empty_midi_clip(
 ) -> LauncherClip {
     let mut timeline = ArrangementTimeline::default();
     timeline.ensure(track_id).note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id,
         name,
@@ -194,6 +192,7 @@ pub fn normalize_midi_clip(clip: &LauncherClip, beats: f64) -> LauncherClip {
     let content = Arc::make_mut(&mut normalized.timeline).ensure(clip.track_id);
     for source in &mut content.note_clips {
         source.notes = super::capture::captured_visible_notes(source, 0.0, beats);
+        source.controllers = crate::domains::arrangement::visible_controllers(source, 0.0, beats);
         source.position_beats = 0.0;
         source.duration_beats = beats;
         source.start_marker_beats = 0.0;

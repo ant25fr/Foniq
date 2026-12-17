@@ -52,15 +52,6 @@ impl SlicePlan {
         }
     }
 
-    /// Cut the slice short of `boundary` when it falls inside it.
-    pub(super) fn cut_before(&mut self, position: u64, boundary: Option<u64>, project_bpm: f64) {
-        if let Some(boundary) = boundary.filter(|&boundary| {
-            boundary > position && boundary < position.saturating_add(self.grid_frames)
-        }) {
-            self.end_on(position, boundary, project_bpm);
-        }
-    }
-
     /// Cut the slice to end exactly on timeline position `end`.
     fn end_on(&mut self, position: u64, end: u64, project_bpm: f64) {
         let grid_frames = end - position;
@@ -126,9 +117,6 @@ impl AudioEngine {
                 self.sample_rate,
                 self.tempo_carry,
             );
-            self.apply_track_mutes_due(position);
-            // A queued mute lands on its own sample, so the slice stops there.
-            plan.cut_before(position, self.next_track_mute_boundary(), project_bpm);
             let loop_region = self.transport.active_loop_region();
             let wrap = loop_region.filter(|&(_, end)| {
                 position < end && position.saturating_add(plan.grid_frames) >= end
@@ -149,6 +137,7 @@ impl AudioEngine {
                 samples: capture.samples.get_mut(start..end).unwrap_or(&mut []),
             });
             self.hold_meters = done + plan.frames < frames;
+            self.hardware_frame_base = done as u32;
             self.tempo_slice = Some(TempoSlice {
                 grid_frames: plan.grid_frames as usize,
                 bpm: plan.bpm,
@@ -168,21 +157,20 @@ impl AudioEngine {
                 true,
             );
             self.tempo_slice = None;
+            self.emit_hardware_notes();
+            self.hardware_frame_base = 0;
             done += plan.frames;
             position = position.saturating_add(plan.grid_frames);
             advanced = advanced.saturating_add(plan.grid_frames);
-            if let Some((loop_start, loop_end)) = wrap {
-                self.apply_track_mutes_due(loop_end);
+            if let Some((loop_start, _)) = wrap {
                 for track in &mut self.tracks {
                     track.flush_notes();
                 }
-                let anchor = self.playing_note_repeat_anchor();
-                self.reanchor_note_repeats(anchor, loop_start);
                 position = loop_start;
                 self.arrange_loop_pass = self.arrange_loop_pass.wrapping_add(1);
                 self.split_wrap_handled = true;
             }
-            if let Some((at, to)) = jump {
+            if let Some((_, to)) = jump {
                 self.pending_jump = None;
                 if self.capture_needs_closure() {
                     // As `command_seek` closes it; the reservation is an
@@ -192,12 +180,9 @@ impl AudioEngine {
                         None => self.close_capture_for_device_failure(),
                     }
                 }
-                self.apply_track_mutes_due(at);
                 for track in &mut self.tracks {
                     track.flush_notes();
                 }
-                let anchor = self.playing_note_repeat_anchor();
-                self.reanchor_note_repeats(anchor, to);
                 position = to;
                 jumped = true;
                 self.split_wrap_handled = true;

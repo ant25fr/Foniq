@@ -428,3 +428,15 @@ fn reset_finishes_fades_without_changing_the_sound() {
     let input = sine(440.0, 0.5, 2_400);
     assert_eq!(render(&mut effect, &input), render(&mut settled, &input));
 }
+
+#[test]
+fn a_biased_curve_leaves_silence_silent_from_the_first_sample() {
+    for bias in [-1.0, 1.0] {
+        let mut effect = saturator(&[(param::BIAS, bias), (param::MIX, 1.0)]);
+        // A signal too small to be taken for silence, so the device works.
+        let input = sine(1_000.0, 1e-4, 2_000);
+        let output = render(&mut effect, &input);
+        let peak = output.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.01, "bias {bias}: {peak}");
+    }
+}

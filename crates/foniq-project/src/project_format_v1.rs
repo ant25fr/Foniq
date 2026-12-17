@@ -68,6 +68,10 @@ pub struct ProjectMediaEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectDocumentV1 {
     pub format_version: u32,
+    /// Which revision of the document's contents this is; see
+    /// `crate::format_policy`. A file without it is the 1.2.0 baseline.
+    #[serde(default)]
+    pub schema_revision: u32,
     pub project: Project,
     pub project_media: Vec<ProjectMediaEntry>,
 }
@@ -81,13 +85,19 @@ impl ProjectDocumentV1 {
             }
     }
 
+    /// The document version a project's Perform layout is written under.
+    fn version_of(project: &Project) -> u32 {
+        if project.perform_layout == crate::PerformLayout::Clips {
+            CLIP_PROTOTYPE_DOCUMENT_VERSION
+        } else {
+            FORMAT_VERSION
+        }
+    }
+
     pub fn new(project: Project) -> Self {
         Self {
-            format_version: if project.perform_layout == crate::PerformLayout::Clips {
-                CLIP_PROTOTYPE_DOCUMENT_VERSION
-            } else {
-                FORMAT_VERSION
-            },
+            format_version: Self::version_of(&project),
+            schema_revision: crate::format_policy::SCHEMA_REVISION,
             project,
             project_media: Vec::new(),
         }
@@ -130,6 +140,8 @@ pub enum ProjectFormatError {
     InvalidContainer(String),
     InvalidProvenance(String),
     MissingMedia(String),
+    /// The document is newer than this build reads, or a migration failed.
+    Migration(crate::format_policy::MigrationError),
 }
 
 impl std::fmt::Display for ProjectFormatError {
@@ -143,6 +155,7 @@ impl std::fmt::Display for ProjectFormatError {
             }
             Self::InvalidProvenance(message) => write!(f, "invalid media provenance: {message}"),
             Self::MissingMedia(id) => write!(f, "project media {id:?} was not found"),
+            Self::Migration(error) => write!(f, "{error}"),
         }
     }
 }
@@ -252,19 +265,31 @@ impl ProjectContainer {
     }
 
     pub fn load_document(&self) -> Result<ProjectDocumentV1, ProjectFormatError> {
+        self.load_document_migrated().map(|(document, _)| document)
+    }
+
+    /// The document, migrated to the revision this build writes, and what the
+    /// migration did. The file itself is not rewritten: that happens on the next
+    /// save, after the app has kept the previous version as a backup.
+    pub fn load_document_migrated(
+        &self,
+    ) -> Result<(ProjectDocumentV1, crate::format_policy::Migrated), ProjectFormatError> {
         let json: Vec<u8> = self.connection.query_row(
             "SELECT json FROM project_document WHERE singleton = 1",
             [],
             |row| row.get(0),
         )?;
-        let document: ProjectDocumentV1 = serde_json::from_slice(&json)?;
+        let mut raw: serde_json::Value = serde_json::from_slice(&json)?;
+        let migrated = crate::format_policy::migrate_document(&mut raw)
+            .map_err(ProjectFormatError::Migration)?;
+        let document: ProjectDocumentV1 = serde_json::from_value(raw)?;
         if !document.supported_version() {
             return Err(ProjectFormatError::InvalidContainer(format!(
                 "unsupported document version {} for this Perform layout",
                 document.format_version
             )));
         }
-        Ok(document)
+        Ok((document, migrated))
     }
 
     pub fn read_media(&self, id: &str) -> Result<Vec<u8>, ProjectFormatError> {
@@ -585,6 +610,9 @@ pub fn save_project_v1(
         });
     };
 
+    // A project made with Sections is saved back as Clips: the version of the
+    // file follows, or the write is refused.
+    document.format_version = ProjectDocumentV1::version_of(&project);
     document.project = project.clone();
     let observation = container.save_with_staged(&mut document, &staged_media)?;
     Ok(SaveResult {
@@ -593,397 +621,6 @@ pub fn save_project_v1(
     })
 }
 
-/// Visits every media source reference in a project: audio clips across
-/// Arrange and Sections, plus sampler and drum rack sources across tracks,
-/// master, and buses.
-fn visit_sources_mut(project: &mut Project, visit: &mut dyn FnMut(&mut MediaSourceRef)) {
-    for (_, timeline) in project.timelines_mut() {
-        for clip in &mut timeline.clips {
-            if let Some(source) = &mut clip.source {
-                visit(source);
-            }
-        }
-    }
-    let tracks = project
-        .tracks
-        .iter_mut()
-        .chain(project.master.iter_mut())
-        .chain(project.buses.iter_mut());
-    for track in tracks {
-        match &mut track.native_instrument {
-            Some(InstrumentStateInfo::Sampler {
-                source: Some(source),
-                ..
-            }) => visit(source),
-            Some(InstrumentStateInfo::DrumRack { pads }) => {
-                for pad in pads {
-                    if let Some(source) = &mut pad.source {
-                        visit(source);
-                    }
-                }
-            }
-            _ => {}
-        }
-        for sample in track.grid_samples_mut() {
-            visit(&mut sample.source);
-        }
-    }
-}
-
-/// First Project Media reference that neither an existing container nor the
-/// staged bytes can satisfy.
-fn first_dangling_project_media(project: &mut Project, staged: &[StagedMedia]) -> Option<String> {
-    let mut dangling = None;
-    visit_sources_mut(project, &mut |source| {
-        if let MediaSourceRef::ProjectMedia { id, .. } = source {
-            if dangling.is_none() && !staged.iter().any(|item| item.id == *id) {
-                dangling = Some(id.clone());
-            }
-        }
-    });
-    dangling
-}
-
-pub fn preserve_generated_media_for_legacy(
-    destination: &Path,
-    project: &mut Project,
-) -> Result<(), ProjectFormatError> {
-    let mut result = Ok(());
-    visit_sources_mut(project, &mut |source| {
-        if result.is_err() {
-            return;
-        }
-        if let MediaSourceRef::StagedProjectMedia {
-            staging_path,
-            source_path,
-            file_name,
-            ..
-        } = source
-        {
-            if source_path.is_file() {
-                return;
-            }
-            result = (|| {
-                // Generated takes have no durable source to fall back to when JSON strips staging.
-                let content = fs::read(&*staging_path)?;
-                let folder = destination.with_file_name(format!(
-                    "{}.media",
-                    destination
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                ));
-                fs::create_dir_all(&folder)?;
-                let extension = Path::new(file_name)
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .filter(|value| {
-                        value.len() <= 8 && value.chars().all(|c| c.is_ascii_alphanumeric())
-                    })
-                    .unwrap_or("bin");
-                let durable =
-                    folder
-                        .canonicalize()?
-                        .join(format!("{}.{}", hex_sha256(&content), extension));
-                fs::write(&durable, content)?;
-                *source_path = durable;
-                Ok(())
-            })();
-        }
-    });
-    result
-}
-
-/// Rewrites transient staged references back to durable Source Storage
-/// identity for legacy JSON documents, which have no Project Media table. A
-/// serialized staging path would dangle as soon as the staging cache is
-/// swept, silently dropping the clip on reopen.
-pub fn strip_staged_sources(project: &mut Project) {
-    visit_sources_mut(project, &mut |source| match source {
-        MediaSourceRef::StagedProjectMedia { source_path, .. } => {
-            *source = MediaSourceRef::LocalFile {
-                path: source_path.clone(),
-            };
-        }
-        MediaSourceRef::StagedRemoteProjectMedia { provenance, .. } => {
-            if let MediaProvenance::Remote {
-                source_id,
-                source_path,
-                revision,
-                ..
-            } = provenance.as_ref()
-            {
-                *source = MediaSourceRef::DropboxFile {
-                    path_lower: source_id.clone(),
-                    display_path: source_path.clone(),
-                    rev: revision.clone(),
-                };
-            }
-        }
-        _ => {}
-    });
-}
-
-fn prepare_project_media(
-    project: &mut Project,
-    staged_media: &mut Vec<StagedMedia>,
-) -> Result<(), ProjectFormatError> {
-    for (_, timeline) in project.timelines_mut() {
-        for clip in &mut timeline.clips {
-            if let Some(source) = &mut clip.source {
-                prepare_source(source, staged_media)?;
-                clip.file_path = None;
-            }
-        }
-    }
-    for track in &mut project.tracks {
-        prepare_track_sources(track, staged_media)?;
-    }
-    if let Some(master) = &mut project.master {
-        prepare_track_sources(master, staged_media)?;
-    }
-    for bus in &mut project.buses {
-        prepare_track_sources(bus, staged_media)?;
-    }
-    Ok(())
-}
-
-fn prepare_track_sources(
-    track: &mut TrackInfo,
-    staged_media: &mut Vec<StagedMedia>,
-) -> Result<(), ProjectFormatError> {
-    match &mut track.native_instrument {
-        Some(InstrumentStateInfo::Sampler {
-            source: Some(source),
-            ..
-        }) => prepare_source(source, staged_media)?,
-        Some(InstrumentStateInfo::DrumRack { pads }) => {
-            for pad in pads {
-                if let Some(source) = &mut pad.source {
-                    prepare_source(source, staged_media)?;
-                }
-            }
-        }
-        _ => {}
-    }
-    for sample in track.grid_samples_mut() {
-        prepare_source(&mut sample.source, staged_media)?;
-    }
-    Ok(())
-}
-
-fn prepare_source(
-    source: &mut MediaSourceRef,
-    staged_media: &mut Vec<StagedMedia>,
-) -> Result<(), ProjectFormatError> {
-    let (path, file_name, provenance) = match source {
-        MediaSourceRef::LocalFile { path } => {
-            let file_name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "project-media".to_string());
-            (
-                path.clone(),
-                file_name,
-                Provenance::Local {
-                    source_path: path.clone(),
-                },
-            )
-        }
-        MediaSourceRef::StagedProjectMedia {
-            file_name,
-            staging_path,
-            source_path,
-            ..
-        } => (
-            staging_path.clone(),
-            file_name.clone(),
-            Provenance::Local {
-                source_path: source_path.clone(),
-            },
-        ),
-        MediaSourceRef::StagedRemoteProjectMedia {
-            file_name,
-            staging_path,
-            provenance,
-            ..
-        } => (
-            staging_path.clone(),
-            file_name.clone(),
-            project_provenance(provenance),
-        ),
-        MediaSourceRef::ProjectMedia { .. } | MediaSourceRef::DropboxFile { .. } => return Ok(()),
-    };
-    let content = match fs::read(&path) {
-        Ok(content) => content,
-        // Unavailable Local Source Storage keeps its reference: the save
-        // preserves the pointer for a later relink instead of aborting or
-        // silently dropping the clip. Staged copies must still be readable,
-        // because their bytes exist nowhere else.
-        Err(_) if matches!(source, MediaSourceRef::LocalFile { .. }) => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    let id = hex_sha256(&content);
-    let retained_provenance = core_provenance(&provenance);
-    if !staged_media.iter().any(|item| item.id == id) {
-        staged_media.push(StagedMedia {
-            id: id.clone(),
-            file_name: file_name.clone(),
-            path,
-            provenance,
-        });
-    }
-    *source = MediaSourceRef::ProjectMedia {
-        id,
-        file_name,
-        provenance: Some(Box::new(retained_provenance)),
-    };
-    Ok(())
-}
-
-fn project_provenance(provenance: &MediaProvenance) -> Provenance {
-    match provenance {
-        MediaProvenance::Local { source_path } => Provenance::Local {
-            source_path: source_path.clone(),
-        },
-        MediaProvenance::Remote {
-            provider,
-            connection_id,
-            connection_name,
-            source_id,
-            source_path,
-            revision,
-        } => Provenance::Remote {
-            provider: provider.clone(),
-            connection_id: connection_id.clone(),
-            connection_name: connection_name.clone(),
-            source_id: source_id.clone(),
-            source_path: source_path.clone(),
-            revision: revision.clone(),
-        },
-    }
-}
-
-fn core_provenance(provenance: &Provenance) -> MediaProvenance {
-    match provenance {
-        Provenance::Local { source_path } => MediaProvenance::Local {
-            source_path: source_path.clone(),
-        },
-        Provenance::Remote {
-            provider,
-            connection_id,
-            connection_name,
-            source_id,
-            source_path,
-            revision,
-        } => MediaProvenance::Remote {
-            provider: provider.clone(),
-            connection_id: connection_id.clone(),
-            connection_name: connection_name.clone(),
-            source_id: source_id.clone(),
-            source_path: source_path.clone(),
-            revision: revision.clone(),
-        },
-    }
-}
-
-/// Starts a real transaction, overwrites the document and a media row, then
-/// terminates the process without running destructors or committing. This is
-/// only for the proof's child-process interruption test.
-pub fn abort_mid_save(path: impl AsRef<Path>) -> ! {
-    let mut connection = Connection::open(path).expect("open proof container before abort");
-    configure_connection(&connection).expect("configure proof container before abort");
-    let transaction = connection
-        .transaction()
-        .expect("start interrupted transaction");
-    transaction
-        .execute(
-            "UPDATE project_document SET json = ?1 WHERE singleton = 1",
-            [br#"{"interrupted":true}"#.as_slice()],
-        )
-        .expect("overwrite document inside interrupted transaction");
-    transaction
-        .execute(
-            "UPDATE project_media SET content = zeroblob(byte_len), sha256 = 'interrupted' WHERE rowid = (SELECT MIN(rowid) FROM project_media)",
-            [],
-        )
-        .expect("overwrite media inside interrupted transaction");
-    std::process::exit(86)
-}
-
-fn configure_connection(connection: &Connection) -> Result<(), rusqlite::Error> {
-    connection.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;")?;
-    Ok(())
-}
-
-fn validate_container(connection: &Connection) -> Result<(), ProjectFormatError> {
-    let application_id: u32 =
-        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
-    let user_version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if application_id != APPLICATION_ID || user_version != FORMAT_VERSION {
-        return Err(ProjectFormatError::InvalidContainer(format!(
-            "application_id={application_id:#x}, user_version={user_version}"
-        )));
-    }
-    Ok(())
-}
-
-fn write_document(
-    transaction: &Transaction<'_>,
-    document: &ProjectDocumentV1,
-) -> Result<(), ProjectFormatError> {
-    if !document.supported_version() {
-        return Err(ProjectFormatError::InvalidContainer(format!(
-            "cannot save document version {} with this Perform layout",
-            document.format_version
-        )));
-    }
-    transaction.execute(
-        "INSERT INTO project_document(singleton, json) VALUES (1, ?1) ON CONFLICT(singleton) DO UPDATE SET json = excluded.json",
-        [serde_json::to_vec(document)?],
-    )?;
-    Ok(())
-}
-
-fn insert_media(
-    transaction: &Transaction<'_>,
-    entry: &ProjectMediaEntry,
-    content: &[u8],
-) -> Result<bool, ProjectFormatError> {
-    let inserted = transaction.execute(
-        "INSERT OR IGNORE INTO project_media(id, file_name, byte_len, sha256, provenance_json, content) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            entry.id,
-            entry.file_name,
-            entry.byte_len as i64,
-            entry.sha256,
-            serde_json::to_vec(&entry.provenance)?,
-            content
-        ],
-    )?;
-    Ok(inserted == 1)
-}
-
-fn media_entry(staged: &StagedMedia, content: &[u8]) -> ProjectMediaEntry {
-    ProjectMediaEntry {
-        id: staged.id.clone(),
-        file_name: staged.file_name.clone(),
-        byte_len: content.len() as u64,
-        sha256: hex_sha256(content),
-        provenance: staged.provenance.clone(),
-    }
-}
-
-pub fn hex_sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-#[path = "project_format_v1_proof.rs"]
-mod proof;
-pub use proof::representative_document;
-
-pub fn initialize_schema_markers(connection: &Connection) -> Result<(), rusqlite::Error> {
-    connection.pragma_update(None, "application_id", i64::from(APPLICATION_ID))?;
-    connection.pragma_update(None, "user_version", i64::from(FORMAT_VERSION))?;
-    Ok(())
-}
+#[path = "project_format_v1_media.rs"]
+mod media;
+pub use media::*;

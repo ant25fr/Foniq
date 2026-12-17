@@ -19,9 +19,9 @@ const REST_SECONDS: f32 = 0.5;
 const WINDOW_SECONDS: f32 = 0.04;
 const MAX_DELAY_MS: f32 = 30.0;
 const SMOOTHING_SECONDS: f32 = 0.05;
-/// One voice for each channel of four pairs, as the Maximizer; channels past
-/// them pass untouched.
-const VOICES: usize = 8;
+/// One voice for each channel a track carries; channels past them pass
+/// untouched.
+const VOICES: usize = 32;
 
 pub static MICROSHIFT_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {
@@ -182,7 +182,9 @@ impl AudioEffect for MicroshiftEffect {
                 let ratio = if index % 2 == 0 { up } else { down };
                 let moved = f64::from((1.0 - ratio) / window) * frames as f64;
                 voice.position = (voice.position + moved).rem_euclid(1.0);
-                voice.line.fill(0.0);
+                if index < channels.max(2) {
+                    voice.line.fill(0.0);
+                }
             }
             self.write = (self.write + frames) % length;
             self.delay_ms = delay_target;

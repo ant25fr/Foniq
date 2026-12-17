@@ -194,6 +194,7 @@ pub fn encode_flac(audio: &DecodedAudio, depth: WavBitDepth) -> Result<Vec<u8>, 
     Ok(sink.into_inner())
 }
 
+#[cfg(test)]
 /// MP3 bytes at 320 kbit/s, tagged with `title`.
 pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoError> {
     let tags = Tags {

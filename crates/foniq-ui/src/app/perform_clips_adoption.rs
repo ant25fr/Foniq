@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
 use foniq_core::midi::MidiNote;
+use foniq_core::midi_expression::{sort_controllers, ControllerEvent, MidiExpression};
 use foniq_project::PerformLayout;
 
 use crate::domains::perform::{LauncherClip, Section};
@@ -20,8 +21,12 @@ fn one_note_clip(clips: &[UiNoteClip], length: f64) -> Option<UiNoteClip> {
     if clips.len() == 1 && first.position_beats == 0.0 && first.duration_beats == length {
         return Some(first.clone());
     }
+    // A Clip switched off plays nothing, so adds nothing; when all are,
+    // their notes are kept and the result stays switched off.
+    let muted = clips.iter().all(|clip| clip.muted);
+    let heard = || clips.iter().filter(move |clip| muted || !clip.muted);
     let mut notes: Vec<MidiNote> = Vec::new();
-    for clip in clips {
+    for clip in heard() {
         for note in &clip.notes {
             for at in clip.note_occurrences(note.start_beat) {
                 let start = clip.position_beats + at;
@@ -43,7 +48,29 @@ fn one_note_clip(clips: &[UiNoteClip], length: f64) -> Option<UiNoteClip> {
             .total_cmp(&b.start_beat)
             .then(a.pitch.cmp(&b.pitch))
     });
+    // The wheels move with their notes, and each Clip lets go of them where
+    // it ends.
+    let mut controllers = Vec::new();
+    for clip in heard() {
+        let offset = clip.position_beats;
+        let held = crate::domains::arrangement::visible_controllers(clip, 0.0, clip.duration_beats);
+        if held.is_empty() {
+            continue;
+        }
+        controllers.extend(held.into_iter().map(|event| ControllerEvent {
+            beat: event.beat + offset,
+            ..event
+        }));
+        controllers.extend(MidiExpression::AT_REST.map(|expression| ControllerEvent {
+            beat: offset + clip.duration_beats,
+            expression,
+        }));
+    }
+    controllers.retain(|event| event.beat < length);
+    sort_controllers(&mut controllers);
     Some(UiNoteClip {
+        muted,
+        controllers,
         notes,
         selected_notes: Default::default(),
         position_beats: 0.0,
@@ -100,8 +127,8 @@ fn clips_of(section: &Section, order: &[TrackId], row: u32) -> (Vec<LauncherClip
 impl App {
     /// Shows the project just opened as Clips, turning its Sections into them
     /// when it has no Clips yet.
-    pub(super) fn adopt_clip_layout(&mut self) {
-        if self.state.perform.layout == PerformLayout::Clips {
+    pub(super) fn adopt_clip_layout(&mut self, saved: PerformLayout) {
+        if saved == PerformLayout::Clips {
             return;
         }
         let mut sections: Vec<&Section> = self.state.perform.sections.sections.iter().collect();
@@ -122,7 +149,6 @@ impl App {
                 shortened += cut;
             }
         }
-        self.state.perform.layout = PerformLayout::Clips;
         if !made.is_empty() {
             let count = made.len();
             self.state.perform.clip_editor.selected = made.first().map(|clip| clip.id);
@@ -137,12 +163,55 @@ impl App {
                 ),
             };
         }
-        self.state
-            .perform
-            .sync_selected_timeline_editor(self.state.arrangement.selected_track);
+        self.state.perform.sync_selected_timeline_editor();
     }
 }
 
 #[cfg(test)]
 #[path = "perform_clips_adoption_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod one_clip_tests {
+    use super::*;
+
+    fn clip(position_beats: f64, pitch: u8, muted: bool) -> UiNoteClip {
+        UiNoteClip {
+            controllers: vec![ControllerEvent {
+                beat: 1.0,
+                expression: MidiExpression::ModWheel(100),
+            }],
+            muted,
+            id: ClipId::new(),
+            name: String::new(),
+            position_beats,
+            duration_beats: 4.0,
+            notes: vec![MidiNote {
+                pitch,
+                velocity: 100,
+                start_beat: 0.0,
+                duration_beats: 1.0,
+                play: Default::default(),
+            }],
+            selected_notes: Default::default(),
+            start_marker_beats: 0.0,
+            loop_enabled: false,
+            loop_start_beats: 0.0,
+            loop_end_beats: 4.0,
+            groove_grid: Default::default(),
+            scale: None,
+            color_index: None,
+        }
+    }
+
+    #[test]
+    fn a_muted_clip_adds_nothing_and_the_wheels_move_with_their_clip() {
+        let joined = one_note_clip(&[clip(0.0, 60, true), clip(4.0, 62, false)], 16.0).unwrap();
+
+        assert!(!joined.muted);
+        assert_eq!(joined.notes.len(), 1);
+        assert_eq!(joined.notes[0].pitch, 62);
+        assert_eq!(joined.controllers[0].beat, 5.0);
+        assert!(joined.controllers.iter().all(|event| event.beat >= 5.0));
+    }
+}

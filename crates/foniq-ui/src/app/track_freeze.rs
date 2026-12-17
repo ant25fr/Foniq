@@ -77,33 +77,19 @@ impl App {
         }
     }
 
-    /// How many Perform Clips and sections hold material of `track_id`,
-    /// which replacing the track removes.
-    pub(super) fn perform_material(&self, track_id: TrackId) -> (usize, usize) {
-        let perform = &self.state.perform;
-        let clips = perform
-            .clips
-            .clips
+    /// How many Perform Clips `track_id` holds, which replacing the track
+    /// removes.
+    pub(super) fn perform_clips_of(&self, track_id: TrackId) -> usize {
+        let clips = &self.state.perform.clips.clips;
+        clips
             .iter()
             .filter(|clip| clip.track_id == track_id)
-            .count();
-        let sections = perform
-            .sections
-            .track_content_locations(&self.state.arrangement.timeline, track_id)
-            .into_iter()
-            .filter(|location| {
-                matches!(
-                    location,
-                    crate::domains::perform::TimelineContentLocation::Section { .. }
-                )
-            })
-            .count();
-        (clips, sections)
+            .count()
     }
 
     /// Bounces in place, asking first when Perform material would be lost.
     pub(super) fn request_bounce_in_place(&mut self, track_id: TrackId) -> Task<Message> {
-        if self.render_refusal(track_id).is_none() && self.perform_material(track_id) != (0, 0) {
+        if self.render_refusal(track_id).is_none() && self.perform_clips_of(track_id) > 0 {
             self.state.view.bounce_confirm = Some(track_id);
             return Task::none();
         }

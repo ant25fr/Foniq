@@ -64,8 +64,12 @@ pub struct Vst3PluginInstance {
     main_thread: std::thread::ThreadId,
     active: bool,
     processing: bool,
+    /// Ended first in `Drop`, so raw pointers held elsewhere can be refused.
+    life: crate::PluginLife,
 }
 
+// SAFETY: the instance is created and used by one owner at a time (the engine moves it between
+// threads but never shares it), and its COM pointers are only called from that owner.
 unsafe impl Send for Vst3PluginInstance {}
 
 /// Output of [`Vst3PluginInstance::load_partial`]: a dlopen'd module
@@ -80,16 +84,26 @@ pub struct PartialVst3Plugin {
 impl Vst3PluginInstance {
     fn rebuild_ports(&mut self) -> Result<(), String> {
         type GetBusCount = unsafe extern "system" fn(*mut std::ffi::c_void, i32, i32) -> i32;
+        // SAFETY: reads the vtable pointer of a live, non-null COM object this code owns a
+        // reference to.
         let count: GetBusCount = unsafe { std::mem::transmute(*vtbl(self.component).add(7)) };
         type ActivateBus =
             unsafe extern "system" fn(*mut std::ffi::c_void, i32, i32, i32, u8) -> i32;
+        // SAFETY: reads the vtable pointer of a live, non-null COM object this code owns a
+        // reference to.
         let activate: ActivateBus = unsafe { std::mem::transmute(*vtbl(self.component).add(10)) };
         for direction in [0, 1] {
+            // SAFETY: `self.component` is live, and `count` is its `getBusCount` from the
+            // vtable slot read above.
             for index in 0..unsafe { count(self.component, 1, direction) } {
                 // Event output is optional for the host, as in initial loading.
+                // SAFETY: `activate` is the component's `activateBus` from the vtable slot read
+                // above; `self.component` is live.
                 unsafe { activate(self.component, 1, direction, index, 1) };
             }
         }
+        // SAFETY: `self.component` is the live component created at load; `query` only reads
+        // its bus info through the vtable and owns nothing.
         self.input_ports = unsafe {
             super::audio_ports::query(
                 self.component,
@@ -98,6 +112,8 @@ impl Vst3PluginInstance {
                 self.max_frames,
             )
         }?;
+        // SAFETY: `self.component` is the live component created at load; `query` only reads
+        // its bus info through the vtable and owns nothing.
         self.output_ports = unsafe {
             super::audio_ports::query(
                 self.component,
@@ -122,6 +138,11 @@ impl Vst3PluginInstance {
         Ok(())
     }
 
+    /// The flag that ends when this instance drops.
+    pub fn life(&self) -> crate::PluginLife {
+        self.life.clone()
+    }
+
     /// Return the raw IComponent COM pointer (for GUI handle extraction).
     pub fn component_ptr(&self) -> *mut std::ffi::c_void {
         self.component
@@ -136,6 +157,8 @@ impl Vst3PluginInstance {
     /// Extract a GUI handle (IEditController) from this instance.
     /// Must be called on the main thread before wrapping for the audio thread.
     pub fn extract_gui_handle(&self) -> Option<crate::gui::Vst3GuiHandle> {
+        // SAFETY: `self.controller` is the live IEditController resolved at load, or null
+        // (which `new` accepts); `new` takes its own reference.
         unsafe { crate::gui::Vst3GuiHandle::new(self.controller) }
     }
 
@@ -165,6 +188,8 @@ impl Vst3PluginInstance {
         is_instrument: bool,
     ) -> Result<PartialVst3Plugin, String> {
         let module_path = super::scanner::find_vst3_module(path)?;
+        // SAFETY: loading a plugin bundle runs its initialisers; the user asked for this
+        // plugin, and the path was resolved by `find_vst3_module`.
         let lib = unsafe {
             libloading::Library::new(&module_path)
                 .map_err(|e| format!("Failed to load VST3 module: {e}"))?
@@ -208,11 +233,15 @@ impl Vst3PluginInstance {
 
         type GetFactoryFn = unsafe extern "system" fn() -> *mut std::ffi::c_void;
 
+        // SAFETY: `GetPluginFactory` is the entry point every VST3 module exports, with this
+        // signature in the VST3 ABI; the symbol stays valid while `lib` is loaded.
         let get_factory: libloading::Symbol<'_, GetFactoryFn> = unsafe {
             lib.get(b"GetPluginFactory\0")
                 .map_err(|e| format!("No GetPluginFactory: {e}"))?
         };
 
+        // SAFETY: the entry point takes no argument and returns the module's factory, or null
+        // (checked just below).
         let factory_ptr = unsafe { get_factory() };
         if factory_ptr.is_null() {
             return Err("GetPluginFactory returned null".into());
@@ -221,6 +250,8 @@ impl Vst3PluginInstance {
         // Give the factory our IHostApplication (IPluginFactory3).
         // DPF-based plugins fall back to this context when initialize
         // received none; best effort, older factories lack it.
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         unsafe {
             type QueryInterfaceFn = unsafe extern "system" fn(
                 *mut std::ffi::c_void,
@@ -259,11 +290,16 @@ impl Vst3PluginInstance {
             *mut *mut std::ffi::c_void,
         ) -> i32;
 
+        // SAFETY: reads the vtable pointer of a live, non-null COM object this code owns a
+        // reference to.
         let factory_vtbl = unsafe { vtbl(factory_ptr) };
         let create_instance: CreateInstanceFn =
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
             unsafe { std::mem::transmute(*factory_vtbl.add(6)) };
 
         let mut component: *mut std::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let hr = unsafe {
             create_instance(
                 factory_ptr,
@@ -279,8 +315,13 @@ impl Vst3PluginInstance {
         // IPluginBase::initialize(context) - vtable offset: [3] (after FUnknown[0..2])
         type InitializeFn =
             unsafe extern "system" fn(*mut std::ffi::c_void, *mut std::ffi::c_void) -> i32;
+        // SAFETY: reads the vtable pointer of a live, non-null COM object this code owns a
+        // reference to.
         let comp_vtbl = unsafe { vtbl(component) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
         let initialize: InitializeFn = unsafe { std::mem::transmute(*comp_vtbl.add(3)) };
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let hr = unsafe { initialize(component, super::host_context::host_application()) };
         if hr != 0 {
             return Err(format!("Component initialize failed (hr={hr})"));
@@ -292,21 +333,30 @@ impl Vst3PluginInstance {
             *const u8,
             *mut *mut std::ffi::c_void,
         ) -> i32;
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
         let query_interface: QueryInterfaceFn = unsafe { std::mem::transmute(*comp_vtbl.add(0)) };
 
         let mut processor: *mut std::ffi::c_void = std::ptr::null_mut();
         let hr =
+            // SAFETY: the call goes through the vtable of a live COM object this code owns a
+            // reference to, on the thread that created it, with arguments valid for the call.
             unsafe { query_interface(component, IAUDIOPROCESSOR_IID.as_ptr(), &mut processor) };
         if hr != 0 || processor.is_null() {
             // Clean up: terminate and release the component before returning,
             // otherwise dropping `lib` unloads the DSO while the COM object
             // is still alive, causing a segfault.
             type TerminateFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> i32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
             let terminate: TerminateFn = unsafe { std::mem::transmute(*comp_vtbl.add(4)) };
+            // SAFETY: the call goes through the vtable of a live COM object this code owns a
+            // reference to, on the thread that created it, with arguments valid for the call.
             unsafe { terminate(component) };
 
             type ReleaseFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
+            // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
             let release: ReleaseFn = unsafe { std::mem::transmute(*comp_vtbl.add(2)) };
+            // SAFETY: the call goes through the vtable of a live COM object this code owns a
+            // reference to, on the thread that created it, with arguments valid for the call.
             unsafe { release(component) };
 
             return Err("Component does not implement IAudioProcessor".into());
@@ -319,6 +369,8 @@ impl Vst3PluginInstance {
         // factory, initialized, and connected to the component.
         let mut controller: *mut std::ffi::c_void = std::ptr::null_mut();
         let mut controller_is_separate = false;
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let hr = unsafe {
             query_interface(
                 component,
@@ -332,9 +384,16 @@ impl Vst3PluginInstance {
             type GetControllerClassIdFn =
                 unsafe extern "system" fn(*mut std::ffi::c_void, *mut u8) -> i32;
             let get_ctrl_cid: GetControllerClassIdFn =
+                // SAFETY: this slot of the interface's vtable has this signature by the VST3
+                // ABI.
                 unsafe { std::mem::transmute(*comp_vtbl.add(5)) };
             let mut ctrl_cid = [0u8; 16];
+            // SAFETY: the call goes through the vtable of a live COM object this code owns a
+            // reference to, on the thread that created it, with arguments valid for the call.
             if unsafe { get_ctrl_cid(component, ctrl_cid.as_mut_ptr()) } == 0 {
+                // SAFETY: the call goes through the vtable of a live COM object this code owns
+                // a reference to, on the thread that created it, with arguments valid for the
+                // call.
                 let hr = unsafe {
                     create_instance(
                         factory_ptr,
@@ -344,17 +403,31 @@ impl Vst3PluginInstance {
                     )
                 };
                 if hr == 0 && !controller.is_null() {
+                    // SAFETY: reads the vtable pointer of a live, non-null COM object this code
+                    // owns a reference to.
                     let ctrl_vtbl = unsafe { vtbl(controller) };
+                    // SAFETY: this slot of the interface's vtable has this signature by the
+                    // VST3 ABI.
                     let ctrl_init: InitializeFn = unsafe { std::mem::transmute(*ctrl_vtbl.add(3)) };
+                    // SAFETY: the call goes through the vtable of a live COM object this code
+                    // owns a reference to, on the thread that created it, with arguments valid
+                    // for the call.
                     if unsafe { ctrl_init(controller, std::ptr::null_mut()) } == 0 {
                         controller_is_separate = true;
+                        // SAFETY: both pointers are live objects of this instance, initialised
+                        // just above.
                         unsafe { connect_component_and_controller(component, controller) };
                         // TODO: sync state (component getState ->
                         // controller setComponentState) once we have an
                         // IBStream implementation.
                     } else {
                         type ReleaseFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
+                        // SAFETY: this slot of the interface's vtable has this signature by the
+                        // VST3 ABI.
                         let release: ReleaseFn = unsafe { std::mem::transmute(*ctrl_vtbl.add(2)) };
+                        // SAFETY: the call goes through the vtable of a live COM object this
+                        // code owns a reference to, on the thread that created it, with
+                        // arguments valid for the call.
                         unsafe { release(controller) };
                         controller = std::ptr::null_mut();
                     }
@@ -370,12 +443,17 @@ impl Vst3PluginInstance {
             eprintln!("foniq: no IEditController for {name}: plugin GUI unavailable");
         }
 
+        // SAFETY: `factory_ptr` is the live factory of the loaded module and `cid_bytes` a
+        // 16-byte class id.
         let generator = unsafe { super::scanner::subcategories(factory_ptr, &cid_bytes) }
             .is_some_and(|all| all.split('|').any(|one| one.trim() == "Generator"));
 
         // Release factory
         type ReleaseFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
         let release: ReleaseFn = unsafe { std::mem::transmute(*factory_vtbl.add(2)) };
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         unsafe { release(factory_ptr) };
 
         let mut instance = Self {
@@ -416,6 +494,7 @@ impl Vst3PluginInstance {
             main_thread: std::thread::current().id(),
             active: false,
             processing: false,
+            life: crate::PluginLife::new(),
         };
 
         if generator {
@@ -451,9 +530,13 @@ impl Vst3PluginInstance {
         instance.pending_params.reserve(count.saturating_sub(2048));
         instance.live_queues.reserve(count.saturating_sub(2048));
         if !instance.controller.is_null() {
+            // SAFETY: `instance.controller` was just checked non-null and is the live
+            // IEditController of this instance.
             instance.expression_params = unsafe { midi_mapped_params(instance.controller) };
         }
 
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let (handler, edits) = unsafe {
             super::component_handler::ComponentHandler::install(
                 controller,
@@ -476,10 +559,15 @@ impl Vst3PluginInstance {
 }
 
 fn get_class_name_raw(factory: *mut std::ffi::c_void, target_cid: &[u8; 16]) -> String {
+    // SAFETY: reads the vtable pointer of a live, non-null COM object this code owns a
+    // reference to.
     let factory_vtbl = unsafe { vtbl(factory) };
 
     type CountClassesFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> i32;
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let count_classes: CountClassesFn = unsafe { std::mem::transmute(*factory_vtbl.add(4)) };
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     let count = unsafe { count_classes(factory) } as usize;
 
     type GetClassInfoFn = unsafe extern "system" fn(
@@ -487,10 +575,13 @@ fn get_class_name_raw(factory: *mut std::ffi::c_void, target_cid: &[u8; 16]) -> 
         i32,
         *mut super::scanner::PClassInfoRaw,
     ) -> i32;
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let get_class_info: GetClassInfoFn = unsafe { std::mem::transmute(*factory_vtbl.add(5)) };
 
     for i in 0..count {
         let mut info = super::scanner::PClassInfoRaw::zeroed();
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let hr = unsafe { get_class_info(factory, i as i32, &mut info) };
         if hr == 0 && info.cid == *target_cid {
             let bytes: Vec<u8> = info.name.iter().take_while(|&&b| b != 0).copied().collect();
@@ -513,407 +604,10 @@ fn parse_uid(uid_str: &str) -> Result<[u8; 16], String> {
     Ok(bytes)
 }
 
-impl PluginInstance for Vst3PluginInstance {
-    fn set_audio_context(&mut self, context: foniq_core::audio_context::DeviceAudioContext) {
-        if context.sample_rate as f64 != self.sample_rate {
-            self.processing_failed = true;
-            self.configuration_failed = true;
-        }
-        self.sleep.transport(context.playing);
-        self.audio_context = Some(context);
-    }
+#[path = "instance_plugin.rs"]
+mod plugin_trait;
 
-    fn processing_failure_is_local(&self) -> bool {
-        self.active && self.processing_failed && !self.configuration_failed
-    }
 
-    fn processing_recovery_requested(&self) -> bool {
-        self.active
-            && self.processing_failed
-            && !self.configuration_failed
-            && self.recovery_attempts < crate::instance::MAX_PROCESSING_RECOVERIES
-    }
-
-    fn reconfiguration_requested(&self) -> bool {
-        self.processing_recovery_requested()
-            || self
-                .component_handler
-                .as_ref()
-                .is_some_and(|handler| handler.requested())
-    }
-
-    fn stop_for_reconfiguration(&mut self) {
-        self.stop_processing();
-    }
-
-    fn reconfigure_on_main_thread(&mut self) -> Result<(), String> {
-        if self.main_thread != std::thread::current().id() {
-            return Err(format!("{} requires its owning main thread", self.name));
-        }
-        if self.processing {
-            return Err(format!("{} is still processing", self.name));
-        }
-        if let Some(handler) = &self.component_handler {
-            handler.clear();
-        }
-        let _preparation = self
-            .component_handler
-            .as_ref()
-            .map(|handler| handler.preparing());
-        if self.processing_recovery_requested() {
-            self.recovery_attempts += 1;
-        }
-        self.deactivate();
-        self.latency_samples = 0;
-        self.rebuild_ports()?;
-        if !self.activate() {
-            return Err(format!("{} failed to reactivate", self.name));
-        }
-        Ok(())
-    }
-
-    fn activation_sample_rate(&self) -> Option<u32> {
-        Some(self.sample_rate as u32)
-    }
-    fn processing_configuration_valid(&self) -> bool {
-        self.active && !self.processing_failed
-    }
-    fn latency_samples(&self) -> u32 {
-        self.latency_samples
-    }
-
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn save_state(&mut self) -> Option<Vec<u8>> {
-        unsafe { crate::state::vst3_component_get_state(self.component) }
-    }
-
-    fn load_state(&mut self, data: &[u8]) -> bool {
-        self.sleep.wake();
-        unsafe { crate::state::vst3_set_state(self.component, self.controller, data) }
-    }
-
-    fn param_count(&self) -> usize {
-        self.param_descriptors.len()
-    }
-
-    fn param_descriptors_vec(&self) -> Vec<ParamDescriptor> {
-        self.param_descriptors.clone()
-    }
-
-    fn set_param(&mut self, index: usize, value: f32) -> bool {
-        self.queue_param(index, value.clamp(0.0, 1.0) as f64)
-    }
-
-    fn get_param(&self, index: usize) -> f32 {
-        self.param_values.get(index).copied().unwrap_or(0.0)
-    }
-
-    fn external_inputs(&self) -> &[foniq_core::routing::ExternalInputDescriptor] {
-        &self.external_inputs
-    }
-    fn process_audio(&mut self, buffer: &mut [f32], channels: usize) {
-        self.process_with_inputs(buffer, channels, &[]);
-    }
-    fn process_with_inputs(
-        &mut self,
-        buffer: &mut [f32],
-        channels: usize,
-        inputs: &[foniq_core::routing::ExternalInputBlock<'_>],
-    ) {
-        self.note_output.clear();
-        if !self.active || self.processor.is_null() {
-            buffer.fill(0.0);
-            return;
-        }
-        if !self.processing_configuration_valid() {
-            self.processing_failed = true;
-            buffer.fill(0.0);
-            return;
-        }
-        if !self.processing {
-            type SetProcessingFn = unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32;
-            let proc_vtbl = unsafe { vtbl(self.processor) };
-            let set_processing: SetProcessingFn = unsafe { std::mem::transmute(*proc_vtbl.add(8)) };
-            let result = unsafe { set_processing(self.processor, 1) };
-            if result != 0 {
-                self.processing_error = Some("VST3 setProcessing(true) failed");
-                self.processing_failed = true;
-                buffer.fill(0.0);
-                return;
-            }
-            self.processing = true;
-        }
-
-        let frames = buffer.len() / channels.max(1);
-        if frames == 0 || frames > self.max_frames {
-            return;
-        }
-
-        // A plugin long without anything to do is left alone until it hears
-        // something or is changed.
-        self.take_editor_edits();
-        for event in &self.note_events {
-            self.sleep.key(event.pitch, event.on);
-        }
-        let nothing_in = self.note_events.is_empty()
-            && (!self.is_instrument || self.sleep.instrument_idle())
-            && silent(buffer)
-            && inputs
-                .iter()
-                .all(|input| !input.connected || silent(input.samples));
-        if self.sleep.rests(nothing_in) && !super::editors::is_open(self.controller as usize) {
-            buffer.fill(0.0);
-            return;
-        }
-
-        crate::audio_ports::prepare_process_ports(
-            &mut self.input_ports,
-            &mut self.output_ports,
-            buffer,
-            channels,
-            inputs,
-            frames,
-        );
-        self.live_queues.clear();
-        for (slot, value) in self.pending_expressions.iter_mut().enumerate() {
-            if let (Some(id), Some(value)) = (self.expression_params[slot], value.take()) {
-                self.live_queues.push(LiveParamQueue {
-                    vtbl: &LIVE_PARAM_QUEUE_VTBL,
-                    id,
-                    value,
-                });
-            }
-        }
-        for (id, value) in self.pending_params.drain(..) {
-            if let Some(&index) = self.param_index.get(&id) {
-                self.pending_slots[index] = NOT_PENDING;
-            }
-            self.live_queues.push(LiveParamQueue {
-                vtbl: &LIVE_PARAM_QUEUE_VTBL,
-                id,
-                value,
-            });
-        }
-        let live_queues = &self.live_queues;
-        let live_changes = LiveParamChanges {
-            vtbl: &LIVE_PARAM_CHANGES_VTBL,
-            queues: live_queues.as_ptr(),
-            len: live_queues.len(),
-        };
-        // VST3 requires chronological input. At one offset the queue order
-        // stands: EngineTrack queues a release before a retrigger, and a key
-        // tapped within one block is pressed before it is let go.
-        foniq_core::note_output::sort_by_frame(&mut self.note_events);
-        let mut live_events = LiveEventList::new(&self.note_events);
-        let mut note_output =
-            super::note_output::Vst3NoteOutput::new(&mut self.note_output, frames as u32);
-
-        let mut transport = self.audio_context.map(crate::process_context::vst3);
-        let mut process_data = ProcessDataRaw {
-            process_mode: 0,
-            symbolic_sample_size: 0,
-            num_samples: frames as i32,
-            num_inputs: self.input_buses.len() as i32,
-            num_outputs: self.output_buses.len() as i32,
-            inputs: self.input_buses.as_mut_ptr(),
-            outputs: self.output_buses.as_mut_ptr(),
-            input_parameter_changes: if live_queues.is_empty() {
-                param_changes_stub()
-            } else {
-                &live_changes as *const LiveParamChanges as *mut std::ffi::c_void
-            },
-            output_parameter_changes: param_changes_stub(),
-            input_events: live_events.as_raw_mut(),
-            output_events: note_output.as_raw_mut(),
-            process_context: transport
-                .as_mut()
-                .map_or(std::ptr::null_mut(), |transport| {
-                    (transport as *mut vst3::Steinberg::Vst::ProcessContext).cast()
-                }),
-        };
-
-        // IAudioProcessor::process - vtable layout:
-        //   FUnknown[0..2], then IAudioProcessor methods
-        //   [3] setBusArrangements
-        //   [4] getBusArrangement
-        //   [5] canProcessSampleSize
-        //   [6] getLatencySamples
-        //   [7] setupProcessing
-        //   [8] setProcessing
-        //   [9] process
-        type ProcessFn =
-            unsafe extern "system" fn(*mut std::ffi::c_void, *mut ProcessDataRaw) -> i32;
-        let proc_vtbl = unsafe { vtbl(self.processor) };
-        let process: ProcessFn = unsafe { std::mem::transmute(*proc_vtbl.add(9)) };
-        let hr = unsafe { process(self.processor, &mut process_data) };
-
-        if hr == 0 {
-            crate::audio_ports::copy_process_output(&self.output_ports, buffer, channels, frames);
-            let nothing_out = silent(buffer) && self.note_output.notes().is_empty();
-            self.sleep.note(nothing_in, nothing_out, frames);
-        } else {
-            if !self.processing_failed {
-                self.processing_error = Some("VST3 process returned failure");
-            }
-            self.processing_failed = true;
-            buffer.fill(0.0);
-            self.note_output.clear();
-        }
-        self.note_events.clear();
-    }
-
-    fn note_on(&mut self, pitch: u8, velocity: u8) {
-        foniq_core::note_output::queue_note(
-            &mut self.note_events,
-            foniq_core::note_output::BlockNote::on(0, pitch, velocity),
-        );
-    }
-
-    fn note_off(&mut self, pitch: u8) {
-        foniq_core::note_output::queue_note(
-            &mut self.note_events,
-            foniq_core::note_output::BlockNote::off(0, pitch),
-        );
-    }
-
-    fn note_on_at(&mut self, pitch: u8, velocity: u8, frame_offset: u32) {
-        foniq_core::note_output::queue_note(
-            &mut self.note_events,
-            foniq_core::note_output::BlockNote::on(frame_offset, pitch, velocity),
-        );
-    }
-
-    fn note_off_at(&mut self, pitch: u8, frame_offset: u32) {
-        foniq_core::note_output::queue_note(
-            &mut self.note_events,
-            foniq_core::note_output::BlockNote::off(frame_offset, pitch),
-        );
-    }
-
-    fn note_output(&self) -> Option<&foniq_core::note_output::NoteOutput> {
-        Some(&self.note_output)
-    }
-
-    fn expression(&mut self, expression: foniq_core::midi_expression::MidiExpression) {
-        let slot = expression.slot();
-        if self.expression_params[slot].is_some() {
-            self.pending_expressions[slot] = Some(expression.normalized());
-            self.sleep.wake();
-        }
-    }
-
-    fn reset(&mut self) {
-        self.note_events.clear();
-        // VST3 exposes the processing boundary instead of a separate reset
-        // entry point. The next render starts processing on this same thread.
-        self.stop_processing();
-        self.sleep.release_keys();
-        self.sleep.wake();
-    }
-
-    fn is_instrument(&self) -> bool {
-        self.is_instrument
-    }
-
-    fn prepare(&mut self, sample_rate: f64, max_buffer_size: u32) {
-        if self.active || self.processing {
-            if sample_rate != self.sample_rate || max_buffer_size != self.max_frames as u32 {
-                self.processing_failed = true;
-                self.configuration_failed = true;
-            }
-            return;
-        }
-        self.sample_rate = sample_rate;
-        if !self.processor.is_null() {
-            let mut setup = ProcessSetupRaw {
-                process_mode: 0,
-                symbolic_sample_size: 0,
-                max_samples_per_block: max_buffer_size as i32,
-                sample_rate,
-            };
-            // IAudioProcessor::setupProcessing - vtable [7]
-            type SetupProcessingFn =
-                unsafe extern "system" fn(*mut std::ffi::c_void, *mut ProcessSetupRaw) -> i32;
-            let proc_vtbl = unsafe { vtbl(self.processor) };
-            let setup_processing: SetupProcessingFn =
-                unsafe { std::mem::transmute(*proc_vtbl.add(7)) };
-            let hr = unsafe { setup_processing(self.processor, &mut setup) };
-            if hr != 0 {
-                eprintln!("foniq: {}: setupProcessing failed (hr={hr})", self.name);
-            }
-        }
-    }
-
-    fn activate(&mut self) -> bool {
-        // The loader already activates, and a plugin may abort when it is
-        // activated twice: a second call restarts it, which also reads its
-        // latency again.
-        if self.active {
-            self.deactivate();
-        }
-        if self.component.is_null() {
-            return false;
-        }
-        type SetActiveFn = unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32;
-        let comp_vtbl = unsafe { vtbl(self.component) };
-        let set_active: SetActiveFn = unsafe { std::mem::transmute(*comp_vtbl.add(11)) };
-        let _preparation = self
-            .component_handler
-            .as_ref()
-            .map(|handler| handler.preparing());
-        let hr = unsafe { set_active(self.component, 1) };
-        if hr != 0 {
-            eprintln!("foniq: {}: setActive(1) failed (hr={hr})", self.name);
-        }
-        if hr == 0 {
-            self.active = true;
-            self.processing_failed = false;
-            self.configuration_failed = false;
-            self.latency_samples = unsafe { super::latency::query(self.processor) };
-            let tail = unsafe { super::latency::tail(self.processor) };
-            self.sleep
-                .prepare(self.sample_rate, tail, self.latency_samples);
-            true
-        } else {
-            self.latency_samples = 0;
-            false
-        }
-    }
-
-    fn take_processing_error(&mut self) -> Option<&'static str> {
-        self.processing_error.take()
-    }
-
-    fn stop_processing(&mut self) {
-        // VST3 permits this exclusive boundary on UI or audio after the last process call.
-
-        if self.processor.is_null() || !self.processing {
-            return;
-        }
-        type SetProcessingFn = unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32;
-        let proc_vtbl = unsafe { vtbl(self.processor) };
-        let set_processing: SetProcessingFn = unsafe { std::mem::transmute(*proc_vtbl.add(8)) };
-        unsafe { set_processing(self.processor, 0) };
-        self.processing = false;
-    }
-
-    fn deactivate(&mut self) {
-        if !self.active {
-            return;
-        }
-        self.stop_processing();
-        if !self.component.is_null() {
-            type SetActiveFn = unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32;
-            let comp_vtbl = unsafe { vtbl(self.component) };
-            let set_active: SetActiveFn = unsafe { std::mem::transmute(*comp_vtbl.add(11)) };
-            unsafe { set_active(self.component, 0) };
-        }
-        self.active = false;
-    }
-}
 
 #[path = "instance_lifecycle.rs"]
 mod lifecycle;

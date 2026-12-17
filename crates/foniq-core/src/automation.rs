@@ -95,7 +95,7 @@ impl AutomationLane {
     /// Evaluate the lane at `beat`. `None` when the lane is empty.
     pub fn value_at(&self, beat: f64) -> Option<f32> {
         let points = &self.points;
-        if points.is_empty() {
+        if points.is_empty() || beat.is_nan() {
             return None;
         }
         if self.target.is_stepped() && beat < points[0].beat {
@@ -127,6 +127,10 @@ impl AutomationLane {
     /// same beat (within a hair) instead of stacking duplicates.
     pub fn insert_point(&mut self, point: AutomationPoint) {
         const EPS: f64 = 1e-9;
+        // A beat that is not a number has no place in the order.
+        if !point.beat.is_finite() {
+            return;
+        }
         match self
             .points
             .iter()

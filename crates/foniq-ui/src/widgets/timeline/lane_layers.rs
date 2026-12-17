@@ -148,6 +148,7 @@ impl TrackClipCanvas {
                 clip.warp_stale,
             )
                 .hash(&mut hasher);
+            hash_colour(clip.color, &mut hasher);
         }
         for clip in self.resting_note_clips() {
             (
@@ -164,7 +165,16 @@ impl TrackClipCanvas {
                 clip.muted,
             )
                 .hash(&mut hasher);
+            hash_colour(clip.color, &mut hasher);
         }
         hasher.finish()
     }
+}
+
+/// A Clip's own colour, which the layer paints: picking another from the
+/// menu must redraw it without the Clip having to move.
+fn hash_colour(colour: Option<iced::Color>, hasher: &mut DefaultHasher) {
+    colour
+        .map(|c| [c.r, c.g, c.b, c.a].map(f32::to_bits))
+        .hash(hasher);
 }

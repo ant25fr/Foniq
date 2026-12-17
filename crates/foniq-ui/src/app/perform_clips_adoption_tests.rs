@@ -7,11 +7,11 @@ use foniq_core::midi::{MidiNote, TrackKind};
 use foniq_project::PerformLayout;
 
 use super::*;
-use crate::domains::perform::Section;
 use crate::state::{ProjectTrack, UiNoteClip};
 
 fn note_clip(position: f64, pitch: u8) -> UiNoteClip {
     UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Part".into(),
@@ -46,7 +46,7 @@ fn sections_app() -> (App, TrackId) {
         .tracks
         .push(track);
     for (slot, parts) in [(1, vec![note_clip(0.0, 62)]), (0, vec![])] {
-        let mut section = Section::new(slot);
+        let mut section = crate::domains::perform::capture::test_sources::row(slot);
         let parts = if parts.is_empty() {
             vec![note_clip(0.0, 60), note_clip(2.0, 64)]
         } else {
@@ -57,7 +57,6 @@ fn sections_app() -> (App, TrackId) {
             .sections
             .push(section);
     }
-    app.state.perform.layout = PerformLayout::Sections;
     (app, id)
 }
 
@@ -74,9 +73,8 @@ fn notes(app: &App, track: TrackId, row: u32) -> Vec<(u8, f64)> {
 fn each_section_becomes_a_row_of_clips_in_slot_order() {
     let (mut app, track) = sections_app();
 
-    app.adopt_clip_layout();
+    app.adopt_clip_layout(PerformLayout::Sections);
 
-    assert_eq!(app.state.perform.layout, PerformLayout::Clips);
     // The first slot's two clips are one, each note where it played.
     assert_eq!(notes(&app, track, 0), [(60, 0.5), (64, 2.5)]);
     assert_eq!(notes(&app, track, 1)[0].0, 62);
@@ -85,13 +83,11 @@ fn each_section_becomes_a_row_of_clips_in_slot_order() {
 }
 
 #[test]
-fn a_project_without_sections_only_changes_view() {
+fn a_project_without_sections_is_left_as_it_is() {
     let mut app = super::super::test_support::app();
-    app.state.perform.layout = PerformLayout::Sections;
 
-    app.adopt_clip_layout();
+    app.adopt_clip_layout(PerformLayout::Sections);
 
-    assert_eq!(app.state.perform.layout, PerformLayout::Clips);
     assert!(app.state.perform.clips.clips.is_empty());
     assert!(!app.state.project.dirty);
 }
@@ -99,7 +95,7 @@ fn a_project_without_sections_only_changes_view() {
 #[tokio::test]
 async fn the_converted_project_saves_and_opens_again() {
     let (mut app, track) = sections_app();
-    app.adopt_clip_layout();
+    app.adopt_clip_layout(PerformLayout::Sections);
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("converted.foniq");
     let project = app.project_for_save();
@@ -111,7 +107,7 @@ async fn the_converted_project_saves_and_opens_again() {
         .unwrap();
     let mut reopened = super::super::test_support::app();
     reopened.rebuild_from_loaded_project(loaded);
-    reopened.adopt_clip_layout();
+    reopened.adopt_clip_layout(PerformLayout::Sections);
 
     assert_eq!(reopened.state.perform.clips.clips.len(), 2);
     assert_eq!(notes(&reopened, track, 0), [(60, 0.5), (64, 2.5)]);
@@ -125,5 +121,5 @@ fn a_new_project_is_a_clip_project_without_asking() {
         crate::domains::welcome::ProjectTemplate::Empty,
     )));
 
-    assert_eq!(app.state.perform.layout, PerformLayout::Clips);
+    assert_eq!(app.project_for_save().perform_layout, PerformLayout::Clips);
 }

@@ -97,18 +97,24 @@ impl EnvelopeTimes {
 pub struct Envelope {
     stage: Stage,
     level: f32,
+    /// The key went up while an AD envelope played out: owed a release
+    /// should the mode change under it.
+    let_go: bool,
 }
 
 impl Envelope {
     /// Starts again from the level reached, so a retrigger never clicks.
     pub fn trigger(&mut self) {
         self.stage = Stage::Attack;
+        self.let_go = false;
     }
 
     pub fn release(&mut self, times: &EnvelopeTimes) {
         // An AD envelope plays out whatever the key does.
-        if self.stage != Stage::Idle && times.mode != envelope_mode::AD {
-            self.stage = Stage::Release;
+        match (self.stage, times.mode) {
+            (Stage::Idle, _) => {}
+            (_, envelope_mode::AD) => self.let_go = true,
+            _ => self.stage = Stage::Release,
         }
     }
 
@@ -126,6 +132,10 @@ impl Envelope {
     }
 
     pub fn tick(&mut self, times: &EnvelopeTimes) -> f32 {
+        if self.let_go && times.mode != envelope_mode::AD && self.stage != Stage::Idle {
+            self.let_go = false;
+            self.stage = Stage::Release;
+        }
         match self.stage {
             Stage::Idle => return 0.0,
             Stage::Attack => {

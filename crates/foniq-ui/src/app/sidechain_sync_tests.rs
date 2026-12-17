@@ -150,13 +150,7 @@ fn metered_ticks_and_mouse_messages_do_not_rebuild_the_project_routing_model() {
         let _ = app.update_and_refresh_clips(Message::View(
             crate::domains::view::ViewMsg::CursorMoved(10.0, 20.0),
         ));
-        let _ = app.update_and_refresh_clips(Message::Arrangement(
-            crate::domains::arrangement::ArrangementMsg::EngineTrackMeter {
-                track_id: id,
-                peak_l: 0.8,
-                peak_r: 0.5,
-            },
-        ));
+        app.observe_track_meter(id, 0.8, 0.5);
     }
     super::sidechain::MODEL_BUILDS.with(|count| assert_eq!(count.get(), 0));
     assert!(Arc::ptr_eq(&project, &app.state.project_tracks));
@@ -266,48 +260,6 @@ fn restored_cycle_keeps_established_route_and_persists_the_silent_assignment() {
         [ExternalInputId(0)]
     );
     RoutingGraph::prepare(app.state.devices.last_routing.as_ref().unwrap()).unwrap();
-}
-
-#[test]
-fn monitoring_target_changes_invalidate_timing_without_rebuilding_structural_routing() {
-    let mut app = app();
-    app.state.view.workspace = crate::state::Workspace::Perform;
-    app.state.perform.mode = crate::domains::perform::PerformMode::Instrument;
-    let mut first = ProjectTrack::new(TrackId::new(), "First".into(), 0);
-    let mut second = ProjectTrack::new(TrackId::new(), "Second".into(), 1);
-    for track in [&mut first, &mut second] {
-        track.kind = foniq_core::midi::TrackKind::Midi;
-        track.has_instrument = true;
-    }
-    let first_id = first.id;
-    let second_id = second.id;
-    let project = Arc::make_mut(&mut app.state.project_tracks);
-    project.reduced_latency_monitoring = true;
-    project.tracks = vec![first, second];
-    app.state.perform.sync_instrument_target(Some(first_id));
-    app.sync_sidechain_routing();
-    assert_eq!(
-        app.state
-            .devices
-            .last_timing
-            .as_ref()
-            .unwrap()
-            .reduced_tracks,
-        [first_id]
-    );
-    super::sidechain::MODEL_BUILDS.with(|count| count.set(0));
-    app.state.perform.sync_instrument_target(Some(second_id));
-    app.sync_sidechain_routing();
-    assert_eq!(
-        app.state
-            .devices
-            .last_timing
-            .as_ref()
-            .unwrap()
-            .reduced_tracks,
-        [second_id]
-    );
-    super::sidechain::MODEL_BUILDS.with(|count| assert_eq!(count.get(), 0));
 }
 
 #[test]

@@ -51,6 +51,7 @@ pub fn clip(
         })
         .collect();
     NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         start_marker_beats: None,
         id: ClipId::new(),

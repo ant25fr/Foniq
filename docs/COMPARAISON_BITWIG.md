@@ -16,7 +16,7 @@ recherche dans le code. Une absence signalée ici veut dire qu'aucune trace n'a
 | Édition audio | Fades, gain, glissement dans le clip | Fades, gain, warp, découpe aux transitoires |
 | Comping | Prises audio et notes | Prises audio |
 | Plugins | VST, CLAP, bac à sable | VST3, CLAP, bac à sable |
-| MIDI | Effets de notes, expressions MPE | Arpégiateur, accords, gamme ; pas de MPE |
+| MIDI | Effets de notes, expressions MPE | Arpégiateur, accords, gamme ; MPE en entrée (zone basse, synthé intégré), pas encore enregistré ni en sortie |
 | Enregistrement MIDI | Notes et expressions, quantization à l'enregistrement, overdub | Notes et pédale, quantization à l'enregistrement (1/4 à 1/32, triolets) ; la prise remplace ce qu'elle couvre ; ni molette ni contrôleurs enregistrés |
 | Ajout d'appareils | Glisser depuis le navigateur sur la chaîne | Glisser sur le rack, ou clic sur la piste sélectionnée |
 | Aide au survol | Description des contrôles | Description en bas à gauche pour les contrôles principaux |

@@ -3,11 +3,13 @@
 //! aftertouch. Built-in instruments read the same gestures as a bend in
 //! semitones and a vibrato amount instead.
 
+use crate::clip_timeline::BeatClipTimeline;
+
 /// The modulation wheel's controller number.
 pub const MODULATION_WHEEL_CC: u8 = 1;
 
 /// One gesture, with MIDI's own resolution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MidiExpression {
     /// The pitch wheel, -8192..=8191 with 0 at rest.
     PitchBend(i16),
@@ -82,9 +84,108 @@ impl MidiExpression {
     }
 }
 
+/// A gesture written in a note clip, on the same beats as its notes.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ControllerEvent {
+    pub beat: f64,
+    pub expression: MidiExpression,
+}
+
+/// Puts gathered gestures in beat order, a gesture let go before the one
+/// taken up on the same beat.
+pub fn sort_controllers(events: &mut [ControllerEvent]) {
+    events.sort_by(|a, b| {
+        let taken = |event: &ControllerEvent| {
+            event.expression != MidiExpression::AT_REST[event.expression.slot()]
+        };
+        a.beat.total_cmp(&b.beat).then(taken(a).cmp(&taken(b)))
+    });
+}
+
+/// Where each gesture stands at `beat`: the last one written at or before
+/// it, rest before the first. `events` are in beat order.
+pub fn controllers_at(events: &[ControllerEvent], beat: f64) -> [MidiExpression; 3] {
+    let mut found = MidiExpression::AT_REST;
+    let mut left = [true; 3];
+    let past = events.partition_point(|event| event.beat <= beat);
+    for event in events[..past].iter().rev() {
+        let slot = event.expression.slot();
+        if std::mem::take(&mut left[slot]) {
+            found[slot] = event.expression.clamped();
+            if left == [false; 3] {
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// The gestures a clip plays over `[from, to)` of its own time, loop passes
+/// written out and counted from `from`.
+pub fn played_controllers(
+    events: &[ControllerEvent],
+    timeline: BeatClipTimeline,
+    loop_start: Option<f64>,
+    from: f64,
+    to: f64,
+) -> Vec<ControllerEvent> {
+    if events.is_empty() {
+        return Vec::new();
+    }
+    // Where what is held can change: each written gesture as it plays, and
+    // each turn of the loop.
+    let mut times: Vec<f64> = std::iter::once(from)
+        .chain(
+            events
+                .iter()
+                .map(|event| event.beat)
+                .chain(loop_start)
+                .flat_map(|beat| timeline.occurrences_of(beat))
+                .filter(|at| *at > from && *at < to),
+        )
+        .collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let mut held = MidiExpression::AT_REST;
+    let mut played = Vec::new();
+    for at in times {
+        // Past the rounding of the loop's arithmetic.
+        let now = controllers_at(events, timeline.source_at(at + 1e-9) + 1e-9);
+        for (now, held) in now.into_iter().zip(&mut held) {
+            if now != *held {
+                *held = now;
+                played.push(ControllerEvent {
+                    beat: at - from,
+                    expression: now,
+                });
+            }
+        }
+    }
+    played
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gesture_holds_until_the_next_and_follows_a_cut() {
+        let at = |beat, expression| ControllerEvent { beat, expression };
+        let events = [
+            at(1.0, MidiExpression::ModWheel(90)),
+            at(2.0, MidiExpression::PitchBend(4000)),
+            at(3.0, MidiExpression::ModWheel(10)),
+        ];
+        assert_eq!(controllers_at(&events, 0.5), MidiExpression::AT_REST);
+        assert_eq!(
+            controllers_at(&events, 2.5),
+            [
+                MidiExpression::PitchBend(4000),
+                MidiExpression::ModWheel(90),
+                MidiExpression::Pressure(0)
+            ]
+        );
+    }
 
     #[test]
     fn every_gesture_survives_its_bytes() {

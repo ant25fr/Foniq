@@ -114,14 +114,6 @@ impl Message {
             t, c, n,
         ))
     }
-    pub fn move_track_up(t: TrackId) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::MoveTrackUp(t))
-    }
-    pub fn move_track_down(t: TrackId) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::MoveTrackDown(
-            t,
-        ))
-    }
     pub fn set_track_gain(t: TrackId, g: f32) -> Self {
         Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTrackGain(
             t, g,
@@ -160,37 +152,8 @@ impl Message {
 }
 
 impl Message {
-    pub fn remove_clip(t: TrackId, c: ClipId) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::RemoveClip(
-            t, c,
-        ))
-    }
-    pub fn toggle_clip_loop(t: TrackId, c: ClipId) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::ToggleClipLoop(
-            t, c,
-        ))
-    }
-    pub fn set_time_selection_active(a: bool) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SetTimeSelectionActive(a))
-    }
     pub fn duplicate_note_clip(t: TrackId, c: ClipId) -> Self {
         Self::Arrangement(crate::domains::arrangement::ArrangementMsg::DuplicateNoteClip(t, c))
-    }
-    pub fn split_audio_clip(t: TrackId, c: ClipId, split_position: u64) -> Self {
-        Self::Arrangement(
-            crate::domains::arrangement::ArrangementMsg::SplitAudioClip {
-                track_id: t,
-                clip_id: c,
-                split_position,
-            },
-        )
-    }
-    pub fn split_note_clip(t: TrackId, c: ClipId, split_beat: f64) -> Self {
-        Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SplitNoteClip {
-            track_id: t,
-            clip_id: c,
-            split_beat,
-        })
     }
     pub fn split_selected_at_playhead() -> Self {
         Self::Arrangement(crate::domains::arrangement::ArrangementMsg::SplitSelectedAtPlayhead)

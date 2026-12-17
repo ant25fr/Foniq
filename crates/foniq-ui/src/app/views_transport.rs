@@ -173,6 +173,18 @@ impl App {
                 "Loop the marked region of Arrange",
             ),
             crate::widgets::help::help(
+                style::segment_button(
+                    crate::widgets::follow_sign::follow_sign(
+                        Size::new(TRANSPORT_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                        self.state.follow_playhead.then(th::accent),
+                    ),
+                    Size::new(TRANSPORT_BUTTON_WIDTH, TRANSPORT_BUTTON_HEIGHT),
+                    self.state.follow_playhead.then(th::accent),
+                    Message::ToggleFollowPlayhead,
+                ),
+                "Follow: Arrange scrolls to keep the playhead in view while the song plays",
+            ),
+            crate::widgets::help::help(
                 iced::widget::mouse_area(style::segment_button(
                     text("Click").font(typography::PERFORM_DISPLAY).size(11),
                     Size::new(text_button_width, TRANSPORT_BUTTON_HEIGHT),
@@ -290,9 +302,7 @@ impl App {
     /// The signature in effect at the playhead; typing one changes it from
     /// the bar of the play start. Perform shows the one its scenes set.
     fn view_signature_field(&self) -> Element<'_, Message> {
-        if self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips
-        {
+        if self.state.view.workspace == crate::state::Workspace::Perform {
             let signature = self.state.perform.clip_editor.meter.signature;
             return crate::widgets::help::help(
                 text(signature.to_string())

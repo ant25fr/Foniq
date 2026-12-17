@@ -1,11 +1,8 @@
 //! Retained state remains ordered and owned across cancellation and overflow.
 
 use super::*;
-use crate::events::{
-    MeteringEvent, SectionTransitionedEvent, SourceNoteInputEvent, TrackMuteChangedEvent,
-};
-use crate::mixer::QueuedTrackMute;
-use crate::playback_source::{PreparedClipPlayback, PreparedSectionPlaybackSource};
+use crate::events::{MeteringEvent, SourceNoteInputEvent, TrackMuteChangedEvent};
+use crate::playback_source::PreparedClipPlayback;
 use foniq_core::id::ClipId;
 
 fn full_ring(engine: &mut AudioEngine) {
@@ -20,8 +17,25 @@ fn full_ring(engine: &mut AudioEngine) {
         .is_ok()
     {}
 }
-fn section(id: SectionId) -> Box<PreparedSectionPlaybackSource> {
-    Box::new(PreparedSectionPlaybackSource::new(id, 8.0, true, vec![]))
+/// Starts one looping Clip on `track`, as a launch does.
+fn launch_clip(engine: &mut AudioEngine, track: TrackId) {
+    let mut retirement_allowance = engine
+        .pending_retirements
+        .reserve(2)
+        .expect("empty fixture admits a launch");
+    engine.queue_clips(
+        crate::test_support::row(
+            [(
+                track,
+                crate::playback_source::PreparedPlaybackSource::default(),
+            )],
+            64,
+            true,
+        ),
+        foniq_core::perform::MusicalBoundary::Immediate,
+        None,
+        &mut retirement_allowance,
+    );
 }
 fn local_recovery(engine: &mut AudioEngine) {
     engine
@@ -37,21 +51,14 @@ fn local_recovery(engine: &mut AudioEngine) {
 }
 
 #[test]
-fn rejected_capture_during_recovery_preserves_applied_section_acknowledgement_and_owner() {
-    let (mut engine, _, mut events) = AudioEngine::new();
-    let id = SectionId::new();
+fn rejected_capture_during_recovery_preserves_applied_clip_acknowledgement() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let clip_track = TrackId::new();
+    commands.push(EngineCommand::add_track(clip_track)).unwrap();
+    engine.process(&mut [], 1);
+    while events.pop().is_ok() {}
     full_ring(&mut engine);
-    let source = section(id);
-    let identity = &*source as *const _;
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(2)
-            .expect("empty fixture admits clock entry");
-        engine.begin_performance_clock(&mut retirement_allowance);
-        drop(retirement_allowance);
-        engine.activate_section(source, 0)
-    };
+    launch_clip(&mut engine, clip_track);
     let note_track = TrackId::new();
     {
         let mut retirement_allowance = engine
@@ -78,37 +85,23 @@ fn rejected_capture_during_recovery_preserves_applied_section_acknowledgement_an
     let mut recording_note = false;
     while let Ok(event) = events.pop() {
         started |= matches!(event, EngineEvent::PlaybackStarted);
-        recording_note |= matches!(event, EngineEvent::SourceNoteInput(SourceNoteInputEvent { position, track_id, .. }) if position.section_id == Some(id) && track_id == note_track);
-        if let EngineEvent::SectionTransitioned(SectionTransitionedEvent {
-            section_id,
-            retired,
-            ..
-        }) = event
-        {
-            assert_eq!(section_id, id);
-            assert_eq!(&*retired as *const _, identity);
-            saw = true;
-        }
+        recording_note |= matches!(event, EngineEvent::SourceNoteInput(SourceNoteInputEvent { track_id, .. }) if track_id == note_track);
+        saw |= matches!(event, EngineEvent::ClipTransitioned { track_id, .. } if track_id == clip_track);
     }
     assert!(saw && started && recording_note);
     assert!(engine.transport.is_playing());
-    assert_eq!(engine.active_section.unwrap().section_id, id);
+    assert!(engine.clip_performance);
 }
 
 #[test]
-fn perform_seek_preserves_applied_section_acknowledgements() {
-    let (mut engine, _, mut events) = AudioEngine::new();
-    let id = SectionId::new();
+fn perform_seek_preserves_applied_clip_acknowledgements() {
+    let (mut engine, mut commands, mut events) = AudioEngine::new();
+    let clip_track = TrackId::new();
+    commands.push(EngineCommand::add_track(clip_track)).unwrap();
+    engine.process(&mut [], 1);
+    while events.pop().is_ok() {}
     full_ring(&mut engine);
-    {
-        let mut retirement_allowance = engine
-            .pending_retirements
-            .reserve(2)
-            .expect("empty fixture admits clock entry");
-        engine.begin_performance_clock(&mut retirement_allowance);
-        drop(retirement_allowance);
-        engine.activate_section(section(id), 0)
-    };
+    launch_clip(&mut engine, clip_track);
     {
         let mut retirement_allowance = engine
             .pending_retirements
@@ -120,48 +113,9 @@ fn perform_seek_preserves_applied_section_acknowledgements() {
     engine.flush_presentation();
     assert!(
         std::iter::from_fn(|| events.pop().ok()).any(|event| matches!(event,
-        EngineEvent::SectionTransitioned(SectionTransitionedEvent { section_id, .. }) if section_id == id))
+        EngineEvent::ClipTransitioned { track_id, .. } if track_id == clip_track))
     );
     assert!(engine.transport.is_playing());
-}
-
-#[test]
-fn queued_quantized_mutes_never_overflow_retirement_after_presentation_fault() {
-    let (mut engine, _, _) = AudioEngine::new();
-    for _ in 0..40 {
-        let mut track = EngineTrack::new(TrackId::new());
-        track.queued_mute = Some(QueuedTrackMute {
-            muted: true,
-            effective_at_samples: 8,
-            end_of_section: false,
-        });
-        engine.tracks.push(Box::new(track));
-    }
-    engine.transport.play();
-    full_ring(&mut engine);
-    for _ in 0..presentation_queue::PRESENTATION_EVENT_CAPACITY {
-        {
-            let mut retirement_allowance = engine
-                .pending_retirements
-                .reserve(1)
-                .expect("fixture admits its original owner-return budget");
-            engine.present_event_at(
-                EngineEvent::PlaybackStarted,
-                engine.output_position.saturating_add(521_u64),
-                &mut retirement_allowance,
-            )
-        };
-    }
-    let capacity = engine.pending_retirements.capacity();
-    assert_eq!(
-        crate::retirement::tests::allocations(|| engine.apply_track_mutes_due(8)),
-        (0, 0)
-    );
-    assert_eq!(engine.pending_retirements.capacity(), capacity);
-    assert!(engine
-        .tracks
-        .iter()
-        .all(|track| !track.mute && track.queued_mute.is_some()));
 }
 
 #[test]
@@ -357,7 +311,7 @@ fn faulted_packet_publication_and_snapshots_cannot_resurrect_playing_clips() {
 }
 
 #[test]
-fn large_projects_accept_ordinary_commands_and_resumably_cancel_mutes() {
+fn large_projects_accept_ordinary_commands_with_a_full_ui_ring() {
     let (mut engine, mut commands, mut events) = AudioEngine::new();
     engine
         .tracks
@@ -368,13 +322,6 @@ fn large_projects_accept_ordinary_commands_and_resumably_cancel_mutes() {
         (0, 0)
     );
     assert!(engine.transport.is_playing());
-    for track in &mut engine.tracks {
-        track.queued_mute = Some(QueuedTrackMute {
-            muted: true,
-            effective_at_samples: 9000,
-            end_of_section: false,
-        });
-    }
     full_ring(&mut engine);
     commands.push(EngineCommand::Stop).unwrap();
     assert_eq!(
@@ -382,21 +329,13 @@ fn large_projects_accept_ordinary_commands_and_resumably_cancel_mutes() {
         (0, 0)
     );
     assert!(!engine.transport.is_playing());
-    let mut cancelled = 0;
     for _ in 0..12 {
-        while let Ok(event) = events.pop() {
-            cancelled += usize::from(matches!(event, EngineEvent::TrackMuteQueueCancelled { .. }));
-        }
+        while events.pop().is_ok() {}
         assert_eq!(
             crate::retirement::tests::allocations(|| engine.drain_commands()),
             (0, 0)
         );
     }
-    assert_eq!(cancelled, 2058);
-    assert!(engine
-        .tracks
-        .iter()
-        .all(|track| track.queued_mute.is_none()));
     assert!(!engine.pending_source_cleanup);
     commands.push(EngineCommand::Play).unwrap();
     engine.drain_commands();

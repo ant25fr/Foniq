@@ -1,3 +1,5 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! A VST3 effect with nothing to do is left alone, and answers at once when
 //! there is something again.
 

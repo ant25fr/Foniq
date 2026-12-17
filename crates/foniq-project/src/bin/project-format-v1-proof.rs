@@ -13,11 +13,10 @@ const ASSET_BYTES: usize = 32 * 1024 * 1024;
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().collect();
     if arguments.get(1).map(String::as_str) == Some("interrupt") {
-        abort_mid_save(
-            arguments
-                .get(2)
-                .expect("interrupt requires a container path"),
-        );
+        let Some(path) = arguments.get(2) else {
+            return Err("interrupt requires a container path".into());
+        };
+        abort_mid_save(path);
     }
 
     let output_dir = arguments
@@ -194,7 +193,6 @@ fn pcm_wav_bytes(seed: u8) -> Vec<u8> {
 fn default_output_dir() -> PathBuf {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("system time after Unix epoch")
-        .as_millis();
+        .map_or(0, |elapsed| elapsed.as_millis());
     std::env::temp_dir().join(format!("foniq-project-format-v1-proof-{timestamp}"))
 }

@@ -1,7 +1,7 @@
-//! Runtime Capture log and pure Section-to-Arrange materialization.
+//! Runtime Capture log and pure Clip-to-Arrange materialization.
 //!
 //! The audio engine owns effective timestamps. This module snapshots the
-//! canonical Section source at those boundaries, then creates independent
+//! Clip's source at those boundaries, then creates independent
 //! Arrange clips only after the engine confirms Capture stop. Like Ableton
 //! recording Session into the Arrangement, each launch of a looping source
 //! becomes one looping clip per track for as long as it played.
@@ -17,7 +17,7 @@ use foniq_core::time::TICKS_PER_BEAT;
 
 use crate::state::{ArrangementTimeline, TrackTimelineContent, UiClip, UiNoteClip, UndoGestureId};
 
-use super::{PerformAction, Section};
+use super::PerformAction;
 
 mod looped_launch;
 mod performance_log;
@@ -50,7 +50,6 @@ pub struct CapturedTimelineSource {
     pub length_beats: f64,
     pub looping: bool,
     pub timeline: Arc<ArrangementTimeline>,
-    pub direct_leads: Arc<[(TrackId, u32)]>,
 }
 
 impl CapturedTimelineSource {
@@ -61,24 +60,7 @@ impl CapturedTimelineSource {
             length_beats: length as f64 / samples_per_beat,
             looping,
             timeline: Arc::clone(&clip.timeline),
-            direct_leads: Arc::from([]),
         }
-    }
-
-    pub fn from_section(section: &Section) -> Self {
-        Self {
-            name: section.name.clone(),
-            length_beats: section.length_beats,
-            looping: section.looping,
-            timeline: Arc::clone(&section.timeline),
-            direct_leads: Arc::from([]),
-        }
-    }
-
-    pub fn from_section_with_offsets(section: &Section, offsets: Arc<[(TrackId, u32)]>) -> Self {
-        let mut source = Self::from_section(section);
-        source.direct_leads = offsets;
-        source
     }
 }
 
@@ -109,7 +91,6 @@ struct CapturedTimelineSpan {
 struct CaptureSession {
     clock: CaptureClock,
     engine_start_samples: u64,
-    active: Option<ActiveSpan>,
     active_clips: HashMap<TrackId, ActiveSpan>,
     spans: Vec<CapturedTimelineSpan>,
     controlled_tracks: Vec<(TrackId, bool)>,
@@ -210,17 +191,11 @@ impl CompletedCapture {
                 .round()
                 .max(1.0) as u64;
             for (track_id, content) in &span.source.timeline.by_track {
-                let lead = span
-                    .source
-                    .direct_leads
-                    .iter()
-                    .find(|(id, _)| id == track_id)
-                    .map_or(0, |(_, lead)| *lead);
-                let start = i128::from(span.effective_start_samples) - i128::from(lead);
+                let start = i128::from(span.effective_start_samples);
                 // A source change moves its audible boundary. Ending the take
                 // only clips the source that is still sounding at that moment.
                 let end = if span.end_follows_source {
-                    i128::from(span.effective_end_samples) - i128::from(lead)
+                    i128::from(span.effective_end_samples)
                 } else {
                     i128::from(self.engine_end_samples)
                 };
@@ -368,22 +343,9 @@ pub struct CaptureState {
     prepared_controlled_tracks: Vec<(TrackId, bool)>,
     active_automation_gesture: Option<UndoGestureId>,
     active_automation_targets: Vec<(TrackId, AutomationTarget)>,
-    /// Sections deleted while the take ran: what they played still belongs to
-    /// it, and the engine reports it late.
-    deleted: Vec<super::Section>,
 }
 
 impl CaptureState {
-    pub fn keep_deleted(&mut self, section: super::Section) {
-        if self.is_active() {
-            self.deleted.push(section);
-        }
-    }
-
-    pub fn deleted_section(&self, id: foniq_core::id::SectionId) -> Option<&super::Section> {
-        self.deleted.iter().find(|section| section.id == id)
-    }
-
     pub fn is_active(&self) -> bool {
         self.phase != CapturePhase::Idle
     }
@@ -469,11 +431,7 @@ impl CaptureState {
         self.prepared_controlled_tracks = tracks.into_iter().collect();
     }
 
-    pub fn start(
-        &mut self,
-        effective_at_samples: u64,
-        active: Option<(CapturedTimelineSource, u64)>,
-    ) {
+    pub fn start(&mut self, effective_at_samples: u64) {
         if self.phase != CapturePhase::Starting {
             return;
         }
@@ -484,11 +442,6 @@ impl CaptureState {
         self.session = Some(CaptureSession {
             clock,
             engine_start_samples: effective_at_samples,
-            active: active.map(|(source, source_start_samples)| ActiveSpan {
-                source,
-                effective_start_samples: effective_at_samples,
-                source_start_samples,
-            }),
             spans: Vec::new(),
             active_clips: HashMap::new(),
             controlled_tracks: std::mem::take(&mut self.prepared_controlled_tracks),
@@ -573,39 +526,6 @@ impl CaptureState {
         );
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn repeated_note(
-        &mut self,
-        track_id: TrackId,
-        pitch: u8,
-        velocity: u8,
-        rate: foniq_core::perform::NoteRepeatRate,
-        effective_at_samples: u64,
-        canonical_at_samples: u64,
-    ) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        if !matches!(self.phase, CapturePhase::Recording | CapturePhase::Stopping)
-            || !session
-                .controlled_tracks
-                .iter()
-                .any(|(controlled_id, _)| *controlled_id == track_id)
-        {
-            return;
-        }
-        session.performance.repeated_note(
-            track_id,
-            pitch,
-            velocity,
-            rate,
-            effective_at_samples,
-            canonical_at_samples,
-            session.engine_start_samples,
-            session.clock,
-        );
-    }
-
     pub fn automation_changed(
         &mut self,
         track_id: TrackId,
@@ -635,27 +555,6 @@ impl CaptureState {
         );
     }
 
-    pub fn transition(&mut self, source: CapturedTimelineSource, effective_at_samples: u64) {
-        self.refresh(source, effective_at_samples, 0);
-    }
-
-    pub fn refresh(
-        &mut self,
-        source: CapturedTimelineSource,
-        effective_at_samples: u64,
-        source_start_samples: u64,
-    ) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        close_active_span(session, effective_at_samples, true);
-        session.active = Some(ActiveSpan {
-            source,
-            effective_start_samples: effective_at_samples,
-            source_start_samples,
-        });
-    }
-
     pub fn clip_transition(
         &mut self,
         track_id: TrackId,
@@ -681,18 +580,11 @@ impl CaptureState {
         }
     }
 
-    pub fn end_source(&mut self, effective_at_samples: u64) {
-        if let Some(session) = &mut self.session {
-            close_active_span(session, effective_at_samples, true);
-        }
-    }
-
     pub fn finish(&mut self, effective_at_samples: u64) -> Option<CompletedCapture> {
         let Some(mut session) = self.session.take() else {
             self.cancel();
             return None;
         };
-        close_active_span(&mut session, effective_at_samples, false);
         for (_, active) in session.active_clips.drain() {
             close_span(&mut session.spans, active, effective_at_samples, false);
         }
@@ -701,7 +593,6 @@ impl CaptureState {
         self.prepared_clock = None;
         self.active_automation_gesture = None;
         self.active_automation_targets.clear();
-        self.deleted.clear();
         Some(CompletedCapture {
             clock: session.clock,
             engine_start_samples: session.engine_start_samples,
@@ -721,24 +612,7 @@ impl CaptureState {
         self.prepared_controlled_tracks.clear();
         self.active_automation_gesture = None;
         self.active_automation_targets.clear();
-        self.deleted.clear();
     }
-}
-
-fn close_active_span(
-    session: &mut CaptureSession,
-    effective_end_samples: u64,
-    end_follows_source: bool,
-) {
-    let Some(active) = session.active.take() else {
-        return;
-    };
-    close_span(
-        &mut session.spans,
-        active,
-        effective_end_samples,
-        end_follows_source,
-    );
 }
 
 fn close_span(
@@ -747,9 +621,7 @@ fn close_span(
     effective_end_samples: u64,
     end_follows_source: bool,
 ) {
-    if effective_end_samples > active.effective_start_samples
-        || (!end_follows_source && active.source.direct_leads.iter().any(|(_, lead)| *lead > 0))
-    {
+    if effective_end_samples > active.effective_start_samples {
         spans.push(CapturedTimelineSpan {
             source: active.source,
             end_follows_source,
@@ -904,6 +776,11 @@ fn append_note_window(
         let position_beats = on_tick(destination_start_beats + overlap_start - window_start_beats);
         let end_beats = on_tick(destination_start_beats + overlap_end - window_start_beats);
         let fragment = UiNoteClip {
+            controllers: crate::domains::arrangement::visible_controllers(
+                clip,
+                local_start,
+                local_end,
+            ),
             muted: clip.muted,
             id: ClipId::new(),
             name: captured_clip_name(source, &clip.name),
@@ -955,15 +832,52 @@ pub(crate) fn captured_visible_notes(
 #[path = "capture_clip_tests.rs"]
 mod clip_capture_tests;
 #[cfg(test)]
-#[path = "capture_compensation_tests.rs"]
-mod compensation_tests;
-#[cfg(test)]
 #[path = "capture_launch_tests.rs"]
 mod launch_tests;
 #[cfg(test)]
 #[path = "capture_tests.rs"]
 mod tests;
 
+/// Sources for the Capture tests: a row of Clips, written as one value.
 #[cfg(test)]
-#[path = "capture_replay_tests.rs"]
-mod replay_tests;
+pub(crate) mod test_sources {
+    use super::*;
+    use crate::domains::perform::Section;
+
+    pub(crate) fn row(_slot: u16) -> Section {
+        Section {
+            id: foniq_core::id::SectionId::new(),
+            slot: _slot,
+            name: format!("Row {}", _slot + 1),
+            length_beats: 16.0,
+            launch_quantization: Default::default(),
+            looping: true,
+            timeline: Arc::new(ArrangementTimeline::default()),
+        }
+    }
+
+    /// What `row` holds for one track.
+    pub(crate) fn source(row: &Section, track_id: TrackId) -> CapturedTimelineSource {
+        CapturedTimelineSource {
+            name: row.name.clone(),
+            length_beats: row.length_beats,
+            looping: row.looping,
+            timeline: Arc::new(ArrangementTimeline {
+                by_track: row
+                    .timeline
+                    .by_track
+                    .iter()
+                    .filter(|(id, _)| **id == track_id)
+                    .map(|(id, content)| (*id, content.clone()))
+                    .collect(),
+            }),
+        }
+    }
+
+    /// Plays `row` from `at`: one Clip per track it holds.
+    pub(crate) fn play(capture: &mut CaptureState, row: &Section, at: u64) {
+        for track_id in row.timeline.by_track.keys() {
+            capture.clip_transition(*track_id, Some(source(row, *track_id)), at, 0);
+        }
+    }
+}

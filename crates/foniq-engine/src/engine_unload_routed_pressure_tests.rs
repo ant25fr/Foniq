@@ -1,7 +1,6 @@
 //! Routed Unload preserves resident media, source cleanup and terminal ownership under pressure.
 
 use super::*;
-use crate::events::SectionRecordStoppedEvent;
 use crate::playback_source::EngineClip;
 use foniq_core::id::ClipId;
 fn stereo_ramp(frames: usize, left: f32, right: f32, sample_rate: u32) -> Arc<DecodedAudio> {
@@ -97,16 +96,10 @@ fn unique_clip_request(
 
 #[test]
 fn routed_unload_combined_source_capture_and_presentation_pressure_returns_all_unique_owners() {
-    assert_combined_routed_unload_pressure(false);
+    assert_combined_routed_unload_pressure();
 }
 
-#[test]
-fn routed_unload_last_two_credits_defer_third_delayed_history_without_destroying_owners() {
-    assert_combined_routed_unload_pressure(true);
-}
-
-fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
-    use crate::playback_source::PreparedSectionPlaybackSource;
+fn assert_combined_routed_unload_pressure() {
     use foniq_core::perform::MusicalBoundary;
 
     let (mut engine, mut commands, mut events) = AudioEngine::new();
@@ -151,92 +144,17 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
     for track in &tracks[1..] {
         commands.push(EngineCommand::add_track(*track)).unwrap();
     }
-    let mut delayed_sections = Vec::new();
-    if delayed_minimum_credits {
-        use foniq_core::routing::{NodeStage, RoutingChannel, RoutingEffect, RoutingNode};
-        let effect = foniq_core::id::EffectId::new();
-        let slow = tracks[1];
-        commands
-            .push(EngineCommand::InsertEffect {
-                track_id: slow,
-                effect_id: effect,
-                effect: Box::new(crate::test_support::DelayProbe::new(521)),
-                position: None,
-            })
-            .unwrap();
-        let mut channels: Vec<_> = tracks
-            .iter()
-            .map(|track| RoutingChannel {
-                id: *track,
-                is_bus: false,
-                sends: vec![],
-                effects: if *track == slow {
-                    vec![RoutingEffect {
-                        id: effect,
-                        inputs: vec![],
-                        assignments: vec![],
-                        inactive_inputs: vec![],
-                    }]
-                } else {
-                    vec![]
-                },
-                output: None,
-                midi_from: None,
-            })
-            .collect();
-        channels.push(RoutingChannel {
-            id: TrackId::MASTER,
-            is_bus: true,
-            effects: vec![],
-            sends: vec![],
-            output: None,
-            midi_from: None,
-        });
-        let reports = [(
-            RoutingNode {
-                channel: slow,
-                stage: NodeStage::Effect(effect),
-            },
-            521,
-        )];
-        commands
-            .push(EngineCommand::SetRouting(
-                crate::routing::PreparedRouting::prepare_compensated(
-                    &channels,
-                    64,
-                    &reports,
-                    &[tracks[0]],
-                    1,
-                )
-                .unwrap(),
-            ))
-            .unwrap();
-        let section = SectionId::new();
-        for _ in 0..3 {
-            let prepared = Box::new(PreparedSectionPlaybackSource::new(
-                section,
-                8.0,
-                true,
-                vec![],
-            ));
-            delayed_sections.push(&*prepared as *const PreparedSectionPlaybackSource);
-            commands
-                .push(EngineCommand::LaunchSection(prepared))
-                .unwrap();
-        }
-    } else {
-        let mut channels: Vec<_> = tracks
-            .iter()
-            .copied()
-            .map(graph_test_support::routing_channel)
-            .collect();
-        channels.push(graph_test_support::routing_channel(TrackId::MASTER));
-        commands
-            .push(EngineCommand::SetRouting(
-                crate::routing::PreparedRouting::prepare(&channels, 64).unwrap(),
-            ))
-            .unwrap();
-    }
+    let mut channels: Vec<_> = tracks
+        .iter()
+        .copied()
+        .map(graph_test_support::routing_channel)
+        .collect();
+    channels.push(graph_test_support::routing_channel(TrackId::MASTER));
+    commands
+        .push(EngineCommand::SetRouting(
+            crate::routing::PreparedRouting::prepare(&channels, 64).unwrap(),
+        ))
+        .unwrap();
     commands.push(EngineCommand::BeginClipPerformance).unwrap();
     engine.process_block(AudioProcessBlock::new(&mut [0.0; 1], 1));
     while events.pop().is_ok() {}
@@ -253,31 +171,11 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
             quantization: MusicalBoundary::OneBar,
         })
         .unwrap();
-    let section_id = SectionId::new();
-    let (mut recording_clip, recording_audio) = unique_clip_request(tracks[0], 9000);
-    let recording = Box::new(PreparedSectionPlaybackSource::new(
-        section_id,
-        8.0,
-        true,
-        vec![(tracks[0], std::mem::take(&mut *recording_clip.source))],
-    ));
-    let recording_pointer = &*recording as *const PreparedSectionPlaybackSource;
-    drop(recording_clip);
-    commands
-        .push(EngineCommand::ArmSectionRecord {
-            section_id,
-            track_id: tracks[0],
-            prepared: Some(recording),
-            count_in_bars: 4,
-            replace_existing: false,
-        })
-        .unwrap();
     commands
         .push(EngineCommand::StartPerformanceCapture)
         .unwrap();
     engine.process_block(AudioProcessBlock::new(&mut [0.0; 1], 1));
     assert!(engine.capture_lifecycle.is_active());
-    assert!(engine.pending_section_record.is_some());
     assert!(engine
         .tracks()
         .iter()
@@ -286,63 +184,11 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
         .iter()
         .all(|owner| owner.audio.strong_count() == 1));
     while events.pop().is_ok() {}
-    let timing_history = if delayed_minimum_credits {
-        assert_eq!(engine.mix_latency(), 521);
-        assert_eq!(engine.earliest_source_latency(), 0);
-        assert_eq!(
-            engine.section_capture_timing.len(),
-            3,
-            "three public launches retain real early/full timing history"
-        );
-        let offsets = engine.capture_offsets();
-        assert!(!offsets.is_empty());
-        Some((
-            engine.section_capture_timing.len(),
-            engine.section_capture_timing.capacity(),
-            Arc::downgrade(&offsets),
-        ))
-    } else {
-        assert!(engine.scheduled_presentation.is_empty());
-        None
-    };
+    assert!(engine.scheduled_presentation.is_empty());
     let ring_capacity = fill_ui_ring(&mut engine);
     let presentation_capacity = engine.scheduled_presentation.capacity();
     let retirement_capacity = engine.pending_retirements.capacity();
-    let mut displaced_audio = Vec::new();
-    let mut admitted_resident = resident_owner;
-    if delayed_minimum_credits {
-        for generation in 0..retirement_capacity - 2 {
-            displaced_audio.push(admitted_resident);
-            let incoming = stereo_ramp(512, generation as f32 / 128.0, 0.0, 8);
-            admitted_resident = Arc::downgrade(&incoming);
-            commands
-                .push(EngineCommand::ReplaceClipBuffer {
-                    track_id: tracks[0],
-                    clip_id: arrange_id,
-                    audio: incoming,
-                })
-                .unwrap();
-        }
-        assert_eq!(
-            crate::retirement::tests::allocations(
-                || engine.process_block(AudioProcessBlock::new(&mut [], 1))
-            ),
-            (0, 0)
-        );
-        assert_eq!(engine.pending_retirements.len(), retirement_capacity - 2);
-        assert_eq!(
-            engine.pending_retirements.capacity() - engine.pending_retirements.len(),
-            2
-        );
-        assert_eq!(
-            engine.section_capture_timing.len(),
-            timing_history.as_ref().unwrap().0
-        );
-        assert_eq!(
-            Arc::as_ptr(&engine.tracks()[0].playback_source.clips[0].audio),
-            admitted_resident.as_ptr()
-        );
-    }
+    let admitted_resident = resident_owner;
     let retained_owners = presentation_capacity
         - engine.scheduled_presentation.len()
         - presentation_queue::COMMAND_PRESENTATION_RESERVE;
@@ -386,7 +232,6 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
         assert_eq!(engine.transport().position(), arrange_cursor);
         assert_eq!(engine.transport().audio_length(), None);
         assert!(!engine.capture_lifecycle.is_active());
-        assert!(engine.pending_section_record.is_none());
         assert!(
             engine.pending_source_cleanup,
             "queued source cleanup must remain resumable"
@@ -402,20 +247,7 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
         assert!(
             matches!(engine.cmd_rx.peek(), Ok(EngineCommand::SetBpm(value)) if *value == 137.0)
         );
-        if let Some((history_length, history_capacity, _)) = &timing_history {
-            assert_eq!(engine.pending_retirements.len(), retirement_capacity);
-            assert_eq!(
-                engine.section_capture_timing.len(),
-                history_length - 2,
-                "two available credits retire two histories and preserve the third until UI receipt"
-            );
-            assert_eq!(engine.section_capture_timing.capacity(), *history_capacity);
-            assert!(displaced_audio
-                .iter()
-                .all(|owner| owner.strong_count() == 1));
-        }
         assert_eq!(admitted_resident.strong_count(), 1);
-        assert_eq!(recording_audio.audio.strong_count(), 1);
         assert!(expected_clips
             .iter()
             .all(|owner| owner.audio.strong_count() == 1));
@@ -462,28 +294,6 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
         engine.scheduled_presentation.capacity(),
         presentation_capacity
     );
-    if let Some((history_length, history_capacity, offsets)) = &timing_history {
-        assert!(engine.section_capture_timing.is_empty());
-        assert_eq!(engine.section_capture_timing.capacity(), *history_capacity);
-        assert_eq!(delivered.iter().filter(|event| matches!(event, EngineEvent::CaptureTimingRetired(owner) if std::ptr::eq(Arc::as_ptr(owner), offsets.as_ptr()))).count(), *history_length);
-        for pointer in &delayed_sections {
-            assert_eq!(
-                delivered
-                    .iter()
-                    .filter(|event| match event {
-                        EngineEvent::SectionQueueCancelled { retired } =>
-                            std::ptr::eq(&**retired, *pointer),
-                        _ => false,
-                    })
-                    .count(),
-                1,
-                "all three public delayed Section acknowledgements return exactly once"
-            );
-        }
-        for owner in &displaced_audio {
-            assert_eq!(delivered.iter().filter(|event| matches!(event, EngineEvent::RetiredAudioBuffer(audio) if std::ptr::eq(Arc::as_ptr(audio), owner.as_ptr()))).count(), 1);
-        }
-    }
     for owner in &expected_clips {
         let matching: Vec<_> = delivered
             .iter()
@@ -500,20 +310,6 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
         assert!(std::ptr::eq(&**matching[0], owner.prepared));
         assert_eq!(owner.audio.strong_count(), 1);
     }
-    let stopped_recording: Vec<_> = delivered
-        .iter()
-        .filter_map(|event| match event {
-            EngineEvent::SectionRecordStopped(SectionRecordStoppedEvent {
-                section_id: id,
-                started: false,
-                retired: Some(prepared),
-                ..
-            }) if *id == section_id => Some(prepared),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(stopped_recording.len(), 1);
-    assert!(std::ptr::eq(&**stopped_recording[0], recording_pointer));
     assert!(!delivered.iter().any(|event| matches!(event, EngineEvent::RetiredAudioBuffer(audio) if Arc::as_ptr(audio) == admitted_resident.as_ptr())), "Unload preserves Arrange media");
     assert_eq!(
         delivered
@@ -534,29 +330,14 @@ fn assert_combined_routed_unload_pressure(delayed_minimum_credits: bool) {
     assert_eq!(capture_stops, [capture_boundary]);
     assert!(!delivered.iter().any(|event| matches!(
         event,
-        EngineEvent::ClipTransitioned { .. }
-            | EngineEvent::SectionTransitioned(_)
-            | EngineEvent::SectionRecordStarted(_)
-            | EngineEvent::PerformanceCaptureStarted(_)
+        EngineEvent::ClipTransitioned { .. } | EngineEvent::PerformanceCaptureStarted(_)
     )));
-    drop(stopped_recording);
     drop(delivered);
     assert_eq!(
         admitted_resident.strong_count(),
         1,
         "Arrange media remains resident after Unload"
     );
-    assert!(displaced_audio
-        .iter()
-        .all(|owner| owner.strong_count() == 0));
-    if let Some((_, _, offsets)) = timing_history {
-        assert_eq!(
-            offsets.strong_count(),
-            1,
-            "only the current routing plan retains its capture offsets"
-        );
-    }
-    assert_eq!(recording_audio.audio.strong_count(), 0);
     assert!(expected_clips
         .iter()
         .all(|owner| owner.audio.strong_count() == 0));

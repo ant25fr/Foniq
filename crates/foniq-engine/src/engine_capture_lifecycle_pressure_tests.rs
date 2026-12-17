@@ -63,15 +63,12 @@ fn collect(
                 crate::events::PerformanceCaptureStartedEvent {
                     offsets,
                     effective_at_samples,
-                    section_id,
-                    section_position_samples,
                 },
             ) => {
                 assert!(Arc::ptr_eq(
                     &offsets,
                     &fixture.engine.routing.capture_offsets
                 ));
-                assert_eq!((section_id, section_position_samples), (None, None));
                 delivered.order.push("start");
                 delivered.times.push(effective_at_samples);
             }
@@ -302,13 +299,11 @@ fn repeated_fault_and_play_preserve_the_episode_rearmed_by_accepted_start() {
         };
     }
     let overflow: Arc<[(TrackId, u32)]> = vec![(fixture.tracks[0], 17)].into();
-    let discovering = EngineEvent::SectionCaptureSource {
-        section_id: SectionId::new(),
-        effective_at_samples: 521,
-        section_position_samples: 0,
-        refreshed: false,
-        offsets: Arc::clone(&overflow),
-    };
+    let discovering =
+        EngineEvent::PerformanceCaptureStarted(crate::events::PerformanceCaptureStartedEvent {
+            effective_at_samples: 521,
+            offsets: Arc::clone(&overflow),
+        });
     fixture.calls.clear();
     assert_eq!(
         crate::retirement::tests::allocations(|| {

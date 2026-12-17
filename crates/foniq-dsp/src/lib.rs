@@ -58,3 +58,5 @@ pub mod vocoder;
 #[cfg(test)]
 #[path = "hostile_input_tests.rs"]
 mod hostile_input_tests;
+#[cfg(test)]
+mod load_tests;

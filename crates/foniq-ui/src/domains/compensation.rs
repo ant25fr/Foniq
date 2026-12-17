@@ -16,7 +16,6 @@ pub struct TimingSignature {
 
 pub fn signature(
     project: &ProjectTracksState,
-    selected_instrument: Option<TrackId>,
     armed_audio: Option<TrackId>,
     monitored_audio: Option<TrackId>,
     sample_rate: u32,
@@ -50,7 +49,7 @@ pub fn signature(
         if project.reduced_latency_monitoring
             && !track.id.is_master()
             && !project.buses.iter().any(|bus| bus.id == track.id)
-            && eligible(track, selected_instrument, armed_audio, monitored_audio)
+            && eligible(track, armed_audio, monitored_audio)
         {
             reduced_tracks.push(track.id);
         }
@@ -73,10 +72,6 @@ pub fn signature_for_live_routes(
 ) -> TimingSignature {
     let mut timing = signature(
         &state.project_tracks,
-        state.perform.live_instrument_target(
-            state.view.workspace == crate::state::Workspace::Perform,
-            &state.project_tracks.tracks,
-        ),
         state.audio_recording.armed_track,
         state.audio_recording.monitor_track,
         state.transport.sample_rate,
@@ -129,12 +124,13 @@ pub fn signature_for_live_routes(
 
 pub fn eligible(
     track: &ProjectTrack,
-    selected_instrument: Option<TrackId>,
     armed_audio: Option<TrackId>,
     monitored_audio: Option<TrackId>,
 ) -> bool {
     if track.is_playable_midi_target() {
-        return selected_instrument == Some(track.id);
+        // A MIDI channel is heard live only as the MIDI input's target,
+        // which the caller adds.
+        return false;
     }
     track.audio_input_route.is_hardware()
         && match track.input_monitoring {
@@ -156,15 +152,15 @@ mod tests {
         let mut track = ProjectTrack::new(id, "Input".into(), 0);
         track.input_monitoring = InputMonitoring::Auto;
         project.tracks.push(track);
-        assert!(signature(&project, None, Some(id), None, 48000)
+        assert!(signature(&project, Some(id), None, 48000)
             .reduced_tracks
             .is_empty());
         project.reduced_latency_monitoring = true;
         assert_eq!(
-            signature(&project, None, Some(id), None, 48000).reduced_tracks,
+            signature(&project, Some(id), None, 48000).reduced_tracks,
             vec![id]
         );
-        assert!(signature(&project, None, None, None, 48000)
+        assert!(signature(&project, None, None, 48000)
             .reduced_tracks
             .is_empty());
     }

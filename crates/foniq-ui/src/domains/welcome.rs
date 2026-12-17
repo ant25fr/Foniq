@@ -15,7 +15,6 @@ use crate::state::Workspace;
 #[derive(Debug, Clone)]
 pub enum WelcomeMsg {
     Open,
-    Close,
     /// A press on the card itself, which stays open.
     Ignore,
     SetShowAtStartup(bool),

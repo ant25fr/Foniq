@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! A sandboxed plugin as the audio thread meets it: the same sound as in
 //! process, no heap call, no wait beyond the block, and a host that goes on
 //! when the bridge stalls or dies.

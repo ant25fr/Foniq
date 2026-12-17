@@ -377,9 +377,6 @@ fn pending_notes_keep_current_first_match_edits_and_clamps_until_fifo_release() 
                     (position.effective_at_samples, position.canonical_at_samples),
                     (168, 168)
                 );
-                assert_eq!(position.section_id, None);
-                assert_eq!(position.section_position_samples, None);
-                assert_eq!(position.canonical_section_position_samples, None);
                 order.push("source-off");
             }
             EngineEvent::InstrumentNoteInput(crate::events::InstrumentNoteInputEvent {

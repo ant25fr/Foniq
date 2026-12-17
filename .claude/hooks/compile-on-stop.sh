@@ -29,6 +29,18 @@ if [ -z "${LIBCLANG_PATH:-}" ] && [ -n "${APPDATA:-}" ]; then
     done
 fi
 
+# asio-sys downloads the newest ASIO SDK into %TEMP% when CPAL_ASIO_DIR is
+# unset, and that one does not build with cpal. Use the pinned SDK of the
+# repository (scripts/setup_asio_sdk.ps1), as the CI does.
+if [ -z "${CPAL_ASIO_DIR:-}" ] && [ -f ".asio-sdk/common/asio.h" ]; then
+    if command -v cygpath >/dev/null 2>&1; then
+        CPAL_ASIO_DIR=$(cygpath -w "$PWD/.asio-sdk")
+    else
+        CPAL_ASIO_DIR="$PWD/.asio-sdk"
+    fi
+    export CPAL_ASIO_DIR
+fi
+
 # A build the session started in the background (cargo clean, build, tests)
 # may still run when the turn ends: two cargo processes in one target folder
 # corrupt it. Wait for them instead of building beside them, then build what

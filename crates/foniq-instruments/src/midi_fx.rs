@@ -154,6 +154,20 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
     fn load_sample(&mut self, sample: Arc<DecodedAudio>, name: String) -> InstrumentMediaOwners {
         self.inner.load_sample(sample, name)
     }
+    fn add_sample_zone(
+        &mut self,
+        sample: Arc<DecodedAudio>,
+        name: String,
+        spec: crate::sampler_zones::SampleZoneSpec,
+    ) -> InstrumentMediaOwners {
+        self.inner.add_sample_zone(sample, name, spec)
+    }
+    fn remove_sample_zone(&mut self, index: usize) -> InstrumentMediaOwners {
+        self.inner.remove_sample_zone(index)
+    }
+    fn sample_zones(&self) -> Vec<(String, crate::sampler_zones::SampleZoneSpec)> {
+        self.inner.sample_zones()
+    }
     fn load_drum_pad_sample(
         &mut self,
         pad_index: usize,

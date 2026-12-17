@@ -28,7 +28,7 @@ impl Configuration {
             param::SR_REDUCE => self.divider = value.round() as u32,
             param::ROUNDING => self.rounding = value as u32,
             param::DITHER => self.dither = value != 0.0,
-            _ => unreachable!(),
+            _ => {}
         }
     }
 }

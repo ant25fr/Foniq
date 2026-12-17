@@ -5,6 +5,7 @@ use iced::advanced::widget::operation::{Focusable, Operation, Outcome};
 use iced::advanced::widget::Id;
 use iced::{Rectangle, Task};
 
+use crate::domains::browser::BrowserMsg;
 use crate::domains::view::ViewMsg;
 use crate::message::Message;
 use crate::widgets::track_header::CHANNEL_NAME_INPUT_ID;
@@ -64,6 +65,10 @@ impl App {
     /// Escape ends a rename without keeping it. A focused field takes the
     /// press, so the release is what reaches here.
     pub(super) fn cancel_rename(&mut self) -> Task<Message> {
+        if self.state.browser.renaming_tag.is_some() || self.state.browser.renaming_folder.is_some()
+        {
+            return self.update(Message::Browser(BrowserMsg::CancelRename));
+        }
         if self.state.view.editing_track_name.is_none()
             && self.state.view.editing_clip_name.is_none()
             && self.state.view.editing_take_lane.is_none()
@@ -116,6 +121,23 @@ mod tests {
         );
         assert_eq!(app.state.view.editing_track_name, None);
         assert_eq!(name(&app, id), "Keys");
+    }
+
+    #[test]
+    fn releasing_escape_gives_up_a_browser_tag_rename() {
+        let mut app = super::super::test_support::app();
+        app.state.browser.renaming_tag = Some(1);
+        app.state.browser.rename_text = "Drums".into();
+        let _ = app.handle_keyboard_input(
+            Event::KeyReleased {
+                key: Key::Named(Named::Escape),
+                location: Location::Standard,
+                modifiers: Modifiers::empty(),
+            },
+            std::time::Instant::now(),
+        );
+        assert_eq!(app.state.browser.renaming_tag, None);
+        assert!(app.state.browser.rename_text.is_empty());
     }
 
     #[test]

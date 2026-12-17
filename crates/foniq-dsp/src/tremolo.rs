@@ -196,15 +196,22 @@ impl AudioEffect for TremoloEffect {
         self.params.get(index).copied().unwrap_or(0.0)
     }
 
+    fn settle(&mut self) {
+        self.depth = self.params[param::DEPTH];
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
             return;
         }
+        let step = rate_hz(&self.params, self.bpm) / f64::from(self.rate);
         let heard_nothing = Quiet::silence(buffer);
         if self.quiet.rests(heard_nothing, 0.05, self.rate) {
+            // The LFO runs on while the level has nothing to shape.
+            let frames = (buffer.len() / channels) as f64;
+            self.phase = (self.phase + step * frames).fract();
             return;
         }
-        let step = rate_hz(&self.params, self.bpm) / f64::from(self.rate);
         let offset = f64::from(self.params[param::SPREAD] / 360.0);
         let shape = self.params[param::SHAPE];
         let output = 10f32.powf(self.params[param::OUTPUT] / 20.0);
@@ -304,5 +311,23 @@ mod tests {
         let mut after = vec![1.0f32; 2];
         tremolo.process(&mut after, 2);
         assert!((after[0] - 0.5).abs() < 1e-3, "{}", after[0]);
+    }
+
+    #[test]
+    fn resting_keeps_the_lfo_in_time_at_any_block_size() {
+        let run = |block: usize| {
+            let mut tremolo = TremoloEffect::new(8_000.0);
+            tremolo.set_param(param::DEPTH, 1.0);
+            tremolo.settle();
+            let mut buffer = vec![0.0f32; 2 * 16_000];
+            buffer[2 * 12_000..].fill(1.0);
+            for part in buffer.chunks_mut(2 * block) {
+                tremolo.process(part, 2);
+            }
+            buffer[2 * 12_000..].to_vec()
+        };
+        for (a, b) in run(1).iter().zip(run(4_000)) {
+            assert!((a - b).abs() < 1e-3, "{a} {b}");
+        }
     }
 }

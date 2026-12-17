@@ -28,8 +28,8 @@ pub const FLUTTER_HZ: f32 = 7.3;
 pub const WOW_CENTS: f32 = 18.0;
 pub const FLUTTER_CENTS: f32 = 9.0;
 const SMOOTHING_SECONDS: f32 = 0.02;
-/// Four pairs, as the Maximizer; channels past them pass untouched.
-const CHANNELS: usize = 8;
+/// As many as a track carries; channels past them pass untouched.
+const CHANNELS: usize = 32;
 
 pub static TAPE_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {
@@ -293,6 +293,38 @@ mod tests {
                 assert_eq!(frame[0].to_bits(), frame[2].to_bits(), "{kind:?}");
                 assert_eq!(frame[1].to_bits(), frame[3].to_bits(), "{kind:?}");
                 assert!(frame[4].is_finite() && frame[5].is_finite(), "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tape_exciter_and_microshift_reach_every_channel_of_a_wide_track() {
+        use foniq_core::effect::EffectType;
+        for kind in [
+            EffectType::Tape,
+            EffectType::Exciter,
+            EffectType::Microshift,
+        ] {
+            let mut fx = crate::factory::create_effect(kind, 48_000.0);
+            let frames = 9_600;
+            let mut buffer: Vec<f32> = (0..frames)
+                .flat_map(|i| {
+                    let t = i as f32 / 48_000.0;
+                    [(t * std::f32::consts::TAU * 440.0).sin() * 0.5; 32]
+                })
+                .collect();
+            for block in buffer.chunks_mut(256 * 32) {
+                fx.process(block, 32);
+            }
+            for frame in buffer.as_chunks::<32>().0 {
+                for pair in 1..16 {
+                    assert_eq!(frame[2 * pair].to_bits(), frame[0].to_bits(), "{kind:?}");
+                    assert_eq!(
+                        frame[2 * pair + 1].to_bits(),
+                        frame[1].to_bits(),
+                        "{kind:?}"
+                    );
+                }
             }
         }
     }

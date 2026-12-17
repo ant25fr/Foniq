@@ -190,17 +190,22 @@ impl MemoryStream {
 
     /// Copy out everything written so far.
     pub(crate) fn data(&self) -> Vec<u8> {
+        // SAFETY: `ptr` comes from `Box::into_raw` in `new` and is freed only in `Drop`, so it
+        // is valid here.
         unsafe { (*self.ptr).data.clone() }
     }
 }
 
 impl Drop for MemoryStream {
     fn drop(&mut self) {
+        // SAFETY: `ptr` comes from `Box::into_raw` in `new`; `release` frees it once, and this
+        // is the only owner.
         unsafe { release(self.ptr) };
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
 

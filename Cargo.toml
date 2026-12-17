@@ -63,6 +63,21 @@ rust-version = "1.92"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/ant25fr/Foniq"
 
+# No `unwrap()` outside tests: a panic on the audio thread or in the UI loses
+# the user's work (see CLAUDE.md, "Never crash, never freeze"). Tests may unwrap
+# (clippy.toml). Use `?`, `let ... else`, `unwrap_or*` or a reported error.
+[workspace.lints.clippy]
+unwrap_used = "deny"
+# `expect()` is tracked, not blocked: it names the broken promise, but still panics.
+expect_used = "warn"
+# No explicit panic in shipped code either: a branch that cannot happen returns or does nothing.
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+# Every `unsafe` block and impl says why it is sound (`// SAFETY: …`).
+undocumented_unsafe_blocks = "deny"
+
 [workspace.dependencies]
 foniq-core = { path = "crates/foniq-core" }
 foniq-engine = { path = "crates/foniq-engine" }
@@ -101,6 +116,9 @@ serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 serde_json = "1"
 notify = "8.2"
+# Ableton Link (GPL-2.0-or-later, compatible with GPL-3.0-or-later); builds the
+# vendored C++ SDK, which needs cmake and libclang.
+rusty_link = "0.4"
 
 [package]
 name = "foniq"
@@ -114,6 +132,9 @@ repository.workspace = true
 [[bin]]
 name = "foniq"
 path = "src/main.rs"
+
+[lints]
+workspace = true
 
 [dependencies]
 foniq-ui = { workspace = true }

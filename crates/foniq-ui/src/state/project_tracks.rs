@@ -87,6 +87,32 @@ impl ProjectTracksState {
             .find(|t| t.id == id)
     }
 
+    /// Whether a track or a group is routed to `group`.
+    fn has_members(&self, group: TrackId) -> bool {
+        self.tracks
+            .iter()
+            .chain(self.buses.iter())
+            .any(|channel| channel.output == Some(group))
+    }
+
+    /// The groups something is routed to.
+    pub fn groups_with_members(&self) -> Vec<TrackId> {
+        self.buses
+            .iter()
+            .filter(|bus| bus.is_group && self.has_members(bus.id))
+            .map(|bus| bus.id)
+            .collect()
+    }
+
+    /// A group of `among` that nothing is routed to.
+    pub fn empty_group_among(&self, among: &[TrackId]) -> Option<TrackId> {
+        self.buses
+            .iter()
+            .filter(|bus| bus.is_group && among.contains(&bus.id))
+            .map(|bus| bus.id)
+            .find(|&group| !self.has_members(group))
+    }
+
     /// The groups holding `id`, the nearest first.
     pub fn ancestors(&self, id: TrackId) -> Vec<TrackId> {
         let mut found = Vec::new();

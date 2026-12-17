@@ -48,7 +48,8 @@ impl TimelineEditorState {
             ArrangementMsg::PasteClips => {
                 self.op_paste_clips(project_tracks, clipboard, engine, ctx)
             }
-            _ => unreachable!("only clipboard messages enter the clipboard boundary"),
+            // Only clipboard messages enter this boundary.
+            _ => ArrangementAction::default(),
         }
     }
 

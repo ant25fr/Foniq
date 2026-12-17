@@ -5,6 +5,7 @@
 
 use crate::pitch_bend::PitchBend;
 use foniq_core::effect::ParamDescriptor;
+#[cfg(test)]
 use foniq_core::midi::MidiNote;
 
 use crate::envelope::Times;
@@ -47,6 +48,7 @@ pub fn lfo(shape: usize, phase: f64) -> f32 {
     }
 }
 
+#[cfg(test)]
 /// The filter's gain in dB at `frequency` for the synth's settings.
 pub fn filter_response_db(params: &[f32], frequency: f32, sample_rate: f32) -> f32 {
     let value = |index: usize| {
@@ -104,6 +106,8 @@ fn triangle(x: f32) -> f32 {
 
 pub struct SubtractiveSynth {
     bend: PitchBend,
+    /// How fast a voice's own bend (MPE) follows its target, per sample.
+    note_glide: f32,
     voices: [Voice; MAX_VOICES],
     sample_rate: f32,
     params: [f32; param::COUNT],
@@ -137,6 +141,7 @@ impl SubtractiveSynth {
         let params: [f32; param::COUNT] = std::array::from_fn(|index| SYNTH_PARAMS[index].default);
         let mut synth = Self {
             bend: PitchBend::new(sample_rate),
+            note_glide: 1.0 - (-1.0 / (0.005 * sample_rate)).exp(),
             voices: [Voice::default(); MAX_VOICES],
             sample_rate,
             params,
@@ -312,8 +317,9 @@ impl SubtractiveSynth {
         } else {
             lfo(self.choice(param::LFO_SHAPE), self.lfo_phase) * c[param::LFO_AMOUNT]
         };
-        self.lfo_phase =
-            (self.lfo_phase + f64::from(p[param::LFO_RATE]) / f64::from(self.sample_rate)).fract();
+        self.lfo_phase = crate::synth_oscillator::fract(
+            self.lfo_phase + f64::from(p[param::LFO_RATE]) / f64::from(self.sample_rate),
+        );
         let target = self.choice(param::LFO_TARGET);
         let bend = self.bend.tick();
         let frame = Frame {
@@ -341,6 +347,7 @@ impl SubtractiveSynth {
                 } else {
                     0.0
                 },
+            note_glide: self.note_glide,
             amp_times: self.amp_times,
             filter_times: self.filter_times,
         };
@@ -358,6 +365,7 @@ impl SubtractiveSynth {
         sum * c[param::VOLUME] * tremolo
     }
 
+    #[cfg(test)]
     /// Render notes from a clip into the given interleaved buffer.
     pub fn render_block(
         &mut self,
@@ -461,6 +469,15 @@ impl crate::Instrument for SubtractiveSynth {
 
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.bend.set(semitones);
+    }
+
+    fn set_note_expression(&mut self, pitch: u8, expression: foniq_core::mpe::NoteExpression) {
+        // The sounding voices of that pitch: its note, held or still ringing.
+        for voice in &mut self.voices {
+            if voice.active() && voice.pitch == pitch {
+                voice.express(expression);
+            }
+        }
     }
 
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
@@ -674,3 +691,80 @@ mod quality_tests;
 #[cfg(test)]
 #[path = "synth_controls_tests.rs"]
 mod controls_tests;
+
+#[cfg(test)]
+mod mpe_tests {
+    use super::*;
+    use crate::Instrument;
+    use foniq_core::mpe::NoteExpression;
+
+    fn render(synth: &mut SubtractiveSynth, frames: usize) -> Vec<f32> {
+        let mut buffer = vec![0.0_f32; frames * 2];
+        Instrument::render(synth, &mut buffer, 2);
+        buffer
+    }
+
+    /// Zero crossings going up, left channel: about the pitch in Hz.
+    fn crossings(buffer: &[f32]) -> usize {
+        buffer
+            .chunks(2)
+            .map(|frame| frame[0])
+            .collect::<Vec<_>>()
+            .windows(2)
+            .filter(|pair| pair[0] <= 0.0 && pair[1] > 0.0)
+            .count()
+    }
+
+    fn two_notes() -> SubtractiveSynth {
+        let mut synth = SubtractiveSynth::new(48_000.0);
+        Instrument::note_on(&mut synth, 60, 100);
+        Instrument::note_on(&mut synth, 72, 100);
+        synth
+    }
+
+    #[test]
+    fn a_note_expression_bends_only_that_note() {
+        let mut plain = two_notes();
+        let mut bent = two_notes();
+        // An octave up on the low note: both notes then sound at 72.
+        Instrument::set_note_expression(&mut bent, 60, NoteExpression::Bend(12.0));
+        let _ = render(&mut plain, 4800);
+        let _ = render(&mut bent, 4800);
+        let plain_cycles = crossings(&render(&mut plain, 48_000));
+        let bent_cycles = crossings(&render(&mut bent, 48_000));
+        assert!(
+            bent_cycles > plain_cycles,
+            "bent {bent_cycles} should beat plain {plain_cycles}"
+        );
+    }
+
+    #[test]
+    fn a_new_note_on_a_voice_starts_at_rest_and_other_pitches_are_left_alone() {
+        let mut synth = two_notes();
+        Instrument::set_note_expression(&mut synth, 60, NoteExpression::Bend(7.0));
+        Instrument::set_note_expression(&mut synth, 99, NoteExpression::Bend(7.0));
+        let bent = synth.voices.iter().filter(|v| v.active()).count();
+        assert_eq!(bent, 2);
+        Instrument::note_on(&mut synth, 60, 100);
+        let _ = render(&mut synth, 4800);
+        let voice = synth.voices.iter().find(|v| v.active() && v.pitch == 60);
+        assert!(voice.is_some());
+    }
+
+    #[test]
+    fn slide_and_pressure_change_the_sound_and_stay_finite() {
+        let mut plain = two_notes();
+        let mut moved = two_notes();
+        for expression in [
+            NoteExpression::Slide(1.0),
+            NoteExpression::Pressure(1.0),
+            NoteExpression::Bend(f32::NAN),
+        ] {
+            Instrument::set_note_expression(&mut moved, 72, expression);
+        }
+        let a = render(&mut plain, 4800);
+        let b = render(&mut moved, 4800);
+        assert!(b.iter().all(|s| s.is_finite()));
+        assert_ne!(a, b);
+    }
+}

@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Generate the second melodic Drum and Bass demo shipped in `assets/`: an
 //! original piece in C minor, a sung lead line over rolling basses, played by
 //! the built-in instruments only.
@@ -830,6 +831,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

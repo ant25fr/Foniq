@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 //! Smoke test for the `foniq-plugin-bridge` subprocess: it must answer
 //! control requests, refuse to load a nonexistent plugin WITHOUT dying,
 //! refuse shared audio memory it cannot map, and exit cleanly on Quit. A real crashing plugin would kill the bridge process;

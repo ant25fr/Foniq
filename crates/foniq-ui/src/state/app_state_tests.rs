@@ -102,6 +102,7 @@ fn rename_note_clip() {
     );
     let mut state = make_state_with(vec![track]);
     state.arrange_content_mut(tid).note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: cid,
         name: "Pattern 1".into(),
@@ -293,6 +294,7 @@ fn rename_empty_rejected() {
 #[test]
 fn the_clip_count_covers_listed_tracks_only() {
     let note_clip = || UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         name: "Pattern".into(),
@@ -362,6 +364,7 @@ fn the_clip_grid_counts_in_the_signature_where_the_clip_begins() {
         .arrange_content_mut(track_id)
         .note_clips
         .push(crate::state::UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: "Waltz".into(),

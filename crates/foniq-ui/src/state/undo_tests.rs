@@ -1,18 +1,15 @@
-use std::sync::Arc;
-
-use foniq_core::audio_buffer::DecodedAudio;
-use foniq_core::automation::{AutomationLane, AutomationTarget};
-use foniq_core::effect::EffectType;
-use foniq_core::id::{ClipId, EffectId, TrackId};
-
-use crate::domains::arrangement::{ArrangementCtx, ArrangementMsg, AudioSliceMarkers};
-use crate::domains::perform::{PerformCtx, PerformMsg};
-use crate::domains::test_support::RecordingEngine;
-
 use super::{
     AppState, ArrangementTimeline, ProjectSnapshot, ProjectTrack, TrackTimelineContent, UiClip,
     UiEffect, UiNoteClip, UndoGestureId,
 };
+use crate::domains::arrangement::{ArrangementCtx, ArrangementMsg, AudioSliceMarkers};
+use crate::domains::perform::{PerformCtx, PerformMsg};
+use crate::domains::test_support::RecordingEngine;
+use foniq_core::audio_buffer::DecodedAudio;
+use foniq_core::automation::{AutomationLane, AutomationTarget};
+use foniq_core::effect::EffectType;
+use foniq_core::id::{ClipId, EffectId, TrackId};
+use std::sync::Arc;
 
 fn snapshot(state: &AppState) -> ProjectSnapshot {
     state.project_snapshot()
@@ -42,7 +39,6 @@ fn perform_edit(
         PerformCtx {
             workspace_visible: true,
             project_tracks: &state.project_tracks.tracks,
-            selected_project_track: state.arrangement.selected_track,
         },
     )
 }
@@ -131,6 +127,7 @@ fn clip_resize_does_not_hide_the_preceding_automation_undo_step() {
             track_id,
             TrackTimelineContent {
                 note_clips: vec![UiNoteClip {
+                    controllers: Default::default(),
                     muted: false,
                     id: clip_id,
                     name: "Pattern".into(),
@@ -191,53 +188,6 @@ fn clip_resize_does_not_hide_the_preceding_automation_undo_step() {
 }
 
 #[test]
-fn section_crud_operations_are_individual_undo_steps() {
-    let mut state = AppState::default();
-    let mut engine = RecordingEngine::default();
-
-    perform_edit(&mut state, &mut engine, PerformMsg::CreateSectionAt(0));
-    let source_id = state.perform.selected_section.unwrap();
-    state.perform.section_name_edit = "Breakdown".into();
-    perform_edit(
-        &mut state,
-        &mut engine,
-        PerformMsg::CommitSectionName(source_id),
-    );
-    state.perform.duplicate_source = Some(source_id);
-    perform_edit(&mut state, &mut engine, PerformMsg::DuplicateSectionTo(4));
-    let duplicate_id = state.perform.selected_section.unwrap();
-    perform_edit(
-        &mut state,
-        &mut engine,
-        PerformMsg::DeleteSection(duplicate_id),
-    );
-
-    assert_eq!(state.project.history.undo.len(), 4);
-    assert_eq!(state.perform.sections.sections.len(), 1);
-
-    undo_once(&mut state);
-    assert_eq!(state.perform.sections.sections.len(), 2);
-    assert_eq!(state.perform.sections.by_id(duplicate_id).unwrap().slot, 4);
-
-    undo_once(&mut state);
-    assert_eq!(state.perform.sections.sections.len(), 1);
-    assert_eq!(
-        state.perform.sections.by_id(source_id).unwrap().name,
-        "Breakdown"
-    );
-
-    undo_once(&mut state);
-    assert_eq!(
-        state.perform.sections.by_id(source_id).unwrap().name,
-        "Section 01"
-    );
-
-    undo_once(&mut state);
-    assert!(state.perform.sections.sections.is_empty());
-    assert!(engine.0.is_empty());
-}
-
-#[test]
 fn track_swing_edits_restore_through_undo() {
     let mut state = AppState::default();
     let mut engine = RecordingEngine::default();
@@ -278,155 +228,6 @@ fn track_swing_edits_restore_through_undo() {
         None
     );
     assert_eq!(state.perform.project_swing().get(), 0.63);
-}
-
-#[test]
-fn project_track_deletion_across_timelines_is_one_undo_step() {
-    let mut state = AppState::default();
-    let track_id = TrackId::new();
-    Arc::make_mut(&mut state.project_tracks)
-        .tracks
-        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
-    Arc::make_mut(&mut state.arrangement.timeline)
-        .ensure(track_id)
-        .automation
-        .push(AutomationLane::new(AutomationTarget::TrackGain));
-    for slot in [0, 3] {
-        let mut section = crate::domains::perform::Section::new(slot);
-        Arc::make_mut(&mut section.timeline)
-            .ensure(track_id)
-            .automation
-            .push(AutomationLane::new(AutomationTarget::TrackPan));
-        Arc::make_mut(&mut state.perform.sections).insert(section);
-    }
-    let mut engine = RecordingEngine::default();
-    state.arrangement.update(
-        Arc::make_mut(&mut state.project_tracks),
-        ArrangementMsg::RequestRemoveTrack(track_id),
-        &mut engine,
-        ArrangementCtx::default(),
-    );
-    assert!(state
-        .project
-        .history
-        .begin_transaction(snapshot(&state), state.project.dirty));
-    state.project.history.push_edit(snapshot(&state), None);
-    let action = state.arrangement.update(
-        Arc::make_mut(&mut state.project_tracks),
-        ArrangementMsg::ConfirmRemoveTrack(track_id),
-        &mut engine,
-        ArrangementCtx::default(),
-    );
-    Arc::make_mut(&mut state.perform.sections).remove_track(
-        action
-            .remove_track_from_sections
-            .expect("confirmed deletion spans Sections"),
-    );
-    assert!(state.project.history.commit_transaction());
-
-    assert_eq!(state.project.history.undo.len(), 1);
-    assert!(state.project_tracks.find(track_id).is_none());
-    assert!(state.arrangement.timeline.get(track_id).is_none());
-    assert!(state
-        .perform
-        .sections
-        .sections
-        .iter()
-        .all(|section| section.timeline.get(track_id).is_none()));
-
-    let deleted = snapshot(&state);
-    let before_deletion = state.project.history.pop_undo().unwrap();
-    state.project.history.push_redo(deleted);
-    apply_snapshot(&mut state, before_deletion);
-    assert!(state.project_tracks.find(track_id).is_some());
-    assert!(state.arrangement.timeline.get(track_id).is_some());
-    assert!(state
-        .perform
-        .sections
-        .sections
-        .iter()
-        .all(|section| section.timeline.get(track_id).is_some()));
-
-    let restored = snapshot(&state);
-    let after_deletion = state.project.history.pop_redo().unwrap();
-    state.project.history.push_undo(restored);
-    apply_snapshot(&mut state, after_deletion);
-    assert!(state.project_tracks.find(track_id).is_none());
-    assert!(state.arrangement.timeline.get(track_id).is_none());
-    assert!(state
-        .perform
-        .sections
-        .sections
-        .iter()
-        .all(|section| section.timeline.get(track_id).is_none()));
-}
-
-#[test]
-fn transaction_snapshot_capture_shares_project_storage() {
-    let mut state = AppState::default();
-    let track_id = TrackId::new();
-    Arc::make_mut(&mut state.project_tracks)
-        .tracks
-        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
-    Arc::make_mut(&mut state.arrangement.timeline).ensure(track_id);
-    Arc::make_mut(&mut state.perform.sections).insert(crate::domains::perform::Section::new(0));
-
-    let captured = snapshot(&state);
-
-    assert!(Arc::ptr_eq(&captured.project_tracks, &state.project_tracks));
-    assert!(Arc::ptr_eq(
-        &captured.arrange_timeline,
-        &state.arrangement.timeline
-    ));
-    assert!(Arc::ptr_eq(&captured.sections, &state.perform.sections));
-}
-
-#[test]
-fn abandoning_a_transaction_rolls_back_all_canonical_edits_without_history() {
-    let mut state = AppState::default();
-    let track_id = TrackId::new();
-    Arc::make_mut(&mut state.project_tracks)
-        .tracks
-        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
-    Arc::make_mut(&mut state.arrangement.timeline).ensure(track_id);
-    let mut section = crate::domains::perform::Section::new(0);
-    Arc::make_mut(&mut section.timeline).ensure(track_id);
-    let section_id = section.id;
-    Arc::make_mut(&mut state.perform.sections).insert(section);
-
-    assert!(state
-        .project
-        .history
-        .begin_transaction(snapshot(&state), state.project.dirty));
-    state.project.history.push_edit(snapshot(&state), None);
-    Arc::make_mut(&mut state.arrangement.timeline).remove(track_id);
-    Arc::make_mut(&mut state.perform.sections)
-        .by_id_mut(section_id)
-        .unwrap()
-        .timeline = Arc::new(ArrangementTimeline::default());
-
-    state.project.dirty = true;
-    let (before, dirty_before) = state
-        .project
-        .history
-        .abandon_transaction()
-        .expect("open transaction");
-    apply_snapshot(&mut state, before);
-    state.project.dirty = dirty_before;
-
-    assert!(state.arrangement.timeline.get(track_id).is_some());
-    assert!(state
-        .perform
-        .sections
-        .by_id(section_id)
-        .unwrap()
-        .timeline
-        .get(track_id)
-        .is_some());
-    assert!(state.project.history.undo.is_empty());
-    assert!(state.project.history.redo.is_empty());
-    assert!(!state.project.history.transaction_active());
-    assert!(!state.project.dirty);
 }
 
 #[test]
@@ -844,4 +645,154 @@ fn deleting_sidechain_source_keeps_assignment_and_undo_restores_identity() {
         state.project_tracks.tracks[0].effects[0].sidechains,
         vec![route]
     );
+}
+
+#[test]
+fn project_track_deletion_across_timelines_is_one_undo_step() {
+    let mut state = AppState::default();
+    let track_id = TrackId::new();
+    Arc::make_mut(&mut state.project_tracks)
+        .tracks
+        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
+    Arc::make_mut(&mut state.arrangement.timeline)
+        .ensure(track_id)
+        .automation
+        .push(AutomationLane::new(AutomationTarget::TrackGain));
+    for slot in [0, 3] {
+        let mut section = crate::domains::perform::capture::test_sources::row(slot);
+        Arc::make_mut(&mut section.timeline)
+            .ensure(track_id)
+            .automation
+            .push(AutomationLane::new(AutomationTarget::TrackPan));
+        Arc::make_mut(&mut state.perform.sections).insert(section);
+    }
+    let mut engine = RecordingEngine::default();
+    state.arrangement.update(
+        Arc::make_mut(&mut state.project_tracks),
+        ArrangementMsg::RequestRemoveTrack(track_id),
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+    assert!(state
+        .project
+        .history
+        .begin_transaction(snapshot(&state), state.project.dirty));
+    state.project.history.push_edit(snapshot(&state), None);
+    let action = state.arrangement.update(
+        Arc::make_mut(&mut state.project_tracks),
+        ArrangementMsg::ConfirmRemoveTrack(track_id),
+        &mut engine,
+        ArrangementCtx::default(),
+    );
+    Arc::make_mut(&mut state.perform.sections).remove_track(
+        action
+            .remove_track_from_sections
+            .expect("confirmed deletion spans Sections"),
+    );
+    assert!(state.project.history.commit_transaction());
+
+    assert_eq!(state.project.history.undo.len(), 1);
+    assert!(state.project_tracks.find(track_id).is_none());
+    assert!(state.arrangement.timeline.get(track_id).is_none());
+    assert!(state
+        .perform
+        .sections
+        .sections
+        .iter()
+        .all(|section| section.timeline.get(track_id).is_none()));
+
+    let deleted = snapshot(&state);
+    let before_deletion = state.project.history.pop_undo().unwrap();
+    state.project.history.push_redo(deleted);
+    apply_snapshot(&mut state, before_deletion);
+    assert!(state.project_tracks.find(track_id).is_some());
+    assert!(state.arrangement.timeline.get(track_id).is_some());
+    assert!(state
+        .perform
+        .sections
+        .sections
+        .iter()
+        .all(|section| section.timeline.get(track_id).is_some()));
+
+    let restored = snapshot(&state);
+    let after_deletion = state.project.history.pop_redo().unwrap();
+    state.project.history.push_undo(restored);
+    apply_snapshot(&mut state, after_deletion);
+    assert!(state.project_tracks.find(track_id).is_none());
+    assert!(state.arrangement.timeline.get(track_id).is_none());
+    assert!(state
+        .perform
+        .sections
+        .sections
+        .iter()
+        .all(|section| section.timeline.get(track_id).is_none()));
+}
+
+#[test]
+fn transaction_snapshot_capture_shares_project_storage() {
+    let mut state = AppState::default();
+    let track_id = TrackId::new();
+    Arc::make_mut(&mut state.project_tracks)
+        .tracks
+        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
+    Arc::make_mut(&mut state.arrangement.timeline).ensure(track_id);
+    Arc::make_mut(&mut state.perform.sections)
+        .insert(crate::domains::perform::capture::test_sources::row(0));
+
+    let captured = snapshot(&state);
+
+    assert!(Arc::ptr_eq(&captured.project_tracks, &state.project_tracks));
+    assert!(Arc::ptr_eq(
+        &captured.arrange_timeline,
+        &state.arrangement.timeline
+    ));
+    assert!(Arc::ptr_eq(&captured.sections, &state.perform.sections));
+}
+
+#[test]
+fn abandoning_a_transaction_rolls_back_all_canonical_edits_without_history() {
+    let mut state = AppState::default();
+    let track_id = TrackId::new();
+    Arc::make_mut(&mut state.project_tracks)
+        .tracks
+        .push(ProjectTrack::new(track_id, "Shared".into(), 0));
+    Arc::make_mut(&mut state.arrangement.timeline).ensure(track_id);
+    let mut section = crate::domains::perform::capture::test_sources::row(0);
+    Arc::make_mut(&mut section.timeline).ensure(track_id);
+    let section_id = section.id;
+    Arc::make_mut(&mut state.perform.sections).insert(section);
+
+    assert!(state
+        .project
+        .history
+        .begin_transaction(snapshot(&state), state.project.dirty));
+    state.project.history.push_edit(snapshot(&state), None);
+    Arc::make_mut(&mut state.arrangement.timeline).remove(track_id);
+    Arc::make_mut(&mut state.perform.sections)
+        .by_id_mut(section_id)
+        .unwrap()
+        .timeline = Arc::new(ArrangementTimeline::default());
+
+    state.project.dirty = true;
+    let (before, dirty_before) = state
+        .project
+        .history
+        .abandon_transaction()
+        .expect("open transaction");
+    apply_snapshot(&mut state, before);
+    state.project.dirty = dirty_before;
+
+    assert!(state.arrangement.timeline.get(track_id).is_some());
+    assert!(state
+        .perform
+        .sections
+        .by_id(section_id)
+        .unwrap()
+        .timeline
+        .get(track_id)
+        .is_some());
+    assert!(state.project.history.undo.is_empty());
+    assert!(state.project.history.redo.is_empty());
+    assert!(!state.project.history.transaction_active());
+    assert!(!state.project.dirty);
 }

@@ -265,11 +265,15 @@ fn piano_roll_note_growth_is_served_before_current_stale_batch_reuse_undo_stop_a
             | InnerChange::Stop
             | InnerChange::DoubleBatch => {
                 let actual = &outer.engine.tracks()[0].playback_source.note_clips;
-                assert_eq!(actual.len(), 2);
+                // Doubled to 16 beats, the resident takes the place of the
+                // neighbor at 10 to 15.5.
+                let doubled = matches!(change, InnerChange::DoubleBatch);
+                assert_eq!(actual.len(), if doubled { 1 } else { 2 });
                 let resident = actual.iter().find(|clip| clip.id == outer.resident);
                 let resident = resident.unwrap();
                 let incoming = actual.iter().find(|clip| clip.id == outer.incoming.id);
-                assert!(incoming.unwrap().notes.is_empty());
+                assert_eq!(incoming.is_none(), doubled);
+                assert!(incoming.is_none_or(|clip| clip.notes.is_empty()));
                 if matches!(change, InnerChange::DoubleBatch) {
                     let later_old = MidiNote {
                         start_beat: old.start_beat + 8.0,

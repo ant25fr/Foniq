@@ -173,3 +173,19 @@ docs are silent. The repository deliberately endorses shapes it would flag:
 - the automation override protocol is parameter-shaped, not mute-specific
   (Speculative Generality), because gain and pan are its named next consumers
   ([architecture](docs/ARCHITECTURE.md#the-ui-domains-and-one-router)).
+
+## No `unwrap()` outside tests
+
+`clippy::unwrap_used` is `deny` for the whole workspace (`[workspace.lints.clippy]`
+in `Cargo.toml`, inherited by every crate), and CI runs `cargo clippy -D warnings`:
+a new `unwrap()` in shipped code fails the build. Use `?`, `let ... else`,
+`unwrap_or*`, or report the error. Code under `#[test]` / `#[cfg(test)]` may unwrap
+(`clippy.toml`: `allow-unwrap-in-tests`). A separate integration-test file that has
+helper functions outside `#[test]` carries `#![allow(clippy::unwrap_used)]` at its
+top; the plugin test fixtures (never shipped) opt out in their own `Cargo.toml`.
+
+`clippy::expect_used` is `warn`: `cargo clippy` lists every `expect()` (none left outside tests on 16/12/2026; the two startup ones in `AudioEngine::new` and `App::new` carry an `#[allow]` with its reason) and CI (`-D warnings`) fails on any new one. Tests may `expect` (`allow-expect-in-tests`).
+
+`clippy::panic`, `unreachable`, `todo` and `unimplemented` are `deny` outside tests (`allow-panic-in-tests`; a test file that needs `unreachable!` carries `#![allow(clippy::unreachable)]`). A branch that cannot happen returns or does nothing; an invariant worth keeping is a `debug_assert!`, never an `assert!`, on the audio thread.
+
+`clippy::undocumented_unsafe_blocks` is `deny`: every `unsafe` block and `unsafe impl` carries a `// SAFETY:` comment saying why it is sound (which pointer is live, which thread, which invariant). Test code opts out with `#[allow(clippy::undocumented_unsafe_blocks)]`.

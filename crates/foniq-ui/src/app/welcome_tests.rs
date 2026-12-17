@@ -11,6 +11,10 @@ use crate::state::Workspace;
 use foniq_core::effect::EffectType;
 use foniq_core::midi::InstrumentKind;
 
+fn close(app: &mut App) {
+    let _ = app.update(Message::dismiss_menu(MenuOverlay::Welcome));
+}
+
 fn choose(app: &mut App, message: WelcomeMsg) {
     let _ = app.update(Message::Welcome(message));
 }
@@ -312,7 +316,7 @@ async fn keys_do_not_reach_the_project_behind_a_dialog() {
     )
     .await;
     assert!(!playing(&app));
-    choose(&mut app, WelcomeMsg::Close);
+    close(&mut app);
     choose(&mut app, WelcomeMsg::NameTemplate);
     run_until_idle(
         &mut app,
@@ -451,7 +455,7 @@ fn a_rendered_preview_plays_only_if_still_asked_for_and_stops_with_the_screen() 
     );
 
     // Closing the screen stops it.
-    choose(&mut app, WelcomeMsg::Close);
+    close(&mut app);
     assert_eq!(app.state.welcome.listening, None);
 }
 

@@ -360,6 +360,10 @@ impl crate::Instrument for AnalogDrums {
             return false;
         }
         self.params[index] = value.clamp(descriptor.min, descriptor.max);
+        // A silent kit has nothing to glide: the next hit starts there.
+        if index == param::VOLUME_DB && !self.voices.iter().any(Voice::sounding) {
+            self.gain = 10f32.powf(self.params[index] / 20.0);
+        }
         true
     }
 
@@ -434,6 +438,16 @@ impl crate::Instrument for AnalogDrums {
 mod tests {
     use super::*;
     use crate::Instrument;
+
+    #[test]
+    fn a_volume_set_before_playing_holds_from_the_first_hit() {
+        let mut drums = AnalogDrums::new(48_000.0);
+        drums.set_param(param::VOLUME_DB, -60.0);
+        let peak = hit(&mut drums, 36, 2_000)
+            .iter()
+            .fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 0.01, "{peak}");
+    }
 
     fn hit(drums: &mut AnalogDrums, note: u8, frames: usize) -> Vec<f32> {
         drums.note_on(note, 127);

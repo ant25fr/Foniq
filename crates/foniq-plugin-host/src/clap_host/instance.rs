@@ -102,6 +102,8 @@ pub struct ClapPluginInstance {
     asleep: bool,
     configuration_failed: bool,
     recovery_attempts: u8,
+    /// Ended first in `Drop`, so raw pointers held elsewhere can be refused.
+    life: crate::PluginLife,
 }
 
 // Safety: CLAP plugins are expected to be thread-safe for audio processing.
@@ -128,6 +130,11 @@ pub struct PartialClapPlugin {
 unsafe impl Send for PartialClapPlugin {}
 
 impl ClapPluginInstance {
+    /// The flag that ends when this instance drops.
+    pub fn life(&self) -> crate::PluginLife {
+        self.life.clone()
+    }
+
     /// Return the raw plugin pointer (for GUI handle extraction before wrapping).
     pub fn plugin_ptr(&self) -> *const clap_plugin {
         self.plugin_ptr
@@ -136,6 +143,8 @@ impl ClapPluginInstance {
     /// Extract a GUI handle from this instance.
     /// Must be called on the main thread before wrapping for the audio thread.
     pub fn extract_gui_handle(&self) -> Option<crate::gui::ClapGuiHandle> {
+        // SAFETY: `self.plugin_ptr` is the live `clap_plugin` of this instance; the handle only
+        // borrows it and never outlives the instance (it is destroyed first).
         unsafe { crate::gui::ClapGuiHandle::new(self.plugin_ptr) }
     }
 
@@ -149,11 +158,15 @@ impl ClapPluginInstance {
         plugin_id: &str,
         is_instrument: bool,
     ) -> Result<PartialClapPlugin, String> {
+        // SAFETY: loading a plugin bundle runs its initialisers; the user asked for this plugin
+        // and the path was resolved by the scanner.
         let lib = unsafe {
             libloading::Library::new(super::module_path(path)?)
                 .map_err(|e| format!("Failed to load CLAP library: {e}"))?
         };
 
+        // SAFETY: `clap_entry` is the symbol every CLAP module exports, a static
+        // `clap_plugin_entry`; it stays valid while `lib` is loaded.
         let entry: libloading::Symbol<'_, *const clap_sys::entry::clap_plugin_entry> = unsafe {
             lib.get(b"clap_entry\0")
                 .map_err(|e| format!("No clap_entry: {e}"))?
@@ -195,20 +208,28 @@ impl ClapPluginInstance {
         saved_state: Option<&[u8]>,
         strict_state_restore: bool,
     ) -> Result<Self, String> {
+        // SAFETY: `entry_ptr` points into the module held by `partial.lib`, which is still
+        // loaded.
         let entry_ref = unsafe { &*partial.entry_ptr };
 
         // entry.init() — lightweight, just returns true for clap-juce-extensions
         let path_cstr = CString::new(partial.path.as_str()).map_err(|e| format!("{e}"))?;
-        let init_ok = unsafe { (entry_ref.init.unwrap())(path_cstr.as_ptr()) };
+        let (Some(entry_init), Some(entry_get_factory)) = (entry_ref.init, entry_ref.get_factory)
+        else {
+            return Err("clap_entry misses init or get_factory".into());
+        };
+        // SAFETY: `init` is the module's own entry point, called once with a NUL-terminated
+        // path that outlives the call.
+        let init_ok = unsafe { entry_init(path_cstr.as_ptr()) };
         if !init_ok {
             return Err("clap_entry.init() failed".into());
         }
 
         // Get factory
+        // SAFETY: `get_factory` is the module's own entry point; the id is a static
+        // NUL-terminated factory id.
         let factory_ptr = unsafe {
-            (entry_ref.get_factory.unwrap())(
-                clap_sys::factory::plugin_factory::CLAP_PLUGIN_FACTORY_ID.as_ptr(),
-            )
+            entry_get_factory(clap_sys::factory::plugin_factory::CLAP_PLUGIN_FACTORY_ID.as_ptr())
         }
             as *const clap_sys::factory::plugin_factory::clap_plugin_factory;
 
@@ -216,6 +237,7 @@ impl ClapPluginInstance {
             return Err("No plugin factory".into());
         }
 
+        // SAFETY: `factory_ptr` was checked non-null above and belongs to the loaded module.
         let factory = unsafe { &*factory_ptr };
 
         // Create host descriptor (lives on the heap, leaked for plugin lifetime)
@@ -224,9 +246,13 @@ impl ClapPluginInstance {
         // create_plugin() — JUCE's ScopedJuceInitialiser_GUI runs HERE,
         // registering THIS thread as the JUCE message thread.
         let id_cstr = CString::new(partial.plugin_id.as_str()).map_err(|e| format!("{e}"))?;
-        let plugin_ptr = unsafe {
-            (factory.create_plugin.unwrap())(factory_ptr, host as *const _, id_cstr.as_ptr())
+        let Some(create_plugin) = factory.create_plugin else {
+            return Err("The plugin factory misses create_plugin".into());
         };
+        let plugin_ptr =
+            // SAFETY: `create_plugin` is the factory's own entry; `host` and the id outlive the
+            // call, and the plugin id is NUL-terminated.
+            unsafe { create_plugin(factory_ptr, host as *const _, id_cstr.as_ptr()) };
 
         if plugin_ptr.is_null() {
             return Err(format!(
@@ -236,13 +262,21 @@ impl ClapPluginInstance {
         }
 
         // Set host_data so timer/fd callbacks can find the plugin pointer
+        // SAFETY: `host` is the host structure just built for this plugin and `plugin_ptr` the
+        // plugin it created, still live.
         unsafe { super::host_impl::set_host_user_data(host, plugin_ptr) };
 
         // Get plugin name from descriptor
+        // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+        // CLAP object owned by the loaded plugin, which outlives this reference.
         let plugin_ref = unsafe { &*plugin_ptr };
         let name = if !plugin_ref.desc.is_null() {
+            // SAFETY: this pointer is non-null, checked just before or at creation, and points
+            // to a CLAP object owned by the loaded plugin, which outlives this reference.
             let desc = unsafe { &*plugin_ref.desc };
             if !desc.name.is_null() {
+                // SAFETY: `desc.name` was checked non-null and is a NUL-terminated string in
+                // the plugin's static descriptor.
                 unsafe { std::ffi::CStr::from_ptr(desc.name) }
                     .to_str()
                     .unwrap_or("Unknown")
@@ -255,10 +289,21 @@ impl ClapPluginInstance {
         };
 
         // plugin.init() — on the SAME thread as create_plugin()
-        let init_ok = unsafe { (plugin_ref.init.unwrap())(plugin_ptr) };
+        let (Some(plugin_init), Some(plugin_destroy)) = (plugin_ref.init, plugin_ref.destroy)
+        else {
+            super::host_impl::unregister_host_callbacks(host);
+            return Err("The plugin misses init or destroy".into());
+        };
+        // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+        // plugin it belongs to, on the thread that owns this instance, with arguments valid for
+        // the call.
+        let init_ok = unsafe { plugin_init(plugin_ptr) };
         if !init_ok {
             super::host_impl::unregister_host_callbacks(host);
-            unsafe { (plugin_ref.destroy.unwrap())(plugin_ptr) };
+            // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the
+            // live plugin it belongs to, on the thread that owns this instance, with arguments
+            // valid for the call.
+            unsafe { plugin_destroy(plugin_ptr) };
             return Err("Plugin init() failed".into());
         }
 
@@ -297,6 +342,7 @@ impl ClapPluginInstance {
             asleep: false,
             configuration_failed: false,
             recovery_attempts: 0,
+            life: crate::PluginLife::new(),
         };
 
         if let Some(state) = saved_state {
@@ -327,8 +373,12 @@ impl ClapPluginInstance {
 
     fn rebuild_ports(&mut self) -> Result<(), String> {
         self.input_ports =
+            // SAFETY: `self.plugin_ptr` is the live plugin; `query` only reads its audio-port
+            // extension and owns nothing.
             unsafe { super::audio_ports::query(self.plugin_ptr, true, self.max_frames as usize) }?;
         self.output_ports =
+            // SAFETY: `self.plugin_ptr` is the live plugin; `query` only reads its audio-port
+            // extension and owns nothing.
             unsafe { super::audio_ports::query(self.plugin_ptr, false, self.max_frames as usize) }?;
         self.external_inputs = crate::audio_ports::descriptors(&self.input_ports);
         self.input_buffers = super::audio_ports::buffers(&mut self.input_ports);
@@ -355,18 +405,36 @@ impl ClapPluginInstance {
 fn query_params(
     plugin_ptr: *const clap_plugin,
 ) -> (Vec<ParamDescriptor>, Vec<f32>, Vec<u32>, Vec<usize>) {
+    // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+    // CLAP object owned by the loaded plugin, which outlives this reference.
     let plugin_ref = unsafe { &*plugin_ptr };
 
+    let none = || (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let Some(get_extension) = plugin_ref.get_extension else {
+        return none();
+    };
     let ext_ptr =
-        unsafe { (plugin_ref.get_extension.unwrap())(plugin_ptr, CLAP_EXT_PARAMS.as_ptr()) }
-            as *const clap_plugin_params;
+        // SAFETY: `get_extension` is the plugin's own entry point, called with a static
+        // NUL-terminated extension id.
+        unsafe { get_extension(plugin_ptr, CLAP_EXT_PARAMS.as_ptr()) } as *const clap_plugin_params;
 
     if ext_ptr.is_null() {
-        return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        return none();
     }
 
+    // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+    // CLAP object owned by the loaded plugin, which outlives this reference.
     let params_ext = unsafe { &*ext_ptr };
-    let count = unsafe { (params_ext.count.unwrap())(plugin_ptr) } as usize;
+    // A params extension without these is a plugin without parameters.
+    let (Some(param_count), Some(get_info), Some(get_value)) =
+        (params_ext.count, params_ext.get_info, params_ext.get_value)
+    else {
+        return none();
+    };
+    // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+    // plugin it belongs to, on the thread that owns this instance, with arguments valid for the
+    // call.
+    let count = unsafe { param_count(plugin_ptr) } as usize;
 
     let mut descriptors = Vec::with_capacity(count);
     let mut values = Vec::with_capacity(count);
@@ -385,7 +453,10 @@ fn query_params(
             default_value: 0.0,
         };
 
-        let ok = unsafe { (params_ext.get_info.unwrap())(plugin_ptr, i as u32, &mut info) };
+        // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+        // plugin it belongs to, on the thread that owns this instance, with arguments valid for
+        // the call.
+        let ok = unsafe { get_info(plugin_ptr, i as u32, &mut info) };
         if !ok {
             continue;
         }
@@ -402,7 +473,10 @@ fn query_params(
         let name_static: &'static str = Box::leak(name_string.into_boxed_str());
 
         let mut value = 0.0_f64;
-        let _ok = unsafe { (params_ext.get_value.unwrap())(plugin_ptr, info.id, &mut value) };
+        // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+        // plugin it belongs to, on the thread that owns this instance, with arguments valid for
+        // the call.
+        let _ok = unsafe { get_value(plugin_ptr, info.id, &mut value) };
 
         descriptors.push(ParamDescriptor {
             name: name_static,
@@ -459,6 +533,9 @@ impl PluginInstance for ClapPluginInstance {
 
     fn reconfiguration_requested(&self) -> bool {
         let data =
+            // SAFETY: `host_ptr` is this instance's host structure, leaked at creation and
+            // never freed; its `host_data` is the `ClapHostUserData` leaked by
+            // `set_host_user_data`, so both are always valid.
             unsafe { &*((*self.host_ptr).host_data as *const super::host_impl::ClapHostUserData) };
         self.processing_recovery_requested()
             || data
@@ -478,6 +555,9 @@ impl PluginInstance for ClapPluginInstance {
             return Err(format!("{} is still processing", self.name));
         }
         let data =
+            // SAFETY: `host_ptr` is this instance's host structure, leaked at creation and
+            // never freed; its `host_data` is the `ClapHostUserData` leaked by
+            // `set_host_user_data`, so both are always valid.
             unsafe { &*((*self.host_ptr).host_data as *const super::host_impl::ClapHostUserData) };
         data.restart_requested
             .store(false, std::sync::atomic::Ordering::Release);
@@ -510,10 +590,14 @@ impl PluginInstance for ClapPluginInstance {
     }
 
     fn save_state(&mut self) -> Option<Vec<u8>> {
+        // SAFETY: `self.plugin_ptr` is the live plugin, used on the thread that owns this
+        // instance.
         unsafe { crate::state::clap_save_state(self.plugin_ptr) }
     }
 
     fn load_state(&mut self, data: &[u8]) -> bool {
+        // SAFETY: `self.plugin_ptr` is the live plugin, used on the thread that owns this
+        // instance.
         unsafe { crate::state::clap_load_state(self.plugin_ptr, data) }
     }
 
@@ -571,8 +655,15 @@ impl PluginInstance for ClapPluginInstance {
             return;
         }
         if !self.processing {
+            // SAFETY: this pointer is non-null, checked just before or at creation, and points
+            // to a CLAP object owned by the loaded plugin, which outlives this reference.
             let plugin_ref = unsafe { &*self.plugin_ptr };
-            let started = unsafe { (plugin_ref.start_processing.unwrap())(self.plugin_ptr) };
+            let started = plugin_ref
+                .start_processing
+                // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`,
+                // the live plugin it belongs to, on the thread that owns this instance, with
+                // arguments valid for the call.
+                .is_some_and(|start| unsafe { start(self.plugin_ptr) });
             if !started {
                 self.processing_error = Some("CLAP start_processing failed");
                 self.processing_failed = true;
@@ -724,9 +815,19 @@ impl PluginInstance for ClapPluginInstance {
             out_events: &output_events_clap,
         };
 
+        // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+        // CLAP object owned by the loaded plugin, which outlives this reference.
         let plugin_ref = unsafe { &*self.plugin_ptr };
-        let status: clap_process_status =
-            unsafe { (plugin_ref.process.unwrap())(self.plugin_ptr, &process) };
+        let Some(plugin_process) = plugin_ref.process else {
+            self.processing_error = Some("CLAP plugin has no process callback");
+            self.processing_failed = true;
+            buffer.fill(0.0);
+            return;
+        };
+        // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+        // plugin it belongs to, on the thread that owns this instance, with arguments valid for
+        // the call.
+        let status: clap_process_status = unsafe { plugin_process(self.plugin_ptr, &process) };
         // Values the plugin moved itself read back like the host's own.
         for &(id, value) in note_output.params() {
             if let Some(index) = self.param_ids.iter().position(|&known| known == id) {
@@ -789,8 +890,13 @@ impl PluginInstance for ClapPluginInstance {
         self.asleep = false;
         self.note_events.clear();
         if self.processing {
+            // SAFETY: this pointer is non-null, checked just before or at creation, and points
+            // to a CLAP object owned by the loaded plugin, which outlives this reference.
             let plugin = unsafe { &*self.plugin_ptr };
             if let Some(reset) = plugin.reset {
+                // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`,
+                // the live plugin it belongs to, on the thread that owns this instance, with
+                // arguments valid for the call.
                 unsafe { reset(self.plugin_ptr) };
             }
         }
@@ -823,11 +929,16 @@ impl PluginInstance for ClapPluginInstance {
             self.deactivate();
         }
         self.asleep = false;
+        // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+        // CLAP object owned by the loaded plugin, which outlives this reference.
         let plugin_ref = unsafe { &*self.plugin_ptr };
         let _activation = super::host_impl::activation_scope(self.host_ptr);
-        let ok = unsafe {
-            (plugin_ref.activate.unwrap())(self.plugin_ptr, self.sample_rate, 1, self.max_frames)
-        };
+        // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the live
+        // plugin it belongs to, on the thread that owns this instance, with arguments valid for
+        // the call.
+        let ok = plugin_ref.activate.is_some_and(|activate| unsafe {
+            activate(self.plugin_ptr, self.sample_rate, 1, self.max_frames)
+        });
         if ok {
             self.active = true;
             self.processing_failed = false;
@@ -859,8 +970,15 @@ impl PluginInstance for ClapPluginInstance {
         if self.plugin_ptr.is_null() || !self.processing {
             return;
         }
+        // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+        // CLAP object owned by the loaded plugin, which outlives this reference.
         let plugin_ref = unsafe { &*self.plugin_ptr };
-        unsafe { (plugin_ref.stop_processing.unwrap())(self.plugin_ptr) };
+        if let Some(stop) = plugin_ref.stop_processing {
+            // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the
+            // live plugin it belongs to, on the thread that owns this instance, with arguments
+            // valid for the call.
+            unsafe { stop(self.plugin_ptr) };
+        }
         self.processing = false;
     }
 
@@ -869,21 +987,36 @@ impl PluginInstance for ClapPluginInstance {
             return;
         }
         self.stop_processing();
+        // SAFETY: this pointer is non-null, checked just before or at creation, and points to a
+        // CLAP object owned by the loaded plugin, which outlives this reference.
         let plugin_ref = unsafe { &*self.plugin_ptr };
-        unsafe { (plugin_ref.deactivate.unwrap())(self.plugin_ptr) };
+        if let Some(deactivate) = plugin_ref.deactivate {
+            // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`, the
+            // live plugin it belongs to, on the thread that owns this instance, with arguments
+            // valid for the call.
+            unsafe { deactivate(self.plugin_ptr) };
+        }
         self.active = false;
     }
 }
 
 impl Drop for ClapPluginInstance {
     fn drop(&mut self) {
+        self.life.end();
         if !self.plugin_ptr.is_null() {
             super::host_impl::unregister_host_callbacks(self.host_ptr);
             if self.active {
                 self.deactivate();
             }
+            // SAFETY: this pointer is non-null, checked just before or at creation, and points
+            // to a CLAP object owned by the loaded plugin, which outlives this reference.
             let plugin_ref = unsafe { &*self.plugin_ptr };
-            unsafe { (plugin_ref.destroy.unwrap())(self.plugin_ptr) };
+            if let Some(destroy) = plugin_ref.destroy {
+                // SAFETY: this is the plugin's own CLAP entry point, called with `plugin_ptr`,
+                // the live plugin it belongs to, on the thread that owns this instance, with
+                // arguments valid for the call.
+                unsafe { destroy(self.plugin_ptr) };
+            }
         }
     }
 }

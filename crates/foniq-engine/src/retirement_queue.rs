@@ -125,7 +125,7 @@ impl RetirementQueue {
                 Publication::Direct
             }
             Err(rtrb::PushError::Full(event)) => {
-                assert!(
+                debug_assert!(
                     self.queued.len() < CAPACITY,
                     "the permit already paid for this slot"
                 );

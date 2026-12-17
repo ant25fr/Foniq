@@ -15,6 +15,8 @@ pub fn scan_vst3(path: &Path) -> Result<Vec<PluginInfo>, String> {
 fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
     let module_path = find_vst3_module(path)?;
 
+    // SAFETY: loading a plugin bundle runs its initialisers; the user asked for this plugin,
+    // and the path was resolved by `find_vst3_module`.
     let lib = unsafe {
         libloading::Library::new(&module_path)
             .map_err(|e| format!("Failed to load VST3 module: {e}"))?
@@ -25,11 +27,15 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
     // We call through the vtable directly since the vst3 crate's traits require smart pointers.
     type GetFactoryFn = unsafe extern "system" fn() -> *mut std::ffi::c_void;
 
+    // SAFETY: `GetPluginFactory` is the entry point every VST3 module exports, with this
+    // signature in the VST3 ABI; the symbol stays valid while `lib` is loaded.
     let get_factory: libloading::Symbol<'_, GetFactoryFn> = unsafe {
         lib.get(b"GetPluginFactory\0")
             .map_err(|e| format!("No GetPluginFactory: {e}"))?
     };
 
+    // SAFETY: the entry point takes no argument and returns the module's factory, or null
+    // (checked just below).
     let factory_ptr = unsafe { get_factory() };
     if factory_ptr.is_null() {
         return Err("GetPluginFactory returned null".into());
@@ -43,16 +49,22 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
     //   [4] countClasses
     //   [5] getClassInfo
     //   [6] createInstance
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     let vtbl_ptr = unsafe { *(factory_ptr as *const *const *const std::ffi::c_void) };
 
     // countClasses() -> int32
     type CountClassesFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> i32;
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let count_classes: CountClassesFn = unsafe { std::mem::transmute(*vtbl_ptr.add(4)) };
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     let count = unsafe { count_classes(factory_ptr) } as usize;
 
     // getClassInfo(index: int32, info: *mut PClassInfo) -> tresult
     type GetClassInfoFn =
         unsafe extern "system" fn(*mut std::ffi::c_void, i32, *mut PClassInfoRaw) -> i32;
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let get_class_info: GetClassInfoFn = unsafe { std::mem::transmute(*vtbl_ptr.add(5)) };
 
     // PClassInfo2 carries the VST3 subcategory string that distinguishes
@@ -62,8 +74,11 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
         *const u8,
         *mut *mut std::ffi::c_void,
     ) -> i32;
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let query_interface: QueryInterfaceFn = unsafe { std::mem::transmute(*vtbl_ptr) };
     let mut factory2: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     let has_factory2 = unsafe {
         query_interface(
             factory_ptr,
@@ -74,6 +89,8 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
     };
     type GetClassInfo2Fn =
         unsafe extern "system" fn(*mut std::ffi::c_void, i32, *mut PClassInfo2Raw) -> i32;
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     let get_class_info2: Option<GetClassInfo2Fn> = has_factory2.then(|| unsafe {
         let factory2_vtbl = *(factory2 as *const *const *const std::ffi::c_void);
         std::mem::transmute(*factory2_vtbl.add(7))
@@ -83,6 +100,8 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
 
     for i in 0..count {
         let mut info = PClassInfoRaw::zeroed();
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let hr = unsafe { get_class_info(factory_ptr, i as i32, &mut info) };
         if hr != 0 {
             continue;
@@ -108,6 +127,9 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
         let (category, vendor) = get_class_info2
             .and_then(|get_class_info2| {
                 let mut info2 = PClassInfo2Raw::zeroed();
+                // SAFETY: the call goes through the vtable of a live COM object this code owns
+                // a reference to, on the thread that created it, with arguments valid for the
+                // call.
                 (unsafe { get_class_info2(factory2, i as i32, &mut info2) } == 0).then(|| {
                     (
                         category_from_subcategories(&cstr_from_fixed(&info2.subcategories)),
@@ -133,11 +155,19 @@ fn scan_vst3_inner(path: &Path) -> Result<Vec<PluginInfo>, String> {
     // Release the queried IPluginFactory2 reference, then the base factory.
     type ReleaseFn = unsafe extern "system" fn(*mut std::ffi::c_void) -> u32;
     if has_factory2 {
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         let factory2_vtbl = unsafe { *(factory2 as *const *const *const std::ffi::c_void) };
+        // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
         let release_factory2: ReleaseFn = unsafe { std::mem::transmute(*factory2_vtbl.add(2)) };
+        // SAFETY: the call goes through the vtable of a live COM object this code owns a
+        // reference to, on the thread that created it, with arguments valid for the call.
         unsafe { release_factory2(factory2) };
     }
+    // SAFETY: this slot of the interface's vtable has this signature by the VST3 ABI.
     let release: ReleaseFn = unsafe { std::mem::transmute(*vtbl_ptr.add(2)) };
+    // SAFETY: the call goes through the vtable of a live COM object this code owns a reference
+    // to, on the thread that created it, with arguments valid for the call.
     unsafe { release(factory_ptr) };
 
     // Drop the library so the OS fully unloads it and resets all statics.
@@ -221,6 +251,8 @@ struct PClassInfo2Raw {
 
 impl PClassInfo2Raw {
     fn zeroed() -> Self {
+        // SAFETY: this C struct holds only integers and byte arrays, for which all-zero is a
+        // valid value.
         unsafe { std::mem::zeroed() }
     }
 }

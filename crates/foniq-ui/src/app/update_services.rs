@@ -156,7 +156,6 @@ impl App {
                 Ok(false) => self.state.status_text = "Plugin has no interface to open".to_string(),
                 Err(e) => self.state.status_text = format!("Plugin sandbox error: {e}"),
             },
-            Message::PluginRemoteGuiClosed(_) => {}
 
             // -- Plugin loading --
             Message::AddPluginToTrack(track_id, plugin_id) => {
@@ -239,10 +238,14 @@ impl App {
                     self.state.status_text = format!("Loading {loading_name}...");
                 }
             }
-            Message::PluginLoadError(err) => {
-                self.state.status_text = format!("Plugin error: {err}");
-            }
 
+            other => return self.update_services_part_2(other),
+        }
+        Task::none()
+    }
+
+    pub(super) fn update_services_part_2(&mut self, message: Message) -> Task<Message> {
+        match message {
             // -- Plugin GUI windows --
             Message::OpenPluginGui(key) => {
                 // If the window is already open, raise it
@@ -282,7 +285,7 @@ impl App {
                         },
                     );
                 }
-                if let Some(&raw_ptr) = self.plugin_gui_raw_ptrs.get(&key) {
+                if let Some(raw_ptr) = self.plugin_gui_raw_ptrs.get(&key).cloned() {
                     let title = match key {
                         PluginGuiKey::Effect {
                             track_id,
@@ -316,9 +319,6 @@ impl App {
                 } else {
                     self.state.status_text = "Plugin GUI handle not available".to_string();
                 }
-            }
-            Message::ClosePluginGui(key) => {
-                return self.handle_close_plugin_gui(key);
             }
 
             // -- Bounce / resample --
@@ -407,6 +407,13 @@ impl App {
                     }
                 }
             }
+            other => return self.update_services_part_3(other),
+        }
+        Task::none()
+    }
+
+    pub(super) fn update_services_part_3(&mut self, message: Message) -> Task<Message> {
+        match message {
             Message::OpenReleasesPage => {
                 // Retiring the notice once the URL has been handed off
                 // keeps a single mechanism for hiding it.
@@ -440,9 +447,6 @@ impl App {
                 ctrl,
                 shift,
             } => return self.on_browser_entry_released(source, ctrl, shift),
-            Message::BrowserEntryDoubleClicked(source) => {
-                return self.on_browser_entry_double_clicked(source)
-            }
             Message::BrowserEntryRightPressed(source) => {
                 return self.on_browser_entry_right_pressed(source)
             }
@@ -562,6 +566,13 @@ impl App {
                 }
                 return Task::none();
             }
+            other => return self.update_services_part_4(other),
+        }
+        Task::none()
+    }
+
+    pub(super) fn update_services_part_4(&mut self, message: Message) -> Task<Message> {
+        match message {
             Message::PreviewLocalEntry(source) => return self.on_preview_local_entry(source),
             Message::StopBrowserPreview => return self.on_stop_browser_preview(),
             Message::SeekBrowserPreview(fraction) => return self.on_seek_browser_preview(fraction),
@@ -659,9 +670,6 @@ impl App {
             Message::ReplaySelectedBrowserSample => {
                 return self.on_replay_key();
             }
-            Message::LoadSelectedBrowserSampleToDevice => {
-                return self.handle_load_selected_browser_sample_to_device();
-            }
             Message::BrowserSampleDecoded(target, treatment, audio, name, source) => {
                 return self.on_browser_sample_decoded(target, treatment, audio, name, source)
             }
@@ -735,7 +743,8 @@ impl App {
                 }
             }
             Message::QuickAddDevice(item) => return self.quick_add_apply(item),
-            _ => unreachable!("service messages are routed by App::update"),
+            // Service messages are routed here by App::update; others do nothing.
+            _ => {}
         }
         Task::none()
     }

@@ -1,15 +1,13 @@
 //! Controlled Source automation clears absent values across actual timeline edits.
 
 use super::*;
-use crate::events::SourceNoteRepeatedEvent;
-use crate::playback_source::{PreparedPlaybackSource, PreparedSectionPlaybackSource};
+use crate::playback_source::PreparedPlaybackSource;
 use foniq_core::{
     automation::{AutomationLane, AutomationPoint, AutomationTarget},
-    id::{SectionId, TrackId},
+    id::TrackId,
     perform::{SwingAmount, SwingOffset},
     routing::*,
 };
-use foniq_instruments::create_instrument;
 
 fn swing_lane() -> AutomationLane {
     let mut lane = AutomationLane::new(AutomationTarget::TrackSwingOffset);
@@ -128,9 +126,11 @@ fn a_section_without_swing_does_not_inherit_the_previous_sections_offset() {
             source.automation.push(swing_lane());
         }
         commands
-            .push(EngineCommand::LaunchSection(Box::new(
-                PreparedSectionPlaybackSource::new(SectionId::new(), 8.0, true, vec![(id, source)]),
-            )))
+            .push(crate::test_support::launch_row(
+                vec![(id, source)],
+                (8.0_f64 * (44100.0 * 0.5)) as u64,
+                true,
+            ))
             .unwrap();
         assert_eq!(
             crate::retirement::tests::allocations(|| engine.process(&mut [0.0; 32], 2)),
@@ -379,49 +379,6 @@ fn prepared_and_new_send_automation_keep_sample_exact_ramps() {
             }
         }
     }
-}
-
-#[test]
-fn deleted_swing_changes_future_repeat_pairs_without_moving_the_inflight_pair() {
-    use foniq_core::{midi::InstrumentKind, perform::NoteRepeatRate};
-    let lane = swing_lane();
-    let lane_id = lane.id;
-    let (mut engine, mut commands, mut events, id) = setup(lane);
-    engine.tracks[0].instrument = Some(create_instrument(InstrumentKind::SubtractiveSynth, 128.0));
-    commands
-        .push(EngineCommand::SetProjectSwing(SwingAmount::new(0.56)))
-        .unwrap();
-    commands
-        .push(EngineCommand::StartNoteRepeat {
-            id: 0,
-            track_id: id,
-            pitch: 42,
-            velocity: 100,
-            rate: NoteRepeatRate::Eighth,
-        })
-        .unwrap();
-    engine.process(&mut [0.0; 32], 2);
-    while events.pop().is_ok() {}
-    commands
-        .push(EngineCommand::RemoveAutomationLane {
-            track_id: id,
-            lane_id,
-        })
-        .unwrap();
-    let mut at = Vec::new();
-    for _ in 0..15 {
-        assert_eq!(
-            crate::retirement::tests::allocations(|| engine.process(&mut [0.0; 32], 2)),
-            (0, 0)
-        );
-        while let Ok(event) = events.pop() {
-            if let EngineEvent::SourceNoteRepeated(SourceNoteRepeatedEvent { position, .. }) = event
-            {
-                at.push(position.effective_at_samples);
-            }
-        }
-    }
-    assert_eq!(at, [84, 128, 200, 256]);
 }
 
 #[test]

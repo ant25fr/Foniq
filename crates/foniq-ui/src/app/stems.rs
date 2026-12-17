@@ -477,11 +477,14 @@ impl App {
             let new_track = {
                 let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
                 let project = Arc::make_mut(&mut self.state.project_tracks);
-                let id = project
-                    .add_numbered_track("Audio", TrackKind::Audio, &mut engine)
-                    .expect("capacity was checked");
-                project.find_mut(id).expect("new Project Track").name =
-                    format!("{name} {}", stem.name());
+                // Room for every stem was checked above.
+                let Some(id) = project.add_numbered_track("Audio", TrackKind::Audio, &mut engine)
+                else {
+                    continue;
+                };
+                if let Some(track) = project.find_mut(id) {
+                    track.name = format!("{name} {}", stem.name());
+                }
                 id
             };
             let clip_id = ClipId::new();

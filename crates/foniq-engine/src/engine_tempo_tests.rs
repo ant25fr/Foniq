@@ -255,16 +255,6 @@ fn slices_count_each_output_frame_once() {
 }
 
 #[test]
-fn a_slice_ends_on_a_queued_mute() {
-    let mut plan = SlicePlan::at(&[], 100, 512, 120.0, 48_000, 0.0);
-    plan.cut_before(100, Some(130), 120.0);
-    assert_eq!((plan.frames, plan.grid_frames), (30, 30));
-    let mut plan = SlicePlan::at(&[], 100, 512, 120.0, 48_000, 0.0);
-    plan.cut_before(100, Some(100), 120.0);
-    assert_eq!(plan.frames, 64);
-}
-
-#[test]
 fn a_removed_effect_leaves_no_modulation_behind() {
     use foniq_core::modulation::ModulationLink;
     let mut track = EngineTrack::new(TrackId::new());

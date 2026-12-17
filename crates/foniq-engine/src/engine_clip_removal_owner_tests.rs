@@ -64,7 +64,6 @@ fn every_source_home_returns_complete_staged_owners_before_channel_removal() {
     let mut note_pointers = Vec::new();
     for home in [
         &mut channel.playback_source,
-        &mut channel.section_playback_source,
         &mut channel.launcher_source,
         &mut channel.empty_launcher_source,
     ] {
@@ -132,8 +131,8 @@ fn every_source_home_returns_complete_staged_owners_before_channel_removal() {
     }
     assert!(engine.tracks().is_empty());
     assert_eq!(engine.cmd_rx.slots(), 0);
-    assert_eq!(returned_audio.len(), 36);
-    assert_eq!(returned_notes.len(), 36);
+    assert_eq!(returned_audio.len(), 27);
+    assert_eq!(returned_notes.len(), 27);
     for owner in &audio_owners {
         assert_eq!(
             returned_audio

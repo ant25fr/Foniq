@@ -442,10 +442,10 @@ impl TimelineEditorState {
                 });
                 action.status = Some(format!("Clip Gain {:+.1} dB", gain.db()));
             }
-            AudioClipInspectorField::FadeIn | AudioClipInspectorField::FadeOut => {
-                unreachable!("fades are committed above")
-            }
-            AudioClipInspectorField::Stretch => unreachable!("a stretch is committed above"),
+            // Fades and the stretch are committed above.
+            AudioClipInspectorField::FadeIn
+            | AudioClipInspectorField::FadeOut
+            | AudioClipInspectorField::Stretch => {}
             AudioClipInspectorField::SourceBpm => {
                 let Some(bpm) = text
                     .parse::<f64>()
@@ -471,7 +471,7 @@ impl TimelineEditorState {
                 let (new_start, new_end) = match field {
                     AudioClipInspectorField::SourceStart => (value, current_end),
                     AudioClipInspectorField::SourceEnd => (clip.source_offset, value),
-                    _ => unreachable!(),
+                    _ => return action,
                 };
                 if new_start >= new_end || new_end > source_frames {
                     action.status = Some(format!(
@@ -593,7 +593,7 @@ impl TimelineEditorState {
                             };
                         (start, value)
                     }
-                    _ => unreachable!(),
+                    _ => return action,
                 };
                 if (new_start, new_end) != (clip.loop_start, clip.loop_end)
                     && !clip.set_loop_region(new_start, new_end)
@@ -747,7 +747,8 @@ impl TimelineEditorState {
             return self.set_audio_clip_fade(engine, track_id, clip_id, edge, frames);
         }
         match field {
-            AudioClipRotaryField::FadeIn | AudioClipRotaryField::FadeOut => unreachable!(),
+            // Fades returned above.
+            AudioClipRotaryField::FadeIn | AudioClipRotaryField::FadeOut => return action,
             AudioClipRotaryField::Gain => {
                 let Some(gain) = ClipGainDb::new(value).filter(|gain| *gain != clip.gain_db) else {
                     return action;

@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)]
 //! Generate "Sand Throne", the exotic trap set played from Perform's Clips:
 //! 140 BPM, short brass hits leaning from F onto E over a decaying 808, a snap
 //! on the second beat, a whistle that never stops and a sung line made by the
@@ -579,6 +580,7 @@ fn looped(track: &TrackInfo, name: &str, bars: u32, bar: Bar) -> NoteClipInfo {
 
 fn project(band: Band) -> Project {
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

@@ -82,8 +82,6 @@ pub enum ArrangementMsg {
     SelectAllChannels,
     RenameTrack(TrackId, String),
     RenameClip(TrackId, ClipId, String),
-    MoveTrackUp(TrackId),
-    MoveTrackDown(TrackId),
     MoveSelectedTrackUp,
     MoveSelectedTrackDown,
     SetTrackGain(TrackId, f32),
@@ -100,8 +98,6 @@ pub enum ArrangementMsg {
     AddSelectionToGroup(TrackId),
     /// Move the selected tracks and groups out of their group, one level up.
     RemoveSelectionFromGroup,
-    /// Move the selected tracks and groups out of every group.
-    MoveSelectionToTopLevel,
     /// Move the selected tracks and groups to a place in the track list.
     MoveSelectionTo(TrackPlace),
     ToggleGroupFold(TrackId),
@@ -124,21 +120,9 @@ pub enum ArrangementMsg {
         bus_id: TrackId,
         amount: f32,
     },
-    EngineTrackMeter {
-        track_id: TrackId,
-        peak_l: f32,
-        peak_r: f32,
-    },
-    // ── Clip tranche ──
-    RemoveClip(TrackId, ClipId),
     SelectArrangementClip {
         selection: ArrangementSelection,
         shift_held: bool,
-    },
-    ResizeAudioClip {
-        track_id: TrackId,
-        clip_id: ClipId,
-        new_duration: u64,
     },
     SetAudioClipFade {
         track_id: TrackId,
@@ -224,14 +208,8 @@ pub enum ArrangementMsg {
         clip_id: ClipId,
         start_marker: u64,
     },
-    SetTimeSelection {
-        start_beats: f64,
-        end_beats: f64,
-        track_id: Option<TrackId>,
-    },
     /// Select every clip on every track of this timeline.
     SelectAllClips,
-    SetTimeSelectionActive(bool),
     /// Live rubber-band update. `track_ids` are the lanes the box spans,
     /// resolved by the widget from real row geometry. Carries the time
     /// selection too, so one drag event stays one message.
@@ -311,11 +289,6 @@ pub enum ArrangementMsg {
         anchor: ClipId,
     },
     DuplicateNoteClip(TrackId, ClipId),
-    SplitAudioClip {
-        track_id: TrackId,
-        clip_id: ClipId,
-        split_position: u64,
-    },
     SliceAudioClipAtMarkers {
         track_id: TrackId,
         clip_id: ClipId,
@@ -336,11 +309,6 @@ pub enum ArrangementMsg {
     ApplyAudioJoin {
         request: AudioJoinRequest,
         prepared: PreparedAudioJoin,
-    },
-    SplitNoteClip {
-        track_id: TrackId,
-        clip_id: ClipId,
-        split_beat: f64,
     },
     SplitSelectedAtPlayhead,
     JoinSelectedClips,
@@ -371,6 +339,13 @@ pub enum ArrangementMsg {
         track_id: TrackId,
         clip_id: ClipId,
         color_index: Option<u8>,
+    },
+    /// Removes the wheels and aftertouch written in one note clip, or only
+    /// the gestures of one kind.
+    ClearClipControllers {
+        track_id: TrackId,
+        clip_id: ClipId,
+        only: Option<std::mem::Discriminant<foniq_core::midi_expression::MidiExpression>>,
     },
     /// Recolors one audio clip from its context menu; `None` falls back to
     /// the track's color.
@@ -412,11 +387,6 @@ pub enum ArrangementMsg {
         field: AudioClipRotaryField,
         value: f32,
     },
-    SetClipNominalBpm {
-        track_id: TrackId,
-        clip_id: ClipId,
-        bpm: f64,
-    },
     /// Make the Clip longer or shorter, keeping its pitch.
     SetClipStretch {
         track_id: TrackId,
@@ -433,12 +403,10 @@ impl ArrangementMsg {
     pub(crate) const fn requires_multiple_slot_parts(&self) -> bool {
         matches!(
             self,
-            Self::SplitAudioClip { .. }
-                | Self::SliceAudioClipAtMarkers { .. }
+            Self::SliceAudioClipAtMarkers { .. }
                 | Self::RequestSliceAudioClipToDrumRack { .. }
                 | Self::SliceAudioClipToDrumRack { .. }
                 | Self::ApplyAudioJoin { .. }
-                | Self::SplitNoteClip { .. }
                 | Self::SplitSelectedAtPlayhead
                 | Self::JoinSelectedClips
                 | Self::CrossfadeSelectedAudioClips
@@ -455,9 +423,7 @@ impl ArrangementMsg {
         matches!(
             self,
             Self::RenameClip(..)
-                | Self::RemoveClip(..)
                 | Self::SelectArrangementClip { .. }
-                | Self::ResizeAudioClip { .. }
                 | Self::SetAudioClipFade { .. }
                 | Self::SetAudioClipFadeCurve { .. }
                 | Self::SetClipGainEnvelope { .. }
@@ -478,9 +444,7 @@ impl ArrangementMsg {
                 | Self::RemoveWarpMarker { .. }
                 | Self::SetClipLoopRegion { .. }
                 | Self::SetClipStartMarker { .. }
-                | Self::SetTimeSelection { .. }
                 | Self::SelectAllClips
-                | Self::SetTimeSelectionActive(_)
                 | Self::MarqueeSelect { .. }
                 | Self::EndMarqueeSelect
                 | Self::SetSelectionAsLoop
@@ -502,12 +466,10 @@ impl ArrangementMsg {
                 | Self::ResizeSelectedClips { .. }
                 | Self::TrimSelectedClipsStart { .. }
                 | Self::DuplicateNoteClip(..)
-                | Self::SplitAudioClip { .. }
                 | Self::SliceAudioClipAtMarkers { .. }
                 | Self::RequestSliceAudioClipToDrumRack { .. }
                 | Self::SliceAudioClipToDrumRack { .. }
                 | Self::ApplyAudioJoin { .. }
-                | Self::SplitNoteClip { .. }
                 | Self::SplitSelectedAtPlayhead
                 | Self::JoinSelectedClips
                 | Self::CrossfadeSelectedAudioClips
@@ -518,6 +480,7 @@ impl ArrangementMsg {
                 | Self::CreateNoteClipFromSelection(_)
                 | Self::CreateNoteClipAt { .. }
                 | Self::SetNoteClipColor { .. }
+                | Self::ClearClipControllers { .. }
                 | Self::SetAudioClipColor { .. }
                 | Self::SetTrackColor { .. }
                 | Self::AudioClipInspectorInputChanged { .. }
@@ -525,7 +488,6 @@ impl ArrangementMsg {
                 | Self::SubmitAudioClipInspectorField { .. }
                 | Self::SetAudioClipRotaryValue { .. }
                 | Self::PreviewAudioClipRotaryValue { .. }
-                | Self::SetClipNominalBpm { .. }
                 | Self::ClearClipWarp { .. }
                 | Self::SetClipStretch { .. }
         )
@@ -538,13 +500,10 @@ impl ArrangementMsg {
             ArrangementMsg::SelectTrack(_)
                 | ArrangementMsg::RequestRemoveTrack(_)
                 | ArrangementMsg::CancelRemoveTrack
-                | ArrangementMsg::EngineTrackMeter { .. }
                 | ArrangementMsg::SelectArrangementClip { .. }
-                | ArrangementMsg::SetTimeSelection { .. }
                 | ArrangementMsg::SelectAllClips
                 | ArrangementMsg::ToggleTakeLanes(_)
                 | ArrangementMsg::AuditionTake(..)
-                | ArrangementMsg::SetTimeSelectionActive(_)
                 | ArrangementMsg::MarqueeSelect { .. }
                 | ArrangementMsg::EndMarqueeSelect
                 | ArrangementMsg::SetSelectionAsLoop

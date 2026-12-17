@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)] // integration test: a failed unwrap is the test failing
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -323,6 +325,7 @@ fn sliced_drum_rack_pads_and_reconstruction_notes_survive_reopen_with_one_media_
         pads: vec![pad("Loop Slice 1", 0.0, 0.4), pad("Loop Slice 2", 0.4, 1.0)],
     });
     let note_clip = NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         track_id: track.id,

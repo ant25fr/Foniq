@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Complete note-value data, cache allocations and mailbox endpoints leave the audio worker intact.
 
 use crate::playback_source::note_value_insertion_tests::{

@@ -14,15 +14,21 @@ pub(super) unsafe fn query(
     input: bool,
     frames: usize,
 ) -> Result<Vec<(String, AudioPort)>, String> {
-    let extension = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr())
+    let Some(get_extension) = (*plugin).get_extension else {
+        return Err("CLAP plugin has no get_extension".into());
+    };
+    let extension = get_extension(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr())
         as *const clap_plugin_audio_ports;
     if extension.is_null() {
         return Ok(Vec::new());
     }
+    let (Some(count), Some(get)) = ((*extension).count, (*extension).get) else {
+        return Err("CLAP audio ports extension misses count or get".into());
+    };
     let mut ports = Vec::new();
-    for index in 0..((*extension).count.unwrap())(plugin, input) {
+    for index in 0..count(plugin, input) {
         let mut info: clap_audio_port_info = std::mem::zeroed();
-        if !((*extension).get.unwrap())(plugin, index, input, &mut info) {
+        if !get(plugin, index, input, &mut info) {
             return Err(format!("Cannot query CLAP audio port {index}"));
         }
         {

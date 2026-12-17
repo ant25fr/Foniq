@@ -86,7 +86,7 @@ impl IComponentHandlerTrait for Handler {
 }
 
 pub(super) struct ComponentHandler {
-    _interface: ComPtr<IComponentHandler>,
+    _interface: Option<ComPtr<IComponentHandler>>,
     requested: Arc<AtomicBool>,
 }
 
@@ -105,8 +105,19 @@ impl ComponentHandler {
             controller,
             param_ids,
         })
-        .to_com_ptr::<IComponentHandler>()
-        .expect("handler declares its interface");
+        .to_com_ptr::<IComponentHandler>();
+        let Some(interface) = interface else {
+            // The handler declares this interface, so this cannot happen; the
+            // plugin would simply get no editor change notifications.
+            eprintln!("foniq: VST3 component handler interface unavailable");
+            return (
+                Self {
+                    _interface: None,
+                    requested,
+                },
+                consumer,
+            );
+        };
         if !controller.is_null() {
             type SetHandler = unsafe extern "system" fn(*mut c_void, *mut IComponentHandler) -> i32;
             let vtable = *(controller as *const *const *const c_void);
@@ -117,7 +128,7 @@ impl ComponentHandler {
         }
         (
             Self {
-                _interface: interface,
+                _interface: Some(interface),
                 requested,
             },
             consumer,

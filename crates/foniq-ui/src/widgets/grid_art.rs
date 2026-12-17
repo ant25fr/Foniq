@@ -33,11 +33,11 @@ pub fn module_color(kind: ModuleKind) -> Color {
         ModuleKind::Filter => [0x45, 0xc4, 0xf0],
         ModuleKind::Amp | ModuleKind::Mixer => [0xf2, 0xd0, 0x4f],
         ModuleKind::Shaper | ModuleKind::Delay => [0xf4, 0x6d, 0xa8],
-        ModuleKind::Envelope | ModuleKind::Lfo => [0xa9, 0x8b, 0xff],
+        ModuleKind::Envelope | ModuleKind::Adsr | ModuleKind::Lfo => [0xa9, 0x8b, 0xff],
         ModuleKind::Math => [0x4f, 0xd6, 0xc0],
         ModuleKind::Steps => [0xa8, 0x8b, 0xfa],
         ModuleKind::Clock | ModuleKind::Random => [0xc3, 0x8d, 0xff],
-        ModuleKind::Slew | ModuleKind::Pan => [0x7a, 0xe0, 0x9a],
+        ModuleKind::Slew | ModuleKind::Pan | ModuleKind::Split | ModuleKind::Merge | ModuleKind::Width => [0x7a, 0xe0, 0x9a],
         ModuleKind::Folder | ModuleKind::Crusher => [0xff, 0x7f, 0x8f],
         ModuleKind::Output => [0xff, 0x6b, 0x61],
     };
@@ -364,6 +364,23 @@ pub fn knob(frame: &mut Frame, center: Point, share: f32, origin: f32, color: Co
     );
 }
 
+/// The stretch of its ring a modulated knob sweeps, between two shares.
+pub fn sweep(frame: &mut Frame, center: Point, from: f32, to: f32, color: Color) {
+    let angle = |share: f32| KNOB_START + KNOB_SWEEP * share.clamp(0.0, 1.0);
+    let (low, high) = (from.min(to), from.max(to));
+    if high - low > 0.005 {
+        let path = Path::new(|path| {
+            path.arc(canvas::path::Arc {
+                center,
+                radius: KNOB_RADIUS + 2.5,
+                start_angle: iced::Radians(angle(low)),
+                end_angle: iced::Radians(angle(high)),
+            });
+        });
+        frame.stroke(&path, Stroke::default().with_color(color).with_width(1.5));
+    }
+}
+
 /// The patch in miniature, each module a tile of its colour; a press opens
 /// the editor.
 pub struct PatchMap {
@@ -440,9 +457,11 @@ impl canvas::Program<Message> for PatchMap {
             )
         };
         let of = |id: u8| rects.iter().find(|r| r.0 == id).map(|r| place(&r.2));
-        for cable in &self.patch.cables {
-            let kind = rects.iter().find(|r| r.0 == cable.from).map(|r| r.1);
-            if let (Some(kind), Some(from), Some(to)) = (kind, of(cable.from), of(cable.to)) {
+        let cables = self.patch.cables.iter().map(|c| (c.from, c.to));
+        let mods = self.patch.mods.iter().map(|m| (m.from, m.to));
+        for (source, target) in cables.chain(mods) {
+            let kind = rects.iter().find(|r| r.0 == source).map(|r| r.1);
+            if let (Some(kind), Some(from), Some(to)) = (kind, of(source), of(target)) {
                 let start = Point::new(from.x + from.width, from.center_y());
                 let end = Point::new(to.x, to.center_y());
                 frame.stroke(

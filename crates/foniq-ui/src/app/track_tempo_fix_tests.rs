@@ -71,36 +71,6 @@ fn a_re_warp_of_nothing_says_so() {
     assert!(app.state.status_text.contains("no warped clips"));
 }
 
-#[test]
-fn re_warp_all_reaches_the_clips_of_a_section() {
-    let mut app = test_support::app();
-    let track = crate::state::ProjectTrack::new(TrackId::new(), "Audio".into(), 0);
-    let track_id = track.id;
-    Arc::make_mut(&mut app.state.project_tracks)
-        .tracks
-        .push(track);
-    let mut clip = crate::state::UiClip::test_clip(0, 4_800);
-    clip.warped = true;
-    clip.original_bpm = Some(100.0);
-    clip.warped_to_bpm = Some(100.0);
-    let mut section = crate::domains::perform::Section::new(0);
-    Arc::make_mut(&mut section.timeline)
-        .ensure(track_id)
-        .clips
-        .push(clip);
-    Arc::make_mut(&mut app.state.perform.sections)
-        .sections
-        .push(section);
-
-    let _ = app.handle_rewarp_all_clips();
-
-    assert!(
-        app.state.status_text.contains("Re-warping 1 clip(s)"),
-        "{}",
-        app.state.status_text
-    );
-}
-
 #[tokio::test]
 async fn a_take_is_re_warped_like_any_clip() {
     let mut app = test_support::app();

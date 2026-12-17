@@ -8,18 +8,16 @@ use iced::{Element, Length, Theme};
 use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
+use crate::widgets::help::help;
 use crate::widgets::transient_sensitivity_knob::TransientSensitivityKnob;
 
 use super::*;
 
 impl App {
     pub(super) fn view_transient_analysis_overlay(&self) -> Element<'_, Message> {
-        let dialog = self
-            .state
-            .view
-            .transient_analysis_dialog
-            .as_ref()
-            .expect("Transient analysis overlay requires a pending request");
+        let Some(dialog) = self.state.view.transient_analysis_dialog.as_ref() else {
+            return iced::widget::Space::new(Length::Shrink, Length::Shrink).into();
+        };
         let clip = self
             .timeline_content_at(dialog.location, dialog.track_id)
             .and_then(|content| content.clips.iter().find(|clip| clip.id == dialog.clip_id));
@@ -115,6 +113,11 @@ impl App {
                 },
                 ..Default::default()
             });
+        let cancel = help(
+            cancel,
+            "Close without analysing: the markers stay as they are",
+        );
+        let analyse = help(analyse, "Detect the Clip's transients at this sensitivity");
         let card = container(
             column![
                 row![

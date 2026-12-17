@@ -82,20 +82,6 @@ impl Mp3Rate {
     /// The variable rates, best first.
     pub const VARIABLE: [Self; 4] = [Self::V0, Self::V2, Self::V4, Self::V6];
 
-    /// The rate, or a variable one's usual average.
-    pub const fn kbps(self) -> u32 {
-        match self {
-            Self::Kbps128 => 128,
-            Self::Kbps192 => 192,
-            Self::Kbps256 => 256,
-            Self::Kbps320 => 320,
-            Self::V0 => 245,
-            Self::V2 => 190,
-            Self::V4 => 165,
-            Self::V6 => 115,
-        }
-    }
-
     pub const fn label(self) -> &'static str {
         match self {
             Self::Kbps128 => "128",

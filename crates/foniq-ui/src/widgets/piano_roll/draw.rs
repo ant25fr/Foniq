@@ -8,6 +8,18 @@ use crate::theme;
 
 use super::*;
 
+/// Loop passes narrower than this are not drawn: they would fill the grid,
+/// and a damaged file's loop can turn billions of times in one Clip.
+const MIN_PASS_PX: f32 = 8.0;
+
+/// The repeats of a loop that show between `from` and `to`: pass `k` begins
+/// at `loop_start + k * length`, and pass 0 is the loop itself.
+fn visible_passes(loop_start: f64, length: f64, from: f64, to: f64) -> std::ops::Range<u64> {
+    let first = ((from - loop_start) / length).floor().max(1.0);
+    let end = ((to - loop_start) / length).ceil().max(first);
+    first as u64..end as u64
+}
+
 impl PianoRollWidget {
     pub(super) fn draw_impl(
         &self,
@@ -155,6 +167,17 @@ impl PianoRollWidget {
                 0.0
             };
 
+            let passes = if looping && geometry.width_for_beats(loop_len) >= MIN_PASS_PX {
+                visible_passes(
+                    clip_data.loop_start_beats,
+                    loop_len,
+                    geometry.x_to_beat(KEY_WIDTH),
+                    geometry.x_to_beat(w).min(clip_end),
+                )
+            } else {
+                0..0
+            };
+
             // Draw loop region shading and boundary lines
             if looping {
                 let loop_boundary_color = theme::with_alpha(self.track_color, 0.4);
@@ -194,8 +217,11 @@ impl PianoRollWidget {
                 );
 
                 // Draw repeat boundary lines in the looped region
-                let mut boundary_beat = clip_data.loop_end_beats + loop_len;
-                while boundary_beat < clip_end {
+                for pass in passes.clone() {
+                    let boundary_beat = clip_data.loop_start_beats + (pass + 1) as f64 * loop_len;
+                    if boundary_beat >= clip_end {
+                        continue;
+                    }
                     let bx = self.beat_to_x(boundary_beat, &bounds);
                     let bline = canvas::Path::line(
                         iced::Point::new(bx, RULER_HEIGHT),
@@ -207,7 +233,6 @@ impl PianoRollWidget {
                             .with_color(theme::with_alpha(self.track_color, 0.2))
                             .with_width(0.5),
                     );
-                    boundary_beat += loop_len;
                 }
             }
 
@@ -315,8 +340,8 @@ impl PianoRollWidget {
                 let ghost_border =
                     theme::with_alpha(theme::darken(self.track_color, 0.6), ghost_alpha);
 
-                let mut offset_beat = loop_len;
-                while clip_data.loop_end_beats + offset_beat - loop_len < clip_end {
+                for pass in passes {
+                    let offset_beat = pass as f64 * loop_len;
                     for note in &clip_data.notes {
                         if !(LOW_NOTE..HIGH_NOTE).contains(&note.pitch) {
                             continue;
@@ -358,7 +383,6 @@ impl PianoRollWidget {
                                 .with_width(0.5),
                         );
                     }
-                    offset_beat += loop_len;
                 }
             }
         }
@@ -802,4 +826,17 @@ pub(super) fn black_key_label(label: Color, background: Color) -> Color {
 pub(super) fn key_label(pitch: u8) -> (String, f32) {
     let size = if pitch.is_multiple_of(12) { 10.0 } else { 9.0 };
     (pitch_name(pitch), size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::visible_passes;
+
+    #[test]
+    fn only_the_passes_in_sight_are_drawn() {
+        assert_eq!(visible_passes(0.0, 4.0, 0.0, 16.0), 1..4);
+        assert_eq!(visible_passes(2.0, 4.0, 4_000.0, 4_010.0), 999..1002);
+        // A view that ends before the first repeat draws none.
+        assert!(visible_passes(8.0, 4.0, 0.0, 8.0).is_empty());
+    }
 }

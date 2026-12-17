@@ -103,7 +103,15 @@ impl FrameClipTimeline {
         }
         let length = self.loop_end - self.loop_start;
         let phase = self.start - self.loop_start;
-        Some(self.loop_start + (phase + length - earlier % length) % length)
+        let back = earlier % length;
+        // Counted without `phase + length`, which can pass `u64::MAX` for a
+        // loop spanning most of the source.
+        let behind = if phase >= back {
+            phase - back
+        } else {
+            length - (back - phase)
+        };
+        Some(self.loop_start + behind)
     }
 
     pub fn first_wrap(self) -> Option<u64> {
@@ -141,7 +149,10 @@ impl FrameClipTimeline {
         let repeat = (self.is_looping()
             && source_position >= self.loop_start
             && source_position < self.loop_end)
-            .then(|| self.loop_end - self.start + source_position - self.loop_start)
+            .then(|| {
+                (self.loop_end - self.start).checked_add(source_position - self.loop_start)
+            })
+            .flatten()
             .filter(|position| *position < self.duration);
         FrameOccurrences {
             initial,
@@ -259,7 +270,8 @@ impl BeatClipTimeline {
         self.loop_enabled
             && self.loop_end.is_finite()
             && self.loop_start.is_finite()
-            && self.loop_end > self.loop_start
+            // A shorter loop would turn millions of times in one Clip.
+            && self.loop_end - self.loop_start >= Self::MIN_START_GAP
     }
 
     pub fn source_at(self, play_position: f64) -> f64 {
@@ -340,6 +352,11 @@ impl BeatClipTimeline {
         minimum_gap: f64,
     ) -> f64 {
         let marker_end = self.marker_end(source_end);
+        // `f64::clamp` panics on a NaN bound; a clip whose source start is
+        // not a number keeps the candidate it was given.
+        if source_start.is_nan() {
+            return candidate;
+        }
         candidate.clamp(
             source_start,
             (marker_end - minimum_gap.max(Self::MIN_START_GAP)).max(source_start),
@@ -488,5 +505,29 @@ mod tests {
         assert_eq!(frames.launch_period(), 32);
         let beats = BeatClipTimeline::new(12.0, 8.0, 48.0, 44.0, true);
         assert_eq!(beats.launch_period(), 40.0);
+    }
+    #[test]
+    fn a_loop_spanning_most_of_the_source_does_not_overflow() {
+        let frames = FrameClipTimeline::new(47_854, 40, u64::MAX, 47, true);
+        assert!(frames.start_before(21_940).is_some());
+        let frames = FrameClipTimeline::new(0, 0, u64::MAX - 2, 53, true);
+        let _ = frames.occurrences_of(87).count();
+        let _ = frames.occurrences_of(u64::MAX - 3).count();
+    }
+
+    #[test]
+    fn start_before_keeps_the_phase_a_loop_would_have_had() {
+        let frames = FrameClipTimeline::new(25, 10, 30, 100, true);
+        assert_eq!(frames.start_before(0), Some(25));
+        assert_eq!(frames.start_before(5), Some(20));
+        assert_eq!(frames.start_before(20), Some(25));
+        assert_eq!(frames.start_before(17), Some(28));
+    }
+
+    #[test]
+    fn a_source_start_that_is_not_a_number_does_not_panic() {
+        let beats = BeatClipTimeline::new(0.0, 0.0, 4.0, 8.0, true);
+        assert_eq!(beats.clamp_start(1.5, f64::NAN, 8.0), 1.5);
+        let _ = beats.accepts_start(1.5, f64::NAN, 8.0);
     }
 }

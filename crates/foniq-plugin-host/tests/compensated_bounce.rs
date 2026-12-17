@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 mod support;
 
 use foniq_core::{
@@ -102,6 +103,7 @@ fn render(
         sample_rate: 48000,
     });
     let notes = NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         track_id: detector.id,

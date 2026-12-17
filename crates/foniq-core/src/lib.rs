@@ -1,5 +1,6 @@
 pub mod app_folder;
 pub mod audio_buffer;
+pub mod sinc;
 pub mod audio_context;
 pub mod audio_deadline;
 pub mod audio_format;
@@ -22,7 +23,9 @@ pub mod meter;
 pub mod midi;
 pub mod midi_effects;
 pub mod midi_expression;
+pub mod mpe;
 pub mod midi_file;
+pub mod midi_sync;
 pub mod midi_from;
 pub mod midi_map;
 pub mod modulation;

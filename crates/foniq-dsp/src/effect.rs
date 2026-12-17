@@ -46,6 +46,10 @@ pub trait AudioEffect: Send {
     ) {
         self.process(buffer, channels);
     }
+    /// Finishes, on a thread that may block, what the settings just given
+    /// still ask to be prepared, so the first block already sounds as they
+    /// say. Never called on the audio thread.
+    fn settle(&mut self) {}
     fn set_audio_context(&mut self, _context: foniq_core::audio_context::DeviceAudioContext) {}
     /// A process/start failure can silence this device without invalidating the
     /// prepared latency graph. Only main-thread reactivation clears its gate.

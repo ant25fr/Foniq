@@ -86,9 +86,12 @@ impl TimelineEditorState {
                     ..Default::default()
                 })
             });
+            let Some(pitch) = drum_rack_pad_pitch(index) else {
+                return failure("A slice does not fit the Drum Rack");
+            };
             notes.push(MidiNote {
                 play: Default::default(),
-                pitch: drum_rack_pad_pitch(index).expect("slice count is capped to the rack"),
+                pitch,
                 velocity: SLICE_VELOCITY,
                 start_beat: local_start as f64 / ctx.samples_per_beat,
                 duration_beats: duration as f64 / ctx.samples_per_beat,
@@ -101,9 +104,9 @@ impl TimelineEditorState {
         else {
             return failure(super::PROJECT_TRACKS_FULL);
         };
-        let track = project_tracks
-            .find_mut(track_id)
-            .expect("new Project Track");
+        let Some(track) = project_tracks.find_mut(track_id) else {
+            return failure(super::PROJECT_TRACKS_FULL);
+        };
         let track_name = track.name.clone();
         track.has_instrument = true;
         track.instrument_kind = Some(InstrumentKind::DrumRack);
@@ -114,6 +117,7 @@ impl TimelineEditorState {
         let note_clip_id = ClipId::new();
         let duration_beats = original.duration as f64 / ctx.samples_per_beat;
         let note_clip = UiNoteClip {
+            controllers: Default::default(),
             // A Clip switched off stays off.
             muted: original.muted,
             id: note_clip_id,

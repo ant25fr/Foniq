@@ -390,27 +390,6 @@ impl App {
             self.send_stale_stretch_rate(track_id, clip_id, spb);
         }
 
-        let selected_section = self.state.perform.selected_section;
-        if let Some(section_id) = selected_section {
-            for (track_id, content) in
-                &mut Arc::make_mut(&mut self.state.perform.section_editor.editor_mut().timeline)
-                    .by_track
-            {
-                for clip in &mut content.clips {
-                    if !clip.warped {
-                        continue;
-                    }
-                    clip.position = (clip.position as f64 * position_ratio).round() as u64;
-                    warped.push((
-                        foniq_project::TimelineLocation::Section(section_id),
-                        *track_id,
-                        clip.id,
-                    ));
-                }
-            }
-            self.state.perform.commit_selected_timeline();
-            self.refresh_playing_section_after_edit(section_id);
-        }
         let section_ids: Vec<_> = self
             .state
             .perform
@@ -418,7 +397,6 @@ impl App {
             .sections
             .iter()
             .map(|section| section.id)
-            .filter(|section_id| Some(*section_id) != selected_section)
             .collect();
         for section_id in section_ids {
             let Some(section) =
@@ -439,7 +417,6 @@ impl App {
                     ));
                 }
             }
-            self.refresh_playing_section_after_edit(section_id);
         }
         // Launcher Clips start at their own beginning: only their sound moves.
         for clip in &self.state.perform.clips.clips {
@@ -892,19 +869,6 @@ impl App {
             return self.dispatch_drop_for_target(source, target);
         }
         Task::none()
-    }
-
-    pub(super) fn handle_load_selected_browser_sample_to_device(&mut self) -> Task<Message> {
-        let Some(source) = self.state.browser.selected_source.clone() else {
-            return Task::none();
-        };
-        let Some(target) = self.selected_browser_device_target() else {
-            self.state.status_text =
-                "Select a sampler or drum rack track to load from the browser".to_string();
-            return Task::none();
-        };
-        self.state.status_text = format!("Loading {}...", source.display_name());
-        self.dispatch_drop_for_target(source, target)
     }
 }
 

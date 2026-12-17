@@ -91,14 +91,17 @@ impl AudioEngine {
         mut insertion: Box<PreparedClipInsertion>,
         allowance: &mut RetirementAllowance,
     ) {
-        let (_, target) = insertion.target.expect("one original insertion target");
+        let Some((_, target)) = insertion.target else {
+            return;
+        };
         let outcome = match target {
             ClipInsertionTarget::Clip(_) => ClipInsertionOutcome::MissingTrack,
             ClipInsertionTarget::AutomationLane(_) => {
-                let Some(ClipInsertionDelta::AutomationLane(lane)) = insertion.clip.take() else {
-                    unreachable!("missing channel returns its original lane before the control");
-                };
-                self.retire_event(EngineEvent::RetiredAutomationLane(lane), allowance);
+                // The original lane returns before the control; absent, there is
+                // nothing to hand back.
+                if let Some(ClipInsertionDelta::AutomationLane(lane)) = insertion.clip.take() {
+                    self.retire_event(EngineEvent::RetiredAutomationLane(lane), allowance);
+                }
                 ClipInsertionOutcome::MissingChannel
             }
         };
@@ -130,7 +133,14 @@ impl AudioEngine {
                 allowance,
             ),
             ClipInsertionAttempt::NeedsCapacity(required) => {
-                let request = insertion.request(required);
+                let Some(request) = insertion.request(required) else {
+                    self.complete_clip_insertion(
+                        insertion,
+                        ClipInsertionOutcome::MissingClip,
+                        allowance,
+                    );
+                    return;
+                };
                 self.pending_clip_insertion = Some(insertion);
                 self.retire_event(
                     EngineEvent::ClipInsertionStorageRequested(request),
@@ -151,7 +161,10 @@ impl AudioEngine {
         if matches!(reply, ClipInsertionReply::Waiting) {
             return;
         }
-        let (track_id, target) = insertion.target.expect("one pending command target");
+        let Some((track_id, target)) = insertion.target else {
+            self.pending_clip_insertion = None;
+            return;
+        };
         let budget = if matches!(reply, ClipInsertionReply::Ready)
             && matches!(target, ClipInsertionTarget::AutomationLane(lane_id)
                 if self.channel_mut(track_id).is_none_or(|channel| channel.playback_source.automation.iter().any(|lane| lane.id == lane_id)))
@@ -165,12 +178,14 @@ impl AudioEngine {
         };
         // A reply remains inside the original typed control until every return
         // for this phase has room. Waiting never retains callback credits.
-        let mut insertion = self
-            .pending_clip_insertion
-            .take()
-            .expect("one pending insertion");
+        let Some(mut insertion) = self.pending_clip_insertion.take() else {
+            return;
+        };
         match reply {
-            ClipInsertionReply::Waiting => unreachable!("waiting retained its original control"),
+            ClipInsertionReply::Waiting => {
+                // Waiting retains its original control.
+                self.pending_clip_insertion = Some(insertion);
+            }
             ClipInsertionReply::Abandoned => {
                 self.complete_clip_insertion(
                     insertion,
@@ -201,8 +216,12 @@ impl AudioEngine {
                             ClipInsertionOutcome::MissingClip,
                             &mut allowance,
                         ),
-                        ClipInsertionAttempt::NeedsCapacity(_) => unreachable!(
-                            "FIFO and restored Arrange storage keep the prepared reply sufficient"
+                        // FIFO and restored Arrange storage keep the prepared reply
+                        // sufficient; were it not, the insertion ends abandoned.
+                        ClipInsertionAttempt::NeedsCapacity(_) => self.complete_clip_insertion(
+                            insertion,
+                            ClipInsertionOutcome::Abandoned,
+                            &mut allowance,
                         ),
                     }
                 } else {
@@ -220,7 +239,9 @@ impl AudioEngine {
     ) {
         let recalculate_length =
             owner.affects_length() && outcome != ClipInsertionOutcome::Abandoned;
-        let (track_id, target) = owner.target.expect("one insertion outcome target");
+        let Some((track_id, target)) = owner.target else {
+            return;
+        };
         self.retire_event(
             EngineEvent::ClipInsertionCompleted(CompletedClipInsertion {
                 track_id,

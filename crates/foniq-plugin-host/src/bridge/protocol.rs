@@ -69,7 +69,6 @@ pub enum BridgeRequest {
         width: u32,
         height: u32,
     },
-    CloseGui,
     Quit,
 }
 
@@ -144,13 +143,17 @@ pub struct Frame {
 
 impl Frame {
     fn bytes(&self) -> &[u8] {
+        // SAFETY: `buf` is a live `Vec<u64>`, so its bytes are initialised and `buf.len() * 8`
+        // stays inside the allocation; `u8` has no alignment need.
         unsafe { std::slice::from_raw_parts(self.buf.as_ptr().cast::<u8>(), self.buf.len() * 8) }
     }
     pub fn kind(&self) -> u8 {
         self.bytes()[0]
     }
     pub fn seq(&self) -> u64 {
-        u64::from_le_bytes(self.bytes()[4..12].try_into().unwrap())
+        let mut seq = [0u8; 8];
+        seq.copy_from_slice(&self.bytes()[4..12]);
+        u64::from_le_bytes(seq)
     }
     /// Payload bytes (after the 16-byte frame header).
     pub fn payload(&self) -> &[u8] {
@@ -174,7 +177,9 @@ pub fn encode_control(frame: &ControlFrame) -> Vec<u8> {
         ControlFrame::Request { seq, .. } | ControlFrame::Response { seq, .. } => *seq,
         ControlFrame::Event(_) => 0,
     };
-    let payload = serde_json::to_vec(frame).expect("control frame serializes");
+    // The frames are plain data; were one ever refused, the peer reads an
+    // empty payload and drops it, as it does any frame it cannot parse.
+    let payload = serde_json::to_vec(frame).unwrap_or_default();
     encode_frame(KIND_CONTROL, seq, &payload)
 }
 
@@ -195,6 +200,8 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Frame>> {
     }
     let words = len.div_ceil(8);
     let mut buf = vec![0u64; words];
+    // SAFETY: `buf` is a freshly allocated `Vec<u64>` of `words` elements, so `words * 8` bytes
+    // are in bounds and initialised (zeroed); `u8` has no alignment need.
     let bytes = unsafe { std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), words * 8) };
     r.read_exact(&mut bytes[..len])?;
     Ok(Some(Frame { buf, len }))

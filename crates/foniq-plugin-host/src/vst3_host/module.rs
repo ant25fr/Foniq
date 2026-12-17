@@ -42,7 +42,11 @@ impl Vst3Module {
         #[cfg(windows)]
         {
             type Entry = unsafe extern "system" fn() -> bool;
+            // SAFETY: `InitDll` is the optional Windows entry point of a VST3 module, with this
+            // signature in the VST3 ABI.
             if let Ok(entry) = unsafe { lib.get::<Entry>(b"InitDll\0") } {
+                // SAFETY: `entry` is the module's own `InitDll`, called once before the factory
+                // is used.
                 if !unsafe { entry() } {
                     return Err("InitDll returned false".into());
                 }
@@ -71,7 +75,10 @@ impl Drop for Vst3Module {
         type Exit = unsafe extern "system" fn() -> bool;
         // Module teardown must precede unloading the library and releasing
         // the CFBundle, including when factory lookup or initialization fails.
+        // SAFETY: the exit symbol of a VST3 module has this signature in the VST3 ABI.
         if let Ok(exit) = unsafe { self.lib.get::<Exit>(EXIT) } {
+            // SAFETY: `exit` is the module's own teardown, called once while `lib` is still
+            // loaded.
             unsafe { exit() };
         }
     }

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use foniq_core::grid::{module_param, Cable, GridPatch, GridSample, ModuleKind};
+use foniq_core::grid::{amount_param, module_param, Cable, GridPatch, GridSample, ModuleKind};
 use foniq_core::id::{EffectId, TrackId};
 use foniq_core::midi::InstrumentKind;
 use foniq_dsp::grid::GridEffect;
@@ -47,22 +47,108 @@ pub enum GridEdit {
         to: u8,
         input: u8,
     },
+    /// An output wired onto a parameter.
+    Modulate {
+        from: u8,
+        output: u8,
+        to: u8,
+        param: usize,
+    },
+    Unmodulate {
+        to: u8,
+        param: usize,
+    },
+    /// How far a modulation swings its parameter.
+    SetDepth {
+        to: u8,
+        param: usize,
+        amount: f32,
+    },
     /// Replace the patch with one of the examples.
     Load(usize),
     /// The file a Sampler module plays, decoded.
     SetSample(GridSample),
+    /// Take a patch loaded from a file in place of this one.
+    Replace(Box<foniq_core::grid::GridPatch>),
+}
+
+/// A cable of the patch, found by what it ends on: an input has one cable, a
+/// parameter one modulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    Cable { to: u8, input: u8 },
+    Modulation { to: u8, param: usize },
+}
+
+impl Wire {
+    /// Whether the patch still holds this cable.
+    pub fn exists_in(self, patch: &GridPatch) -> bool {
+        match self {
+            Self::Cable { to, input } => patch.cable_into(to, input).is_some(),
+            Self::Modulation { to, param } => patch.modulation(to, param).is_some(),
+        }
+    }
+
+    /// The edit that takes the cable out.
+    pub fn removal(self) -> GridEdit {
+        match self {
+            Self::Cable { to, input } => GridEdit::Disconnect { to, input },
+            Self::Modulation { to, param } => GridEdit::Unmodulate { to, param },
+        }
+    }
+}
+
+/// What the surface has picked, for the Delete key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Wire(Wire),
+    Module(u8),
+}
+
+impl Pick {
+    /// Whether the patch still holds it.
+    pub fn exists_in(self, patch: &GridPatch) -> bool {
+        match self {
+            Self::Wire(wire) => wire.exists_in(patch),
+            Self::Module(id) => patch.module(id).is_some(),
+        }
+    }
+
+    /// The edit that takes it out.
+    pub fn removal(self) -> GridEdit {
+        match self {
+            Self::Wire(wire) => wire.removal(),
+            Self::Module(id) => GridEdit::Remove(id),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GridMsg {
+    /// The cable or module picked on the surface, or none. Not an edit.
+    Select(Option<(GridTarget, Pick)>),
     Open(GridTarget),
     Close,
     Edit(GridTarget, GridEdit),
     /// Ask for the file of Sampler module `id`; the application opens the
     /// dialog, and answers with [`GridEdit::SetSample`].
     PickSample(GridTarget, u8),
+    /// Ask where to save the patch, and which to load; the application's to
+    /// do, as [`GridMsg::PickSample`].
+    SavePatch(GridTarget),
+    LoadPatch(GridTarget),
     /// Bring the whole patch into the middle of the surface.
     Fit(GridTarget),
+}
+
+/// Whether a module has no use on this device: an instrument hears nothing
+/// coming in, an effect no key.
+pub fn is_useless_here(kind: ModuleKind, target: GridTarget) -> bool {
+    match kind {
+        ModuleKind::AudioIn => target.effect_id.is_none(),
+        ModuleKind::NoteIn => target.effect_id.is_some(),
+        _ => false,
+    }
 }
 
 pub fn patch_of(tracks: &ProjectTracksState, target: GridTarget) -> Option<&GridPatch> {
@@ -103,8 +189,9 @@ fn free_place(patch: &GridPatch) -> (f32, f32) {
 
 /// A free place for a new module inside `seen`, as far as it holds one.
 fn free_place_in(patch: &GridPatch, seen: iced::Rectangle) -> (f32, f32) {
-    let left = seen.x.max(0.0);
-    let top = seen.y.max(0.0);
+    // The view may have slid left of or above the patch's origin.
+    let left = seen.x.clamp(-3_900.0, 3_900.0);
+    let top = seen.y.clamp(-3_900.0, 3_900.0);
     let columns = ((seen.width / CELL.0) as usize).clamp(1, 4);
     (0..64)
         .map(|slot| {
@@ -149,7 +236,19 @@ impl GridMsg {
                 next.connect(cable.from, cable.output, cable.to, cable.input)
             }
             GridEdit::Disconnect { to, input } => next.disconnect(to, input),
+            GridEdit::Modulate {
+                from,
+                output,
+                to,
+                param,
+            } => next.modulate(from, output, to, param),
+            GridEdit::Unmodulate { to, param } => next.unmodulate(to, param),
+            GridEdit::SetDepth { to, param, amount } => next.set_amount(to, param, amount),
             GridEdit::SetSample(ref sample) => next.set_sample(sample.clone()),
+            GridEdit::Replace(ref patch) => {
+                next = patch.sanitized();
+                next != *current
+            }
             GridEdit::Load(index) => {
                 let examples = GridPatch::examples(target.effect_id.is_none());
                 next = examples.into_iter().nth(index)?.1;
@@ -164,6 +263,8 @@ impl GridMsg {
 #[derive(Debug, Default)]
 pub struct GridEditorState {
     pub open: Option<GridTarget>,
+    /// The cable the Delete key takes out.
+    pub selected: Option<(GridTarget, Pick)>,
     /// What the editor shows of it, written by the editor as it draws.
     pub seen: SeenArea,
 }
@@ -187,10 +288,15 @@ impl GridEditorState {
             }
             GridMsg::Close => {
                 self.open = None;
+                self.selected = None;
+                false
+            }
+            GridMsg::Select(wire) => {
+                self.selected = wire;
                 false
             }
             // The dialog is the application's to open.
-            GridMsg::PickSample(..) => false,
+            GridMsg::PickSample(..) | GridMsg::SavePatch(_) | GridMsg::LoadPatch(_) => false,
             GridMsg::Fit(target) => {
                 if let Ok(mut seen) = self.seen.lock() {
                     if let Some(looked) = seen.iter_mut().find(|kept| kept.target == target) {
@@ -233,6 +339,11 @@ impl GridEditorState {
                                 .collect()
                         })
                     }
+                    GridEdit::SetDepth { to, param, .. } => patch
+                        .modulation(*to, *param)
+                        .map(|held| (amount_param(*to, *param), held.amount))
+                        .into_iter()
+                        .collect(),
                     _ => Vec::new(),
                 };
                 let moved = matches!(edit, GridEdit::Move { .. });

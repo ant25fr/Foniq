@@ -15,3 +15,7 @@ pub(crate) mod module;
 mod audio_ports;
 
 mod abi;
+
+#[cfg(test)]
+#[path = "vtable_slots_tests.rs"]
+mod vtable_slots_tests;

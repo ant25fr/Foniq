@@ -1,7 +1,7 @@
 //! Where a MIDI file drop lands, checked against the project when the file
 //! has been read.
 
-use foniq_core::id::{SectionId, TrackId};
+use foniq_core::id::TrackId;
 
 use crate::domains::midi_file_import::MIDI_FILE_TARGETS;
 use crate::domains::perform::PerformState;
@@ -23,11 +23,6 @@ pub enum MidiLanding {
         onto: Option<TrackId>,
         beat: f64,
     },
-    Section {
-        section_id: SectionId,
-        onto: Option<TrackId>,
-        beat: f64,
-    },
     /// A Clip slot in `row`, on `onto` or on new tracks.
     Slot {
         onto: Option<TrackId>,
@@ -37,7 +32,7 @@ pub enum MidiLanding {
 
 impl MidiLanding {
     /// The landing `target` names, or why it takes no MIDI file; the track,
-    /// Section or slot may have gone while the file was read.
+    /// slot may have gone while the file was read.
     pub fn resolve(target: &BrowserImportTarget, ctx: &MidiLandingCtx<'_>) -> Result<Self, String> {
         let midi_track = |track_id: TrackId| {
             ctx.project_tracks
@@ -66,26 +61,6 @@ impl MidiLanding {
                 onto: None,
                 beat: beat(position_samples),
             }),
-            BrowserImportTarget::SectionClipAt {
-                section_id,
-                track_id,
-                position_samples,
-                ..
-            } if midi_track(track_id) && ctx.perform.sections.by_id(section_id).is_some() => {
-                Ok(Self::Section {
-                    section_id,
-                    onto: Some(track_id),
-                    beat: beat(position_samples),
-                })
-            }
-            BrowserImportTarget::SectionNewTrackAt {
-                section_id,
-                position_samples,
-            } if ctx.perform.sections.by_id(section_id).is_some() => Ok(Self::Section {
-                section_id,
-                onto: None,
-                beat: beat(position_samples),
-            }),
             BrowserImportTarget::LauncherClipAt { track_id, row } if midi_track(track_id) => {
                 if !ctx.perform.launcher_slot_is_free(track_id, row) {
                     return Err(crate::domains::perform::LAUNCHER_SLOT_GONE.into());
@@ -103,16 +78,14 @@ impl MidiLanding {
     /// The track the Clips go on, or `None` for new tracks.
     pub fn onto(self) -> Option<TrackId> {
         match self {
-            Self::Arrange { onto, .. } | Self::Section { onto, .. } | Self::Slot { onto, .. } => {
-                onto
-            }
+            Self::Arrange { onto, .. } | Self::Slot { onto, .. } => onto,
         }
     }
 
     /// Where a Clip starts on its timeline; a slot's Clip starts at zero.
     pub fn beat(self) -> f64 {
         match self {
-            Self::Arrange { beat, .. } | Self::Section { beat, .. } => beat,
+            Self::Arrange { beat, .. } => beat,
             Self::Slot { .. } => 0.0,
         }
     }

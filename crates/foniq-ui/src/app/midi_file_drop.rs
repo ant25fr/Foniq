@@ -142,16 +142,16 @@ impl App {
         self.mark_project_dirty();
         let landed: Vec<_> = plan
             .into_iter()
-            .map(|planned| match planned.track {
-                MidiClipTrack::Existing(track_id) => (track_id, planned.clip),
+            .filter_map(|planned| match planned.track {
+                MidiClipTrack::Existing(track_id) => Some((track_id, planned.clip)),
                 MidiClipTrack::New { name, drum_rack } => {
-                    let track_id = self.add_imported_midi_track(name, drum_rack);
+                    let track_id = self.add_imported_midi_track(name, drum_rack)?;
                     // The new track reaches the engine before its Clip, so the
-                    // Clip and a playing Section's refresh find it there.
+                    // Clip finds it there.
                     if let Some(track) = self.state.find_track(track_id).cloned() {
                         self.replay_track_to_engine(&track);
                     }
-                    (track_id, planned.clip)
+                    Some((track_id, planned.clip))
                 }
             })
             .collect();
@@ -172,17 +172,12 @@ impl App {
             .collect();
         self.place_note_clips(landing, landed);
         let batch = match target {
-            BrowserImportTarget::ArrangementClipAt { batch, .. }
-            | BrowserImportTarget::SectionClipAt { batch, .. } => *batch,
+            BrowserImportTarget::ArrangementClipAt { batch, .. } => *batch,
             _ => None,
         };
         match landing {
             MidiLanding::Arrange { .. } => {
                 self.overwrite_under_import(TimelineLocation::Arrange, placed, batch)
-            }
-            MidiLanding::Section { section_id, .. } => {
-                self.overwrite_under_import(TimelineLocation::Section(section_id), placed, batch);
-                self.refresh_playing_section_after_edit(section_id);
             }
             MidiLanding::Slot { .. } => {}
         }
@@ -196,25 +191,23 @@ impl App {
     }
 
     /// A new MIDI track named for the file, with a Drum Rack for drums.
-    fn add_imported_midi_track(&mut self, name: String, drum_rack: bool) -> TrackId {
+    /// `None` when the project has no room left, which the drop checked first.
+    fn add_imported_midi_track(&mut self, name: String, drum_rack: bool) -> Option<TrackId> {
         let project_tracks = Arc::make_mut(&mut self.state.project_tracks);
-        let track_id = project_tracks
-            .add_numbered_track(
-                "MIDI",
-                TrackKind::Midi,
-                &mut crate::domains::DiscardingEngine,
-            )
-            .expect("capacity was checked for every new track");
-        let track = project_tracks
-            .find_mut(track_id)
-            .expect("new Project Track");
-        track.name = name;
-        // Sent to the engine with the rest of the track when it is replayed.
-        track.gain = crate::ui_settings::new_track_gain(self.state.new_track_volume_db);
-        track.has_instrument = drum_rack;
-        track.instrument_kind = drum_rack.then_some(InstrumentKind::DrumRack);
+        let track_id = project_tracks.add_numbered_track(
+            "MIDI",
+            TrackKind::Midi,
+            &mut crate::domains::DiscardingEngine,
+        )?;
+        if let Some(track) = project_tracks.find_mut(track_id) {
+            track.name = name;
+            // Sent to the engine with the rest of the track when it is replayed.
+            track.gain = crate::ui_settings::new_track_gain(self.state.new_track_volume_db);
+            track.has_instrument = drum_rack;
+            track.instrument_kind = drum_rack.then_some(InstrumentKind::DrumRack);
+        }
         self.state.arrange_content_mut(track_id);
-        track_id
+        Some(track_id)
     }
 
     /// Puts each Clip where the landing says; the first of several in a
@@ -235,9 +228,6 @@ impl App {
             }
             MidiLanding::Arrange { .. } => {
                 self.add_imported_note_clips_at(TimelineLocation::Arrange, clips)
-            }
-            MidiLanding::Section { section_id, .. } => {
-                self.add_imported_note_clips_at(TimelineLocation::Section(section_id), clips)
             }
         }
     }

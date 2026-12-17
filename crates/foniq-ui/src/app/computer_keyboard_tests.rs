@@ -102,6 +102,7 @@ fn an_overdubbed_take_keeps_the_notes_it_lands_on() {
     let _ = app.update(Message::ToggleRecordOverdub);
 
     app.land_midi_take(crate::domains::midi_recording::Landing {
+        controllers: Default::default(),
         track,
         position_beats: 2.0,
         duration_beats: 4.0,

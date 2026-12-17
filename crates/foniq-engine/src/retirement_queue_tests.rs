@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Runtime queue tests use the engine's existing callback allocation counter.
 
 use super::*;

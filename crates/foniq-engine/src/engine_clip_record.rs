@@ -18,7 +18,59 @@ pub(super) struct ClipRecordRuntime {
     prepared: Option<Box<PreparedClipPlayback>>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CountInClickTiming {
+    pub(super) start: u64,
+    pub(super) beat_samples: u64,
+    pub(super) boundary: u64,
+    /// Beats in a bar: the first beat of each bar before the boundary is
+    /// accented.
+    pub(super) beats_per_bar: u64,
+}
+
 impl AudioEngine {
+    pub(super) fn mix_record_count_in_click(
+        &self,
+        output: &mut [f32],
+        frames: usize,
+        channels: usize,
+        block_start: u64,
+        timing: CountInClickTiming,
+    ) {
+        if channels == 0 || timing.beat_samples == 0 || self.sample_rate == 0 {
+            return;
+        }
+        let click_samples = ((self.sample_rate as f32 * 0.03).round() as u64)
+            .max(1)
+            .min(timing.beat_samples);
+        for frame in 0..frames {
+            let sample_position = block_start.saturating_add(frame as u64);
+            if sample_position < timing.start || sample_position >= timing.boundary {
+                continue;
+            }
+            let elapsed = sample_position - timing.start;
+            let click_position = elapsed % timing.beat_samples;
+            if click_position >= click_samples {
+                continue;
+            }
+            // Bars are counted back from the boundary, which is a bar line.
+            let beat = elapsed / timing.beat_samples;
+            let beats = (timing.boundary - timing.start).div_ceil(timing.beat_samples);
+            let accent = beats
+                .saturating_sub(beat)
+                .is_multiple_of(timing.beats_per_bar.max(1));
+            let frequency = if accent { 1_760.0 } else { 1_320.0 };
+            let amplitude = if accent { 0.32 } else { 0.22 };
+            let time = click_position as f32 / self.sample_rate as f32;
+            let envelope = 1.0 - click_position as f32 / click_samples as f32;
+            let click =
+                (std::f32::consts::TAU * frequency * time).cos() * envelope.powi(4) * amplitude;
+            for channel in 0..channels {
+                output[frame * channels + channel] += click;
+            }
+        }
+    }
+
     pub(super) fn arm_clip_record(
         &mut self,
         prepared: Box<PreparedClipPlayback>,
@@ -26,10 +78,13 @@ impl AudioEngine {
         free_length: bool,
         allowance: &mut RetirementAllowance,
     ) {
-        if self.clip_record.is_some() || prepared.clip_id.is_none() {
-            self.clip_event(EngineEvent::ClipRequestRetired(prepared), allowance);
-            return;
-        }
+        let clip_id = match prepared.clip_id {
+            Some(clip_id) if self.clip_record.is_none() => clip_id,
+            _ => {
+                self.clip_event(EngineEvent::ClipRequestRetired(prepared), allowance);
+                return;
+            }
+        };
         let running = self.clip_performance && self.transport.is_playing();
         if !self
             .tracks
@@ -38,7 +93,7 @@ impl AudioEngine {
         {
             self.clip_event(
                 EngineEvent::ClipRecordStopped {
-                    clip_id: prepared.clip_id.expect("record target"),
+                    clip_id,
                     at: self.performance_position,
                     started: false,
                 },
@@ -55,7 +110,6 @@ impl AudioEngine {
         } else {
             now.saturating_add(self.perform_bar_samples() * u64::from(count_in_bars))
         };
-        let clip_id = prepared.clip_id.expect("record target");
         let track_id = prepared.track_id;
         let output_start = self
             .output_position
@@ -82,15 +136,14 @@ impl AudioEngine {
         self.apply_clip_record_boundary(now);
     }
 
-    pub(super) fn clip_count_in_timing(&self) -> Option<super::section_record::CountInClickTiming> {
+    pub(super) fn clip_count_in_timing(&self) -> Option<CountInClickTiming> {
         self.clip_record
             .as_ref()
             .filter(|record| !record.started)
-            .map(|record| super::section_record::CountInClickTiming {
+            .map(|record| CountInClickTiming {
                 start: record.count_in_start,
                 boundary: record.start,
-                beat_samples: self
-                    .section_length_samples(self.perform_meter.signature.beat_length()),
+                beat_samples: self.beats_to_samples(self.perform_meter.signature.beat_length()),
                 beats_per_bar: u64::from(self.perform_meter.signature.numerator()),
             })
     }
@@ -193,10 +246,14 @@ impl AudioEngine {
         ) else {
             return;
         };
-        let record = self.clip_record.as_mut().expect("due recording");
+        let Some(record) = self.clip_record.as_mut() else {
+            return;
+        };
         let clip_id = record.clip_id;
         let track_id = record.track_id;
-        let prepared = record.prepared.take().expect("armed source");
+        let Some(prepared) = record.prepared.take() else {
+            return;
+        };
         let (retired, terminal, started) =
             if let Some(track) = self.tracks.iter_mut().find(|track| track.id == track_id) {
                 let retired = track.queued_clip.replace(QueuedClipPlayback {
@@ -211,7 +268,9 @@ impl AudioEngine {
                     true,
                 )
             } else {
-                let record = self.clip_record.take().expect("record target");
+                let Some(record) = self.clip_record.take() else {
+                    return;
+                };
                 let (_, stopped) = finish_record_events(record, &mut self.tracks, now);
                 (
                     Some(EngineEvent::ClipRequestRetired(prepared)),

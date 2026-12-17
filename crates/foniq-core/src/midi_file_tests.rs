@@ -425,3 +425,26 @@ fn a_blank_track_name_is_no_name() {
         assert_eq!(file.tracks[0].name.as_deref(), read, "{written:?}");
     }
 }
+
+#[test]
+fn a_corrupt_delta_cannot_stretch_the_file_past_a_note_clip() {
+    // One tick per beat, then a delta of 268 million ticks.
+    let far = 0x0FFF_FFFF;
+    let bytes = smf(
+        0,
+        1,
+        &[vec![
+            on(0, 0, 60, 100),
+            off(far, 0, 60),
+            on(0, 0, 62, 100),
+            off(1, 0, 62),
+            end(far),
+        ]],
+    );
+
+    let file = MidiFile::read(&bytes).unwrap();
+
+    let end = crate::midi::NOTE_CONTENT_END_BEATS;
+    assert_eq!(file.length_beats, end);
+    assert_eq!(file.tracks[0].notes, vec![note(60, 100, 0.0, end)]);
+}

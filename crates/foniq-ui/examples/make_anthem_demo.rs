@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Generate the melodic Drum and Bass demo shipped in `assets/`: an original
 //! piece, a lead hook over layered basses, played by the built-in instruments
 //! only. Run: cargo run -p foniq-ui --example make_anthem_demo
@@ -832,6 +833,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

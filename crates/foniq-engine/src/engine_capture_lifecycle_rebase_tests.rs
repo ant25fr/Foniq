@@ -61,15 +61,12 @@ fn pending_stop_rebase_preserves_first_timestamp_with_idle_or_new_active_capture
                             crate::events::PerformanceCaptureStartedEvent {
                                 offsets,
                                 effective_at_samples,
-                                section_id,
-                                section_position_samples,
                             },
                         ) => {
                             assert!(Arc::ptr_eq(
                                 &offsets,
                                 &fixture.engine.routing.capture_offsets
                             ));
-                            assert_eq!((section_id, section_position_samples), (None, None));
                             order.push("start");
                             times.push(effective_at_samples);
                         }

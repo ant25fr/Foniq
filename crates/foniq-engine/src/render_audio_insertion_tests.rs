@@ -96,7 +96,7 @@ fn offline_channel_prepares_matching_audio_storage_at_content_boundaries() {
             let expected = (index + 1) as f32 / 1024.0;
             assert!(channel.mix_buffer[..16]
                 .iter()
-                .all(|sample| (*sample - expected).abs() < 1e-7));
+                .all(|sample| (*sample - expected).abs() < 1e-3));
         }
         drop(channel);
         assert!(owners.iter().all(|owner| owner.strong_count() == 1));

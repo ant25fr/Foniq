@@ -4,7 +4,7 @@
 //! pitch envelope; an LFO is a module of the patch.
 
 use foniq_core::effect::ParamDescriptor;
-use foniq_core::grid::{split_module_param, GridPatch};
+use foniq_core::grid::{split_amount_param, split_module_param, GridPatch};
 use foniq_core::grid_voice::{GridInput, GridProgram, GridVoice};
 use foniq_core::midi::InstrumentKind;
 
@@ -168,6 +168,9 @@ impl Instrument for GridSynth {
     }
 
     fn set_param(&mut self, index: usize, value: f32) -> bool {
+        if let Some((id, module_param)) = split_amount_param(index) {
+            return self.program.set_amount(id, module_param, value);
+        }
         if let Some((id, module_param)) = split_module_param(index) {
             return self.program.set_param(id, module_param, value);
         }
@@ -183,6 +186,9 @@ impl Instrument for GridSynth {
     }
 
     fn get_param(&self, index: usize) -> f32 {
+        if let Some((id, module_param)) = split_amount_param(index) {
+            return self.program.amount(id, module_param).unwrap_or(0.0);
+        }
         match split_module_param(index) {
             Some((id, module_param)) => self.program.param(id, module_param).unwrap_or(0.0),
             None => self.params.get(index).copied().unwrap_or(0.0),

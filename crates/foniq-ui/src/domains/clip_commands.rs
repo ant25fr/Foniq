@@ -86,6 +86,7 @@ impl UiNoteClip {
                 resident + 1,
             )
             .with_notes(self.notes.clone())
+            .with_controllers(self.controllers.clone())
             .with_muted(self.muted),
         }
     }

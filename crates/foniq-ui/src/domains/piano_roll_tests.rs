@@ -8,6 +8,7 @@ fn midi_track_with_clip() -> (TimelineEditorState, TrackId, ClipId) {
     let mut timeline = TimelineEditorState::default();
     let track = timeline.ensure(track_id);
     track.note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: clip_id,
         name: "Pattern 1".to_string(),
@@ -400,19 +401,9 @@ fn enabling_loop_without_a_loop_region_loops_the_current_clip_length() {
 #[test]
 fn extending_a_non_looping_clip_does_not_infer_a_loop_from_note_content() {
     let (mut tracks, tid, cid) = midi_track_with_clip();
-    let mut piano_roll = PianoRollState::default();
     let mut engine = RecordingEngine::default();
 
-    piano_roll.update(
-        PianoRollMsg::ResizeNoteClipDuration {
-            track_id: tid,
-            clip_id: cid,
-            new_duration_beats: 8.0,
-        },
-        &mut engine,
-        &mut tracks,
-        PianoRollCtx::default(),
-    );
+    resize_note_clip(&mut tracks, tid, cid, 8.0, &mut engine);
 
     let clip = &tracks.get(tid).unwrap().note_clips[0];
     assert_eq!(clip.duration_beats, 8.0);
@@ -428,19 +419,9 @@ fn a_clip_length_drag_step_edits_the_clip_bounds_in_place() {
     clip.loop_enabled = true;
     clip.loop_start_beats = 1.0;
     clip.loop_end_beats = 4.0;
-    let mut piano_roll = PianoRollState::default();
     let mut engine = RecordingEngine::default();
 
-    piano_roll.update(
-        PianoRollMsg::ResizeNoteClipDuration {
-            track_id: tid,
-            clip_id: cid,
-            new_duration_beats: 3.0,
-        },
-        &mut engine,
-        &mut tracks,
-        PianoRollCtx::default(),
-    );
+    resize_note_clip(&mut tracks, tid, cid, 3.0, &mut engine);
 
     assert!(
         matches!(
@@ -501,26 +482,8 @@ fn halving_and_regrowing_a_looped_clip_keeps_its_loop() {
         &mut tracks,
         PianoRollCtx::default(),
     );
-    piano_roll.update(
-        PianoRollMsg::ResizeNoteClipDuration {
-            track_id: tid,
-            clip_id: cid,
-            new_duration_beats: 1.5,
-        },
-        &mut engine,
-        &mut tracks,
-        PianoRollCtx::default(),
-    );
-    piano_roll.update(
-        PianoRollMsg::ResizeNoteClipDuration {
-            track_id: tid,
-            clip_id: cid,
-            new_duration_beats: 16.0,
-        },
-        &mut engine,
-        &mut tracks,
-        PianoRollCtx::default(),
-    );
+    resize_note_clip(&mut tracks, tid, cid, 1.5, &mut engine);
+    resize_note_clip(&mut tracks, tid, cid, 16.0, &mut engine);
 
     let clip = &tracks.get(tid).unwrap().note_clips[0];
     assert_eq!(clip.duration_beats, 16.0);
@@ -981,4 +944,19 @@ fn step_input_writes_inside_a_shortened_clip_and_never_twice() {
     send(&mut tracks, PianoRollMsg::StepMove { forward: false });
     send(&mut tracks, key(true));
     assert_eq!(starts(&tracks, tid), [(60, 0.0, 1.0)]);
+}
+
+/// Gives the clip `beats`, and sends the engine its new bounds.
+fn resize_note_clip(
+    tracks: &mut TimelineContent,
+    track_id: TrackId,
+    clip_id: ClipId,
+    beats: f64,
+    engine: &mut RecordingEngine,
+) {
+    let clip = find_track_mut(tracks, track_id)
+        .and_then(|track| track.note_clips.iter_mut().find(|clip| clip.id == clip_id))
+        .unwrap();
+    clip.resize(beats);
+    engine.send(clip.bounds_command(track_id));
 }

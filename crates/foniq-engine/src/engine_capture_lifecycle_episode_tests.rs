@@ -37,15 +37,12 @@ fn collect(fixture: &mut Fixture, boundary: u64) -> Events {
                 crate::events::PerformanceCaptureStartedEvent {
                     offsets,
                     effective_at_samples,
-                    section_id,
-                    section_position_samples,
                 },
             ) => {
                 assert!(Arc::ptr_eq(
                     &offsets,
                     &fixture.engine.routing.capture_offsets
                 ));
-                assert_eq!((section_id, section_position_samples), (None, None));
                 observed.order.push("start");
                 observed.times.push(effective_at_samples);
                 observed.offset_owners += 1;

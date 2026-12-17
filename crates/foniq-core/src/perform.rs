@@ -82,14 +82,6 @@ impl GrooveProfile {
             Self::Mpc2000XlV1 => "MPC2000XL",
         }
     }
-
-    pub const fn swings(self, rate: NoteRepeatRate) -> bool {
-        match self {
-            Self::Mpc2000XlV1 => {
-                matches!(rate, NoteRepeatRate::Eighth | NoteRepeatRate::Sixteenth)
-            }
-        }
-    }
 }
 
 /// Project-wide MPC2000XL Swing ratio. `0.50` is straight, approximately
@@ -181,80 +173,6 @@ impl<'de> Deserialize<'de> for SwingOffset {
                 "Project Track Swing offset must be a finite number",
             ))
         }
-    }
-}
-
-/// Tempo-synced Instrument Note Repeat subdivisions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoteRepeatRate {
-    Quarter,
-    QuarterTriplet,
-    Eighth,
-    EighthTriplet,
-    #[default]
-    Sixteenth,
-    SixteenthTriplet,
-    ThirtySecond,
-    ThirtySecondTriplet,
-}
-
-impl NoteRepeatRate {
-    pub const ALL: [Self; 8] = [
-        Self::Quarter,
-        Self::QuarterTriplet,
-        Self::Eighth,
-        Self::EighthTriplet,
-        Self::Sixteenth,
-        Self::SixteenthTriplet,
-        Self::ThirtySecond,
-        Self::ThirtySecondTriplet,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Quarter => "1/4",
-            Self::QuarterTriplet => "1/4T",
-            Self::Eighth => "1/8",
-            Self::EighthTriplet => "1/8T",
-            Self::Sixteenth => "1/16",
-            Self::SixteenthTriplet => "1/16T",
-            Self::ThirtySecond => "1/32",
-            Self::ThirtySecondTriplet => "1/32T",
-        }
-    }
-
-    pub const fn straight_beats(self) -> f64 {
-        match self {
-            Self::Quarter | Self::QuarterTriplet => 1.0,
-            Self::Eighth | Self::EighthTriplet => 0.5,
-            Self::Sixteenth | Self::SixteenthTriplet => 0.25,
-            Self::ThirtySecond | Self::ThirtySecondTriplet => 0.125,
-        }
-    }
-
-    pub const fn is_triplet(self) -> bool {
-        matches!(
-            self,
-            Self::QuarterTriplet
-                | Self::EighthTriplet
-                | Self::SixteenthTriplet
-                | Self::ThirtySecondTriplet
-        )
-    }
-
-    pub const fn interval_beats(self) -> f64 {
-        if self.is_triplet() {
-            self.straight_beats() * (2.0 / 3.0)
-        } else {
-            self.straight_beats()
-        }
-    }
-}
-
-impl std::fmt::Display for NoteRepeatRate {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.label())
     }
 }
 
@@ -424,13 +342,6 @@ impl std::fmt::Display for ClipLaunchMode {
     }
 }
 
-/// How far past a boundary a quantized Track Mute press may land and still
-/// take effect at once instead of waiting a whole grid step. The engine cannot
-/// see the audio device buffer or UI frame delay between what the performer
-/// hears and when the command arrives, so a press aimed at a downbeat
-/// routinely lands just after it.
-pub const LATE_PRESS_TOLERANCE_BEATS: f64 = 0.25;
-
 /// Musical boundary at which a resident Section launch becomes effective.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -486,19 +397,12 @@ impl std::fmt::Display for SectionLaunchQuantization {
     }
 }
 
-/// Musical boundary at which a queued Track Mute becomes effective. Shares
-/// [`SectionLaunchQuantization`]'s definition (and serde representation); the
-/// Track Mute compatibility default of `Immediate` is expressed where the
-/// setting is stored (`UiSettings` in foniq-ui), NOT by this type's
-/// `Default`, which is the Section launch default of `OneBar`.
-pub type TrackMuteQuantization = SectionLaunchQuantization;
-
 #[cfg(test)]
-mod track_mute_quantization_tests {
+mod section_quantization_tests {
     use super::*;
 
     #[test]
-    fn section_launch_and_track_mute_share_one_musical_boundary_descriptor() {
+    fn section_launch_quantization_names_its_musical_boundary() {
         assert_eq!(MusicalBoundary::Immediate.beats(), None);
         assert_eq!(MusicalBoundary::OneBeat.beats(), Some(1.0));
         assert_eq!(MusicalBoundary::OneBar.beats(), Some(4.0));
@@ -517,38 +421,6 @@ mod track_mute_quantization_tests {
         assert_eq!(
             SectionLaunchQuantization::OneBar.musical_boundary(),
             Some(MusicalBoundary::OneBar)
-        );
-    }
-
-    #[test]
-    fn track_mute_quantization_shares_the_section_launch_definition() {
-        assert_eq!(
-            TrackMuteQuantization::ALL.map(TrackMuteQuantization::label),
-            [
-                "Immediate",
-                "1 Beat",
-                "1 Bar",
-                "2 Bars",
-                "4 Bars",
-                "8 Bars",
-                "16 Bars",
-                "End of Section"
-            ]
-        );
-        assert_eq!(
-            serde_json::to_string(&TrackMuteQuantization::OneBar).unwrap(),
-            "\"one_bar\""
-        );
-        assert_eq!(
-            serde_json::to_string(&TrackMuteQuantization::EndOfSection).unwrap(),
-            "\"end_of_section\""
-        );
-        // The Track Mute compatibility default (Immediate) lives on the
-        // UiSettings field, not here: this shared type defaults to the
-        // Section launch default.
-        assert_eq!(
-            TrackMuteQuantization::default(),
-            SectionLaunchQuantization::OneBar
         );
     }
 }

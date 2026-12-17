@@ -252,6 +252,9 @@ impl App {
         slot: DeviceSlot,
         preset: DevicePreset,
     ) -> Task<Message> {
+        if self.refuse_frozen_devices(track_id) {
+            return Task::none();
+        }
         let Some(device) = self
             .state
             .find_track(track_id)

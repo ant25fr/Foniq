@@ -113,7 +113,7 @@ pub static GRANULAR_PARAMS: &[ParamDescriptor] = &[
 ];
 
 /// The parameters held to whole numbers.
-fn stepped(index: usize) -> bool {
+pub fn is_whole(index: usize) -> bool {
     matches!(
         index,
         param::SOURCE | param::OCTAVE | param::FILTER_TYPE | param::VOICES
@@ -265,8 +265,12 @@ impl GranularSynth {
         if !value.is_finite() {
             return false;
         }
-        let value = if stepped(index) { value.round() } else { value }
-            .clamp(descriptor.min, descriptor.max);
+        let value = if is_whole(index) {
+            value.round()
+        } else {
+            value
+        }
+        .clamp(descriptor.min, descriptor.max);
         self.params[index] = value;
         self.refresh();
         if index == param::VOLUME_DB && !self.started {
@@ -357,6 +361,9 @@ impl GranularSynth {
         for voice in &mut self.voices {
             voice.clear();
         }
+        // The notes' random choices start over too, so a restart sounds as the
+        // first start does.
+        self.age = 0;
         self.volume = self.params[param::VOLUME_DB];
         self.gain = 10f32.powf(self.volume / 20.0);
     }

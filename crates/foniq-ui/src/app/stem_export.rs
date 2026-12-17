@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use foniq_core::id::TrackId;
 use foniq_core::midi::InstrumentKind;
-use foniq_core::midi_file::{timeline_notes, MidiExportTrack};
+use foniq_core::midi_file::{timeline_controllers, timeline_notes, MidiExportTrack};
 use foniq_core::wav_depth::{ExportFormat, ExportSettings};
 use foniq_engine::render::{BounceMode, BounceRequest, OfflinePlugins};
 
@@ -187,9 +187,18 @@ impl App {
                     .filter(|clip| clip.track_id == track.id && !clip.muted)
                     .flat_map(timeline_notes)
                     .collect();
+                let mut controllers: Vec<_> = project
+                    .arrange
+                    .note_clips
+                    .iter()
+                    .filter(|clip| clip.track_id == track.id && !clip.muted)
+                    .flat_map(timeline_controllers)
+                    .collect();
+                foniq_core::midi_expression::sort_controllers(&mut controllers);
                 (!notes.is_empty()).then(|| MidiExportTrack {
                     name: track.name.clone(),
                     notes,
+                    controllers,
                     drums: matches!(
                         track.instrument,
                         Some(InstrumentKind::DrumRack | InstrumentKind::AnalogDrums)
@@ -377,6 +386,7 @@ mod tests {
             .tracks
             .push(track);
         let mut clip = crate::state::UiNoteClip {
+            controllers: Default::default(),
             muted: true,
             id: foniq_core::id::ClipId::new(),
             name: "Pattern".into(),

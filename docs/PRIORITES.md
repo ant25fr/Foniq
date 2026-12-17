@@ -2,6 +2,9 @@
 
 À réaliser dans l'ordre. Les efforts sont des estimations.
 
+> **Fait le 16/12/2026** : noyaux du filtre sinc précalculés par vitesse (pire cas
+> mesuré 130 % → 46 % du budget, voir `docs/BUGS.md`).
+
 | # | Priorité | Amélioration | Effort | État |
 |---|---|---|---|---|
 | 1 | 1 | Métronome activable, tap tempo, volume et raccourcis | Faible | Fait |
@@ -29,12 +32,12 @@
 | 23 | Bitwig | Export 24 bits et 32 bits flottant | Faible | Fait : Export Audio et Export Stems, dithering au choix |
 | 24 | Bitwig | Tonalité du projet | Faible à moyen | Fait : champ KEY, suivi par le piano roll et l'effet Scale |
 | 25 | Bitwig | Saisie des notes pas à pas | Faible à moyen | Fait : bouton Step du piano roll, au contrôleur MIDI ou aux touches du clavier affiché |
-| 26 | Bitwig | Sauvegardes versionnées du projet | Faible | À faire |
+| 26 | Bitwig | Sauvegardes versionnées du projet | Faible | Fait : à chaque enregistrement demandé, la version écrasée est gardée dans le dossier `Backup` du projet (10 au plus, heure UTC) ; File → Open Backup ; une sauvegarde ouverte s'enregistre sous un autre nom. L'enregistrement automatique n'en crée pas |
 | 27 | Bitwig | Mesure LUFS sur le master | Moyen | Fait : momentané, court terme, intégré, crête vraie et plage (LRA) sur la tranche du master |
 | 28 | Bitwig | Clips liés | Moyen à élevé | À faire |
 | 29 | Bitwig | Clips d'automation | Élevé | Fait dans Arrange : créer, déplacer, copier, répéter, supprimer (voir BUGS.md ; non essayé à la souris) |
 | 30 | Bitwig | Sampler multi-échantillons | Élevé | À faire |
-| 31 | Bitwig | Environnement modulaire | Très élevé | À faire |
+| 31 | Bitwig | Environnement modulaire | Très élevé | Fait : c'est le point 59 (The Grid), complété le 13/12/2026 par l'enregistrement et le chargement de patchs (`.foniqgrid`). Écarts avec Bitwig dans BUGS.md |
 | 32 | Sandyne | Accordeur (effet Tuner) | Faible | À faire |
 | 33 | Sandyne | Export MP3 et FLAC | Faible à moyen | Fait : mixage et stems en FLAC 16/24 bits ou MP3 128 à 320 kbit/s, avec titre et artiste |
 | 34 | Sandyne | Écran d’accueil : projets récents et modèles de projet | Faible à moyen | Fait : écran au démarrage (désactivable), cinq modèles et modèles personnels (nommés, renommés, par défaut), aperçu, projets récents (voir BUGS.md ; non essayé à la souris) |
@@ -50,7 +53,7 @@
 | 44 | Ajout | Quantization à l'enregistrement MIDI | Faible | Fait : bouton Q et grille 1/4 à 1/32, triolets compris |
 | 45 | Ajout | Glisser un appareil du navigateur sur le rack | Faible | Fait |
 | 46 | Ajout | Aide au survol en bas à gauche, section MIDI des réglages | Faible | Fait |
-| 47 | Ajout | Enregistrer la molette, la pédale et les contrôleurs ; modulation et aftertouch vers les instruments | Moyen | À faire |
+| 47 | Ajout | Enregistrer la molette, la pédale et les contrôleurs ; modulation et aftertouch vers les instruments | Moyen | Fait : molette de hauteur, molette de modulation et aftertouch enregistrés dans les clips, rejoués, exportés en MIDI, effaçables au menu du clip ; la pédale s'enregistre comme des notes allongées (voir BUGS.md ; non essayé avec un clavier) |
 | 48 | Ajout | Clavier d'ordinateur comme clavier MIDI dans Arrange | Faible | Fait : Ctrl+Alt+K (non essayé sur un vrai AZERTY) |
 | 49 | Ajout | Décompte à l'enregistrement et notes visibles pendant la prise | Faible à moyen | Fait : décompte de 1, 2 ou 4 mesures (Settings > MIDI) pour l'audio et le MIDI d'Arrange, notes dessinées pendant la prise (décompte non écouté) |
 | 50 | Ajout | Possibilité de replier les cartes d'instrument et d'effet | Faible à moyen | Fait : double-clic sur le titre, état gardé avec le projet (non essayé à la souris) | Ok le 08/12/26
@@ -63,6 +66,9 @@
 | 57 | Ajout | Interface traduite en plusieurs langues | Élevé | À faire (plan dans `TRADUCTION_ET_MANUEL.md`) |
 | 58 | Ajout | Manuel utilisateur illustré | Élevé | À faire (plan dans `TRADUCTION_ET_MANUEL.md`) |
 | 59 | Environnement modulaire (The Grid) | Créer ses propres instruments et effets | Très élevé | Fait, première version : instrument « Grid » (8 voix) et effet « Grid FX » dont le patch s'ouvre par-dessus Arrange ou Session (« Open Grid » sur la carte). Treize modules (notes, oscillateur, bruit, entrée audio, filtre, VCA, mélangeur, shaper, delay, enveloppe à points glissables, LFO, calcul, sortie), câbles tirés à la souris, exemples, sauvegarde et annulation. Ni automation ni modulation des réglages des modules, pas de boucle de câbles, pas de presets (voir BUGS.md) ; non écouté ni vu à l'écran |
+| 60 | Cubase | Sortie MIDI vers du matériel : ports de sortie par piste MIDI, horloge MIDI, start/stop, MTC | Moyen à élevé | Fait, première version (16/12/2026, non essayée sur du matériel) : huit sorties vers des ports `midir` choisis dans Settings > MIDI, chaque piste MIDI joue sur une sortie et un canal, horloge 24 par temps (tempo automatisé compris), Start/Continue/Stop et Song Position, MTC en quarts de trame (24, 25, 29,97 drop, 30 i/s) avec décalage, retard de sortie réglable. Limites dans `docs/BUGS.md` |
+| 61 | Cubase | Surfaces de contrôle : Mackie Control / HUI (faders motorisés, transport, boutons de piste), puis OSC | Élevé | À faire (relevé le 16/12/2026 : le MIDI learn des points 2 et 47 mappe des boutons, il ne parle à aucune surface) |
+| 62 | Cubase | Mixage de retour (Control Room) : sorties casque et cue séparées du mixage principal, envois de retour par musicien, dim, talkback | Élevé | À faire (relevé le 16/12/2026 : seul existe le monitoring d'entrée par piste, `InputMonitoring`) |
 
 ## Notes
 
@@ -85,3 +91,12 @@
   fonctions, jamais les textes, presets, sons ni visuels. L'encodeur MP3 est
   LAME, sous LGPL, compatible avec la GPL du projet. Les effets Tape, Exciter,
   Microshift et l'instrument Analog Drums, inspirés de la même liste, sont faits.
+- **60 à 62** : manques face à Cubase 16 (sorti le 04/11/2026), relevés le
+  16/12/2026 par recherche de mots-clés dans le code, sans lancer l'application :
+  une fonction écrite sous un autre nom a pu échapper. À mesurer avant de
+  commencer : la latence aller-retour de l'interface audio et la gigue de la
+  sortie MIDI, car une horloge MIDI hors tempo est audible. Reprendre les
+  fonctions, jamais les textes ni les visuels de Cubase. Le surround, la vidéo,
+  la partition et les Expression Maps ne sont pas inscrits : ils demandent un
+  moteur multicanal ou un éditeur entier, pour peu de gain en musique
+  électronique.

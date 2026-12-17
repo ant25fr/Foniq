@@ -9,7 +9,7 @@ use iced::widget::{
 use iced::{Element, Length};
 
 use crate::domains::arrangement::ArrangementMsg;
-use crate::domains::perform::{ClipMsg, PadPosition, PerformMode, PerformMsg};
+use crate::domains::perform::{ClipMsg, PadPosition, PerformMsg};
 use crate::icons;
 use crate::message::Message;
 use crate::state::LauncherColumn;
@@ -98,36 +98,12 @@ where
         .into()
 }
 
-pub(super) const MIN_CLIP_DOCK_WIDTH: f32 = 900.0;
 pub(super) const LAUNCHER_NAME_INPUT_ID: &str = "launcher-name";
 
 impl App {
     pub(super) fn view_clip_perform(&self) -> Element<'_, Message> {
         let width = self.browser_workspace_width();
-        let content = if self.state.perform.mode == PerformMode::Sections {
-            self.view_clip_grid(width)
-        } else {
-            let dock_width = width.max(MIN_CLIP_DOCK_WIDTH);
-            let pad_width = super::views_perform::effective_perform_surface_width(
-                self.state.view.perform_surface_width,
-                dock_width,
-            );
-            let pad_width = self.clip_pad_surface_width(pad_width);
-            let grid_width = dock_width - pad_width - crate::shell_layout::PANE_GAP;
-            crate::widgets::quiet_scroll::horizontal(
-                row![
-                    self.view_pad_surface(pad_width),
-                    self.view_perform_surface_splitter(),
-                    container(self.view_clip_grid(grid_width)).width(grid_width),
-                ]
-                .width(dock_width)
-                .height(Length::Fill),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-        };
-        self.perform_cards(self.clip_record_group(), content)
+        self.perform_cards(self.clip_record_group(), self.view_clip_grid(width))
     }
 
     fn clip_record_group(&self) -> super::views_perform_header::RecordGroup<'_> {
@@ -156,49 +132,63 @@ impl App {
                 )
             })
             .unwrap_or_else(|| "Record inside a cell".into());
+        let status = format!("{status}   {}", self.capture_status());
+        use crate::widgets::help::help;
         let controls: Vec<Element<'_, Message>> = vec![
             text("NEW CLIP")
                 .font(PERFORM_TECH)
                 .size(9)
                 .color(th::text_dim())
                 .into(),
-            pick_list(RecordLength::ALL, Some(record.length), move |v| {
-                msg(ClipRecordMsg::SetLength(v))
-            })
-            .text_size(9)
-            .padding(super::views_perform_record::RECORD_CONTROL_PADDING)
-            .style(control_style::list(th::accent()))
-            .into(),
-            pick_list(
-                LoopRecordCountIn::ALL,
-                Some(record.notes.count_in),
-                move |v| msg(ClipRecordMsg::SetCountIn(v)),
-            )
-            .text_size(9)
-            .padding(super::views_perform_record::RECORD_CONTROL_PADDING)
-            .style(control_style::list(th::accent()))
-            .into(),
+            help(
+                pick_list(RecordLength::ALL, Some(record.length), move |v| {
+                    msg(ClipRecordMsg::SetLength(v))
+                })
+                .text_size(9)
+                .padding(super::views_perform_header::RECORD_CONTROL_PADDING)
+                .style(control_style::list(th::accent())),
+                "The length of the next clip recorded in a cell",
+            ),
+            help(
+                pick_list(
+                    LoopRecordCountIn::ALL,
+                    Some(record.notes.count_in),
+                    move |v| msg(ClipRecordMsg::SetCountIn(v)),
+                )
+                .text_size(9)
+                .padding(super::views_perform_header::RECORD_CONTROL_PADDING)
+                .style(control_style::list(th::accent())),
+                "The count-in before a cell starts recording",
+            ),
             text("MIDI")
                 .font(PERFORM_TECH)
                 .size(9)
                 .color(th::text_dim())
                 .into(),
-            pick_list(LoopRecordMode::ALL, Some(record.notes.mode), move |v| {
-                msg(ClipRecordMsg::SetMode(v))
-            })
-            .text_size(9)
-            .padding(super::views_perform_record::RECORD_CONTROL_PADDING)
-            .style(control_style::list(th::accent()))
-            .into(),
-            pick_list(
-                LoopRecordQuantization::ALL,
-                Some(record.notes.quantization),
-                move |v| msg(ClipRecordMsg::SetQuantization(v)),
-            )
-            .text_size(9)
-            .padding(super::views_perform_record::RECORD_CONTROL_PADDING)
-            .style(control_style::list(th::accent()))
-            .into(),
+            help(
+                pick_list(LoopRecordMode::ALL, Some(record.notes.mode), move |v| {
+                    msg(ClipRecordMsg::SetMode(v))
+                })
+                .text_size(9)
+                .padding(super::views_perform_header::RECORD_CONTROL_PADDING)
+                .style(control_style::list(th::accent())),
+                "Whether a recorded pass adds to the notes or replaces them",
+            ),
+            help(
+                pick_list(
+                    LoopRecordQuantization::ALL,
+                    Some(record.notes.quantization),
+                    move |v| msg(ClipRecordMsg::SetQuantization(v)),
+                )
+                .text_size(9)
+                .padding(super::views_perform_header::RECORD_CONTROL_PADDING)
+                .style(control_style::list(th::accent())),
+                "The grid recorded notes are moved to",
+            ),
+            help(
+                self.capture_button(),
+                "Capture what is playing into the Arrangement (F5)",
+            ),
         ];
         super::views_perform_header::RecordGroup {
             status: text(status)
@@ -378,14 +368,13 @@ impl App {
     pub(super) fn session_mixer_height(&self, returns: usize) -> Option<f32> {
         super::views_session::mixer_height(
             self.state.view.window_height,
-            self.effective_detail_height(),
+            self.shown_detail_height(),
             returns,
             self.state.view.session_mixer_height,
         )
     }
 
     fn view_clip_grid(&self, width: f32) -> Element<'_, Message> {
-        let keyboard_active = self.state.perform.mode == PerformMode::Sections;
         let compact = self.state.view.window_height < 800.0;
         let mut workspace = column![];
         let move_window = |label: &'static str, tracks, rows| {
@@ -579,12 +568,10 @@ impl App {
                         track,
                         slot_row,
                         // The keys play the first four rows and columns.
-                        (keyboard_active && column_index < 4 && offset < 4).then_some(
-                            PadPosition {
-                                row: offset as u8,
-                                column: column_index as u8,
-                            },
-                        ),
+                        (column_index < 4 && offset < 4).then_some(PadPosition {
+                            row: offset as u8,
+                            column: column_index as u8,
+                        }),
                     ));
                 }
                 lanes = lanes.push(lane);

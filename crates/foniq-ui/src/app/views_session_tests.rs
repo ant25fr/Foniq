@@ -20,7 +20,6 @@ fn launcher() -> (App, TrackId) {
     app.state.view.window_width = 1_000.0;
     app.state.view.window_height = 1_100.0;
     app.state.view.workspace = Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     app.state.browser.open = false;
     let mut track = ProjectTrack::new(TrackId::new(), "Keys".into(), 0);
     track.kind = TrackKind::Midi;

@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Non-Start commands and refused Starts cannot rearm a closed local Capture episode.
 
 use super::capture_lifecycle_admission_tests::{discard_setup, state, teardown, Fixture};

@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Native drum UI transactions preserve FIFO replay and retired-media lifetimes through Undo.
 
 use super::*;

@@ -627,7 +627,7 @@ impl AudioEffect for SaturatorEffect {
             }
             let qualities = self.quality.weights;
             let (table, previous) = (&self.table, &self.previous);
-            let shaped = |x: f32| {
+            let curve = |x: f32| {
                 let x = lean(x, asymmetry, bias);
                 if blend < 1.0 {
                     previous.read(x) + blend * (table.read(x) - previous.read(x))
@@ -635,6 +635,10 @@ impl AudioEffect for SaturatorEffect {
                     table.read(x)
                 }
             };
+            // What the curve makes of silence is a constant the DC removal
+            // would take out anyway, but only after a thump at the start.
+            let rest = if dc_on { curve(0.0) } else { 0.0 };
+            let shaped = |x: f32| curve(x) - rest;
             let mut dry = [0.0; 2];
             let mut by_rate = [[0.0; 2]; quality::COUNT];
             for c in 0..ch {

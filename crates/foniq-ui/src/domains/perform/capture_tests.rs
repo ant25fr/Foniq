@@ -1,9 +1,10 @@
 use super::*;
+use crate::domains::perform::Section;
 use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::perform::GrooveGrid;
 
 fn audio_section(name: &str, length_beats: f64, frames: u64) -> Section {
-    let mut section = Section::new(0);
+    let mut section = crate::domains::perform::capture::test_sources::row(0);
     section.name = name.into();
     section.length_beats = length_beats;
     let track_id = TrackId::new();
@@ -44,13 +45,14 @@ fn audio_section(name: &str, length_beats: f64, frames: u64) -> Section {
 }
 
 fn midi_section(name: &str, track_id: TrackId, pitch: u8) -> Section {
-    let mut section = Section::new(0);
+    let mut section = crate::domains::perform::capture::test_sources::row(0);
     section.name = name.into();
     section.length_beats = 4.0;
     Arc::make_mut(&mut section.timeline)
         .ensure(track_id)
         .note_clips
         .push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             name: format!("{name} Notes"),
@@ -99,9 +101,10 @@ fn effective_mid_buffer_boundaries_become_exact_arrange_positions() {
 
     let mut capture = starting_capture();
     capture.prepare(40, 8, 120.0);
-    capture.start(3, Some((CapturedTimelineSource::from_section(&first), 0)));
+    capture.start(3);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &first, 3);
     assert_eq!(capture.arrange_start_samples(), Some(40));
-    capture.transition(CapturedTimelineSource::from_section(&second), 10);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &second, 10);
     let completed = capture.finish(15).unwrap();
     assert_eq!(capture.arrange_start_samples(), None);
     let materialized = completed.materialize();
@@ -129,8 +132,16 @@ fn source_refresh_resnapshots_at_the_exact_local_playhead() {
 
     let mut capture = starting_capture();
     capture.prepare(0, 8, 120.0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&first), 0)));
-    capture.refresh(CapturedTimelineSource::from_section(&refreshed), 4, 4);
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &first, 0);
+    capture.clip_transition(
+        track_id,
+        Some(crate::domains::perform::capture::test_sources::source(
+            &refreshed, track_id,
+        )),
+        4,
+        4,
+    );
     let materialized = capture.finish(8).unwrap().materialize();
     let clips = &materialized.by_track[&track_id].clips;
 
@@ -152,7 +163,8 @@ fn looping_section_becomes_one_looped_clip_for_as_long_as_it_played() {
     let track_id = *section.timeline.by_track.keys().next().unwrap();
     let mut capture = starting_capture();
     capture.prepare(0, 8, 120.0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     let clips = &capture.finish(10).unwrap().materialize().by_track[&track_id].clips;
 
     assert_eq!(clips.len(), 1);
@@ -171,8 +183,9 @@ fn midi_sections_keep_effective_transition_alignment_and_groove_identity() {
     ];
     let mut capture = starting_capture();
     capture.prepare(8, 8, 120.0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&first), 0)));
-    capture.transition(CapturedTimelineSource::from_section(&second), 5);
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &first, 0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &second, 5);
     let clips = &capture.finish(9).unwrap().materialize().by_track[&track_id].note_clips;
 
     assert_eq!(clips.len(), 2);
@@ -194,7 +207,8 @@ fn coincident_live_and_section_notes_are_both_preserved_without_source_mutation(
     let mut capture = starting_capture();
     capture.prepare(0, 8, 120.0);
     capture.prepare_controlled_tracks([(track_id, false)]);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&section), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 0);
     capture.input_note(track_id, 36, 127, true, 0);
     capture.input_note(track_id, 36, 0, false, 1);
 
@@ -222,9 +236,10 @@ fn transition_reported_after_stop_cannot_extend_the_capture() {
     let track_id = *first.timeline.by_track.keys().next().unwrap();
     let mut capture = starting_capture();
     capture.prepare(0, 8, 120.0);
-    capture.start(0, Some((CapturedTimelineSource::from_section(&first), 0)));
+    capture.start(0);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &first, 0);
     let completed = capture.finish(4).unwrap();
-    capture.transition(CapturedTimelineSource::from_section(&second), 6);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &second, 6);
 
     let clips = &completed.materialize().by_track[&track_id].clips;
     assert_eq!(clips.len(), 1);
@@ -238,10 +253,8 @@ fn source_edits_after_transition_cannot_rewrite_capture_snapshot() {
     let track_id = *section.timeline.by_track.keys().next().unwrap();
     let mut capture = starting_capture();
     capture.prepare(20, 8, 120.0);
-    capture.start(
-        100,
-        Some((CapturedTimelineSource::from_section(&section), 0)),
-    );
+    capture.start(100);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 100);
     Arc::make_mut(&mut section.timeline)
         .ensure(track_id)
         .clips
@@ -259,13 +272,11 @@ fn effective_mute_event_materializes_as_steps_with_start_and_closing_state() {
     let mut capture = starting_capture();
     capture.prepare(40, 8, 120.0);
     capture.prepare_controlled_tracks([(track_id, false)]);
-    capture.start(
-        100,
-        Some((CapturedTimelineSource::from_section(&section), 0)),
-    );
+    capture.start(100);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 100);
     capture.track_mute_changed(track_id, true, 103);
     // A Section transition while held must not synthesize another gesture.
-    capture.transition(CapturedTimelineSource::from_section(&section), 105);
+    crate::domains::perform::capture::test_sources::play(&mut capture, &section, 105);
     let materialized = capture.finish(110).unwrap().materialize();
     let lane = materialized.by_track[&track_id]
         .automation

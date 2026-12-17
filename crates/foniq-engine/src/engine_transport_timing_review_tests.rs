@@ -1,7 +1,7 @@
 //! Transport edits preserve audible processing history and current state.
 
 use super::*;
-use crate::playback_source::{EngineClip, PreparedPlaybackSource, PreparedSectionPlaybackSource};
+use crate::playback_source::{EngineClip, PreparedPlaybackSource};
 use crate::test_support::DelayProbe;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 use foniq_core::id::{ClipId, EffectId};
@@ -241,7 +241,7 @@ fn arrange_stop_then_seek_retains_the_processing_tail() {
     assert!(output[137 * 2..].iter().all(|sample| sample.abs() < 1e-7));
 }
 
-fn section(tracks: &[TrackId], frames: u64, looping: bool) -> Box<PreparedSectionPlaybackSource> {
+fn section(tracks: &[TrackId], frames: u64, looping: bool) -> EngineCommand {
     let clip = || EngineClip {
         gain_envelope: Default::default(),
         muted: false,
@@ -265,31 +265,27 @@ fn section(tracks: &[TrackId], frames: u64, looping: bool) -> Box<PreparedSectio
         playback_direction: Default::default(),
         warp_markers: Default::default(),
     };
-    Box::new(PreparedSectionPlaybackSource::new(
-        SectionId::new(),
-        frames as f64 * 120.0 / (44100.0 * 60.0),
+    crate::test_support::launch_row(
+        tracks.iter().map(|&track| {
+            (
+                track,
+                PreparedPlaybackSource::new(vec![clip()], vec![], vec![]),
+            )
+        }),
+        frames,
         looping,
-        tracks
-            .iter()
-            .map(|&track| {
-                (
-                    track,
-                    PreparedPlaybackSource::new(vec![clip()], vec![], vec![]),
-                )
-            })
-            .collect(),
-    ))
+    )
 }
 
 #[test]
-fn first_section_launch_preserves_unaffected_alignment_history() {
+fn first_clip_launch_preserves_unaffected_alignment_history() {
     let (mut engine, mut commands, mut events, dry, delayed, ..) = setup();
     let mut output = [0.0; 512];
     engine.process(&mut output, 2);
     let steady = output[510];
     while events.pop().is_ok() {}
     let next = section(&[dry, delayed], 8192, true);
-    commands.push(EngineCommand::LaunchSection(next)).unwrap();
+    commands.push(next).unwrap();
     assert_eq!(
         crate::retirement::tests::allocations(|| engine.process(&mut output, 2)),
         (0, 0)
@@ -355,12 +351,13 @@ fn structural_zero_delay_insert_keeps_existing_parallel_audio_continuous() {
 }
 
 #[test]
-fn play_after_one_shot_source_end_cannot_receive_the_old_heard_stop() {
+fn play_after_stopping_perform_cannot_receive_the_old_heard_stop() {
     let (mut engine, mut commands, mut events, dry, ..) = setup();
-    commands
-        .push(EngineCommand::LaunchSection(section(&[dry], 64, false)))
-        .unwrap();
+    commands.push(section(&[dry], 64, false)).unwrap();
     engine.process(&mut [0.0; 128], 2);
+    // Stopped, the stop not yet heard.
+    commands.push(EngineCommand::Stop).unwrap();
+    engine.process(&mut [], 2);
     while events.pop().is_ok() {}
     assert!(!engine.transport.is_playing());
     commands.push(EngineCommand::Play).unwrap();
@@ -377,7 +374,7 @@ fn play_after_one_shot_source_end_cannot_receive_the_old_heard_stop() {
             !started
                 || !matches!(
                     event,
-                    EngineEvent::PlaybackStopped | EngineEvent::SectionTransitioned(_)
+                    EngineEvent::PlaybackStopped | EngineEvent::ClipTransitioned { .. }
                 ),
             "old heard state followed Play"
         );
@@ -387,11 +384,9 @@ fn play_after_one_shot_source_end_cannot_receive_the_old_heard_stop() {
 }
 
 #[test]
-fn restarting_before_the_heard_section_end_closes_the_old_capture_first() {
+fn restarting_before_the_heard_perform_stop_closes_the_old_capture_first() {
     let (mut engine, mut commands, mut events, dry, ..) = setup();
-    commands
-        .push(EngineCommand::LaunchSection(section(&[dry], 64, false)))
-        .unwrap();
+    commands.push(section(&[dry], 64, false)).unwrap();
     commands
         .push(EngineCommand::StartPerformanceCapture)
         .unwrap();
@@ -403,8 +398,10 @@ fn restarting_before_the_heard_section_end_closes_the_old_capture_first() {
         }
     }
     assert!(recording);
-    assert!(!engine.transport.is_playing());
     let heard_end = engine.heard_capture_position();
+    commands.push(EngineCommand::Stop).unwrap();
+    engine.process(&mut [], 2);
+    assert!(!engine.transport.is_playing());
     commands.push(EngineCommand::Play).unwrap();
     assert_eq!(
         crate::retirement::tests::allocations(|| engine.process(&mut [0.0; 512], 2)),
@@ -426,10 +423,10 @@ fn restarting_before_the_heard_section_end_closes_the_old_capture_first() {
                 assert!(stopped);
                 playing = true;
             }
-            EngineEvent::SectionCaptureSource { .. }
-            | EngineEvent::SectionTransitioned(_)
+            EngineEvent::ClipCaptureSource { .. }
+            | EngineEvent::ClipTransitioned { .. }
             | EngineEvent::PlaybackStopped => {
-                assert!(!playing, "old Section lifetime survived Play")
+                assert!(!playing, "old Perform lifetime survived Play")
             }
             _ => {}
         }
@@ -507,13 +504,7 @@ fn perform_rebase_preserves_heard_arrange_history_across_a_loop_wrap() {
     while events.pop().is_ok() {}
     let heard = engine.presentation_context(137).arrange;
     assert!(heard > engine.transport.position());
-    commands
-        .push(EngineCommand::LaunchSection(section(
-            &[dry, delayed],
-            8192,
-            true,
-        )))
-        .unwrap();
+    commands.push(section(&[dry, delayed], 8192, true)).unwrap();
     let mut output = [0.0; 32];
     assert_eq!(
         crate::retirement::tests::allocations(|| engine.process(&mut output, 2)),
@@ -528,18 +519,16 @@ fn perform_rebase_preserves_heard_arrange_history_across_a_loop_wrap() {
 #[test]
 fn restarting_perform_does_not_cancel_a_take_end_without_delivering_its_closure() {
     let (mut engine, mut commands, mut events, dry, ..) = setup();
-    commands
-        .push(EngineCommand::LaunchSection(section(&[dry], 64, false)))
-        .unwrap();
+    commands.push(section(&[dry], 64, false)).unwrap();
     commands
         .push(EngineCommand::StartPerformanceCapture)
         .unwrap();
     engine.process(&mut [0.0; 128], 2);
     while events.pop().is_ok() {}
+    commands.push(EngineCommand::Stop).unwrap();
+    engine.process(&mut [], 2);
     assert!(!engine.transport.is_playing());
-    commands
-        .push(EngineCommand::LaunchSection(section(&[dry], 8192, true)))
-        .unwrap();
+    commands.push(section(&[dry], 8192, true)).unwrap();
     assert_eq!(
         crate::retirement::tests::allocations(|| engine.process(&mut [0.0; 512], 2)),
         (0, 0)

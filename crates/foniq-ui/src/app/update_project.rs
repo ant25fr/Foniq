@@ -37,10 +37,24 @@ impl App {
         } else {
             "Saving project...".into()
         };
-        Task::perform(
-            save_project_async(path, source_path, project),
-            move |result| Message::ProjectSaved(Box::new(ProjectSaveCompleted { token, result })),
-        )
+        let save = async move {
+            // A save the user asks for keeps the version it writes over;
+            // automatic ones would push those out within minutes. A project
+            // that cannot be backed up is still saved.
+            if !automatic {
+                let kept = path.clone();
+                let backup = tokio::task::spawn_blocking(move || {
+                    foniq_project::backup::back_up(&kept, std::time::SystemTime::now())
+                });
+                if let Ok(Err(error)) = backup.await {
+                    eprintln!("could not back up {}: {error}", path.display());
+                }
+            }
+            save_project_async(path, source_path, project).await
+        };
+        Task::perform(save, move |result| {
+            Message::ProjectSaved(Box::new(ProjectSaveCompleted { token, result }))
+        })
     }
 
     pub(super) fn route_project_message(&mut self, msg: ProjectMsg) -> Task<Message> {
@@ -67,6 +81,37 @@ impl App {
             self.persist_ui_settings();
         }
         Task::none()
+    }
+
+    /// The open dialog, started in the current project's backup folder.
+    pub(super) fn route_open_backup(&mut self) -> Task<Message> {
+        let folder = self
+            .state
+            .project
+            .current_path
+            .as_deref()
+            .filter(|path| !foniq_project::backup::is_backup(path))
+            .and_then(foniq_project::backup::backup_folder)
+            .filter(|folder| folder.is_dir());
+        if self.state.project.current_path.is_some() && folder.is_none() {
+            self.state.status_text =
+                "No backup yet · one is kept each time the project is saved over".into();
+        }
+        Task::perform(
+            async move {
+                let mut dialog = rfd::AsyncFileDialog::new()
+                    .set_title("Open a FONIQ Backup")
+                    .add_filter("FONIQ Project", &foniq_project::OPENABLE_PROJECT_EXTENSIONS);
+                if let Some(folder) = folder {
+                    dialog = dialog.set_directory(folder);
+                }
+                dialog
+                    .pick_file()
+                    .await
+                    .map(|handle| handle.path().to_path_buf())
+            },
+            Message::ProjectOpenPathSelected,
+        )
     }
 
     pub(super) fn route_open_project(&mut self) -> Task<Message> {
@@ -105,9 +150,18 @@ impl App {
             self.state.status_text = "Saving once the Clip's new length is ready...".into();
             return Task::none();
         }
+        if let Some(task) =
+            self.refresh_remote_states_first(crate::message::AfterRemoteStates::Save)
+        {
+            return task;
+        }
         let project = self.project_for_save();
+        // A previous version opened from the backup folder is saved under a
+        // new name, so that it stays as it was.
         if let Some(path) = self.state.project.current_path.clone() {
-            return self.start_project_save(path.clone(), Some(path), project, false);
+            if !foniq_project::backup::is_backup(&path) {
+                return self.start_project_save(path.clone(), Some(path), project, false);
+            }
         }
         self.update(Message::SaveProjectAs)
     }
@@ -123,9 +177,17 @@ impl App {
         let Some(path) = self.state.project.current_path.clone() else {
             return Task::none();
         };
+        if foniq_project::backup::is_backup(&path) {
+            return Task::none();
+        }
         // The next tick saves it, once the Clip has its new length.
         if self.stretch_rendering() {
             return Task::none();
+        }
+        if let Some(task) =
+            self.refresh_remote_states_first(crate::message::AfterRemoteStates::AutoSave)
+        {
+            return task;
         }
         let project = self.project_for_save();
         self.start_project_save(path.clone(), Some(path), project, true)
@@ -213,6 +275,11 @@ impl App {
                 foniq_project::PROJECT_EXTENSION,
                 &foniq_project::OPENABLE_PROJECT_EXTENSIONS,
             );
+            if let Some(task) = self.refresh_remote_states_first(
+                crate::message::AfterRemoteStates::SaveTo(Some(path.clone())),
+            ) {
+                return task;
+            }
             let project = self.project_for_save();
             return self.start_project_save(
                 path,
@@ -240,7 +307,6 @@ impl App {
                 }
                 let path = loaded.path.clone();
                 self.rebuild_from_loaded_project(loaded);
-                self.adopt_clip_layout();
                 // The whole project shows in Arrange as it opens.
                 self.frame_whole_song();
                 // A template is something to start from, listed on its own.

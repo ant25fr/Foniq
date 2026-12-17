@@ -6,9 +6,14 @@ use clap_sys::plugin::clap_plugin;
 pub(super) fn query(plugin: *const clap_plugin) -> Result<u32, &'static str> {
     // CLAP permits this query on the main thread after activation. Rendering
     // consumes the cached result instead of invoking the extension itself.
+    // SAFETY: `plugin` is the live `clap_plugin` of the caller, and the extension pointer is
+    // checked non-null before it is read; it is called on the main thread as CLAP permits.
     unsafe {
-        let extension = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_LATENCY.as_ptr())
-            as *const clap_plugin_latency;
+        let get_extension = (*plugin)
+            .get_extension
+            .ok_or("CLAP plugin has no get_extension")?;
+        let extension =
+            get_extension(plugin, CLAP_EXT_LATENCY.as_ptr()) as *const clap_plugin_latency;
         if extension.is_null() {
             Ok(0)
         } else {
@@ -21,6 +26,7 @@ pub(super) fn query(plugin: *const clap_plugin) -> Result<u32, &'static str> {
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
     use std::ffi::{c_char, c_void};

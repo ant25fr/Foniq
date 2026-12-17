@@ -82,6 +82,9 @@ pub static VOCODER_PARAMS: &[ParamDescriptor] = &[
     descriptor("Gain", -24.0, 24.0, 0.0, "dB"),
 ];
 
+/// Where the carrier's noise starts, at creation and at every reset.
+const NOISE_SEED: u32 = 0x1234_5679;
+
 pub struct VocoderEffect {
     params: [f32; param::COUNT],
     sample_rate: f32,
@@ -116,7 +119,7 @@ impl VocoderEffect {
             bands: 16,
             dirty: true,
             phase: 0.0,
-            noise: 0x1234_5679,
+            noise: NOISE_SEED,
             inputs: [ExternalInputDescriptor {
                 id: SIDECHAIN,
                 name: "Carrier".into(),
@@ -330,6 +333,9 @@ impl AudioEffect for VocoderEffect {
     fn reset(&mut self) {
         self.quiet.wake();
         self.envelope = [0.0; MAX_BANDS];
+        // The carrier starts over too, so a restart sounds as the first start.
+        self.phase = 0.0;
+        self.noise = NOISE_SEED;
         self.modulator.iter_mut().for_each(Biquad::clear);
         self.carrier.iter_mut().for_each(Biquad::clear);
     }
@@ -462,6 +468,29 @@ mod tests {
             buffer.fill(0.0);
             vocoder.process(&mut buffer, 2);
             assert!(buffer.iter().all(|sample| *sample == 0.0));
+        }
+    }
+
+    #[test]
+    fn a_reset_vocoder_sounds_as_a_new_one_does() {
+        for carrier in [carrier::NOISE as f32, carrier::SAW as f32, carrier::SIDECHAIN as f32] {
+            let play = |vocoder: &mut VocoderEffect| {
+                let mut buffer: Vec<f32> = (0..4_096)
+                    .flat_map(|i| {
+                        let s = (i as f32 * 0.05).sin() * 0.4;
+                        [s, s]
+                    })
+                    .collect();
+                vocoder.process(&mut buffer, 2);
+                buffer
+            };
+            let mut used = VocoderEffect::new(RATE);
+            used.set_param(param::CARRIER, carrier);
+            play(&mut used);
+            used.reset();
+            let mut fresh = VocoderEffect::new(RATE);
+            fresh.set_param(param::CARRIER, carrier);
+            assert_eq!(play(&mut used), play(&mut fresh), "carrier {carrier}");
         }
     }
 }

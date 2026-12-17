@@ -84,6 +84,9 @@ pub struct MissingFilesState {
     pub entries: Vec<MissingEntry>,
     /// Searches still walking folders.
     pub searching: usize,
+    /// The project and its revision the reload with the files relinked was
+    /// asked for.
+    pub relinking: Option<(u64, u64)>,
     /// Theirs, renewed when a search starts with none in flight.
     pub control: Arc<SearchControl>,
 }

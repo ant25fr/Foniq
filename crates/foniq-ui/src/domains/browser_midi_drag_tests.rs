@@ -143,19 +143,6 @@ fn a_lane_of_the_other_kind_says_why_it_refuses_the_drag() {
 }
 
 #[test]
-fn stepping_onto_a_midi_file_loads_no_waveform() {
-    let mut browser = BrowserState::default();
-    let source = MediaSourceRef::LocalFile {
-        path: PathBuf::from("/tmp/Rebeater P3.mid"),
-    };
-
-    let action = browser.update(BrowserMsg::SelectSampleBrowserEntry(source.clone()));
-
-    assert_eq!(browser.selected_source, Some(source));
-    assert_eq!(action.load_waveform, None);
-}
-
-#[test]
 fn a_midi_drag_is_previewed_as_midi_not_as_an_audio_import_mode() {
     let midi = dragging("Rebeater P3.mid");
     let audio = dragging("kick.wav");

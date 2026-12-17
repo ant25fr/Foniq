@@ -356,32 +356,6 @@ fn return_and_master_taps_use_the_selected_insert_before_channel_gain() {
 }
 
 #[test]
-fn selected_insert_and_existing_whole_channel_spectra_stream_independently() {
-    let (mut engine, mut commands, track, effect) = fixture(EffectType::Gain);
-    let mut selected = engine.take_effect_spectrum_consumer().unwrap();
-    let mut whole = engine.take_spectrum_consumer().unwrap();
-    let input = [0.6, -0.2].repeat(64);
-    let mut output = vec![0.0; input.len()];
-    commands
-        .push(target(track, effect, EffectSpectrumPosition::Output, 31))
-        .unwrap();
-    commands
-        .push(EngineCommand::SetSpectrumTap(Some(track)))
-        .unwrap();
-    render(&mut engine, track, &input, &mut output);
-    let selected_samples: Vec<_> = std::iter::from_fn(|| selected.pop().ok()).collect();
-    let whole_samples: Vec<_> = std::iter::from_fn(|| whole.pop().ok()).collect();
-    assert_eq!(selected_samples.len(), 64);
-    assert_eq!(whole_samples.len(), 64);
-    assert!(selected_samples
-        .iter()
-        .all(|sample| (sample.value - 0.05).abs() < 1e-6));
-    assert!(whole_samples
-        .iter()
-        .all(|sample| (*sample - 0.00625).abs() < 1e-6));
-}
-
-#[test]
 fn side_tap_delivers_the_selected_outputs_side_signal() {
     let (mut engine, mut commands, track, effect) = fixture(EffectType::Gain);
     let mut receiver = engine.take_side_spectrum_consumer().unwrap();

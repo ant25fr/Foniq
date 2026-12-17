@@ -9,9 +9,6 @@ use crate::guarded_history::GuardedHistory;
 pub struct PresentationPosition {
     pub arrange: u64,
     pub perform: u64,
-    pub section: Option<u64>,
-    pub section_id: Option<foniq_core::id::SectionId>,
-    pub section_length: u64,
     pub generation: u64,
 }
 
@@ -73,7 +70,7 @@ impl PresentationHistory {
         })
     }
 
-    /// Each span is a contiguous musical render segment. A loop or Section
+    /// Each span is a contiguous musical render segment. A loop or Clip
     /// transition starts another span while retained output continues draining.
     pub fn record(&mut self, first: PresentationPosition, frames: usize) {
         self.record_clocks(first, frames, true, true);
@@ -110,11 +107,6 @@ impl PresentationHistory {
             self.positions.push(PresentationPosition {
                 arrange: at(first.arrange, arrange_positions),
                 perform: at(first.perform, perform_positions),
-                section: first
-                    .section
-                    .map(|local| local.saturating_add(offset as u64)),
-                section_id: first.section_id,
-                section_length: first.section_length,
                 generation: first.generation,
             });
         }
@@ -148,9 +140,7 @@ mod tests {
             PresentationPosition {
                 arrange: 100,
                 perform: 0,
-                section: Some(90),
                 generation: 4,
-                ..Default::default()
             },
             4,
         );
@@ -159,33 +149,24 @@ mod tests {
             PresentationPosition {
                 arrange: 10,
                 perform: 4,
-                section: Some(0),
                 generation: 4,
-                ..Default::default()
             },
             2,
         );
         let old = history.audible().unwrap();
-        assert_eq!((old.arrange, old.perform, old.section), (102, 2, Some(92)));
+        assert_eq!((old.arrange, old.perform), (102, 2));
         history.record(
             PresentationPosition {
                 arrange: 12,
                 perform: 6,
-                section: Some(2),
                 generation: 5,
-                ..Default::default()
             },
             2,
         );
         let wrapped = history.audible().unwrap();
         assert_eq!(
-            (
-                wrapped.arrange,
-                wrapped.perform,
-                wrapped.section,
-                wrapped.generation
-            ),
-            (10, 4, Some(0), 4)
+            (wrapped.arrange, wrapped.perform, wrapped.generation),
+            (10, 4, 4)
         );
     }
 

@@ -102,6 +102,7 @@ pub fn arrange(size: Size, overview: Option<f32>) -> Form {
     Form::Line
 }
 
+#[cfg(test)]
 /// How tall a card is in `form`, to check it never scrolls.
 pub fn used_height(form: Form) -> f32 {
     match form {

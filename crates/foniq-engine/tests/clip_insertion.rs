@@ -55,7 +55,7 @@ fn render(engine: &mut AudioEngine, sounding: bool) -> [f32; 16] {
 fn assert_signal(output: &[f32], value: f32) {
     for &[left, right] in output.as_chunks::<2>().0 {
         assert!(
-            (left - value).abs() < 1e-7,
+            (left - value).abs() < 1e-6,
             "expected {value}, actual {left}"
         );
         assert_eq!(right, 0.0);

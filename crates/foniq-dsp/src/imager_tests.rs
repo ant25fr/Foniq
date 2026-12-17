@@ -197,12 +197,32 @@ fn hostile_input_and_parameters_do_no_harm() {
     // The filters recovered: a clean tone comes out clean.
     let output = run(&mut effect, tone(1_000.0, 0.5, 0.5, 0.5));
     assert!(output.iter().all(|sample| sample.is_finite()));
-    // Mono and empty buffers are left alone.
+    // Empty buffers and no channels are left alone.
     let mut mono = vec![0.25; 16];
-    effect.process(&mut mono, 1);
-    assert!(mono.iter().all(|sample| *sample == 0.25));
     effect.process(&mut [], 2);
     effect.process(&mut mono, 0);
+    assert!(mono.iter().all(|sample| *sample == 0.25));
+}
+
+#[test]
+fn a_mono_signal_keeps_its_level_and_still_hears_the_solo() {
+    let mono_tone = |effect: &mut ImagerEffect| {
+        let mut buffer: Vec<f32> = tone(5_000.0, 0.5, 0.5, 1.0)
+            .chunks(2)
+            .map(|frame| frame[0])
+            .collect();
+        effect.process(&mut buffer, 1);
+        let tail = &buffer[buffer.len() / 2..];
+        (tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt()
+    };
+    let level = 0.5 / 2.0_f32.sqrt();
+    let mut effect = ImagerEffect::new(RATE);
+    assert!((mono_tone(&mut effect) / level - 1.0).abs() < 0.03);
+    // Only the lowest band is heard: a tone at 5 kHz is not.
+    let mut soloed = ImagerEffect::new(RATE);
+    soloed.set_param(param::SOLO, 1.0);
+    soloed.settle();
+    assert!(mono_tone(&mut soloed) < level * 0.1);
 }
 
 #[test]
@@ -214,4 +234,23 @@ fn it_runs_at_odd_sample_rates() {
         assert!(buffer.iter().all(|sample| sample.is_finite()));
         effect.take_band_spectra();
     }
+}
+
+#[test]
+fn a_soloed_band_is_heard_alone() {
+    let mut effect = ImagerEffect::new(RATE);
+    effect.set_param(param::SOLO, 1.0);
+    for (hz, heard) in [(50.0, true), (12_000.0, false)] {
+        effect.reset();
+        let input = tone(hz, 0.5, 0.5, 0.5);
+        let output = run(&mut effect, input.clone());
+        let ratio = rms(&output, 0) / rms(&input, 0);
+        assert_eq!(ratio > 0.9, heard, "{hz} Hz: x{ratio}");
+        assert_eq!(ratio < 0.02, !heard, "{hz} Hz: x{ratio}");
+    }
+    effect.set_param(param::SOLO, 0.0);
+    effect.reset();
+    let input = tone(12_000.0, 0.5, 0.5, 0.5);
+    let output = run(&mut effect, input.clone());
+    assert!(rms(&output, 0) / rms(&input, 0) > 0.95);
 }

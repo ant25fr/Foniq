@@ -24,7 +24,9 @@ pub use media_owners::InstrumentMediaOwners;
 pub use prepared_pad_state::PreparedDrumPadState;
 pub mod sampler;
 pub mod sampler_params;
+pub mod sampler_layout;
 mod sampler_voice;
+pub mod sampler_zones;
 pub mod synth;
 mod synth_filter;
 pub mod synth_oscillator;
@@ -111,6 +113,10 @@ pub trait Instrument: Send {
     /// Bend every note by `semitones` from its own pitch, until set again.
     /// Instruments without a pitch to bend ignore it.
     fn set_pitch_bend(&mut self, _semitones: f32) {}
+    /// One gesture of one held note, from an MPE controller: the wheel,
+    /// pressure or slide of the channel that note was played on. Instruments
+    /// that cannot give a note its own pitch, level or tone ignore it.
+    fn set_note_expression(&mut self, _pitch: u8, _expression: foniq_core::mpe::NoteExpression) {}
     /// Vibrato from the modulation wheel or aftertouch, from none at 0 to
     /// full at 1. Instruments without a pitch to swing ignore it.
     fn set_modulation(&mut self, _amount: f32) {}
@@ -197,6 +203,31 @@ pub trait Instrument: Send {
     fn sample_name(&self) -> Option<&str> {
         None
     }
+
+    /// Add a zone to a multisample: a sample played on the keys and
+    /// velocities of `spec`, tuned from its root. Handed back untouched by
+    /// instruments without zones, and by a sampler that is full.
+    #[must_use = "return displaced or rejected media to its owner thread"]
+    fn add_sample_zone(
+        &mut self,
+        sample: Arc<DecodedAudio>,
+        name: String,
+        _spec: sampler_zones::SampleZoneSpec,
+    ) -> InstrumentMediaOwners {
+        InstrumentMediaOwners::incoming(sample, name)
+    }
+
+    /// Remove the zone at `index`, handing back its sample and name.
+    #[must_use = "return displaced media to its owner thread"]
+    fn remove_sample_zone(&mut self, _index: usize) -> InstrumentMediaOwners {
+        InstrumentMediaOwners::default()
+    }
+
+    /// The names and places of the zones, for display (not for the audio
+    /// thread: it allocates).
+    fn sample_zones(&self) -> Vec<(String, sampler_zones::SampleZoneSpec)> {
+        Vec::new()
+    }
 }
 
 /// Factory function to create an instrument by kind.
@@ -239,6 +270,9 @@ mod hostile_input_tests;
 #[cfg(test)]
 #[path = "pitch_bend_tests.rs"]
 mod pitch_bend_tests;
+#[cfg(test)]
+#[path = "reset_tests.rs"]
+mod reset_tests;
 #[cfg(test)]
 #[path = "rest_tests.rs"]
 mod rest_tests;

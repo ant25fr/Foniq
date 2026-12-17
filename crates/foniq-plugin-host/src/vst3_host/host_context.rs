@@ -418,6 +418,8 @@ static HOST_APP_VTBL: HostAppVtbl = HostAppVtbl {
 struct HostApp {
     vtbl: *const HostAppVtbl,
 }
+// SAFETY: `HostApp` is an immutable static holding a pointer to an immutable vtable; its
+// methods keep no mutable state.
 unsafe impl Sync for HostApp {}
 
 static HOST_APP: HostApp = HostApp {
@@ -488,6 +490,7 @@ pub(crate) fn host_application() -> *mut c_void {
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
 

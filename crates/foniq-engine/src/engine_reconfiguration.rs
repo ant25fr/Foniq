@@ -261,7 +261,9 @@ impl AudioEngine {
                     break;
                 }
                 HandoffRequestFacts::Instrument => {
-                    let mut instrument = track.take_instrument().unwrap();
+                    let Some(mut instrument) = track.take_instrument() else {
+                        continue;
+                    };
                     instrument.stop_for_reconfiguration();
                     requested = Some(DeviceReconfiguration::Instrument {
                         handoff_id,
@@ -311,7 +313,9 @@ impl AudioEngine {
     }
 
     fn restore_unpublished_device(&mut self, device: DeviceReconfiguration) {
-        let pending = self.device_handoff.take_for_restoration();
+        let Some(pending) = self.device_handoff.take_for_restoration() else {
+            return;
+        };
         // Issuance and this failed push share one callback frame. No command
         // or UI owner can consume the exact slot just vacated above.
         match device {
@@ -321,9 +325,9 @@ impl AudioEngine {
                 self.apply_pending_device_parameters(track_id, Some(slot.id), |index, value| {
                     slot.effect.set_param(index, value)
                 });
-                let track = self
-                    .channel_mut(track_id)
-                    .expect("issuing channel still resident");
+                let Some(track) = self.channel_mut(track_id) else {
+                    return;
+                };
                 slot.bypass = pending.bypass;
                 track
                     .effects
@@ -337,10 +341,11 @@ impl AudioEngine {
                 self.apply_pending_device_parameters(track_id, None, |index, value| {
                     instrument.set_param(index, value)
                 });
-                let track = self
-                    .channel_mut(track_id)
-                    .expect("issuing channel still resident");
+                let Some(track) = self.channel_mut(track_id) else {
+                    return;
+                };
                 track.instrument = Some(instrument);
+                track.written_controllers = foniq_core::midi_expression::MidiExpression::AT_REST;
             }
         }
     }
@@ -350,7 +355,9 @@ impl AudioEngine {
         device: DeviceReconfiguration,
         allowance: &mut RetirementAllowance,
     ) -> bool {
-        let pending = self.device_handoff.take_for_restoration();
+        let Some(pending) = self.device_handoff.take_for_restoration() else {
+            return false;
+        };
         match device {
             DeviceReconfiguration::Effect {
                 track_id,
@@ -411,6 +418,8 @@ impl AudioEngine {
                 if let Some(track) = self.channel_mut(track_id) {
                     if track.instrument.is_none() {
                         track.instrument = Some(instrument);
+                        track.written_controllers =
+                            foniq_core::midi_expression::MidiExpression::AT_REST;
                         return true;
                     }
                 }

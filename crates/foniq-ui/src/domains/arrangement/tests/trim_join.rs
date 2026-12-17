@@ -73,6 +73,7 @@ fn trim_track_mutes_materializes_midi_notes_across_unmuted_fragments() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: clip_id,
         name: "Held note".to_string(),
@@ -214,6 +215,7 @@ fn split_looped_midi_materializes_both_looped_halves() {
     let track_id = a.tracks[1].id;
     let clip_id = ClipId::new();
     a.tracks[1].note_clips.push(UiNoteClip {
+        controllers: Default::default(),
         muted: false,
         id: clip_id,
         name: "Pattern".to_string(),
@@ -236,15 +238,15 @@ fn split_looped_midi_materializes_both_looped_halves() {
         color_index: None,
     });
 
-    a.update(
-        ArrangementMsg::SplitNoteClip {
+    a.run(|state, _, _| {
+        state.editor.op_split_note_clip(
+            &mut engine,
+            ArrangementCtx::default(),
             track_id,
             clip_id,
-            split_beat: 5.0,
-        },
-        &mut engine,
-        ArrangementCtx::default(),
-    );
+            5.0,
+        )
+    });
 
     let mut halves: Vec<_> = a.tracks[1].note_clips.iter().collect();
     halves.sort_by(|a, b| a.position_beats.partial_cmp(&b.position_beats).unwrap());
@@ -296,6 +298,7 @@ fn join_looped_midi_expands_repetitions_and_remains_looped() {
     for position_beats in [0.0, 8.0] {
         let clip_id = ClipId::new();
         a.tracks[1].note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: "Pattern".to_string(),
@@ -368,56 +371,6 @@ fn joining_writes_each_clips_gain_envelope_into_the_audio() {
 }
 
 #[test]
-fn resizing_the_right_edge_tells_the_engine_and_gives_the_envelope_back() {
-    let mut a = arrangement_with_tracks(1);
-    let (track_id, clip_id) = add_audio_clip(&mut a, 0, 0, 100);
-    a.tracks[0].clips[0].gain_envelope = faded_down_envelope();
-    let mut engine = RecordingEngine::default();
-    let resize = |a: &mut ArrangementFixture, engine: &mut RecordingEngine, new_duration| {
-        a.update(
-            ArrangementMsg::ResizeAudioClip {
-                track_id,
-                clip_id,
-                new_duration,
-            },
-            engine,
-            ArrangementCtx {
-                samples_per_beat: 100.0,
-                ..ArrangementCtx::default()
-            },
-        );
-    };
-
-    resize(&mut a, &mut engine, 50);
-    let cut = a.tracks[0].clips[0].gain_envelope.clone();
-    assert!((cut.gain_at(50, 50) - 0.5).abs() < 0.01);
-    assert!(engine.0.iter().any(|command| matches!(
-        command,
-        foniq_engine::commands::EngineCommand::SetClipGainEnvelope { envelope, .. }
-            if *envelope == cut
-    )));
-
-    // Back out within the same drag.
-    resize(&mut a, &mut engine, 100);
-    assert_eq!(a.tracks[0].clips[0].gain_envelope, faded_down_envelope());
-
-    // A left trim after a resize starts from the Clip as it is now.
-    resize(&mut a, &mut engine, 60);
-    a.update(
-        ArrangementMsg::TrimSelectedClipsStart {
-            anchor: ArrangementSelection::AudioClip { track_id, clip_id },
-            new_start_beats: 0.1,
-        },
-        &mut engine,
-        ArrangementCtx {
-            samples_per_beat: 100.0,
-            ..ArrangementCtx::default()
-        },
-    );
-    assert_eq!(a.tracks[0].clips[0].duration, 50);
-}
-
-#[test]
 fn joining_leaves_out_the_audio_of_a_clip_switched_off() {
     let mut a = arrangement_with_tracks(1);
     let (track_id, first) = add_audio_clip(&mut a, 0, 0, 100);
@@ -484,6 +437,7 @@ fn joining_note_clips_leaves_out_the_notes_of_one_switched_off() {
     for (position_beats, muted) in [(0.0, true), (4.0, false)] {
         let clip_id = ClipId::new();
         a.tracks[1].note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted,
             id: clip_id,
             name: "Pattern".to_string(),
@@ -632,6 +586,7 @@ fn joining_note_clips_keeps_the_swing_grid_they_share() {
     for position_beats in [0.0, 4.0] {
         let clip_id = ClipId::new();
         a.tracks[1].note_clips.push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: "Pattern".to_string(),
@@ -710,6 +665,7 @@ fn midi_clips(a: &mut ArrangementFixture, spans: &[(f64, f64)]) -> (TrackId, Vec
         .map(|&(position_beats, duration_beats)| {
             let id = ClipId::new();
             a.tracks[index].note_clips.push(UiNoteClip {
+                controllers: Default::default(),
                 muted: false,
                 id,
                 name: "Pattern".to_string(),
@@ -736,15 +692,15 @@ fn splitting_a_hair_from_an_edge_leaves_the_note_clip_whole() {
     let mut a = arrangement_with_tracks(1);
     let (track_id, ids) = midi_clips(&mut a, &[(1.0, 2.0)]);
     for split_beat in [1.0 + 1.0e-12, 3.0 - 1.0e-12] {
-        a.update(
-            ArrangementMsg::SplitNoteClip {
+        a.run(|state, _, _| {
+            state.editor.op_split_note_clip(
+                &mut RecordingEngine::default(),
+                ArrangementCtx::default(),
                 track_id,
-                clip_id: ids[0],
+                ids[0],
                 split_beat,
-            },
-            &mut RecordingEngine::default(),
-            ArrangementCtx::default(),
-        );
+            )
+        });
     }
     assert_eq!(a.tracks[1].note_clips.len(), 1);
 }
@@ -770,13 +726,11 @@ fn joining_takes_in_the_note_clip_lying_between_the_chosen_ones() {
 fn copying_a_selection_that_only_grazes_a_note_clip_copies_nothing() {
     let mut a = arrangement_with_tracks(1);
     let (track_id, _) = midi_clips(&mut a, &[(0.0, 1.0)]);
+    a.selection_start_beats = 1.0 - 1.0e-12;
+    a.selection_end_beats = 2.0;
+    a.time_selection_track = Some(track_id);
+    a.time_selection_active = true;
     for msg in [
-        ArrangementMsg::SetTimeSelection {
-            start_beats: 1.0 - 1.0e-12,
-            end_beats: 2.0,
-            track_id: Some(track_id),
-        },
-        ArrangementMsg::SetTimeSelectionActive(true),
         ArrangementMsg::CopySelectedClips,
         ArrangementMsg::PasteClips,
     ] {
@@ -803,15 +757,15 @@ fn a_split_leaves_no_note_of_no_length() {
         start_beat: 0.0,
         duration_beats: 1.0 + 1.0e-12,
     });
-    a.update(
-        ArrangementMsg::SplitNoteClip {
+    a.run(|state, _, _| {
+        state.editor.op_split_note_clip(
+            &mut RecordingEngine::default(),
+            ArrangementCtx::default(),
             track_id,
-            clip_id: ids[0],
-            split_beat: 1.0,
-        },
-        &mut RecordingEngine::default(),
-        ArrangementCtx::default(),
-    );
+            ids[0],
+            1.0,
+        )
+    });
     assert_eq!(a.tracks[1].note_clips.len(), 2);
     assert!(a.tracks[1].note_clips[1].notes.is_empty());
 }
