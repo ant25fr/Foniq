@@ -365,7 +365,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Un gain, un pan ou un réglage d'instrument NaN ou infini envoyé à l'engine (`SetTrackGain`, `SetTrackPan`, `SetInstrumentParam`, tempo…) ressort en échantillons NaN, sans panique. L'interface et le chargement de projet les bornent avant l'envoi, donc rien n'y mène aujourd'hui ; l'engine ne se défend pas lui-même. Un NaN dans un effet à rétroaction resterait dans son état. Reproduit par `FONIQ_FUZZ_STRICT=1 cargo test -p foniq-engine --test command_fuzz --release non_finite` | `foniq-engine/tests/command_fuzz.rs` | Limite connue (20/12/2026), à borner dans l'engine |
+| Un NaN ou un infini envoyé à l'engine (gain, pan, délai, envoi, réglage d'effet, d'instrument ou de pad, tempo, pitch bend, modulation, geste d'automation, bornes de clip de notes) est refusé : la valeur reste ce qu'elle était. Dans les données qui voyagent avec un tas (`AddClip`, `QueueClips`, `QueueScene`, notes, voies d'automation), il est lu comme neutre (gain 0, durée 0, tempo absent) ou, pour un point d'automation, le point est retiré. Les points d'une voie remis dans le désordre sont triés à la préparation | `foniq-engine/src/commands.rs` (`has_non_finite_number`, `clean_non_finite_payload`), `clip_insertion.rs`, `playback_source.rs` | Corrigé le 20/12/2026 ; couvert par `tests/non_finite_commands.rs` et le fuzz `command_fuzz.rs` (3 000 graines). Reste : les nombres d'un `AddClip` autres que son gain (fondus, enveloppe de gain, marqueurs), d'un `SetMidiEffects` (entiers, sans objet) et de `SetModulator`, non filtrés |
 
 ### The Grid (11/12/2026)
 

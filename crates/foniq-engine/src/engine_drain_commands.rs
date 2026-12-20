@@ -86,9 +86,15 @@ impl AudioEngine {
             let Some(mut allowance) = self.pending_retirements.reserve(budget) else {
                 break;
             };
-            let Some(cmd) = self.pop_next_command() else {
+            let Some(mut cmd) = self.pop_next_command() else {
                 break;
             };
+            // A NaN or an infinity in a gain, a pan or a parameter is refused:
+            // it would turn the output to NaN, and an effect could keep it.
+            if cmd.has_non_finite_number() {
+                continue;
+            }
+            cmd.clean_non_finite_payload();
             let bus_cleanup = self.dispatch_command(cmd, &mut allowance);
             // The command's conservative unused credits cannot block the
             // independently admitted, track-sized lane cleanup at this point.

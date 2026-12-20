@@ -32,6 +32,16 @@ fn seed_count() -> u64 {
         .unwrap_or(SEEDS)
 }
 
+/// The seeds to run: `FONIQ_FUZZ_FIRST` (default 1) and the `count` after it.
+/// The nightly run moves it each day, so each night explores seeds not seen before.
+fn seed_range(count: u64) -> std::ops::RangeInclusive<u64> {
+    let first = std::env::var("FONIQ_FUZZ_FIRST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1u64);
+    first..=first.saturating_add(count.saturating_sub(1))
+}
+
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -203,7 +213,7 @@ async fn damaged_real_projects_open_draw_play_and_render_without_a_panic() {
     let seeds = seed_count();
     let (mut reached, mut refused, mut failures) = (0, 0, Vec::new());
     for base in BASES {
-        for seed in 1..=seeds {
+        for seed in seed_range(seeds) {
             let Some(path) = damaged_container(base, seed, directory.path()) else {
                 if std::env::var("FONIQ_FUZZ_WHY").is_ok() {
                     eprintln!("{base} seed {seed}: no container");

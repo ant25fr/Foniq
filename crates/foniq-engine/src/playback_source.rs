@@ -254,10 +254,20 @@ pub struct PreparedPlaybackSource {
 
 impl PreparedPlaybackSource {
     pub fn new(
-        clips: Vec<EngineClip>,
+        mut clips: Vec<EngineClip>,
         note_clips: Vec<EngineNoteClip>,
         automation: Vec<AutomationLane>,
     ) -> Self {
+        // Built on the sending thread: a gain or a rate that is not a number
+        // would turn the output to NaN, so it is read as a neutral one here.
+        for clip in &mut clips {
+            if !clip.linear_gain.is_finite() {
+                clip.linear_gain = 0.0;
+            }
+            if !clip.tempo_rate.is_finite() {
+                clip.tempo_rate = 1.0;
+            }
+        }
         // The interpolation table is built here, never on the audio thread.
         foniq_core::sinc::prepare();
         let removed_audio_clips = Vec::with_capacity(clips.len());

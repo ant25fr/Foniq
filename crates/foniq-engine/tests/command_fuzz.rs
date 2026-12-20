@@ -2,18 +2,26 @@
 //! samples in its output. Every failure prints its seed so it replays alone.
 
 use foniq_core::audio_buffer::DecodedAudio;
+use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
 use foniq_core::effect::{EffectInfo, EffectType};
-use foniq_core::id::{ClipId, EffectId, TrackId};
+use foniq_core::id::{ClipId, EffectId, LaneId, TrackId};
 use foniq_core::midi::{InstrumentKind, MidiNote};
+use foniq_core::midi_effects::{
+    ArpPattern, ArpRate, Arpeggiator, Humanize, MidiEffects, VelocityShape,
+};
 use foniq_core::perform::GrooveGrid;
+use foniq_core::perform::{ClipLaunchMode, MusicalBoundary};
 use foniq_core::rack::{MacroMapping, RackChain, RackDevice, RackState};
 use foniq_core::routing::{RoutingChannel, RoutingEffect};
+use foniq_core::scale::{ChordKind, Scale, ScaleKind};
 use foniq_engine::clip_insertion::{
-    PreparedClipInsertion, PreparedNoteClipInsertion, PreparedNoteInsertion,
+    PreparedAutomationLaneInsertion, PreparedClipInsertion, PreparedNoteClipInsertion,
+    PreparedNoteInsertion,
 };
 use foniq_engine::commands::EngineCommand;
 use foniq_engine::engine::{AudioEngine, AudioProcessBlock};
 use foniq_engine::events::EngineEvent;
+use foniq_engine::playback_source::{EngineClip, PreparedClipPlayback, PreparedPlaybackSource};
 use foniq_engine::routing::PreparedRouting;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
@@ -26,6 +34,16 @@ fn seed_count() -> u64 {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(SEEDS)
+}
+
+/// The seeds to run: `FONIQ_FUZZ_FIRST` (default 1) and the `count` after it.
+/// The nightly run moves it each day, so each night explores seeds not seen before.
+fn seed_range(count: u64) -> std::ops::RangeInclusive<u64> {
+    let first = std::env::var("FONIQ_FUZZ_FIRST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1u64);
+    first..=first.saturating_add(count.saturating_sub(1))
 }
 static LOUD_BLOCKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const STEPS: usize = 150;
@@ -134,6 +152,72 @@ impl Rng {
             .collect();
         RackState { chains, mappings }
     }
+
+    fn boundary(&mut self) -> MusicalBoundary {
+        [
+            MusicalBoundary::Immediate,
+            MusicalBoundary::Sixteenth,
+            MusicalBoundary::Eighth,
+            MusicalBoundary::OneBeat,
+            MusicalBoundary::OneBar,
+            MusicalBoundary::TwoBars,
+            MusicalBoundary::FourBars,
+            MusicalBoundary::EightBars,
+            MusicalBoundary::SixteenBars,
+        ][self.below(9) as usize]
+    }
+
+    fn midi_effects(&mut self) -> MidiEffects {
+        const CHORDS: [ChordKind; 9] = [
+            ChordKind::Off,
+            ChordKind::Octave,
+            ChordKind::Fifth,
+            ChordKind::Major,
+            ChordKind::Minor,
+            ChordKind::Sus4,
+            ChordKind::Seventh,
+            ChordKind::ScaleTriad,
+            ChordKind::ScaleSeventh,
+        ];
+        const SCALES: [ScaleKind; 12] = [
+            ScaleKind::Major,
+            ScaleKind::Minor,
+            ScaleKind::HarmonicMinor,
+            ScaleKind::MelodicMinor,
+            ScaleKind::Dorian,
+            ScaleKind::Phrygian,
+            ScaleKind::Lydian,
+            ScaleKind::Mixolydian,
+            ScaleKind::Locrian,
+            ScaleKind::MajorPentatonic,
+            ScaleKind::MinorPentatonic,
+            ScaleKind::Blues,
+        ];
+        MidiEffects {
+            chord: CHORDS[self.below(9) as usize],
+            scale: self.chance(50).then(|| Scale {
+                root: self.below(256) as u8,
+                kind: SCALES[self.below(12) as usize],
+            }),
+            follow_key: self.chance(30),
+            arpeggiator: self.chance(60).then(|| Arpeggiator {
+                rate: ArpRate::ALL[self.below(5) as usize],
+                pattern: ArpPattern::ALL[self.below(4) as usize],
+                octaves: self.below(256) as u8,
+                gate: self.below(256) as u8,
+            }),
+            velocity: VelocityShape {
+                drive: self.below(256) as u8 as i8,
+                low: self.below(256) as u8,
+                high: self.below(256) as u8,
+                random: self.below(256) as u8,
+            },
+            humanize: Humanize {
+                timing_ms: self.below(256) as u8,
+                velocity: self.below(256) as u8,
+            },
+        }
+    }
     fn bpm(&mut self) -> f64 {
         if self.1 && self.chance(15) {
             return [f64::NAN, f64::INFINITY, f64::NEG_INFINITY][self.below(3) as usize];
@@ -158,7 +242,9 @@ struct World {
     note_clips: Vec<(TrackId, ClipId)>,
     /// Each channel's effects in order: routing must list them or they never run.
     chains: std::collections::HashMap<TrackId, Vec<EffectId>>,
+    lanes: Vec<(TrackId, LaneId)>,
     rate: u32,
+    requests: u64,
     /// Open rebuilds: the engine asserts, in debug, that an End has its Begin.
     rebuilds: u32,
     log: Vec<String>,
@@ -176,7 +262,9 @@ impl World {
             clips: Vec::new(),
             note_clips: Vec::new(),
             chains: Default::default(),
+            lanes: Vec::new(),
             rate: 44_100,
+            requests: 0,
             rebuilds: 0,
             log: Vec::new(),
         }
@@ -684,7 +772,271 @@ impl World {
         }
     }
 
+    /// A Clip as the launcher prepares it: audio, bounds and mode, all of them
+    /// possibly odd, and now and then a stop or a source that names another Clip.
+    fn prepared_clip(&mut self, rng: &mut Rng, track_id: TrackId) -> Box<PreparedClipPlayback> {
+        self.requests += if rng.chance(15) { 0 } else { 1 };
+        let request_id = self.requests;
+        if rng.chance(15) {
+            return PreparedClipPlayback::stop(track_id, request_id);
+        }
+        let id = ClipId::new();
+        let audio = rng.sample();
+        let frames = audio.channels.first().map_or(0, Vec::len) as u64;
+        let loop_end = rng.below(frames + 3);
+        let clip = EngineClip {
+            gain_envelope: Default::default(),
+            muted: rng.chance(10),
+            tempo_rate: [1.0, 0.5, 2.0, 0.0, -1.0, 1.0e9][rng.below(6) as usize],
+            follows_tempo: rng.chance(30),
+            audition: rng.chance(5),
+            id,
+            audio,
+            position: rng.position().min(1 << 20),
+            source_offset: rng.below(frames + 3),
+            start_marker: rng.below(frames + 3),
+            duration: rng.below(100_000),
+            loop_enabled: rng.chance(50),
+            loop_start: rng.below(loop_end + 1),
+            loop_end,
+            linear_gain: rng.amount(),
+            fades: Default::default(),
+            playback_direction: Default::default(),
+            warp_markers: Default::default(),
+        };
+        let launch_mode = ClipLaunchMode::ALL[rng.below(3) as usize];
+        Box::new(PreparedClipPlayback {
+            track_id,
+            clip_id: if rng.chance(10) {
+                Some(ClipId::new())
+            } else {
+                Some(id)
+            },
+            request_id,
+            length_samples: [0, 1, 7, 4_096, 1 << 40][rng.below(5) as usize],
+            looping: rng.chance(50),
+            launch_mode,
+            start_position: rng.position(),
+            source: Box::new(PreparedPlaybackSource::new(vec![clip], vec![], vec![])),
+        })
+    }
+
+    /// The clip launcher, Perform's capture and clip recording.
+    fn step_launcher(&mut self, rng: &mut Rng) {
+        let track_id = self.pick_track(rng);
+        match rng.below(16) {
+            0..=3 => {
+                let count = 1 + rng.below(3);
+                let clips = (0..count)
+                    .map(|_| {
+                        let track = self.pick_track(rng);
+                        self.prepared_clip(rng, track)
+                    })
+                    .collect();
+                let quantization = rng.boundary();
+                self.send(
+                    "QueueClips",
+                    EngineCommand::QueueClips {
+                        clips,
+                        quantization,
+                    },
+                );
+            }
+            4 => {
+                let clip = self.prepared_clip(rng, track_id);
+                let (at, otherwise) = (rng.position(), rng.boundary());
+                self.send(
+                    "QueueClipsAt",
+                    EngineCommand::QueueClipsAt {
+                        clips: vec![clip],
+                        at,
+                        otherwise,
+                    },
+                );
+            }
+            5 | 6 => {
+                let count = 1 + rng.below(3);
+                let clips = (0..count)
+                    .map(|_| {
+                        let track = self.pick_track(rng);
+                        self.prepared_clip(rng, track)
+                    })
+                    .collect();
+                let quantization = rng.boundary();
+                let tempo = rng.chance(60).then(|| rng.bpm());
+                let signature = rng
+                    .chance(60)
+                    .then(|| {
+                        foniq_core::meter::TimeSignature::new(
+                            rng.below(40) as u8,
+                            [1, 2, 3, 4, 8, 16][rng.below(6) as usize],
+                        )
+                    })
+                    .flatten();
+                self.send(
+                    "QueueScene",
+                    EngineCommand::QueueScene {
+                        clips,
+                        quantization,
+                        tempo,
+                        signature,
+                    },
+                );
+            }
+            7 => self.send("ResetPerformMeter", EngineCommand::ResetPerformMeter),
+            8 => self.send("BeginClipPerformance", EngineCommand::BeginClipPerformance),
+            9 => {
+                let prepared = self.prepared_clip(rng, track_id);
+                let (free_length, count_in_bars) = (rng.chance(50), rng.below(10) as u8);
+                self.send(
+                    "ArmClipRecord",
+                    EngineCommand::ArmClipRecord {
+                        free_length,
+                        prepared,
+                        count_in_bars,
+                    },
+                );
+            }
+            10 => {
+                let immediate = rng.chance(50);
+                self.send(
+                    "StopClipRecord",
+                    EngineCommand::StopClipRecord { immediate },
+                );
+            }
+            11 => {
+                let clip = self.prepared_clip(rng, track_id);
+                self.send("RefreshClip", EngineCommand::RefreshClip(clip));
+            }
+            12 => {
+                let active = self.prepared_clip(rng, track_id);
+                let queued = self.prepared_clip(rng, track_id);
+                self.send("EditClip", EngineCommand::EditClip { active, queued });
+            }
+            13 => self.send(
+                "StartPerformanceCapture",
+                EngineCommand::StartPerformanceCapture,
+            ),
+            14 => self.send(
+                "StopPerformanceCapture",
+                EngineCommand::StopPerformanceCapture,
+            ),
+            _ => self.send("UnloadAudio", EngineCommand::UnloadAudio),
+        }
+    }
+
+    fn automation_target(&mut self, rng: &mut Rng) -> AutomationTarget {
+        match rng.below(8) {
+            0 => AutomationTarget::TrackGain,
+            1 => AutomationTarget::TrackPan,
+            2 => AutomationTarget::TrackMute,
+            3 => AutomationTarget::TrackSwingOffset,
+            4 => AutomationTarget::EffectParam {
+                effect_id: self.pick_effect(rng).1,
+                param_index: [0, 1, 2, 9, 300][rng.below(5) as usize],
+            },
+            5 => AutomationTarget::InstrumentParam {
+                param_index: [0, 1, 7, 63, 300][rng.below(5) as usize],
+            },
+            6 => AutomationTarget::Send {
+                bus_id: self.pick_channel(rng),
+            },
+            _ => AutomationTarget::Tempo,
+        }
+    }
+
+    /// Automation lanes, their overrides and live gestures, and MIDI effects.
+    fn step_automation(&mut self, rng: &mut Rng) {
+        let track_id = self.pick_track(rng);
+        match rng.below(10) {
+            0..=3 => {
+                let target = self.automation_target(rng);
+                let mut lane = AutomationLane::new(target);
+                for _ in 0..rng.below(8) {
+                    let point = AutomationPoint {
+                        beat: rng.beats(),
+                        value: rng.amount(),
+                        curve: rng.amount() - 1.0,
+                    };
+                    // Mostly through the editor's own door, sorted; sometimes
+                    // as a damaged file would hand them over.
+                    if rng.chance(15) {
+                        lane.points.push(point);
+                    } else {
+                        lane.insert_point(point);
+                    }
+                }
+                let lane_id = lane.id;
+                self.lanes.push((track_id, lane_id));
+                self.send(
+                    "SetAutomationLane",
+                    EngineCommand::SetAutomationLane {
+                        track_id,
+                        insertion: PreparedAutomationLaneInsertion::new(lane),
+                    },
+                );
+            }
+            4 => {
+                let (track_id, lane_id) = if self.lanes.is_empty() || rng.chance(10) {
+                    (track_id, LaneId::new())
+                } else {
+                    self.lanes[rng.below(self.lanes.len() as u64) as usize]
+                };
+                self.lanes.retain(|entry| *entry != (track_id, lane_id));
+                self.send(
+                    "RemoveAutomationLane",
+                    EngineCommand::RemoveAutomationLane { track_id, lane_id },
+                );
+            }
+            5 => {
+                let target = self.automation_target(rng);
+                let overridden = rng.chance(50);
+                self.send(
+                    "SetAutomationOverride",
+                    EngineCommand::SetAutomationOverride {
+                        track_id,
+                        target,
+                        overridden,
+                    },
+                );
+            }
+            6 | 7 => {
+                let target = self.automation_target(rng);
+                let (normalized_value, begin) = (rng.amount(), rng.chance(40));
+                self.send(
+                    "UpdateAutomationGesture",
+                    EngineCommand::UpdateAutomationGesture {
+                        track_id,
+                        target,
+                        normalized_value,
+                        begin,
+                    },
+                );
+            }
+            8 => {
+                let target = self.automation_target(rng);
+                self.send(
+                    "EndAutomationGesture",
+                    EngineCommand::EndAutomationGesture { track_id, target },
+                );
+            }
+            _ => {
+                let effects = rng.midi_effects();
+                self.send(
+                    "SetMidiEffects",
+                    EngineCommand::SetMidiEffects(track_id, effects),
+                );
+            }
+        }
+    }
+
     fn step(&mut self, rng: &mut Rng) {
+        if rng.chance(14) {
+            return self.step_automation(rng);
+        }
+        if rng.chance(20) {
+            return self.step_launcher(rng);
+        }
         if rng.chance(45) {
             return self.step_music(rng);
         }
@@ -699,6 +1051,7 @@ impl World {
                 let at = rng.below(self.tracks.len() as u64) as usize;
                 let id = self.tracks.remove(at);
                 self.chains.remove(&id);
+                self.lanes.retain(|(track, _)| *track != id);
                 self.clips.retain(|(track, _)| *track != id);
                 self.send("RemoveTrack", EngineCommand::RemoveTrack(id));
                 self.reroute();
@@ -936,7 +1289,7 @@ fn run_seed(seed: u64, hostile: bool) -> Result<(), String> {
 #[test]
 fn random_command_sequences_never_panic_or_emit_bad_samples() {
     let seeds = seed_count();
-    let failures: Vec<_> = (1..=seeds)
+    let failures: Vec<_> = seed_range(seeds)
         .filter_map(|seed| run_seed(seed, false).err())
         .collect();
     // A fuzz that never makes a sound would pass for the wrong reason.
@@ -958,12 +1311,12 @@ fn random_command_sequences_never_panic_or_emit_bad_samples() {
     );
 }
 
-/// NaN and infinite parameters should be refused or clamped, never panic.
+/// NaN and infinite numbers are refused or read as neutral at the engine's
+/// door: no panic, and no NaN or infinity in what comes out.
 #[test]
-fn non_finite_parameters_never_panic_the_engine() {
-    let failures: Vec<_> = (1..=seed_count())
+fn non_finite_numbers_never_reach_the_output() {
+    let failures: Vec<_> = seed_range(seed_count())
         .filter_map(|seed| run_seed(seed, true).err())
-        .filter(|why| std::env::var("FONIQ_FUZZ_STRICT").is_ok() || why.contains("panic"))
         .collect();
     assert!(
         failures.is_empty(),
@@ -1119,4 +1472,189 @@ fn a_loaded_sampler_sounds_and_a_populated_rack_is_taken_in() {
         LOUD_BLOCKS.load(std::sync::atomic::Ordering::Relaxed) > before,
         "the loaded Sampler stayed silent"
     );
+}
+
+/// A launched Clip sounds: the launcher steps reach the engine's launcher
+/// rather than being dropped on a missing track or a closed gate.
+#[test]
+fn a_launched_clip_is_audible() {
+    let mut world = World::new();
+    let mut rng = Rng(9, false);
+    let track = TrackId::new();
+    world.tracks.push(track);
+    world.send("AddTrack", EngineCommand::add_track(track));
+    world.reroute();
+    let id = ClipId::new();
+    let clip = Box::new(PreparedClipPlayback {
+        track_id: track,
+        clip_id: Some(id),
+        request_id: 1,
+        length_samples: 44_100,
+        looping: true,
+        launch_mode: ClipLaunchMode::Play,
+        start_position: 0,
+        source: Box::new(PreparedPlaybackSource::new(
+            vec![EngineClip {
+                gain_envelope: Default::default(),
+                muted: false,
+                tempo_rate: 1.0,
+                follows_tempo: false,
+                audition: false,
+                id,
+                audio: Arc::new(DecodedAudio {
+                    channels: vec![vec![0.3; 44_100]],
+                    sample_rate: 44_100,
+                }),
+                position: 0,
+                source_offset: 0,
+                start_marker: 0,
+                duration: 44_100,
+                loop_enabled: true,
+                loop_start: 0,
+                loop_end: 44_100,
+                linear_gain: 1.0,
+                fades: Default::default(),
+                playback_direction: Default::default(),
+                warp_markers: Default::default(),
+            }],
+            vec![],
+            vec![],
+        )),
+    });
+    world.send(
+        "QueueClips",
+        EngineCommand::QueueClips {
+            clips: vec![clip],
+            quantization: MusicalBoundary::Immediate,
+        },
+    );
+    let before = LOUD_BLOCKS.load(std::sync::atomic::Ordering::Relaxed);
+    for _ in 0..8 {
+        world.render(&mut rng).unwrap();
+    }
+    assert!(
+        LOUD_BLOCKS.load(std::sync::atomic::Ordering::Relaxed) > before,
+        "the launched Clip stayed silent"
+    );
+}
+
+fn peak_after(world: &mut World, rng: &mut Rng, blocks: usize) -> f32 {
+    let mut peak = 0.0f32;
+    for _ in 0..blocks {
+        let mut output = vec![0.0f32; 512 * 2];
+        world
+            .engine
+            .process_block(AudioProcessBlock::new(&mut output, 2));
+        while let Ok(event) = world.events.pop() {
+            if let EngineEvent::ClipInsertionStorageRequested(request) = event {
+                request.fulfill();
+            }
+        }
+        peak = output
+            .iter()
+            .fold(peak, |peak, sample| peak.max(sample.abs()));
+    }
+    let _ = rng;
+    peak
+}
+
+/// An automation lane drives its parameter: a Track Gain lane at zero silences
+/// a playing clip, so the lane steps are not dropped on the way in.
+#[test]
+fn an_automation_lane_at_zero_silences_a_playing_clip() {
+    let mut peaks = Vec::new();
+    for automated in [false, true] {
+        let mut world = World::new();
+        let mut rng = Rng(3, false);
+        let track = TrackId::new();
+        world.tracks.push(track);
+        world.send("AddTrack", EngineCommand::add_track(track));
+        world.reroute();
+        let (command, _) = (
+            EngineCommand::AddClip {
+                gain_envelope: Default::default(),
+                insertion: PreparedClipInsertion::new(),
+                track_id: track,
+                clip_id: ClipId::new(),
+                audio: Arc::new(DecodedAudio {
+                    channels: vec![vec![0.3; 200_000]],
+                    sample_rate: 44_100,
+                }),
+                position: 0,
+                source_offset: 0,
+                start_marker: 0,
+                duration: 200_000,
+                loop_enabled: false,
+                loop_start: 0,
+                loop_end: 0,
+                linear_gain: 1.0,
+                fades: Default::default(),
+                playback_direction: Default::default(),
+                warp_markers: Default::default(),
+            },
+            (),
+        );
+        world.send("AddClip", command);
+        if automated {
+            let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
+            lane.insert_point(AutomationPoint {
+                beat: 0.0,
+                value: 0.0,
+                curve: 0.0,
+            });
+            world.send(
+                "SetAutomationLane",
+                EngineCommand::SetAutomationLane {
+                    track_id: track,
+                    insertion: PreparedAutomationLaneInsertion::new(lane),
+                },
+            );
+        }
+        world.send("Play", EngineCommand::Play);
+        // Let the storage requests be served before measuring.
+        peak_after(&mut world, &mut rng, 4);
+        peaks.push(peak_after(&mut world, &mut rng, 8));
+    }
+    assert!(peaks[0] > 0.05, "the clip alone is silent: {peaks:?}");
+    assert!(
+        peaks[1] < 0.01,
+        "the lane at zero did not silence it: {peaks:?}"
+    );
+}
+
+/// A track with MIDI effects still sounds: the chord and the arpeggiator
+/// take the held note and give notes back.
+#[test]
+fn a_note_through_midi_effects_is_audible() {
+    let mut world = World::new();
+    let mut rng = Rng(4, false);
+    let track = TrackId::new();
+    world.tracks.push(track);
+    world.send("AddTrack", EngineCommand::add_track(track));
+    world.reroute();
+    world.send(
+        "SetInstrument",
+        EngineCommand::set_built_in_instrument(track, InstrumentKind::SubtractiveSynth, 44_100),
+    );
+    world.send(
+        "SetMidiEffects",
+        EngineCommand::SetMidiEffects(
+            track,
+            MidiEffects {
+                chord: ChordKind::Major,
+                arpeggiator: Some(Arpeggiator::default()),
+                ..Default::default()
+            },
+        ),
+    );
+    world.send("Play", EngineCommand::Play);
+    world.send(
+        "ExternalNoteOn",
+        EngineCommand::ExternalNoteOn {
+            track_id: track,
+            pitch: 60,
+            velocity: 110,
+        },
+    );
+    assert!(peak_after(&mut world, &mut rng, 40) > 0.001, "silent");
 }

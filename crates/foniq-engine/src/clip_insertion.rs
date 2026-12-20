@@ -382,6 +382,13 @@ impl PreparedNoteClipInsertion {
         groove_grid: GrooveGrid,
         capacity: usize,
     ) -> Self {
+        let finite = |value: f64| if value.is_finite() { value } else { 0.0 };
+        let (position_beats, duration_beats, start_marker_beats) = (
+            finite(position_beats),
+            finite(duration_beats),
+            finite(start_marker_beats),
+        );
+        let (loop_start_beats, loop_end_beats) = (finite(loop_start_beats), finite(loop_end_beats));
         let clip = EngineNoteClip::new(
             clip_id,
             position_beats,
@@ -449,7 +456,8 @@ impl PreparedNoteInsertion {
         Self::with_capacity(note, 1)
     }
 
-    pub fn with_capacity(note: MidiNote, capacity: usize) -> Self {
+    pub fn with_capacity(mut note: MidiNote, capacity: usize) -> Self {
+        finite_note(&mut note);
         Self(PreparedClipInsertion::prepare(
             ClipInsertionKind::NoteValue,
             capacity,
@@ -466,6 +474,15 @@ impl PreparedNoteInsertion {
     }
 }
 
+/// A note whose times are numbers: a NaN start or length is read as zero.
+pub(crate) fn finite_note(note: &mut MidiNote) {
+    for beat in [&mut note.start_beat, &mut note.duration_beats] {
+        if !beat.is_finite() {
+            *beat = 0.0;
+        }
+    }
+}
+
 /// One original whole lane and its outer storage, prepared off callback.
 #[must_use = "send this prepared lane or drop it off callback"]
 pub struct PreparedAutomationLaneInsertion(Box<PreparedClipInsertion>);
@@ -475,7 +492,20 @@ impl PreparedAutomationLaneInsertion {
         Self::with_capacity(lane, 1)
     }
 
-    pub fn with_capacity(lane: AutomationLane, capacity: usize) -> Self {
+    pub fn with_capacity(mut lane: AutomationLane, capacity: usize) -> Self {
+        // Built on the sending thread, where this may allocate. A point that is
+        // not a number has no place on the timeline and none in the output; a
+        // lane handed over out of order is put in order.
+        lane.points
+            .retain(|point| point.beat.is_finite() && point.value.is_finite());
+        for point in &mut lane.points {
+            if !point.curve.is_finite() {
+                point.curve = 0.0;
+            }
+        }
+        if !lane.points.is_sorted_by(|a, b| a.beat <= b.beat) {
+            lane.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        }
         Self(PreparedClipInsertion::prepare(
             ClipInsertionKind::AutomationLane,
             capacity,

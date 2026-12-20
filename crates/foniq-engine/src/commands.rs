@@ -607,6 +607,79 @@ pub enum EngineCommand {
 }
 
 impl EngineCommand {
+    /// Whether this command is a lone number edit that carries a NaN or an
+    /// infinity. Such a value has no meaning and, once in a gain, a pan or an
+    /// effect parameter, turns the whole output to NaN, and a feedback path
+    /// would keep it. The engine refuses the command, so the value stays as it
+    /// was. Only commands holding nothing but plain numbers are listed:
+    /// refusing one frees nothing on the audio thread.
+    pub(crate) fn has_non_finite_number(&self) -> bool {
+        match self {
+            Self::SetBpm(value) => !value.is_finite(),
+            Self::SetMetronomeVolume(value)
+            | Self::SetTrackGain(_, value)
+            | Self::SetTrackPan(_, value)
+            | Self::SetTrackDelay(_, value)
+            | Self::SetAuditionGain(value) => !value.is_finite(),
+            Self::SetSend { amount, .. } => !amount.is_finite(),
+            Self::SetClipGain { linear_gain, .. } => !linear_gain.is_finite(),
+            Self::SetClipTempoRate { tempo_rate, .. } => !tempo_rate.is_finite(),
+            Self::SetEffectParam { value, .. }
+            | Self::SetInstrumentParam { value, .. }
+            | Self::SetDrumRackPadParam { value, .. } => !value.is_finite(),
+            Self::ExternalPitchBend { semitones, .. } => !semitones.is_finite(),
+            Self::ExternalModulation { amount, .. } => !amount.is_finite(),
+            Self::UpdateAutomationGesture {
+                normalized_value, ..
+            } => !normalized_value.is_finite(),
+            Self::MoveNoteClip {
+                new_position_beats, ..
+            } => !new_position_beats.is_finite(),
+            Self::SetNoteClipBounds {
+                duration_beats,
+                start_marker_beats,
+                loop_start_beats,
+                loop_end_beats,
+                ..
+            } => ![
+                duration_beats,
+                start_marker_beats,
+                loop_start_beats,
+                loop_end_beats,
+            ]
+            .iter()
+            .all(|value| value.is_finite()),
+            Self::SetNoteClipLoop {
+                loop_start_beats,
+                loop_end_beats,
+                ..
+            } => !(loop_start_beats.is_finite() && loop_end_beats.is_finite()),
+            Self::SetNoteClipStartMarker {
+                start_marker_beats, ..
+            } => !start_marker_beats.is_finite(),
+            _ => false,
+        }
+    }
+
+    /// The same for numbers inside a command that owns heap data, which cannot
+    /// be dropped on the audio thread: the number is set to a harmless value
+    /// in place instead.
+    pub(crate) fn clean_non_finite_payload(&mut self) {
+        fn or_zero_f32(value: &mut f32) {
+            if !value.is_finite() {
+                *value = 0.0;
+            }
+        }
+        match self {
+            Self::AddClip { linear_gain, .. } => or_zero_f32(linear_gain),
+            Self::QueueScene { tempo, .. } if tempo.is_some_and(|tempo| !tempo.is_finite()) => {
+                *tempo = None;
+            }
+            Self::EditNote { note, .. } => crate::clip_insertion::finite_note(note),
+            _ => {}
+        }
+    }
+
     /// Clip position and bounds edits, keyed by kind and clip. Each kind
     /// writes fields no other kind writes, so waiting ones may be reordered
     /// among themselves and a newer edit with the same key makes an older one

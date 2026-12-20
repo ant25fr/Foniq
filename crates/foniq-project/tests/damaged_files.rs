@@ -21,6 +21,16 @@ fn seed_count() -> u64 {
         .unwrap_or(SEEDS)
 }
 
+/// The seeds to run: `FONIQ_FUZZ_FIRST` (default 1) and the `count` after it.
+/// The nightly run moves it each day, so each night explores seeds not seen before.
+fn seed_range(count: u64) -> std::ops::RangeInclusive<u64> {
+    let first = std::env::var("FONIQ_FUZZ_FIRST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1u64);
+    first..=first.saturating_add(count.saturating_sub(1))
+}
+
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -181,7 +191,7 @@ fn damaged_containers_open_as_errors() {
     let dir = tempfile::tempdir().unwrap();
     let good = good_container(dir.path());
     let seeds = seed_count();
-    let failures: Vec<_> = (1..=seeds)
+    let failures: Vec<_> = seed_range(seeds)
         .filter_map(|seed| {
             let mut rng = rng_for(seed);
             let bytes = damage_bytes(&good, &mut rng);
@@ -199,7 +209,7 @@ fn damaged_containers_open_as_errors() {
 fn damaged_documents_parse_and_migrate_as_errors() {
     let base = serde_json::to_value(representative_document()).unwrap();
     let seeds = seed_count() * 10;
-    let failures: Vec<_> = (1..=seeds)
+    let failures: Vec<_> = seed_range(seeds)
         .filter_map(|seed| {
             let mut rng = rng_for(seed);
             let mut value = base.clone();
@@ -221,7 +231,7 @@ fn damaged_documents_parse_and_migrate_as_errors() {
 fn damaged_legacy_json_loads_as_errors() {
     let base = serde_json::to_vec(&Project::default()).unwrap();
     let seeds = seed_count() * 4;
-    let failures: Vec<_> = (1..=seeds)
+    let failures: Vec<_> = seed_range(seeds)
         .filter_map(|seed| {
             let mut rng = rng_for(seed);
             let bytes = if seed % 2 == 0 {
@@ -264,7 +274,7 @@ const SAMPLE_XML: &str = r#"<Project version="1.0"><Application name="x" version
 fn damaged_dawproject_archives_preview_as_errors() {
     let dir = tempfile::tempdir().unwrap();
     let seeds = seed_count() * 2;
-    let failures: Vec<_> = (1..=seeds)
+    let failures: Vec<_> = seed_range(seeds)
         .filter_map(|seed| {
             let mut rng = rng_for(seed);
             // Half damage the archive, half the XML inside a sound archive.
