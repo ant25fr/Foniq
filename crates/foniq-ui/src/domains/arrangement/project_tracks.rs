@@ -297,6 +297,10 @@ impl ArrangementState {
             ArrangementMsg::RemoveTrack(track_id) => {
                 return self.remove_project_track(project_tracks, track_id, engine);
             }
+            // A press that arrives after its track is gone selects nothing.
+            ArrangementMsg::SelectTrack(track_id)
+                if !track_id.is_master()
+                    && !project_tracks.channel_ids().any(|id| id == track_id) => {}
             ArrangementMsg::SelectTrack(track_id) => {
                 self.selected_track = Some(track_id);
                 self.select_channels(project_tracks, |id| id == track_id);
@@ -345,6 +349,12 @@ impl ArrangementState {
                     project_tracks.move_track(track_id, false, engine);
                 }
             }
+            // A number that is no number (a typed "nan", a broken controller)
+            // moves nothing: it would reach the mix and the saved file.
+            ArrangementMsg::SetTrackGain(_, value)
+            | ArrangementMsg::SetTrackPan(_, value)
+            | ArrangementMsg::SetSend { amount: value, .. }
+                if !value.is_finite() => {}
             ArrangementMsg::SetTrackGain(track_id, gain) => {
                 let gain = gain.clamp(0.0, 2.0);
                 // The rest of the set moves by the same dB. The floor keeps a

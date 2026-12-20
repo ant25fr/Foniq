@@ -13,6 +13,87 @@ pub(super) fn apply_project_track_deletion_policy(message: Message, confirm: boo
     }
 }
 
+/// Whether `message` carries a number that is no number (NaN or infinite): a
+/// typed "nan", a broken controller or a corrupt macro. Such a number would
+/// reach the mix and the saved file, which then does not load, so the router
+/// drops the message. Only messages that carry plain numbers are listed.
+pub(super) fn carries_non_finite_number(message: &Message) -> bool {
+    use crate::domains::devices::DevicesMsg;
+    use crate::domains::piano_roll::PianoRollMsg;
+    use crate::domains::transport::TransportMsg;
+    let pairs = |values: &[(usize, f32)]| values.iter().any(|(_, value)| !value.is_finite());
+    match message {
+        Message::UndoGesture { edit, .. } => carries_non_finite_number(edit),
+        Message::Arrangement(message) => match message {
+            ArrangementMsg::MoveSelectedClips {
+                new_position_beats: value,
+                ..
+            }
+            | ArrangementMsg::ResizeSelectedClips {
+                new_duration_beats: value,
+                ..
+            }
+            | ArrangementMsg::TrimSelectedClipsStart {
+                new_start_beats: value,
+                ..
+            }
+            | ArrangementMsg::CreateNoteClipAt {
+                position_beats: value,
+                ..
+            } => !value.is_finite(),
+            ArrangementMsg::DeleteClipsInRegion {
+                start_beats,
+                end_beats,
+                ..
+            }
+            | ArrangementMsg::SplitClipsAtRegion {
+                start_beats,
+                end_beats,
+                ..
+            }
+            | ArrangementMsg::MarqueeSelect {
+                start_beats,
+                end_beats,
+                ..
+            } => !start_beats.is_finite() || !end_beats.is_finite(),
+            ArrangementMsg::DragClips { edit, .. } => {
+                carries_non_finite_number(&Message::Arrangement((**edit).clone()))
+            }
+            _ => false,
+        },
+        Message::Devices(message) => match message {
+            DevicesMsg::SetEffectParam(_, _, _, value)
+            | DevicesMsg::SetInstrumentParam(_, _, value) => !value.is_finite(),
+            DevicesMsg::SetEffectParams(_, _, values)
+            | DevicesMsg::SetInstrumentParams(_, values)
+            | DevicesMsg::SetDrumPadParams(_, _, values) => pairs(values),
+            _ => false,
+        },
+        Message::PianoRoll(message) => match message {
+            PianoRollMsg::AddNote {
+                start_beat,
+                duration_beats,
+                ..
+            } => !start_beat.is_finite() || !duration_beats.is_finite(),
+            PianoRollMsg::NudgeSelectedNotes { delta_beats, .. } => !delta_beats.is_finite(),
+            _ => false,
+        },
+        Message::Transport(message) => match message {
+            TransportMsg::SeekToBeat(value) | TransportMsg::NudgeBpm(value) => !value.is_finite(),
+            TransportMsg::SetMetronomeVolume(value) | TransportMsg::NudgeMetronomeVolume(value) => {
+                !value.is_finite()
+            }
+            TransportMsg::SetArrangementLoopRegion {
+                start_beats,
+                end_beats,
+            } => !start_beats.is_finite() || !end_beats.is_finite(),
+            TransportMsg::QueueJump { at, to } => !at.is_finite() || !to.is_finite(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// Whether `message` drops the Browser drag in flight on a target, as a
 /// button release over it does; an empty audio Clip slot's plain click sends
 /// one of these too.

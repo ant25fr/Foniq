@@ -418,6 +418,10 @@ impl TransportState {
     /// Apply a new tempo: clamp, notify the engine, remap the loop
     /// region, and report the change so warped clips can follow.
     fn set_bpm(&mut self, bpm: f64, engine: &mut impl EngineHandle) -> TransportAction {
+        if !bpm.is_finite() {
+            self.bpm_text = tempo_text(self.bpm);
+            return TransportAction::None;
+        }
         let bpm = bpm.clamp(20.0, 999.0);
         let old_bpm = self.bpm;
         self.retempo(bpm, engine);

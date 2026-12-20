@@ -174,6 +174,15 @@ impl App {
         };
         if editing_clip {
             if let ArrangementMsg::SelectTrack(track_id) = &msg {
+                if !track_id.is_master()
+                    && !self
+                        .state
+                        .project_tracks
+                        .channel_ids()
+                        .any(|id| id == *track_id)
+                {
+                    return ArrangementAction::default();
+                }
                 self.state.arrangement.selected_track = Some(*track_id);
                 self.state.perform.timeline_editor_mut().selected_track = Some(*track_id);
                 return ArrangementAction::default();

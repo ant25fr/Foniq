@@ -149,6 +149,9 @@ impl App {
     }
 
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        if super::update_policy::carries_non_finite_number(&message) {
+            return Task::none();
+        }
         let message = self.menu_at_the_pointer(message);
         // Hovering changes nothing else, whatever is going on.
         let message = match message {

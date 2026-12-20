@@ -106,6 +106,10 @@ impl PianoRollState {
         (start_beat, duration_beats): (f64, f64),
         project_key: Option<Scale>,
     ) {
+        // A note at no beat or of no length would make a file that does not load.
+        if !start_beat.is_finite() || !duration_beats.is_finite() {
+            return;
+        }
         let scale = find_track(tracks, track_id)
             .and_then(|track| track.note_clips.iter().find(|c| c.id == clip_id))
             .and_then(|clip| clip.scale)

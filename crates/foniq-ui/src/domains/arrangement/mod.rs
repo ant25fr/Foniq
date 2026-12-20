@@ -304,6 +304,13 @@ impl TimelineEditorState {
                     });
                 }
             }
+            // A press that arrives after its track is gone selects nothing.
+            ArrangementMsg::SelectArrangementClip {
+                selection:
+                    ArrangementSelection::AudioClip { track_id, .. }
+                    | ArrangementSelection::NoteClip { track_id, .. },
+                ..
+            } if !project_tracks.channel_ids().any(|id| id == track_id) => {}
             ArrangementMsg::SelectArrangementClip {
                 selection,
                 shift_held,
