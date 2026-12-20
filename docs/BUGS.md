@@ -367,6 +367,14 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 |---|---|---|
 | Un NaN ou un infini envoyé à l'engine (gain, pan, délai, envoi, réglage d'effet, d'instrument ou de pad, tempo, pitch bend, modulation, geste d'automation, bornes de clip de notes) est refusé : la valeur reste ce qu'elle était. Dans les données qui voyagent avec un tas (`AddClip`, `QueueClips`, `QueueScene`, notes, voies d'automation), il est lu comme neutre (gain 0, durée 0, tempo absent) ou, pour un point d'automation, le point est retiré. Les points d'une voie remis dans le désordre sont triés à la préparation | `foniq-engine/src/commands.rs` (`has_non_finite_number`, `clean_non_finite_payload`), `clip_insertion.rs`, `playback_source.rs` | Corrigé le 20/12/2026 ; couvert par `tests/non_finite_commands.rs` et le fuzz `command_fuzz.rs` (3 000 graines). Reste : les nombres d'un `AddClip` autres que son gain (fondus, enveloppe de gain, marqueurs), d'un `SetMidiEffects` (entiers, sans objet) et de `SetModulator`, non filtrés |
 
+### Interface : messages hostiles (20/12/2026)
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Un NaN ou un infini dans un message d'édition (gain, pan, envoi, tempo, note, paramètre d'effet ou d'instrument, position ou durée de clip, boucle, saut) donnait un projet sauvegardé qui ne se recharge plus (« invalid type: null ») ou un tempo NaN. Le routeur (`update_policy::carries_non_finite_number`) ignore ces messages ; `set_bpm`, `add_notes` et les curseurs de piste ont aussi leur garde (un « nan » tapé dans le champ du tempo) | `app/update_policy.rs`, `domains/transport.rs`, `domains/piano_roll.rs` | Corrigé le 20/12/2026 (fuzz `message_fuzz_tests.rs`) |
+| Un clic sur une piste ou un clip dont la piste vient d'être supprimée sélectionnait une piste absente du projet. Il ne sélectionne plus rien | `domains/arrangement/` | Corrigé le 20/12/2026 |
+| Un clip au-delà de 16 384 temps est ramené à 16 384 au rechargement (la limite est celle du chargement, pas de l'interface). L'interface n'y mène pas à la main ; le fuzz reste en dessous | `foniq-project` | Limite connue |
+
 ### The Grid (11/12/2026)
 
 | Effet | Piste | Statut |

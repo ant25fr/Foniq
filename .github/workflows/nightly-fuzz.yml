@@ -1,6 +1,6 @@
 name: Nightly fuzz
 
-# Long passes of the three fuzz suites. The short passes run in `cargo test`
+# Long passes of the four fuzz suites. The short passes run in `cargo test`
 # on every change (a few seconds each); here the same tests draw far more
 # seeds, and every night a different range of them, so a rare panic is
 # found in days rather than never. A failure prints its seed: replay it with
@@ -19,6 +19,9 @@ on:
         default: '20000'
       ui_seeds:
         description: 'Damaged real projects, per demo (four demos)'
+        default: '300'
+      message_seeds:
+        description: 'Random interface messages, per start (three starts)'
         default: '300'
 
 env:
@@ -52,6 +55,13 @@ jobs:
             minutes: 90
             seeds: ${{ inputs.ui_seeds || '300' }}
             run: cargo test -p foniq-ui --lib damaged_project_fuzz
+          # Random edit messages sent to a live app, with NaN and absurd
+          # numbers: nothing panics, the saved project loads back, and every
+          # step that left an undo step is undone and redone to the same project.
+          - name: Interface messages
+            minutes: 90
+            seeds: ${{ inputs.message_seeds || '300' }}
+            run: FONIQ_FUZZ_HOSTILE=1 FONIQ_FUZZ_STEPS=200 cargo test -p foniq-ui --lib message_fuzz_tests::random_messages
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
