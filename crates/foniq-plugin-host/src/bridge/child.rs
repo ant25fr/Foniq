@@ -578,6 +578,7 @@ fn relay_errors(from: impl Read, mut out: impl Write) {
 #[cfg(target_os = "linux")]
 fn enlarge_pipe<T: std::os::unix::io::AsRawFd>(f: &T) {
     // Best effort; may be capped by /proc/sys/fs/pipe-max-size.
+    // SAFETY: `fcntl` with F_SETPIPE_SZ takes only the descriptor, owned by `f` for this call, and an int.
     unsafe {
         libc::fcntl(f.as_raw_fd(), libc::F_SETPIPE_SZ, PIPE_SIZE_LINUX);
     }

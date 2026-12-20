@@ -125,6 +125,7 @@ impl RunLoopRegistry {
                     revents: 0,
                 })
                 .collect();
+            // SAFETY: `pollfds` is a live Vec of initialised pollfd, and its length is passed with it.
             let rc = unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, 0) };
             if rc > 0 {
                 for (entry, pfd) in self.event_handlers.iter().zip(&pollfds) {

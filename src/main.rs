@@ -72,6 +72,8 @@ fn run_app() -> iced::Result {
     // renderer) before XInitThreads is called, it causes undefined behavior
     // and hangs. Calling it first ensures thread-safe Xlib for all users.
     #[cfg(target_os = "linux")]
+    // SAFETY: `XInitThreads` takes no argument and is looked up with that signature; it runs
+    // first thing in `main`, before any other thread or X11 call, and the library is never unloaded.
     unsafe {
         // dlopen libX11 without adding a build dependency
         if let Ok(lib) = libloading::Library::new("libX11.so.6") {

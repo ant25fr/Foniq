@@ -464,6 +464,8 @@ mod instrument_media_shutdown_tests;
 mod instrument_media_ui_flow_tests;
 
 #[cfg(test)]
+mod damaged_project_fuzz_tests;
+#[cfg(test)]
 mod hostile_project_tests;
 #[cfg(test)]
 mod instrument_placement_tests;

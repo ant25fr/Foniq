@@ -30,9 +30,12 @@ impl Vst3Module {
         let lib = {
             use libloading::os::unix::Library as UnixLibrary;
             let handle = UnixLibrary::from(lib).into_raw();
+            // SAFETY: `handle` comes from `lib` just above, so it is a valid library handle, not closed twice.
             let lib = libloading::Library::from(unsafe { UnixLibrary::from_raw(handle) });
             type Entry = unsafe extern "system" fn(*mut std::ffi::c_void) -> bool;
+            // SAFETY: `ModuleEntry` is the optional Linux entry point of a VST3 module, with this signature in the VST3 ABI.
             if let Ok(entry) = unsafe { lib.get::<Entry>(b"ModuleEntry\0") } {
+                // SAFETY: `entry` is the module's own `ModuleEntry`, called once with its library handle before the factory is used.
                 if !unsafe { entry(handle) } {
                     return Err("ModuleEntry returned false".into());
                 }

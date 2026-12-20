@@ -78,6 +78,7 @@ impl PluginWindowManager {
             return true;
         }
 
+        // SAFETY: `raw_ptr` is the live plugin instance the caller registered, kept alive while its window is open.
         let Some(mut handle) = (unsafe { gui_handle(raw_ptr) }) else {
             return false;
         };
@@ -153,6 +154,7 @@ impl PluginWindowManager {
         let _ = self.conn.map_window(window_id);
         let _ = self.conn.sync();
 
+        // SAFETY: `window_id` is the X11 window created above and mapped, so the plugin may parent its editor to it.
         if !unsafe { handle.open_embedded(GuiParent::X11(window_id)) } {
             eprintln!("foniq: open_window - plugin rejected its parent window");
             handle.destroy();

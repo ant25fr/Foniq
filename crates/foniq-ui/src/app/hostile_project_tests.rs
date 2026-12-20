@@ -206,7 +206,7 @@ fn out_of_range_devices(value: f32) -> foniq_project::Project {
 
 /// Draws the window as the software renderer does, which panics on a colour
 /// or a point it cannot take.
-fn draw(app: &super::App) {
+pub(super) fn draw(app: &super::App) {
     let size = iced::Size::new(app.state.view.window_width, app.state.view.window_height);
     let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
         iced::Font::DEFAULT,

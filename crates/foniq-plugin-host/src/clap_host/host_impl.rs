@@ -443,6 +443,7 @@ fn poll_fds() {
             pfd.events |= POLLERR;
         }
 
+        // SAFETY: `pfd` is one valid, initialised pollfd and the count passed is 1.
         let ret = unsafe { poll(&mut pfd, 1, 0) };
         if ret > 0 {
             let mut flags: clap_posix_fd_flags = 0;
@@ -457,17 +458,21 @@ fn poll_fds() {
             }
 
             if flags != 0 {
+                // SAFETY: `plugin_ptr` is the live plugin registered with this host; it outlives the poll loop.
                 let plugin_ref = unsafe { &*plugin_ptr };
                 let Some(get_extension) = plugin_ref.get_extension else {
                     continue;
                 };
                 let ext_ptr =
+                    // SAFETY: `get_extension` is the plugin's own entry, called with its own pointer and a NUL-terminated id.
                     unsafe { get_extension(plugin_ptr, CLAP_EXT_POSIX_FD_SUPPORT.as_ptr()) }
                         as *const clap_sys::ext::posix_fd_support::clap_plugin_posix_fd_support;
 
                 if !ext_ptr.is_null() {
+                    // SAFETY: The plugin returned this non-null pointer to its posix-fd extension, which lives as long as the plugin.
                     let ext = unsafe { &*ext_ptr };
                     if let Some(on_fd) = ext.on_fd {
+                        // SAFETY: `on_fd` is the plugin's callback, called with its own pointer on the main thread.
                         unsafe { on_fd(plugin_ptr, fd, flags) };
                     }
                 }
