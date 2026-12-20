@@ -1,0 +1,67 @@
+name: Nightly fuzz
+
+# Long passes of the three fuzz suites. The short passes run in `cargo test`
+# on every change (a few seconds each); here the same tests draw far more
+# seeds, and every night a different range of them, so a rare panic is
+# found in days rather than never. A failure prints its seed: replay it with
+#   FONIQ_FUZZ_FIRST=<seed> FONIQ_FUZZ_SEEDS=1 cargo test ...
+# (the command is under each job). Nothing here gates a merge.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      engine_seeds:
+        description: 'Engine command sequences'
+        default: '10000'
+      project_seeds:
+        description: 'Damaged project files (each test multiplies this)'
+        default: '20000'
+      ui_seeds:
+        description: 'Damaged real projects, per demo (four demos)'
+        default: '300'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  fuzz:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Random sequences of the commands the interface sends the engine:
+          # no panic, and no NaN, infinity or runaway sample in what it renders.
+          - name: Engine commands
+            minutes: 60
+            seeds: ${{ inputs.engine_seeds || '10000' }}
+            run: cargo test -p foniq-engine --test command_fuzz --release
+          # A project file damaged by bytes, by values and by its archive:
+          # an error, never a panic.
+          - name: Damaged project files
+            minutes: 30
+            seeds: ${{ inputs.project_seeds || '20000' }}
+            run: cargo test -p foniq-project --test damaged_files --release
+          # A real demo with fields set far out of range, opened, drawn,
+          # played by a live engine and rendered offline.
+          - name: Damaged real projects
+            minutes: 90
+            seeds: ${{ inputs.ui_seeds || '300' }}
+            run: cargo test -p foniq-ui --lib damaged_project_fuzz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libdbus-1-dev
+      - name: Pick tonight's seeds
+        # One block of 1,000,000 seeds per day: a night never repeats another.
+        run: |
+          echo "FONIQ_FUZZ_FIRST=$(( $(date +%s) / 86400 * 1000000 + 1 ))" >> "$GITHUB_ENV"
+          echo "FONIQ_FUZZ_SEEDS=${{ matrix.seeds }}" >> "$GITHUB_ENV"
+      - name: Fuzz
+        run: ${{ matrix.run }}
