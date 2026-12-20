@@ -44,9 +44,11 @@ impl App {
         let round = session.sync(local);
         let mut tasks = Vec::new();
         if let Some(bpm) = round.take_bpm {
-            tasks.push(self.update(Message::Transport(TransportMsg::BpmChanged(tempo_text(
-                bpm,
-            )))));
+            tasks.push(
+                self.update(Message::Transport(TransportMsg::BpmChanged(tempo_text(
+                    bpm,
+                )))),
+            );
             tasks.push(self.update(Message::Transport(TransportMsg::BpmSubmit)));
         }
         match round.take_playing {

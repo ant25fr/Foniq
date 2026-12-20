@@ -472,7 +472,6 @@ impl BrowserState {
             self.selected_extra.retain(|extra| !gone.contains(&extra));
         }
     }
-
 }
 
 #[path = "browser_update.rs"]

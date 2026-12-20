@@ -42,8 +42,15 @@ enum Order {
 /// What the thread reports back, for the settings dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputReport {
-    Connected { slot: usize, port: String },
-    Failed { slot: usize, port: String, reason: String },
+    Connected {
+        slot: usize,
+        port: String,
+    },
+    Failed {
+        slot: usize,
+        port: String,
+        reason: String,
+    },
 }
 
 /// Longest a message may be held back, as a bound on a stuck clock.
@@ -121,7 +128,10 @@ pub fn port_identity(name: &str) -> String {
         if numbers.is_some_and(|(client, port)| {
             !client.is_empty()
                 && !port.is_empty()
-                && client.chars().chain(port.chars()).all(|c| c.is_ascii_digit())
+                && client
+                    .chars()
+                    .chain(port.chars())
+                    .all(|c| c.is_ascii_digit())
         }) {
             name = rest.trim_end();
         }
@@ -292,7 +302,10 @@ mod tests {
         let windows = names(&["Microsoft GS Wavetable Synth", "3- USB MIDI Interface"]);
         assert_eq!(find_port(&windows, "2- USB MIDI Interface"), Some(1));
         assert_eq!(find_port(&windows, "USB MIDI Interface"), Some(1));
-        let alsa = names(&["Midi Through:Midi Through Port-0 14:0", "Synth:Synth MIDI 1 28:0"]);
+        let alsa = names(&[
+            "Midi Through:Midi Through Port-0 14:0",
+            "Synth:Synth MIDI 1 28:0",
+        ]);
         assert_eq!(find_port(&alsa, "Synth:Synth MIDI 1 24:0"), Some(1));
     }
 
@@ -338,9 +351,6 @@ mod tests {
                 break;
             }
         }
-        assert!(matches!(
-            report,
-            Some(OutputReport::Failed { slot: 0, .. })
-        ));
+        assert!(matches!(report, Some(OutputReport::Failed { slot: 0, .. })));
     }
 }

@@ -168,8 +168,7 @@ fn auto_pan() -> UiEffect {
 
 /// A built-in effect of `effect_type` at its defaults.
 fn native(effect_type: EffectType) -> UiEffect {
-    let descriptors =
-        foniq_dsp::factory::create_effect(effect_type, 44_100.0).param_descriptors();
+    let descriptors = foniq_dsp::factory::create_effect(effect_type, 44_100.0).param_descriptors();
     UiEffect {
         effect_type,
         params: descriptors

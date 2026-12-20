@@ -414,8 +414,7 @@ impl<T: Copy + PartialEq> LoopRecordState<T> {
                 session.bpm,
                 session.sample_rate,
             );
-            let elapsed = effective_at_samples
-                .saturating_sub(started_at);
+            let elapsed = effective_at_samples.saturating_sub(started_at);
             let crossed_wrap = elapsed
                 >= session
                     .length_samples

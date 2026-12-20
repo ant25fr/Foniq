@@ -13,10 +13,10 @@ mod project_tracks;
 mod same_channels;
 mod snapshot;
 pub use project_tracks::{send_would_loop, LauncherColumn, ProjectTracksState, TrackPlace};
+mod app_state_impl;
 mod transport_state;
 mod ui_types;
 mod view_types;
-mod app_state_impl;
 pub use pitch_view::{PitchEdit, PitchShown, PitchView};
 pub use transport_state::{PlaybackPhase, TransportState};
 
@@ -532,7 +532,6 @@ pub fn default_drum_rack_pads() -> Vec<UiDrumPad> {
         .map(|_| UiDrumPad::default())
         .collect()
 }
-
 
 #[cfg(test)]
 #[path = "audio_stream_health_tests.rs"]

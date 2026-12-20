@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! End-to-end test of a REAL CLAP plugin inside the sandbox bridge:
 //! load (Odin2), activate, note + audio processing, params, state save, quit.
 //!

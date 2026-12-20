@@ -16,9 +16,7 @@ use foniq_core::id::{ClipId, TrackId};
 
 use crate::icons;
 use crate::message::Message;
-use crate::state::{
-    ArrangementSelection, ContextMenuTarget, TrackTimelineContent, UiNoteClip,
-};
+use crate::state::{ArrangementSelection, ContextMenuTarget, TrackTimelineContent, UiNoteClip};
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::timeline_snap::SnapTargets;
@@ -26,14 +24,13 @@ use crate::widgets::arrange_corner::{arrange_corner, arrangement_size_labels, so
 use crate::widgets::group_frame::GroupFrame;
 use crate::widgets::quiet_scroll;
 use crate::widgets::timeline::{
-    build_row_spans, ArrangementMinimap, LaneGhost, MinimapTrack, RulerWidget,
-    TimeRulerWidget, TimelineClip, TrackClipCanvas, ARRANGE_RULER_HEIGHT, MARKER_LANE_HEIGHT,
-    OVERVIEW_HEIGHT, TIME_RULER_HEIGHT,
+    build_row_spans, ArrangementMinimap, LaneGhost, MinimapTrack, RulerWidget, TimeRulerWidget,
+    TimelineClip, TrackClipCanvas, ARRANGE_RULER_HEIGHT, MARKER_LANE_HEIGHT, OVERVIEW_HEIGHT,
+    TIME_RULER_HEIGHT,
 };
 use crate::widgets::track_header::{
-    view_editable_channel_name, view_track_header, with_resize_edge,
-    ChannelNameStyle, TrackHeaderFlags, TrackHeaderRecordingView,
-    TRACK_HEADER_TOTAL_WIDTH,
+    view_editable_channel_name, view_track_header, with_resize_edge, ChannelNameStyle,
+    TrackHeaderFlags, TrackHeaderRecordingView, TRACK_HEADER_TOTAL_WIDTH,
 };
 
 use super::header_drag::track_row_target;

@@ -129,7 +129,7 @@ fn out_of_range_devices(value: f32) -> foniq_project::Project {
         track.native_instrument = Some(match kind {
             InstrumentKind::SubtractiveSynth => InstrumentStateInfo::SubtractiveSynth { params },
             InstrumentKind::Sampler => InstrumentStateInfo::Sampler {
-zones: Vec::new(),
+                zones: Vec::new(),
                 params,
                 source: None,
             },

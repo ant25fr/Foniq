@@ -1,6 +1,4 @@
-use super::{
-    add_hint, flexible_share, Flexible, NativeInstrument, CHAIN_END_ROOM, CHAIN_SPACING,
-};
+use super::{add_hint, flexible_share, Flexible, NativeInstrument, CHAIN_END_ROOM, CHAIN_SPACING};
 use crate::widgets::device_chrome::CardWidths;
 
 const EFFECTS: [(Flexible, CardWidths); 19] = [

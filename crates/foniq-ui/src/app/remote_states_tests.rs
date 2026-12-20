@@ -95,7 +95,10 @@ fn the_states_are_refreshed_in_the_background_now_and_then_without_blocking_a_sa
         then: AfterRemoteStates::Nothing,
     });
     assert!(!app.remote_states_refreshing);
-    assert!(app.remote_states_pending, "a save's read is not ended by the periodic one");
+    assert!(
+        app.remote_states_pending,
+        "a save's read is not ended by the periodic one"
+    );
     assert_eq!(app.capture_device_state(key).as_deref(), Some("bmV3"));
     assert_eq!(app.capture_device_state(gone), None);
 }

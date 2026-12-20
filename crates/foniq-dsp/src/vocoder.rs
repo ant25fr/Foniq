@@ -473,7 +473,11 @@ mod tests {
 
     #[test]
     fn a_reset_vocoder_sounds_as_a_new_one_does() {
-        for carrier in [carrier::NOISE as f32, carrier::SAW as f32, carrier::SIDECHAIN as f32] {
+        for carrier in [
+            carrier::NOISE as f32,
+            carrier::SAW as f32,
+            carrier::SIDECHAIN as f32,
+        ] {
             let play = |vocoder: &mut VocoderEffect| {
                 let mut buffer: Vec<f32> = (0..4_096)
                     .flat_map(|i| {

@@ -1,7 +1,10 @@
 //! Finding and rewriting the notes of a clip: overlaps, doubling, quantizing.
 
 use super::*;
-pub(super) fn find_track(timeline: &TimelineContent, track_id: TrackId) -> Option<&TrackTimelineContent> {
+pub(super) fn find_track(
+    timeline: &TimelineContent,
+    track_id: TrackId,
+) -> Option<&TrackTimelineContent> {
     timeline.get(track_id)
 }
 

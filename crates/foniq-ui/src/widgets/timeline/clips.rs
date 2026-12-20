@@ -131,8 +131,6 @@ pub struct TrackClipCanvas {
 #[path = "clips/reading.rs"]
 mod reading;
 
-
-
 impl TrackClipCanvas {
     fn clip_gain_message(&self, clip_id: ClipId, db: f32) -> Message {
         Message::Arrangement(ArrangementMsg::SetAudioClipRotaryValue {

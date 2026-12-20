@@ -105,7 +105,9 @@ impl MidiOut {
     }
 
     pub fn reports(&self) -> Vec<OutputReport> {
-        self.host.as_ref().map_or_else(Vec::new, MidiOutputHost::take_reports)
+        self.host
+            .as_ref()
+            .map_or_else(Vec::new, MidiOutputHost::take_reports)
     }
 }
 
@@ -171,8 +173,7 @@ impl App {
             }
             MidiOutMsg::NudgeDelay(steps) => {
                 let next = i64::from(self.midi_out.settings.delay_ms) + i64::from(steps);
-                self.midi_out.settings.delay_ms =
-                    next.clamp(0, i64::from(MAX_DELAY_MS)) as u32;
+                self.midi_out.settings.delay_ms = next.clamp(0, i64::from(MAX_DELAY_MS)) as u32;
                 self.midi_out.push_to_host();
             }
             MidiOutMsg::SetTrackOutput(track_id, output) => {
@@ -239,12 +240,19 @@ impl App {
                 )
                 .into(),
             ),
-            action("Rescan ports", Some(Message::MidiOut(MidiOutMsg::Rescan)), false),
+            action(
+                "Rescan ports",
+                Some(Message::MidiOut(MidiOutMsg::Rescan)),
+                false,
+            ),
         )];
         let mut names: Vec<String> = self.midi_out.present.clone();
         names.insert(0, "None".into());
         for slot in 0..MIDI_OUT_SLOTS {
-            let chosen = settings.port(slot).cloned().unwrap_or_else(|| "None".into());
+            let chosen = settings
+                .port(slot)
+                .cloned()
+                .unwrap_or_else(|| "None".into());
             let synced = settings.sync_slots & (1 << slot) != 0;
             // A port that is saved but unplugged stays in the list.
             let mut options = names.clone();
@@ -421,10 +429,12 @@ impl App {
                 line = line.push(pick(
                     channels,
                     Some(ChannelChoice(output.channel)),
-                    move |choice| Message::MidiOut(MidiOutMsg::SetTrackOutput(
-                        id,
-                        Some(TrackMidiOutput::new(output.slot, choice.0))
-                    )),
+                    move |choice| {
+                        Message::MidiOut(MidiOutMsg::SetTrackOutput(
+                            id,
+                            Some(TrackMidiOutput::new(output.slot, choice.0)),
+                        ))
+                    },
                     90.0,
                 ));
             }

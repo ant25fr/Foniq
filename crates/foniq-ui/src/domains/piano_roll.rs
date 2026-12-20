@@ -13,8 +13,8 @@ pub use step_input::StepInput;
 
 #[path = "piano_roll_msg.rs"]
 mod msg;
-pub use msg::PianoRollMsg;
 use msg::changed_play;
+pub use msg::PianoRollMsg;
 
 #[path = "piano_roll_update.rs"]
 mod update_parts;
@@ -38,7 +38,6 @@ use crate::state::{
     PianoRollState, SnapGrid, TimelineContent, TimelineEditorState, TrackTimelineContent,
     UiNoteClip,
 };
-
 
 /// Read-only cross-domain facts for piano roll updates.
 #[derive(Debug, Clone, Copy)]
@@ -72,7 +71,6 @@ pub struct PianoRollAction {
     /// A resize moved a clip edge near the view boundary; auto-scroll.
     pub scroll_to_beat: Option<f64>,
 }
-
 
 impl PianoRollState {
     /// A lane height kept between its least and its most.

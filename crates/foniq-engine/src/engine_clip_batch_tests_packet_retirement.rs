@@ -309,7 +309,6 @@ fn resync_does_not_announce_a_clip_before_its_reported_delay_is_heard() {
     assert_eq!(state.effective_at_samples, 0);
 }
 
-
 #[test]
 fn inline_capture_stop_does_not_consume_packet_owner_admission_capacity() {
     let (mut engine, _, mut events) = AudioEngine::new();

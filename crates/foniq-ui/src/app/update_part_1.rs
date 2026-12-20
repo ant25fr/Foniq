@@ -177,7 +177,9 @@ impl App {
                     }
                 }
             }
-            other => return self.update_part_1_part_2(other, undo_gesture, owns_project_transaction),
+            other => {
+                return self.update_part_1_part_2(other, undo_gesture, owns_project_transaction)
+            }
         }
         Task::none()
     }
@@ -348,7 +350,9 @@ impl App {
                     true,
                 );
             }
-            other => return self.update_part_1_part_3(other, undo_gesture, owns_project_transaction),
+            other => {
+                return self.update_part_1_part_3(other, undo_gesture, owns_project_transaction)
+            }
         }
         Task::none()
     }
@@ -517,7 +521,9 @@ impl App {
                     self.state.status_text = format!("Join failed: {error}");
                 }
             },
-            other => return self.update_part_1_part_4(other, undo_gesture, owns_project_transaction),
+            other => {
+                return self.update_part_1_part_4(other, undo_gesture, owns_project_transaction)
+            }
         }
         Task::none()
     }

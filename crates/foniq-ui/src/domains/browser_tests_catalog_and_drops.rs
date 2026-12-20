@@ -237,7 +237,6 @@ fn large_results_are_rendered_in_bounded_windows_without_losing_total() {
     assert!(browser.has_more_results(total));
 }
 
-
 #[test]
 fn a_device_panel_hover_names_the_outcome_before_release() {
     let mut b = dragging();

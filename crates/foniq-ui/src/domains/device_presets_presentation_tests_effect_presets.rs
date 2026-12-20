@@ -23,7 +23,6 @@ fn gain_factory_presets_cover_balance_and_single_channel_polarity() {
     assert_eq!(names.len(), presets.len(), "names are unique");
 }
 
-
 #[test]
 fn matching_factory_selection_cycles_in_both_directions() {
     let mut effect = gain();
@@ -71,7 +70,6 @@ fn edited_factory_and_user_presets_keep_their_selection_and_modified_state() {
     assert_eq!(custom.next, custom.options.first().cloned());
 }
 
-
 #[test]
 fn eq_factory_presets_are_valid_distinct_and_start_from_flat() {
     let effect = eq();
@@ -108,11 +106,10 @@ fn eq_switches_in_a_preset_must_be_on_or_off() {
     let effect = eq();
     let mut parameters = capture(&effect, "Half").unwrap().parameters().clone();
     parameters.insert("lf_bell".into(), 0.5);
-    let half = DevicePreset::new(DevicePresetKind::Effect(EffectType::Eq), "Half", parameters)
-        .unwrap();
+    let half =
+        DevicePreset::new(DevicePresetKind::Effect(EffectType::Eq), "Half", parameters).unwrap();
     assert!(prepare_updates(&effect, &half).is_err());
 }
-
 
 #[test]
 fn compressor_factory_presets_are_valid_distinct_and_start_from_init() {
@@ -139,7 +136,6 @@ fn compressor_presets_leave_detector_listening_alone() {
     effect.params[listen] = 0.0;
     assert_eq!(prepare_updates(&effect, &captured), Ok(Vec::new()));
 }
-
 
 #[test]
 fn filter_factory_presets_are_valid_distinct_and_start_from_init() {
@@ -183,7 +179,6 @@ fn filter_choices_in_a_preset_must_be_whole() {
     );
 }
 
-
 #[test]
 fn gate_factory_presets_are_valid_distinct_and_start_from_init() {
     let effect = gate();
@@ -219,7 +214,6 @@ fn gate_presets_leave_detector_audition_alone() {
     assert!(prepare_updates(&effect, &half).is_err());
 }
 
-
 #[test]
 fn drive_factory_presets_are_valid_distinct_and_start_from_init() {
     let effect = drive();
@@ -254,7 +248,6 @@ fn drive_choices_in_a_preset_must_be_whole() {
     }
 }
 
-
 #[test]
 fn bitcrush_factory_presets_are_valid_distinct_and_start_from_init() {
     let effect = bitcrush();
@@ -288,7 +281,6 @@ fn bitcrush_switches_in_a_preset_must_be_whole() {
         assert!(prepare_updates(&effect, &fractional).is_err(), "{key}");
     }
 }
-
 
 #[test]
 fn delay_factory_presets_are_valid_distinct_and_start_from_init() {

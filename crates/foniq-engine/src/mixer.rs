@@ -566,7 +566,8 @@ impl EngineTrack {
         }
         for &(frame, pitch, velocity, _) in &self.timed_note_ons {
             if self.hardware_notes.len() < room {
-                self.hardware_notes.push(BlockNote::on(frame, pitch, velocity));
+                self.hardware_notes
+                    .push(BlockNote::on(frame, pitch, velocity));
             }
         }
     }

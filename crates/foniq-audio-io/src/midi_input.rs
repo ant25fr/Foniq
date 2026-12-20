@@ -141,7 +141,10 @@ pub fn translate_mpe(
             out[0] = as_event(tracker.bend(channel, value, settings.bend_semitones));
         }
         MidiEvent::ChannelPressure { value } => out[0] = as_event(tracker.pressure(channel, value)),
-        MidiEvent::ControlChange { cc: SLIDE_CC, value } => {
+        MidiEvent::ControlChange {
+            cc: SLIDE_CC,
+            value,
+        } => {
             out[0] = as_event(tracker.slide(channel, value));
         }
         other => out[0] = Some(other),
@@ -463,7 +466,13 @@ mod tests {
         use foniq_core::mpe::NoteExpression;
         let mut tracker = foniq_core::mpe::MpeTracker::default();
         let on = events(&mut tracker, mpe_on(), &[0x91, 60, 100]);
-        assert!(matches!(on[..], [MidiEvent::NoteOn { pitch: 60, velocity: 100 }]));
+        assert!(matches!(
+            on[..],
+            [MidiEvent::NoteOn {
+                pitch: 60,
+                velocity: 100
+            }]
+        ));
         // Full wheel up on that channel: 48 semitones on that note alone.
         let bent = events(&mut tracker, mpe_on(), &[0xE1, 0x7F, 0x7F]);
         assert!(matches!(
@@ -500,7 +509,13 @@ mod tests {
         let plain = events(&mut tracker, off, &[0xE1, 0x7F, 0x7F]);
         assert!(matches!(plain[..], [MidiEvent::PitchBend { value: 8191 }]));
         let note = events(&mut tracker, off, &[0x91, 60, 90]);
-        assert!(matches!(note[..], [MidiEvent::NoteOn { pitch: 60, velocity: 90 }]));
+        assert!(matches!(
+            note[..],
+            [MidiEvent::NoteOn {
+                pitch: 60,
+                velocity: 90
+            }]
+        ));
         assert!(events(&mut tracker, off, &[0xF0, 1, 2]).is_empty());
     }
 
@@ -513,7 +528,10 @@ mod tests {
         assert!(matches!(on[0], MidiEvent::NoteOn { pitch: 64, .. }));
         assert!(matches!(
             on[1],
-            MidiEvent::NoteExpression { pitch: 64, expression: NoteExpression::Bend(_) }
+            MidiEvent::NoteExpression {
+                pitch: 64,
+                expression: NoteExpression::Bend(_)
+            }
         ));
         assert_eq!(on.len(), 2);
     }

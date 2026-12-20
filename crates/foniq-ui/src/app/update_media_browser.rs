@@ -3,7 +3,10 @@
 use super::*;
 
 impl App {
-    pub(in crate::app) fn on_click_local_browser_entry(&mut self, source: MediaSourceRef) -> Task<Message> {
+    pub(in crate::app) fn on_click_local_browser_entry(
+        &mut self,
+        source: MediaSourceRef,
+    ) -> Task<Message> {
         if self.state.browser.drag_source.is_some() {
             self.state.browser.cancel_media_drag();
             self.state.status_text = "Drag cancelled".into();
@@ -140,7 +143,10 @@ impl App {
 
     /// Selects `source` and reads it for the footer without playing it. A
     /// selection left unread could not be played by clicking it again.
-    pub(super) fn select_browser_source_quietly(&mut self, source: MediaSourceRef) -> Task<Message> {
+    pub(super) fn select_browser_source_quietly(
+        &mut self,
+        source: MediaSourceRef,
+    ) -> Task<Message> {
         if !self.state.browser.select_source(source.clone()) {
             return Task::none();
         }
@@ -217,7 +223,10 @@ impl App {
         self.update(Message::PreviewLocalEntry(source))
     }
 
-    pub(in crate::app) fn on_preview_local_entry(&mut self, source: MediaSourceRef) -> Task<Message> {
+    pub(in crate::app) fn on_preview_local_entry(
+        &mut self,
+        source: MediaSourceRef,
+    ) -> Task<Message> {
         if DragMedia::of(&source) == DragMedia::Midi {
             return self.preview_midi_file(source);
         }

@@ -1,8 +1,6 @@
 //! The piano roll panel and its note and scale controls.
 
-use iced::widget::{
-    button, canvas, column, container, horizontal_space, pick_list, row, text,
-};
+use iced::widget::{button, canvas, column, container, horizontal_space, pick_list, row, text};
 use iced::{Color, Element, Length, Theme};
 
 use crate::domains::piano_roll::PianoRollMsg;

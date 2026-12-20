@@ -202,7 +202,12 @@ fn echoes_ring_out(nodes: &[Node]) -> bool {
         let fed = (0..MAX_INPUTS)
             .filter_map(source)
             .any(|from| endless.get(from) == Some(&true));
-        let envelope = |from: usize| nodes.get(from).map(|n| n.kind).is_some_and(ModuleKind::is_envelope);
+        let envelope = |from: usize| {
+            nodes
+                .get(from)
+                .map(|n| n.kind)
+                .is_some_and(ModuleKind::is_envelope)
+        };
         // An Amp closed by its knob and opened by an envelope is as shaped.
         let enveloped = node.kind == ModuleKind::Amp
             && (source(1).is_some_and(envelope)

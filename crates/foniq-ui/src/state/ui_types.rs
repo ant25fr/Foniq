@@ -505,7 +505,9 @@ impl UiSampleZone {
         }
     }
 
-    pub fn spec_of(info: &foniq_core::track::SamplerZoneInfo) -> foniq_instruments::sampler_zones::SampleZoneSpec {
+    pub fn spec_of(
+        info: &foniq_core::track::SamplerZoneInfo,
+    ) -> foniq_instruments::sampler_zones::SampleZoneSpec {
         foniq_instruments::sampler_zones::SampleZoneSpec {
             root: info.root,
             key_low: info.key_low,
@@ -1018,7 +1020,6 @@ pub enum DetailPanelTab {
     /// Mix's stage of every channel by pan and level.
     VisualMix,
 }
-
 
 #[path = "ui_types_track.rs"]
 mod track;

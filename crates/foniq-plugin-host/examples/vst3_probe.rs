@@ -1,5 +1,10 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! Headless VST3 host probe: loads a plugin, reports its buses,
 //! pushes audio through process_audio, and checks whether the plugin
 //! actually processes (output differs from input / reverb tail decays)

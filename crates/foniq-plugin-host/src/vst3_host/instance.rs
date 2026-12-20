@@ -607,8 +607,6 @@ fn parse_uid(uid_str: &str) -> Result<[u8; 16], String> {
 #[path = "instance_plugin.rs"]
 mod plugin_trait;
 
-
-
 #[path = "instance_lifecycle.rs"]
 mod lifecycle;
 

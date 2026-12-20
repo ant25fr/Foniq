@@ -84,7 +84,7 @@ fn a_project_holds_audio_through_a_clip_or_a_sampled_device() {
 
     let mut sampler = TrackInfo::new("Keys");
     sampler.native_instrument = Some(InstrumentStateInfo::Sampler {
-zones: Vec::new(),
+        zones: Vec::new(),
         params: Vec::new(),
         source: Some(MediaSourceRef::LocalFile {
             path: PathBuf::from("keys.wav"),
@@ -137,8 +137,7 @@ fn missing_source_identity_is_reserved_after_reopen() {
 
 #[test]
 fn legacy_clip_save_is_rejected_without_overwriting_the_file() {
-    let path =
-        std::env::temp_dir().join(format!("foniq-clip-legacy-{}.json", ClipId::new().raw()));
+    let path = std::env::temp_dir().join(format!("foniq-clip-legacy-{}.json", ClipId::new().raw()));
     std::fs::write(&path, "existing project").unwrap();
     let project = Project {
         reduced_latency_monitoring: false,

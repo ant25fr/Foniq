@@ -510,7 +510,6 @@ impl Default for BrowserState {
     }
 }
 
-
 /// Where the samples that come with FONIQ are: beside the program once
 /// installed, or in the source tree while developing.
 pub fn bundled_samples_dir() -> Option<PathBuf> {
@@ -543,10 +542,10 @@ fn dunce_free(path: PathBuf) -> PathBuf {
     }
 }
 
-#[path = "browser_state_selection.rs"]
-mod selection;
 #[path = "browser_state_audition.rs"]
 mod audition;
+#[path = "browser_state_selection.rs"]
+mod selection;
 
 #[cfg(test)]
 mod device_click_tests {

@@ -57,7 +57,6 @@ pub struct ClipSlotState {
 mod layout;
 pub(crate) use layout::*;
 
-
 impl ClipSlot<'_> {
     /// What pressing `control` asks for.
     fn control_message(&self, control: Control) -> Message {

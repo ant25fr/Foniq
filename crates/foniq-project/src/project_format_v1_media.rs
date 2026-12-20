@@ -45,7 +45,10 @@ pub(super) fn visit_sources_mut(project: &mut Project, visit: &mut dyn FnMut(&mu
 
 /// First Project Media reference that neither an existing container nor the
 /// staged bytes can satisfy.
-pub(super) fn first_dangling_project_media(project: &mut Project, staged: &[StagedMedia]) -> Option<String> {
+pub(super) fn first_dangling_project_media(
+    project: &mut Project,
+    staged: &[StagedMedia],
+) -> Option<String> {
     let mut dangling = None;
     visit_sources_mut(project, &mut |source| {
         if let MediaSourceRef::ProjectMedia { id, .. } = source {

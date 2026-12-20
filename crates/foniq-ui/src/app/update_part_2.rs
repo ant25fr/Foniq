@@ -1,6 +1,5 @@
 use iced::Task;
 
-
 use crate::message::Message;
 
 use super::*;

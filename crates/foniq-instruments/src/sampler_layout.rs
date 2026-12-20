@@ -43,7 +43,9 @@ fn note_of(token: &str) -> Option<u8> {
         (0, rest.as_str())
     };
     let octave: i32 = octave.parse().ok().filter(|o| (-1..=9).contains(o))?;
-    u8::try_from((octave + 1) * 12 + base + shift).ok().filter(|n| *n <= 127)
+    u8::try_from((octave + 1) * 12 + base + shift)
+        .ok()
+        .filter(|n| *n <= 127)
 }
 
 pub fn hints(name: &str) -> NameHints {
@@ -175,11 +177,7 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            [
-                Some((48, 0, 54)),
-                Some((60, 55, 66)),
-                Some((72, 67, 127))
-            ]
+            [Some((48, 0, 54)), Some((60, 55, 66)), Some((72, 67, 127))]
         );
         // No gap and no overlap.
         assert_eq!(54 + 1, 55);
@@ -210,7 +208,14 @@ mod tests {
     #[test]
     fn every_zone_is_well_formed_for_any_names() {
         let names: Vec<String> = (0..300)
-            .map(|i| format!("s_{}{}_v{}.wav", ["c", "d#", "gb", "a"][i % 4], i % 9, i * 7 % 200))
+            .map(|i| {
+                format!(
+                    "s_{}{}_v{}.wav",
+                    ["c", "d#", "gb", "a"][i % 4],
+                    i % 9,
+                    i * 7 % 200
+                )
+            })
             .collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         for spec in layout(&refs).into_iter().flatten() {

@@ -13,9 +13,9 @@ use iced::{Element, Length, Theme};
 use crate::domains::project::ProjectMsg;
 use crate::domains::welcome::WelcomeMsg;
 
+use crate::i18n::tr;
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
-use crate::i18n::tr;
 use crate::theme as th;
 use crate::widgets::device_controls::toggle;
 use foniq_core::wav_depth::{Dither, ExportFormat, Mp3Rate, WavBitDepth};
@@ -76,7 +76,9 @@ impl App {
 
         // The file type of both audio exports, picked with the menu open.
         let mut formats = row![
-            text(tr("menu-export-format")).size(11).color(th::text_dim()),
+            text(tr("menu-export-format"))
+                .size(11)
+                .color(th::text_dim()),
             horizontal_space(),
         ]
         .spacing(2)
@@ -170,7 +172,9 @@ impl App {
 
         // Integer samples are dithered; float ones need none.
         let mut dithers = row![
-            text(tr("menu-export-dither")).size(11).color(th::text_dim()),
+            text(tr("menu-export-dither"))
+                .size(11)
+                .color(th::text_dim()),
             horizontal_space(),
         ]
         .spacing(2)
@@ -199,7 +203,8 @@ impl App {
             icons::AUDIO_WAVEFORM,
             Message::ExportStems,
         );
-        let export_midi_btn = make_menu_btn(tr("menu-export-midi"), icons::MUSIC, Message::ExportMidi);
+        let export_midi_btn =
+            make_menu_btn(tr("menu-export-midi"), icons::MUSIC, Message::ExportMidi);
         let export_scene_midi_btn = make_menu_btn(
             tr("menu-export-scenes-midi"),
             icons::MUSIC,
@@ -250,8 +255,11 @@ impl App {
         };
         let save_btn = make_menu_btn(save_label, icons::COPY, Message::SaveProject);
         let save_as_btn = make_menu_btn(tr("menu-save-as"), icons::COPY, Message::SaveProjectAs);
-        let template_btn =
-            make_menu_btn(tr("menu-save-as-template"), icons::COPY, Message::SaveAsTemplate);
+        let template_btn = make_menu_btn(
+            tr("menu-save-as-template"),
+            icons::COPY,
+            Message::SaveAsTemplate,
+        );
         let settings_btn = button(
             row![
                 icons::icon(icons::SLIDERS_VERTICAL)
@@ -327,14 +335,20 @@ impl App {
         });
 
         let recent_card = self.state.project.recent_projects_open.then(|| {
-            let mut items = column![text(tr("welcome-recent-projects")).size(9).color(th::text_muted())]
-                .spacing(2)
-                .padding(4)
-                .width(Length::Fixed(320.0));
+            let mut items = column![text(tr("welcome-recent-projects"))
+                .size(9)
+                .color(th::text_muted())]
+            .spacing(2)
+            .padding(4)
+            .width(Length::Fixed(320.0));
             if self.state.project.recent_project_paths.is_empty() {
                 items = items.push(
-                    container(text(tr("welcome-recent-empty")).size(11).color(th::text_dim()))
-                        .padding([10, 12]),
+                    container(
+                        text(tr("welcome-recent-empty"))
+                            .size(11)
+                            .color(th::text_dim()),
+                    )
+                    .padding([10, 12]),
                 );
             } else {
                 for path in &self.state.project.recent_project_paths {

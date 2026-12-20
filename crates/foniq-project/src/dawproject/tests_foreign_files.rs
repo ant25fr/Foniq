@@ -146,7 +146,6 @@ fn the_tempo_and_signature_changes_come_back() {
     assert_eq!(read.arrange.automation[0].lanes[0].points, lane.points);
 }
 
-
 #[test]
 fn a_level_in_decibels_is_read_as_one() {
     let project = read_foreign(r#"<Volume unit="decibel" value="-6.0206"/>"#, "");

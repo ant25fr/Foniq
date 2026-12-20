@@ -264,7 +264,6 @@ pub fn presets_for(kind: DevicePresetKind) -> Vec<DevicePreset> {
     }
 }
 
-
 pub fn factory_presets(effect_type: EffectType) -> Vec<DevicePreset> {
     let kind = DevicePresetKind::Effect(effect_type);
     with_extras(kind, first_factory_presets(effect_type))

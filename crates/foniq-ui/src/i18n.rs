@@ -104,8 +104,8 @@ fn build(locale: Locale) -> FluentBundle<FluentResource> {
     // font that lacks them.
     bundle.set_use_isolating(false);
     // A line that does not parse is dropped, the rest of the file still works.
-    let resource = FluentResource::try_new(locale.source().to_string())
-        .unwrap_or_else(|(partial, _)| partial);
+    let resource =
+        FluentResource::try_new(locale.source().to_string()).unwrap_or_else(|(partial, _)| partial);
     // A key defined twice keeps its first text.
     let _ = bundle.add_resource(resource);
     bundle

@@ -86,7 +86,6 @@ fn synth_choices_in_a_preset_must_be_whole() {
     }
 }
 
-
 #[test]
 fn phaser_factory_presets_are_valid_distinct_and_start_from_init() {
     let effect = phaser();

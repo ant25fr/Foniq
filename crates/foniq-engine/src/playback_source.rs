@@ -222,7 +222,6 @@ pub(crate) struct NoteInsertionStorage {
     sort_indices: Vec<usize>,
 }
 
-
 #[path = "playback_source_notes.rs"]
 mod notes;
 
@@ -645,7 +644,14 @@ mod tests {
         // [0, 0.25, 0.25, 0, 1.25, 0.5, 0.125, 0]. The faster stretches are
         // low-passed as well.
         let expected = [
-            0.0, 0.260_355_77, 0.239_294_75, 0.0, 1.246_301_8, 0.520_711_54, 0.119_647_376, 0.0,
+            0.0,
+            0.260_355_77,
+            0.239_294_75,
+            0.0,
+            1.246_301_8,
+            0.520_711_54,
+            0.119_647_376,
+            0.0,
         ];
         for (sample, expected) in output.iter().zip(expected) {
             assert!((sample - expected).abs() < 1e-4, "{output:?}");

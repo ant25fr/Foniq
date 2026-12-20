@@ -88,9 +88,6 @@ pub struct PianoRollClipData {
     pub loop_end_beats: f64,
 }
 
-
-
-
 pub(crate) use foniq_core::midi::pitch_name;
 
 /// State for piano roll interaction.

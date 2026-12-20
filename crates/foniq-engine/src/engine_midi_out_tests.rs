@@ -152,7 +152,10 @@ fn a_stop_ends_the_notes_the_hardware_holds() {
     rig.run(2);
     let heard = rig.heard();
     assert!(heard.contains(&(0, vec![0x80, 60, 0])), "{heard:?}");
-    assert!(heard.contains(&(0, vec![0xB0, 123, 0])), "all notes off: {heard:?}");
+    assert!(
+        heard.contains(&(0, vec![0xB0, 123, 0])),
+        "all notes off: {heard:?}"
+    );
 }
 
 #[test]
@@ -192,7 +195,10 @@ fn clock_is_preceded_by_start_and_goes_only_to_the_chosen_slots() {
         let messages = on_slot(slot);
         assert_eq!(messages[0], &vec![0xFA], "slot {slot} starts first");
         let clocks = messages.iter().filter(|m| ***m == vec![0xF8]).count();
-        assert!((96..=98).contains(&clocks), "{clocks} pulses on slot {slot}");
+        assert!(
+            (96..=98).contains(&clocks),
+            "{clocks} pulses on slot {slot}"
+        );
     }
 }
 
@@ -255,6 +261,12 @@ fn a_count_in_sends_nothing_and_the_start_comes_with_the_take() {
     rig.run(12);
     let heard = rig.heard();
     assert_eq!(heard.first(), Some(&(0, vec![0xFA])), "{heard:?}");
-    assert_eq!(heard.iter().filter(|(_, bytes)| *bytes == vec![0xFA]).count(), 1);
+    assert_eq!(
+        heard
+            .iter()
+            .filter(|(_, bytes)| *bytes == vec![0xFA])
+            .count(),
+        1
+    );
     assert!(heard.iter().any(|(_, bytes)| *bytes == vec![0xF8]));
 }

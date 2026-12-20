@@ -317,7 +317,8 @@ impl ViewState {
             .map(|(_, viewport)| viewport)
     }
 
-    pub(super) const DRUM_PAD_FLASH_HOLD: std::time::Duration = std::time::Duration::from_millis(140);
+    pub(super) const DRUM_PAD_FLASH_HOLD: std::time::Duration =
+        std::time::Duration::from_millis(140);
 
     pub fn trigger_drum_pad_flash(
         &mut self,
@@ -688,7 +689,6 @@ pub enum SettingsTab {
     Shortcuts,
     Updates,
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceMenuCategory {

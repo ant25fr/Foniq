@@ -149,8 +149,6 @@ fn without_timestretch_there_is_no_marker_to_grab() {
     assert!(widget.grab_stretch_marker(at, &bounds).is_none());
 }
 
-
-
 #[test]
 fn dragging_a_note_bar_up_asks_for_the_note_moved_by_semitones() {
     let (widget, bounds, bar, row) = pitch_widget();

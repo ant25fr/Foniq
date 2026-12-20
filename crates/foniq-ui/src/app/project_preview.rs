@@ -96,9 +96,7 @@ fn instrument_samples(
                     .and_then(|source| read(source).map(|audio| (audio, source.display_name())));
                 let zones = zones
                     .iter()
-                    .map(|zone| {
-                        read(&zone.source).map(|audio| (audio, zone.source.display_name()))
-                    })
+                    .map(|zone| read(&zone.source).map(|audio| (audio, zone.source.display_name())))
                     .collect();
                 samplers.insert(track.id, foniq_engine::render::SamplerMedia { main, zones });
             }

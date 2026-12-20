@@ -578,4 +578,3 @@ pub(super) fn auto_pan_factory_presets() -> Vec<DevicePreset> {
         &presets,
     )
 }
-

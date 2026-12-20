@@ -116,7 +116,11 @@ impl App {
             Some(InstrumentKind::Sampler) => Some(InstrumentStateInfo::Sampler {
                 params: track.instrument_params.clone(),
                 source: track.sample_source.clone(),
-                zones: track.sample_zones.iter().map(crate::state::UiSampleZone::to_info).collect(),
+                zones: track
+                    .sample_zones
+                    .iter()
+                    .map(crate::state::UiSampleZone::to_info)
+                    .collect(),
             }),
             Some(InstrumentKind::DrumRack) => Some(InstrumentStateInfo::DrumRack {
                 pads: drum_rack_pads_for_save(&track.drum_rack_pads),

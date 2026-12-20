@@ -180,7 +180,12 @@ impl App {
             let lit = welcome.default_template.as_ref() == Some(&template);
             let message = WelcomeMsg::SetDefault((!lit).then_some(template));
             tool(
-                text(tr(if lit { "welcome-default" } else { "welcome-set-default" })).size(10),
+                text(tr(if lit {
+                    "welcome-default"
+                } else {
+                    "welcome-set-default"
+                }))
+                .size(10),
                 lit,
                 message,
                 tr("welcome-default-hint"),
@@ -317,10 +322,13 @@ impl App {
         .spacing(16);
 
         let footer = row![
-            checkbox(tr("welcome-show-at-startup"), self.state.welcome.show_at_startup)
-                .on_toggle(|show| Message::Welcome(WelcomeMsg::SetShowAtStartup(show)))
-                .size(14)
-                .text_size(11),
+            checkbox(
+                tr("welcome-show-at-startup"),
+                self.state.welcome.show_at_startup
+            )
+            .on_toggle(|show| Message::Welcome(WelcomeMsg::SetShowAtStartup(show)))
+            .size(14)
+            .text_size(11),
             horizontal_space(),
             text(tr("welcome-esc-closes"))
                 .font(PERFORM_TECH)
@@ -348,7 +356,9 @@ impl App {
 impl App {
     /// What the template or project pointed at holds.
     fn view_preview(&self) -> Element<'_, Message> {
-        let mut lines = Column::new().spacing(3).push(heading(tr("welcome-preview")));
+        let mut lines = Column::new()
+            .spacing(3)
+            .push(heading(tr("welcome-preview")));
         match &self.state.welcome.preview {
             None => {
                 lines = lines.push(
@@ -358,7 +368,11 @@ impl App {
                 )
             }
             Some((_, None)) => {
-                lines = lines.push(text(tr("welcome-preview-reading")).size(11).color(th::text_muted()));
+                lines = lines.push(
+                    text(tr("welcome-preview-reading"))
+                        .size(11)
+                        .color(th::text_muted()),
+                );
             }
             Some((_, Some(Err(error)))) => {
                 lines = lines.push(

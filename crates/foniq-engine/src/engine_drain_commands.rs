@@ -131,12 +131,7 @@ impl AudioEngine {
             let _ = self.live_note_rx.pop();
             floor = note.frame.max(floor);
             if note.velocity == 0 {
-                self.command_external_note_off_at(
-                    note.track_id,
-                    note.pitch,
-                    floor,
-                    &mut allowance,
-                );
+                self.command_external_note_off_at(note.track_id, note.pitch, floor, &mut allowance);
             } else {
                 self.command_external_note_on_at(
                     note.track_id,

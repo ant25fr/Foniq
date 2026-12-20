@@ -226,7 +226,10 @@ fn messages_encode_to_the_bytes_of_the_standard() {
 #[test]
 fn timecode_counts_frames_without_dropping_at_25_and_24() {
     let time = timecode_from_frames(90 * 25, TimecodeRate::Fps25);
-    assert_eq!((time.hours, time.minutes, time.seconds, time.frames), (0, 1, 30, 0));
+    assert_eq!(
+        (time.hours, time.minutes, time.seconds, time.frames),
+        (0, 1, 30, 0)
+    );
     let time = timecode_from_frames(24 * 3600 * 2 + 5, TimecodeRate::Fps24);
     assert_eq!((time.hours, time.frames), (2, 5));
     // It wraps at 24 hours.
@@ -343,7 +346,10 @@ fn the_offset_moves_the_time_code_by_an_hour() {
     let SyncMessage::FullFrame(time, _) = events[0].1 else {
         panic!("a full frame comes first");
     };
-    assert_eq!((time.hours, time.minutes, time.seconds, time.frames), (1, 0, 0, 0));
+    assert_eq!(
+        (time.hours, time.minutes, time.seconds, time.frames),
+        (1, 0, 0, 0)
+    );
 }
 
 #[test]
@@ -355,6 +361,11 @@ fn settings_survive_a_round_trip_and_an_old_file_reads_as_silent() {
         mtc_offset_seconds: 3600.0,
     };
     let json = serde_json::to_string(&settings).unwrap();
-    assert_eq!(serde_json::from_str::<SyncSettings>(&json).unwrap(), settings);
-    assert!(serde_json::from_str::<SyncSettings>("{}").unwrap().is_silent());
+    assert_eq!(
+        serde_json::from_str::<SyncSettings>(&json).unwrap(),
+        settings
+    );
+    assert!(serde_json::from_str::<SyncSettings>("{}")
+        .unwrap()
+        .is_silent());
 }

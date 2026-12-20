@@ -410,7 +410,10 @@ impl App {
             foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
         ));
         if track.midi_output.is_some() {
-            self.send_command(EngineCommand::SetTrackMidiOutput(track.id, track.midi_output));
+            self.send_command(EngineCommand::SetTrackMidiOutput(
+                track.id,
+                track.midi_output,
+            ));
         }
 
         if let Some(kind) = track.instrument_kind {

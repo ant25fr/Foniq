@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use super::{
-    bounce_menu, drum_rack_slice_can_create, project_track_deletion_list_height,
-    track_header_menu,
+    bounce_menu, drum_rack_slice_can_create, project_track_deletion_list_height, track_header_menu,
 };
 use crate::domains::view::ViewMsg;
 use crate::message::{MenuOverlay, Message};

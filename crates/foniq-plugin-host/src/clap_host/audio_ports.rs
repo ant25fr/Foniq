@@ -17,8 +17,8 @@ pub(super) unsafe fn query(
     let Some(get_extension) = (*plugin).get_extension else {
         return Err("CLAP plugin has no get_extension".into());
     };
-    let extension = get_extension(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr())
-        as *const clap_plugin_audio_ports;
+    let extension =
+        get_extension(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr()) as *const clap_plugin_audio_ports;
     if extension.is_null() {
         return Ok(Vec::new());
     }

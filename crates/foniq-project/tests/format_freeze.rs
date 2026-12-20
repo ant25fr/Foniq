@@ -10,7 +10,6 @@
 //! `assets/` are the real files from earlier releases and are opened too.
 #![allow(clippy::unwrap_used)] // integration test: a failed unwrap is the test failing
 
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -204,7 +203,11 @@ fn every_shipped_demo_still_opens_and_survives_a_save() {
             }
         }
     }
-    assert!(seen >= 10, "found only {seen} demos in {}", assets.display());
+    assert!(
+        seen >= 10,
+        "found only {seen} demos in {}",
+        assets.display()
+    );
 }
 
 /// Writes `tests/compat/baseline.json` from the representative document.
@@ -222,5 +225,9 @@ fn capture_baseline() {
     let mut value = serde_json::to_value(representative_document()).unwrap();
     value.as_object_mut().unwrap().remove(REVISION_KEY);
     fs::create_dir_all(baseline_path().parent().unwrap()).unwrap();
-    fs::write(baseline_path(), serde_json::to_string_pretty(&value).unwrap()).unwrap();
+    fs::write(
+        baseline_path(),
+        serde_json::to_string_pretty(&value).unwrap(),
+    )
+    .unwrap();
 }

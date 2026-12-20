@@ -162,7 +162,9 @@ impl PluginInstance for Vst3PluginInstance {
             && inputs
                 .iter()
                 .all(|input| !input.connected || silent(input.samples));
-        if self.sleep.rests(nothing_in) && !crate::vst3_host::editors::is_open(self.controller as usize) {
+        if self.sleep.rests(nothing_in)
+            && !crate::vst3_host::editors::is_open(self.controller as usize)
+        {
             buffer.fill(0.0);
             return;
         }
@@ -206,8 +208,10 @@ impl PluginInstance for Vst3PluginInstance {
         // tapped within one block is pressed before it is let go.
         foniq_core::note_output::sort_by_frame(&mut self.note_events);
         let mut live_events = LiveEventList::new(&self.note_events);
-        let mut note_output =
-            crate::vst3_host::note_output::Vst3NoteOutput::new(&mut self.note_output, frames as u32);
+        let mut note_output = crate::vst3_host::note_output::Vst3NoteOutput::new(
+            &mut self.note_output,
+            frames as u32,
+        );
 
         let mut transport = self.audio_context.map(crate::process_context::vst3);
         let mut process_data = ProcessDataRaw {

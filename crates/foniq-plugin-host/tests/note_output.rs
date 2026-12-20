@@ -1,5 +1,10 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! Hosted plugins report the notes they output, timed inside the block that played them.
 
 mod support;

@@ -149,9 +149,7 @@ impl FrameClipTimeline {
         let repeat = (self.is_looping()
             && source_position >= self.loop_start
             && source_position < self.loop_end)
-            .then(|| {
-                (self.loop_end - self.start).checked_add(source_position - self.loop_start)
-            })
+            .then(|| (self.loop_end - self.start).checked_add(source_position - self.loop_start))
             .flatten()
             .filter(|position| *position < self.duration);
         FrameOccurrences {

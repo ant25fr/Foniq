@@ -2,7 +2,6 @@
 //! one, written here, that gives each of four stems a copy of the mix.
 #![allow(clippy::unwrap_used)] // integration test: a failed unwrap is the test failing
 
-
 use std::path::Path;
 use std::process::Command;
 

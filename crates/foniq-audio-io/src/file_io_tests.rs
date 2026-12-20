@@ -40,8 +40,7 @@ fn make_test_wav(sample_rate: u32, num_samples: usize, frequency: f32) -> Vec<u8
     let bits_per_sample: u16 = 16;
     let byte_rate = sample_rate * num_channels as u32 * bits_per_sample as u32 / 8;
     let block_align = num_channels * bits_per_sample / 8;
-    let data_size =
-        (num_samples * num_channels as usize * (bits_per_sample / 8) as usize) as u32;
+    let data_size = (num_samples * num_channels as usize * (bits_per_sample / 8) as usize) as u32;
     let file_size = 36 + data_size;
 
     let mut buf: Vec<u8> = Vec::with_capacity(44 + data_size as usize);
@@ -77,18 +76,12 @@ fn make_test_wav(sample_rate: u32, num_samples: usize, frequency: f32) -> Vec<u8
 }
 
 /// Create a stereo WAV file.
-fn make_test_wav_stereo(
-    sample_rate: u32,
-    num_samples: usize,
-    freq_l: f32,
-    freq_r: f32,
-) -> Vec<u8> {
+fn make_test_wav_stereo(sample_rate: u32, num_samples: usize, freq_l: f32, freq_r: f32) -> Vec<u8> {
     let num_channels: u16 = 2;
     let bits_per_sample: u16 = 16;
     let byte_rate = sample_rate * num_channels as u32 * bits_per_sample as u32 / 8;
     let block_align = num_channels * bits_per_sample / 8;
-    let data_size =
-        (num_samples * num_channels as usize * (bits_per_sample / 8) as usize) as u32;
+    let data_size = (num_samples * num_channels as usize * (bits_per_sample / 8) as usize) as u32;
     let file_size = 36 + data_size;
 
     let mut buf: Vec<u8> = Vec::with_capacity(44 + data_size as usize);

@@ -1,8 +1,6 @@
 //! The context menu of the Arrange and its tracks.
 
-use iced::widget::{
-    button, column, container, mouse_area, row, text,
-};
+use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Element, Length, Theme};
 
 use crate::domains::arrangement::{ArrangementMsg, AudioSliceMarkers};
@@ -19,7 +17,6 @@ use crate::theme as th;
 use crate::widgets::quiet_scroll;
 
 use super::*;
-
 
 impl App {
     pub(in crate::app) fn view_context_menu_overlay(&self) -> Element<'_, Message> {
@@ -279,9 +276,9 @@ impl App {
             } => {
                 let start = *start_beats;
                 let end = *end_beats;
-                let mut col = column![]
-                    .spacing(0)
-                    .width(Length::Fixed(crate::app::views_grid_menu::TIMELINE_MENU_WIDTH));
+                let mut col = column![].spacing(0).width(Length::Fixed(
+                    crate::app::views_grid_menu::TIMELINE_MENU_WIDTH,
+                ));
 
                 // "Create Note Clip" if track is an instrument track
                 let effective_track = track_id.or(self.state.arrangement.selected_track);

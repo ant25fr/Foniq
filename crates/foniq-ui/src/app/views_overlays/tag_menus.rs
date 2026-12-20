@@ -1,10 +1,7 @@
 //! Context menus of the browser tags and tag folders.
 
-use iced::widget::{
-    column, row, text, text_input,
-};
+use iced::widget::{column, row, text, text_input};
 use iced::{Element, Length};
-
 
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
@@ -12,12 +9,15 @@ use crate::theme as th;
 
 use super::*;
 
-
 impl App {
     /// The context menu of a TAGS-section tag row: rename (inline), the
     /// seven-colour swatch row, new tag / new folder, and a two-step
     /// remove.
-    pub(in crate::app) fn view_tag_context_menu(&self, id: u32, tag: crate::state::TagDef) -> Element<'_, Message> {
+    pub(in crate::app) fn view_tag_context_menu(
+        &self,
+        id: u32,
+        tag: crate::state::TagDef,
+    ) -> Element<'_, Message> {
         let carriers = self.state.browser.tag_carrier_count(id);
         let confirming = self.state.browser.confirm_remove_tag == Some(id);
         let renaming = self.state.browser.renaming_tag == Some(id);

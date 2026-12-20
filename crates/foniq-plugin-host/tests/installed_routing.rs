@@ -1,5 +1,10 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 use foniq_core::routing::ExternalInputBlock;
 use foniq_plugin_host::instance::PluginInstance;
 

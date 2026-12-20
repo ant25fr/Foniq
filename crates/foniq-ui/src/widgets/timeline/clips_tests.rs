@@ -491,7 +491,6 @@ fn dragging(canvas: &mut TrackClipCanvas, anchor: ClipId) {
     });
 }
 
-
 #[path = "clips_tests_selection_and_menus.rs"]
 mod selection_and_menus;
 

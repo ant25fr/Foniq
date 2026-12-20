@@ -1,8 +1,6 @@
 //! Drum Rack slice, bounce and track deletion dialogs.
 
-use iced::widget::{
-    button, center, column, container, horizontal_space, row, text,
-};
+use iced::widget::{button, center, column, container, horizontal_space, row, text};
 use iced::{Element, Length, Theme};
 
 use crate::domains::arrangement::AudioSliceMarkers;
@@ -12,7 +10,6 @@ use crate::theme as th;
 use crate::widgets::quiet_scroll;
 
 use super::*;
-
 
 impl App {
     pub(in crate::app) fn view_drum_rack_slice_overlay(&self) -> Element<'_, Message> {

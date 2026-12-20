@@ -21,7 +21,6 @@ use crate::widgets::quiet_scroll;
 
 use super::*;
 
-
 impl App {
     pub(in crate::app) fn view_edit_menu_overlay(&self) -> Element<'_, Message> {
         let item = |icon: char, label: &'static str, shortcut: &str, message: Message| {
@@ -141,7 +140,8 @@ impl App {
         let positioned = column![
             vertical_space().height(Length::Fixed(crate::app::views_control_bar::MENU_TOP)),
             row![
-                horizontal_space().width(Length::Fixed(crate::app::views_control_bar::EDIT_MENU_LEFT)),
+                horizontal_space()
+                    .width(Length::Fixed(crate::app::views_control_bar::EDIT_MENU_LEFT)),
                 card
             ]
         ];
@@ -466,11 +466,16 @@ impl App {
     }
 
     /// The menu of Arrange's free space.
-    pub(in crate::app) fn view_add_track_menu(&self, after: Option<TrackId>) -> Element<'_, Message> {
+    pub(in crate::app) fn view_add_track_menu(
+        &self,
+        after: Option<TrackId>,
+    ) -> Element<'_, Message> {
         iced::widget::Column::with_children(add_track_rows(after))
             .push_maybe(self.timeline_on_screen().then(|| self.view_grid_menu()))
             .spacing(0)
-            .width(Length::Fixed(crate::app::views_grid_menu::TIMELINE_MENU_WIDTH))
+            .width(Length::Fixed(
+                crate::app::views_grid_menu::TIMELINE_MENU_WIDTH,
+            ))
             .into()
     }
 }

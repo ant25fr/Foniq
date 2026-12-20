@@ -29,7 +29,9 @@ impl NoteInsertionStorage {
         }
         // Clamp changes affect sounding notes, so no cache mutation precedes
         // complete capacity admission for all three arrays and the original delta.
-        debug_assert!(self.notes.is_empty() && self.clamps.is_empty() && self.sort_indices.is_empty());
+        debug_assert!(
+            self.notes.is_empty() && self.clamps.is_empty() && self.sort_indices.is_empty()
+        );
         self.notes.append(&mut clip.notes);
         self.clamps.append(&mut clip.next_same_pitch_start_beats);
         self.sort_indices.append(&mut clip.note_sort_indices);

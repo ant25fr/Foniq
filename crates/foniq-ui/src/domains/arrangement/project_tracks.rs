@@ -134,8 +134,7 @@ impl ArrangementState {
         // The sends to it are gone too, with their controllers.
         project_tracks.midi_mappings.retain(|mapping| {
             mapping.track_id != bus_id
-                && mapping.target
-                    != foniq_core::automation::AutomationTarget::Send { bus_id }
+                && mapping.target != foniq_core::automation::AutomationTarget::Send { bus_id }
         });
         self.selected_channels.retain(|id| *id != bus_id);
         if self.selected_track == Some(bus_id) {
@@ -160,8 +159,7 @@ impl ArrangementState {
             self.remove_bus(project_tracks, group, engine, action);
             // One slot each: what the track removal asked for stays.
             action.close_track_guis = guis.or(action.close_track_guis);
-            action.remove_track_from_sections =
-                sections.or(action.remove_track_from_sections);
+            action.remove_track_from_sections = sections.or(action.remove_track_from_sections);
             action.status = Some("Removed the empty group".to_string());
         }
     }

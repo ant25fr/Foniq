@@ -4,7 +4,12 @@ use super::*;
 
 impl GridCanvas<'_> {
     /// `turning` is the modulation whose depth is being dragged.
-    pub(super) fn draw_module(&self, frame: &mut Frame, module: &Module, turning: Option<(u8, usize)>) {
+    pub(super) fn draw_module(
+        &self,
+        frame: &mut Frame,
+        module: &Module,
+        turning: Option<(u8, usize)>,
+    ) {
         let rect = module_rect(module);
         let color = module_color(module.kind);
         let shadow = Path::rounded_rectangle(
@@ -128,7 +133,13 @@ impl GridCanvas<'_> {
         Some(module_color(from.kind))
     }
 
-    pub(super) fn draw_param(&self, frame: &mut Frame, module: &Module, index: usize, turning: bool) {
+    pub(super) fn draw_param(
+        &self,
+        frame: &mut Frame,
+        module: &Module,
+        index: usize,
+        turning: bool,
+    ) {
         let Some(descriptor) = module.kind.params().get(index) else {
             return;
         };

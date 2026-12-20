@@ -468,7 +468,11 @@ impl QuarterFrameReader {
     pub fn push(&mut self, data: u8) -> Option<(Timecode, TimecodeRate)> {
         let piece = (data >> 4) & 7;
         self.nibbles[piece as usize] = data & 0x0F;
-        self.seen = if piece == 0 { 1 } else { self.seen | (1 << piece) };
+        self.seen = if piece == 0 {
+            1
+        } else {
+            self.seen | (1 << piece)
+        };
         if piece != 7 || self.seen != 0xFF {
             return None;
         }

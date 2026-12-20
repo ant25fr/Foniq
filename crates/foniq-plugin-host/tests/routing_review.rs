@@ -1,5 +1,10 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! Review regressions through the loadable CLAP and VST3 fixtures.
 
 mod support;

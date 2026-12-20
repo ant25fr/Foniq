@@ -116,8 +116,7 @@ pub fn ensure_window(width: u32, height: u32, title: &str) -> bool {
                     0,
                     xproto::WindowClass::INPUT_OUTPUT,
                     0,
-                    &xproto::CreateWindowAux::new()
-                        .event_mask(xproto::EventMask::STRUCTURE_NOTIFY),
+                    &xproto::CreateWindowAux::new().event_mask(xproto::EventMask::STRUCTURE_NOTIFY),
                 )
                 .is_err()
             {

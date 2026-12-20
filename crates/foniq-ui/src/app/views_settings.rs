@@ -4,10 +4,10 @@
 use iced::widget::{button, center, column, container, mouse_area, row, text};
 use iced::{Color, Element, Length, Theme};
 
+use crate::i18n::tr;
 use crate::icons;
 use crate::message::Message;
 use crate::state::SettingsTab;
-use crate::i18n::tr;
 use crate::theme as th;
 
 use super::views_settings_rows::{action, group, hint, setting_row, slider_control, switch};
@@ -89,16 +89,18 @@ impl App {
         ));
         let active = self.state.settings_tab;
 
-        let mut nav = column![
-            container(text(tr("settings-title")).size(13).font(bold()).color(th::text())).padding(
-                iced::Padding {
-                    top: 0.0,
-                    right: 8.0,
-                    bottom: 12.0,
-                    left: 8.0,
-                }
-            )
-        ]
+        let mut nav = column![container(
+            text(tr("settings-title"))
+                .size(13)
+                .font(bold())
+                .color(th::text())
+        )
+        .padding(iced::Padding {
+            top: 0.0,
+            right: 8.0,
+            bottom: 12.0,
+            left: 8.0,
+        })]
         .spacing(2);
         for section in &SECTIONS {
             let selected = section.tab == active;
@@ -157,7 +159,10 @@ impl App {
         });
         let header = row![
             column![
-                text(tr(section.key)).size(18).font(bold()).color(th::text()),
+                text(tr(section.key))
+                    .size(18)
+                    .font(bold())
+                    .color(th::text()),
                 hint(tr(&format!("{}-hint", section.key))),
             ]
             .spacing(4)

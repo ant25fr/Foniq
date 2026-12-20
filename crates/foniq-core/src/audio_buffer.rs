@@ -177,9 +177,7 @@ mod tests {
 
     #[test]
     fn cubic_reading_keeps_whole_frames_and_follows_a_curve_better_than_linear() {
-        let sine: Vec<f32> = (0..64)
-            .map(|n| (n as f32 * 0.4).sin())
-            .collect();
+        let sine: Vec<f32> = (0..64).map(|n| (n as f32 * 0.4).sin()).collect();
         let audio = DecodedAudio {
             channels: vec![sine],
             sample_rate: 48_000,

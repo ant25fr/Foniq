@@ -52,7 +52,11 @@ fn a_placed_key_sounds_at_its_frame_on_both_render_paths() {
         assert!(track.queue_live_note(BlockNote::off(50, 60)));
         track.admit_live_notes(BLOCK as u32);
         render_playing(&mut track);
-        assert_eq!(notes(&log), [(20, 60, true), (50, 60, false)], "batch {batch}");
+        assert_eq!(
+            notes(&log),
+            [(20, 60, true), (50, 60, false)],
+            "batch {batch}"
+        );
     }
 }
 

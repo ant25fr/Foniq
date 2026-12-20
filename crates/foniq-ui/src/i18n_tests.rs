@@ -70,7 +70,11 @@ fn every_text_parses_and_none_is_empty() {
         for key in keys(locale.source()).keys() {
             let shown = lookup(locale, key, None)
                 .unwrap_or_else(|| panic!("`{key}` of {} does not parse", locale.tag()));
-            assert!(!shown.trim().is_empty(), "`{key}` is empty in {}", locale.tag());
+            assert!(
+                !shown.trim().is_empty(),
+                "`{key}` is empty in {}",
+                locale.tag()
+            );
         }
     }
 }
@@ -148,7 +152,11 @@ fn every_template_and_every_key_the_code_asks_for_has_a_text_in_each_language() 
         }
         // The keys written as literals in the code that shows them.
         for key in ["settings-language", "settings-language-hint"] {
-            assert!(lookup(locale, key, None).is_some(), "`{key}` in {}", locale.tag());
+            assert!(
+                lookup(locale, key, None).is_some(),
+                "`{key}` in {}",
+                locale.tag()
+            );
         }
     }
 }
@@ -157,11 +165,26 @@ fn every_template_and_every_key_the_code_asks_for_has_a_text_in_each_language() 
 fn every_settings_page_has_a_name_and_a_hint_in_each_language() {
     for locale in Locale::ALL {
         for tab in [
-            "audio", "midi", "project", "plugins", "warping", "stems", "perform", "appearance",
-            "shortcuts", "updates",
+            "audio",
+            "midi",
+            "project",
+            "plugins",
+            "warping",
+            "stems",
+            "perform",
+            "appearance",
+            "shortcuts",
+            "updates",
         ] {
-            for key in [format!("settings-tab-{tab}"), format!("settings-tab-{tab}-hint")] {
-                assert!(lookup(locale, &key, None).is_some(), "`{key}` in {}", locale.tag());
+            for key in [
+                format!("settings-tab-{tab}"),
+                format!("settings-tab-{tab}-hint"),
+            ] {
+                assert!(
+                    lookup(locale, &key, None).is_some(),
+                    "`{key}` in {}",
+                    locale.tag()
+                );
             }
         }
     }

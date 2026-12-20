@@ -1,8 +1,6 @@
 //! Split out of app.rs; inherent methods on [`super::App`].
 
-use iced::widget::{
-    center, column, container, pick_list, row, text,
-};
+use iced::widget::{center, column, container, pick_list, row, text};
 use iced::{Element, Length};
 
 use crate::domains::view::{GridTarget, ViewMsg};

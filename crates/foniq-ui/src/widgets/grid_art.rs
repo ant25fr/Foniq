@@ -37,7 +37,11 @@ pub fn module_color(kind: ModuleKind) -> Color {
         ModuleKind::Math => [0x4f, 0xd6, 0xc0],
         ModuleKind::Steps => [0xa8, 0x8b, 0xfa],
         ModuleKind::Clock | ModuleKind::Random => [0xc3, 0x8d, 0xff],
-        ModuleKind::Slew | ModuleKind::Pan | ModuleKind::Split | ModuleKind::Merge | ModuleKind::Width => [0x7a, 0xe0, 0x9a],
+        ModuleKind::Slew
+        | ModuleKind::Pan
+        | ModuleKind::Split
+        | ModuleKind::Merge
+        | ModuleKind::Width => [0x7a, 0xe0, 0x9a],
         ModuleKind::Folder | ModuleKind::Crusher => [0xff, 0x7f, 0x8f],
         ModuleKind::Output => [0xff, 0x6b, 0x61],
     };

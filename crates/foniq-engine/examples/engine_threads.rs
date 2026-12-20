@@ -68,17 +68,17 @@ fn run(tracks: usize, effects: &[EffectType], threads: usize) -> (f64, f64) {
             InstrumentKind::SubtractiveSynth,
             RATE as f32,
         ));
-        if commands.push(EngineCommand::AddTrack(Box::new(track))).is_err() {
+        if commands
+            .push(EngineCommand::AddTrack(Box::new(track)))
+            .is_err()
+        {
             eprintln!("ring full");
         }
         for effect in effects {
             let effect_id = EffectId::new();
             effect_ids.push(effect_id);
             let _ = commands.push(EngineCommand::insert_built_in_effect(
-                id,
-                effect_id,
-                *effect,
-                RATE,
+                id, effect_id, *effect, RATE,
             ));
         }
         ids.push((id, effect_ids));
@@ -148,7 +148,9 @@ fn main() {
         for tracks in [32usize, 64, 128] {
             for threads in [0usize, 1, 3, 7] {
                 let (mean, worst) = run(tracks, effects, threads);
-                println!("{tracks:>6} | {label:<5} | {threads:>14} | {mean:>8.1} % | {worst:>8.1} %");
+                println!(
+                    "{tracks:>6} | {label:<5} | {threads:>14} | {mean:>8.1} % | {worst:>8.1} %"
+                );
             }
         }
     }

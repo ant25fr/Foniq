@@ -1,10 +1,6 @@
 //! The new-track row, drop cues and group rows of the Arrange view.
 
-
-
-use iced::widget::{
-    canvas, column, container, mouse_area, row, text,
-};
+use iced::widget::{canvas, column, container, mouse_area, row, text};
 use iced::{Element, Length, Theme};
 
 use crate::domains::browser::BrowserMsg;
@@ -12,16 +8,12 @@ use crate::domains::view::ViewMsg;
 use foniq_core::id::{ClipId, TrackId};
 
 use crate::message::{HeaderDropTarget, Message};
-use crate::state::{
-    ContextMenuTarget, TrackPlace,
-};
+use crate::state::{ContextMenuTarget, TrackPlace};
 use crate::theme as th;
 use crate::timeline_geometry::TimelineGeometry;
 use crate::widgets::group_frame::GroupFrame;
 use crate::widgets::group_lane::{GroupLaneWidget, MiniClip};
-use crate::widgets::timeline::{
-    LaneGhost, NewTrackLane,
-};
+use crate::widgets::timeline::{LaneGhost, NewTrackLane};
 use crate::widgets::track_header::{
     view_group_header, with_resize_edge, GroupHeaderView, TrackHeaderFlags,
 };
@@ -166,7 +158,10 @@ pub(super) fn new_track_drop<'a>(
 }
 
 /// The lane of the track a drop adds, with `ghost` in it.
-pub(super) fn new_track_lane<'a>(ghost: &DropGhost<'_>, geometry: TimelineGeometry) -> Element<'a, Message> {
+pub(super) fn new_track_lane<'a>(
+    ghost: &DropGhost<'_>,
+    geometry: TimelineGeometry,
+) -> Element<'a, Message> {
     let lane = canvas(NewTrackLane {
         ghost: LaneGhost::new(ghost, geometry.pixels_per_beat()),
         geometry,
@@ -203,7 +198,10 @@ pub(super) fn drop_line<'a>(
 }
 
 /// `header` outlined while a dragged header would land on it.
-pub(super) fn drop_cue<'a>(header: impl Into<Element<'a, Message>>, shown: bool) -> Element<'a, Message> {
+pub(super) fn drop_cue<'a>(
+    header: impl Into<Element<'a, Message>>,
+    shown: bool,
+) -> Element<'a, Message> {
     let header = header.into();
     if !shown {
         return header;
@@ -375,7 +373,10 @@ impl App {
     }
 
     /// `space` under the track list, where a dragged header goes to the end.
-    pub(in crate::app) fn header_drag_end<'a>(&self, space: Element<'a, Message>) -> Element<'a, Message> {
+    pub(in crate::app) fn header_drag_end<'a>(
+        &self,
+        space: Element<'a, Message>,
+    ) -> Element<'a, Message> {
         let end = HeaderDropTarget::Place(TrackPlace::End);
         let edge =
             (self.header_drop_on(None) == Some(end)).then_some(iced::alignment::Vertical::Top);

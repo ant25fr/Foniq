@@ -97,7 +97,13 @@ mod tests {
     fn clap_resize_uses_latest_request_for_this_plugin() {
         let state = State::new(GuiApi::native());
         let plugin = Clap::new(&state);
-        let handle = unsafe { gui_handle(PluginRawPtr::Clap(plugin.raw_ptr(), foniq_plugin_host::PluginLife::new())) }.unwrap();
+        let handle = unsafe {
+            gui_handle(PluginRawPtr::Clap(
+                plugin.raw_ptr(),
+                foniq_plugin_host::PluginLife::new(),
+            ))
+        }
+        .unwrap();
         let ptr = plugin.raw_ptr() as usize;
         let requests = [(ptr, 320, 240), (ptr, 640, 480), (0, 800, 600)];
         assert_eq!(requested_resize(&handle, &requests), Some((640, 480)));
@@ -108,7 +114,13 @@ mod tests {
     fn vst3_resize_comes_from_its_frame_and_is_consumed_once() {
         let state = State::new(GuiApi::X11);
         let plugin = Vst::new(&state);
-        let mut handle = unsafe { gui_handle(PluginRawPtr::Vst3(plugin.ptr(), foniq_plugin_host::PluginLife::new())) }.unwrap();
+        let mut handle = unsafe {
+            gui_handle(PluginRawPtr::Vst3(
+                plugin.ptr(),
+                foniq_plugin_host::PluginLife::new(),
+            ))
+        }
+        .unwrap();
         assert!(unsafe { handle.attach_to_parent(GuiParent::X11(42)) });
         assert!(plugin.request_resize(640, 480));
         assert_eq!(

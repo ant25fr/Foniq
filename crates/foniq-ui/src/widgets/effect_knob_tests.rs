@@ -8,8 +8,7 @@ use iced::widget::canvas::Program;
 fn gain_decibel_knob_keeps_unity_centered_and_emits_native_amplitude() {
     let track_id = TrackId::new();
     let effect_id = EffectId::new();
-    let mut knob =
-        EffectKnobWidget::new(track_id, effect_id, 0, 1.0, 0.0, 2.0, 1.0, Color::WHITE);
+    let mut knob = EffectKnobWidget::new(track_id, effect_id, 0, 1.0, 0.0, 2.0, 1.0, Color::WHITE);
     knob.target = KnobTarget::GainDb(effect_id);
     assert_eq!(knob.normalized(), 0.5);
     assert!((knob.denormalize(0.25) - 0.031_622_775).abs() < 1e-6);
@@ -167,8 +166,7 @@ fn the_wheel_starts_from_a_value_changed_between_two_notches() {
     // An undo right after a notch: the next one must not bring back what
     // was undone.
     let (track, effect) = (TrackId::new(), EffectId::new());
-    let knob =
-        |value| EffectKnobWidget::new(track, effect, 0, value, 0.0, 1.0, 0.5, Color::WHITE);
+    let knob = |value| EffectKnobWidget::new(track, effect, 0, value, 0.0, 1.0, 0.5, Color::WHITE);
     let bounds = Rectangle::new(iced::Point::ORIGIN, iced::Size::new(40.0, 40.0));
     let cursor = mouse::Cursor::Available(iced::Point::new(20.0, 20.0));
     let mut state = EffectKnobState::default();

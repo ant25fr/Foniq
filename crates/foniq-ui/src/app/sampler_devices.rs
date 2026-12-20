@@ -140,7 +140,10 @@ mod tests {
             panic!("a sampler saves as a sampler");
         };
         assert_eq!(zones.len(), 3);
-        assert_eq!((zones[1].root, zones[1].key_low, zones[1].key_high), (60, 20, 39));
+        assert_eq!(
+            (zones[1].root, zones[1].key_low, zones[1].key_high),
+            (60, 20, 39)
+        );
         // A second folder replaces the first rather than adding to it.
         let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
         assert_eq!(app.state.find_track(id).unwrap().sample_zones.len(), 2);

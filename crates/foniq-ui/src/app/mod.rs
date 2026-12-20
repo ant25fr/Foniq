@@ -224,7 +224,6 @@ pub fn run() -> iced::Result {
 }
 
 mod actions;
-mod follow_playhead;
 mod audio_join_preparation;
 mod audio_recording;
 mod audio_settings;
@@ -253,6 +252,7 @@ mod engine_events;
 mod eq_devices;
 mod filter_devices;
 mod fm_devices;
+mod follow_playhead;
 mod gain_devices;
 mod gate_devices;
 mod generated_media;
@@ -267,10 +267,10 @@ mod midi_from_tests;
 #[cfg(test)]
 mod midi_out_tests;
 
+mod missing_files;
 #[cfg(all(test, windows))]
 #[path = "remote_states_tests.rs"]
 mod remote_states_tests;
-mod missing_files;
 mod stem_model;
 mod stems;
 mod unchanged_edits;
@@ -318,12 +318,12 @@ mod timeline_results;
 mod track_tempo_fix_tests;
 mod transient_markers;
 mod update;
+mod update_audio_edits;
+mod update_media;
 mod update_part_1;
 mod update_part_2;
 mod update_part_3;
 mod update_part_4;
-mod update_audio_edits;
-mod update_media;
 mod update_policy;
 mod update_project;
 mod update_services;
@@ -859,12 +859,12 @@ mod cue_marker_views;
 mod device_drag;
 mod frozen_guard;
 mod header_drag;
+mod link;
 mod live_midi;
 mod midi_effect_devices;
 mod midi_input;
 pub(crate) mod midi_mapping;
 pub(crate) mod midi_out;
-mod link;
 mod midi_ports;
 mod midi_recording;
 mod modulator_devices;

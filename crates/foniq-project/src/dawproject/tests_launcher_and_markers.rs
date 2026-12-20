@@ -231,7 +231,6 @@ fn rejects_archives_without_a_project() {
     assert!(import(&out, 48_000, |_, _| None).is_err());
 }
 
-
 #[test]
 fn a_rendered_clip_is_written_from_its_own_file_start_to_end() {
     let dir = tempfile::tempdir().unwrap();
@@ -306,7 +305,6 @@ fn a_note_clip_s_start_marker_survives_the_trip() {
     let back = import(&out, 48_000, |_, _| None).unwrap().project;
     assert_eq!(back.arrange.note_clips[0].start_marker_beats, Some(1.5));
 }
-
 
 #[test]
 fn the_launcher_scenes_and_slots_round_trip() {

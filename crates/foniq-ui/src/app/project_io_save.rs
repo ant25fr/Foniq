@@ -162,9 +162,9 @@ impl App {
                                     )
                                     .ok()
                                     .and_then(|response| match response {
-                                        foniq_plugin_host::bridge::BridgeResponse::State(
-                                            Some(data),
-                                        ) => Some(
+                                        foniq_plugin_host::bridge::BridgeResponse::State(Some(
+                                            data,
+                                        )) => Some(
                                             base64::engine::general_purpose::STANDARD.encode(data),
                                         ),
                                         _ => None,

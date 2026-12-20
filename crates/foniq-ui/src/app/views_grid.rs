@@ -125,23 +125,21 @@ impl App {
                 .spacing(4)
                 .align_y(Alignment::Center),
             )
-                .on_press(open)
-                .padding([3, 10])
-                .style(move |_theme: &iced::Theme, status| {
-                    let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    button::Style {
-                        background: Some(
-                            th::with_alpha(color, if lit { 0.35 } else { 0.16 }).into(),
-                        ),
-                        text_color: th::text(),
-                        border: iced::Border {
-                            color: th::with_alpha(color, 0.7),
-                            width: 1.0,
-                            radius: 10.0.into(),
-                        },
-                        ..Default::default()
-                    }
-                });
+            .on_press(open)
+            .padding([3, 10])
+            .style(move |_theme: &iced::Theme, status| {
+                let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(th::with_alpha(color, if lit { 0.35 } else { 0.16 }).into()),
+                    text_color: th::text(),
+                    border: iced::Border {
+                        color: th::with_alpha(color, 0.7),
+                        width: 1.0,
+                        radius: 10.0.into(),
+                    },
+                    ..Default::default()
+                }
+            });
             palette = palette.push(help(marked, "Pick a module of this family to add"));
         }
 

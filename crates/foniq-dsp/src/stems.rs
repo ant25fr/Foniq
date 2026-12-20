@@ -793,11 +793,11 @@ impl MapStems for Vec<Vec<Vec<f32>>> {
     fn map_stems(self, mut f: impl FnMut(Vec<Vec<f32>>) -> DecodedAudio) -> [DecodedAudio; 4] {
         let mut stems = self.into_iter().map(&mut f);
         std::array::from_fn(|_| {
-                stems.next().unwrap_or(DecodedAudio {
-                    channels: Vec::new(),
-                    sample_rate: 0,
-                })
+            stems.next().unwrap_or(DecodedAudio {
+                channels: Vec::new(),
+                sample_rate: 0,
             })
+        })
     }
 }
 

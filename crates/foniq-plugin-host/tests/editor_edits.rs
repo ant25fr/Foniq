@@ -1,5 +1,10 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable
+)]
 //! A VST3 editor's parameter changes reach the processor through the host,
 //! as plugins such as NIH-plug's require.
 

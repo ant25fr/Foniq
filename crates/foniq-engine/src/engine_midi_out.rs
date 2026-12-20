@@ -41,7 +41,14 @@ impl AudioEngine {
                 continue;
             };
             if std::mem::take(&mut track.hardware_release_pending) {
-                release_held(&mut self.midi_out, output, &mut track.hardware_held, base, started, rate);
+                release_held(
+                    &mut self.midi_out,
+                    output,
+                    &mut track.hardware_held,
+                    base,
+                    started,
+                    rate,
+                );
             }
             // A release before a strike on the same frame.
             track
@@ -76,7 +83,14 @@ impl AudioEngine {
             return;
         }
         if let Some(old) = track.midi_output {
-            release_held(&mut self.midi_out, old, &mut track.hardware_held, 0, started, rate);
+            release_held(
+                &mut self.midi_out,
+                old,
+                &mut track.hardware_held,
+                0,
+                started,
+                rate,
+            );
         }
         track.hardware_notes.clear();
         track.hardware_release_pending = false;
@@ -96,8 +110,8 @@ impl AudioEngine {
         let start_beat = span.start_position as f64 / samples_per_beat;
         let end_beat = start_beat + span.advance as f64 / samples_per_beat;
         let seconds = f64::from(span.frames) / f64::from(self.sample_rate);
-        let continuing = self.midi_sync.is_running()
-            && (start_beat - self.midi_sync_beat).abs() <= LOCATE_BEATS;
+        let continuing =
+            self.midi_sync.is_running() && (start_beat - self.midi_sync_beat).abs() <= LOCATE_BEATS;
         let start_seconds = if continuing {
             self.midi_sync_seconds
         } else if self.clock_domain == ClockDomain::Arrange {
@@ -140,7 +154,11 @@ fn write_note(
 ) {
     let channel = output.channel & 15;
     let bytes = if note.on {
-        [0x90 | channel, note.pitch & 127, note.velocity.clamp(1, 127)]
+        [
+            0x90 | channel,
+            note.pitch & 127,
+            note.velocity.clamp(1, 127),
+        ]
     } else {
         [0x80 | channel, note.pitch & 127, 0]
     };
@@ -162,7 +180,13 @@ fn release_held(
     let channel = output.channel & 15;
     for pitch in 0..128u8 {
         if *held & (1u128 << pitch) != 0 {
-            writer.write(output.slot, &[0x80 | channel, pitch, 0], frame, started, rate);
+            writer.write(
+                output.slot,
+                &[0x80 | channel, pitch, 0],
+                frame,
+                started,
+                rate,
+            );
         }
     }
     // Controller 123: all notes off, for a synth that lost count.

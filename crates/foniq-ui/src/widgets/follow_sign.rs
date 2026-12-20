@@ -115,7 +115,10 @@ mod tests {
         let shape = sign_shape();
         let stem_x = shape.stem[0].x;
         assert!(shape.shaft[0].x < stem_x && stem_x < shape.shaft[1].x);
-        assert!(shape.flag[0].y < shape.stem[0].y, "the flag sits on the stem");
+        assert!(
+            shape.flag[0].y < shape.stem[0].y,
+            "the flag sits on the stem"
+        );
         for point in shape
             .stem
             .iter()

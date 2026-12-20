@@ -548,7 +548,6 @@ pub(super) fn mallets_factory_presets() -> Vec<DevicePreset> {
 mod more;
 pub(in crate::domains) use more::*;
 
-
 pub(super) fn plucked_factory_presets() -> Vec<DevicePreset> {
     let presets: [(&str, &[(&str, f32)]); 5] = [
         ("Init", &[]),

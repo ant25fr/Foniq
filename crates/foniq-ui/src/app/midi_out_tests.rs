@@ -15,7 +15,9 @@ fn app_with_track() -> (super::App, TrackId) {
     let mut app = super::test_support::app();
     let track = plugin_track("Lead");
     let id = track.id;
-    Arc::make_mut(&mut app.state.project_tracks).tracks.push(track);
+    Arc::make_mut(&mut app.state.project_tracks)
+        .tracks
+        .push(track);
     (app, id)
 }
 
@@ -94,5 +96,8 @@ fn settings_from_an_older_file_default_and_round_trip() {
     settings.sync.transport = true;
     settings.sync_slots = 2;
     let text = serde_json::to_string(&settings).unwrap();
-    assert_eq!(serde_json::from_str::<MidiOutSettings>(&text).unwrap(), settings);
+    assert_eq!(
+        serde_json::from_str::<MidiOutSettings>(&text).unwrap(),
+        settings
+    );
 }

@@ -18,7 +18,6 @@ fn prepared_note_constructor_preserves_complete_schedules_and_grows_live_and_sta
     }
 }
 
-
 #[test]
 fn pending_note_storage_keeps_arrange_distinct_through_reachable_launcher_boundaries() {
     use crate::clip_insertion::{ClipInsertionOutcome, PreparedNoteClipInsertion};

@@ -808,4 +808,3 @@ pub(super) fn sampler_keys() -> Vec<PresetParam> {
         .map(|(index, key)| (*index, *key, foniq_instruments::sampler::is_whole(*index)))
         .collect()
 }
-

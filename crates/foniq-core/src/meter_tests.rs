@@ -110,4 +110,3 @@ fn a_change_that_repeats_the_signature_in_effect_is_not_kept() {
     assert_eq!(map.changes().len(), 1);
     assert_eq!(map.signature_at_bar(10), three);
 }
-

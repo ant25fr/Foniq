@@ -3,8 +3,8 @@
 use iced::widget::{button, column, container, row, stack, text, text_input, Space};
 use iced::{Element, Length, Theme};
 
-use crate::message::Message;
 use crate::i18n::tr;
+use crate::message::Message;
 use crate::theme as th;
 use crate::ui_settings::{INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN};
 
@@ -142,8 +142,7 @@ impl App {
         .into()]);
 
         let user_palettes: Element<'_, Message> = if self.state.user_themes.is_empty() {
-            hint(tr("appearance-no-user-themes"))
-                .into()
+            hint(tr("appearance-no-user-themes")).into()
         } else {
             self.theme_grid(self.state.user_themes.iter().map(|user| &user.palette))
         };
@@ -178,10 +177,7 @@ impl App {
         let look = group([
             setting_row(
                 tr("appearance-colour-strength"),
-                Some(
-                    hint(tr("appearance-colour-strength-hint"))
-                        .into(),
-                ),
+                Some(hint(tr("appearance-colour-strength-hint")).into()),
                 crate::widgets::device_controls::segmented(
                     &[
                         (th::ColourStrength::Vivid, "Vivid"),
@@ -195,10 +191,7 @@ impl App {
             ),
             setting_row(
                 tr("appearance-interface-scale"),
-                Some(
-                    hint(tr("appearance-interface-scale-hint"))
-                        .into(),
-                ),
+                Some(hint(tr("appearance-interface-scale-hint")).into()),
                 slider_control(
                     INTERFACE_SCALE_MIN..=INTERFACE_SCALE_MAX,
                     scale,

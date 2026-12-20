@@ -1,6 +1,5 @@
 //! The body of each native device card.
 
-
 use iced::{Color, Element};
 
 use foniq_core::id::TrackId;
@@ -9,7 +8,6 @@ use crate::message::Message;
 use crate::widgets::effect_slot::DeviceBody;
 
 use super::*;
-
 
 impl App {
     /// The Stereo Widener's body: the fan scope above its two knobs.

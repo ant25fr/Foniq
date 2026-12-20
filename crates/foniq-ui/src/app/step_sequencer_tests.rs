@@ -304,7 +304,9 @@ fn a_kit_shows_its_pads_and_not_the_empty_ones() {
     // An empty rack still offers its first bank.
     assert_eq!(app.step_rows(track, clip(&app, track)).len(), 16);
 
-    let kit = crate::domains::drum_kits::FACTORY_KITS[0].kit().expect("factory kits are valid");
+    let kit = crate::domains::drum_kits::FACTORY_KITS[0]
+        .kit()
+        .expect("factory kits are valid");
     app.state.find_track_mut(track).unwrap().drum_rack_pads =
         crate::domains::drum_kits::rack_pads(&kit, &[]);
     let rows = app.step_rows(track, clip(&app, track));

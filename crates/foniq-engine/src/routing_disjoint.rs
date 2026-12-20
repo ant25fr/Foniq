@@ -117,7 +117,12 @@ mod tests {
 
     /// Tracks into a group, a send to a return, and an effect-free master.
     fn routing() -> Box<PreparedRouting> {
-        let (a, b, group, ret) = (TrackId::new(), TrackId::new(), TrackId::new(), TrackId::new());
+        let (a, b, group, ret) = (
+            TrackId::new(),
+            TrackId::new(),
+            TrackId::new(),
+            TrackId::new(),
+        );
         let mut first = track(a);
         first.output = Some(group);
         first.sends = vec![ret];

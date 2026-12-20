@@ -587,49 +587,42 @@ impl PianoRollState {
                 action.status = Some(format!("Piano roll: {mode_name} mode"));
             }
             PianoRollMsg::QuantizeNoteClip { track_id, clip_id } => {
-                quantize_note_clip(
-                    tracks,
-                    track_id,
-                    clip_id,
-                    ctx.snap_grid,
-                    engine,
-                    action,
-                );
+                quantize_note_clip(tracks, track_id, clip_id, ctx.snap_grid, engine, action);
             }
             // Handled by the parts before this one.
-            PianoRollMsg::ToggleNoteClipLoop(..) |
-            PianoRollMsg::SetNoteClipGrooveGrid(..) |
-            PianoRollMsg::SetNoteClipLoopRegion { .. } |
-            PianoRollMsg::SetStepLoopEnd { .. } |
-            PianoRollMsg::SetNoteClipStartMarker { .. } |
-            PianoRollMsg::AddNoteClipToTrack(..) |
-            PianoRollMsg::AddNote { .. } |
-            PianoRollMsg::SetSelectedNotePlay { .. } |
-            PianoRollMsg::ToggleStepInput(..) |
-            PianoRollMsg::Steps(..) |
-            PianoRollMsg::SetStep { .. } |
-            PianoRollMsg::StepNoteOn { .. } |
-            PianoRollMsg::StepNoteOff { .. } |
-            PianoRollMsg::StepMove { .. } |
-            PianoRollMsg::StepDelete |
-            PianoRollMsg::SetScale(..) |
-            PianoRollMsg::ToggleScaleSnap |
-            PianoRollMsg::SetChord(..) |
-            PianoRollMsg::RemoveNote(..) |
-            PianoRollMsg::EditNote(..) |
-            PianoRollMsg::ShowLane(..) |
-            PianoRollMsg::BeginLaneResize { .. } |
-            PianoRollMsg::SetNoteLaneValues { .. } |
-            PianoRollMsg::SetNoteVelocities { .. } |
-            PianoRollMsg::SetNoteDurations { .. } |
-            PianoRollMsg::SelectNote(..) |
-            PianoRollMsg::SelectAllNotes(..) |
-            PianoRollMsg::SelectNotesInRegion { .. } |
-            PianoRollMsg::RemoveSelectedNotes(..) |
-            PianoRollMsg::NudgeSelectedNotes { .. } |
-            PianoRollMsg::MoveNotesAbsolute { .. } |
-            PianoRollMsg::DuplicateNotes { .. } |
-            PianoRollMsg::DuplicateSelectedNotes { .. } => {}
+            PianoRollMsg::ToggleNoteClipLoop(..)
+            | PianoRollMsg::SetNoteClipGrooveGrid(..)
+            | PianoRollMsg::SetNoteClipLoopRegion { .. }
+            | PianoRollMsg::SetStepLoopEnd { .. }
+            | PianoRollMsg::SetNoteClipStartMarker { .. }
+            | PianoRollMsg::AddNoteClipToTrack(..)
+            | PianoRollMsg::AddNote { .. }
+            | PianoRollMsg::SetSelectedNotePlay { .. }
+            | PianoRollMsg::ToggleStepInput(..)
+            | PianoRollMsg::Steps(..)
+            | PianoRollMsg::SetStep { .. }
+            | PianoRollMsg::StepNoteOn { .. }
+            | PianoRollMsg::StepNoteOff { .. }
+            | PianoRollMsg::StepMove { .. }
+            | PianoRollMsg::StepDelete
+            | PianoRollMsg::SetScale(..)
+            | PianoRollMsg::ToggleScaleSnap
+            | PianoRollMsg::SetChord(..)
+            | PianoRollMsg::RemoveNote(..)
+            | PianoRollMsg::EditNote(..)
+            | PianoRollMsg::ShowLane(..)
+            | PianoRollMsg::BeginLaneResize { .. }
+            | PianoRollMsg::SetNoteLaneValues { .. }
+            | PianoRollMsg::SetNoteVelocities { .. }
+            | PianoRollMsg::SetNoteDurations { .. }
+            | PianoRollMsg::SelectNote(..)
+            | PianoRollMsg::SelectAllNotes(..)
+            | PianoRollMsg::SelectNotesInRegion { .. }
+            | PianoRollMsg::RemoveSelectedNotes(..)
+            | PianoRollMsg::NudgeSelectedNotes { .. }
+            | PianoRollMsg::MoveNotesAbsolute { .. }
+            | PianoRollMsg::DuplicateNotes { .. }
+            | PianoRollMsg::DuplicateSelectedNotes { .. } => {}
         }
     }
 }

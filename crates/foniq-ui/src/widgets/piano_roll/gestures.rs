@@ -47,7 +47,11 @@ pub(super) fn grabbed_notes(notes: &[MidiNote], selection: &HashSet<usize>) -> V
 /// Every resized note's new length: the grabbed note takes `duration` and
 /// the rest change by the same amount, none shorter than
 /// [`SHORTEST_LENGTH_BEATS`].
-pub(super) fn resized_notes(notes: &[MovedNote], grabbed: usize, duration: f64) -> Vec<(usize, f64)> {
+pub(super) fn resized_notes(
+    notes: &[MovedNote],
+    grabbed: usize,
+    duration: f64,
+) -> Vec<(usize, f64)> {
     let delta = notes
         .iter()
         .find(|note| note.index == grabbed)

@@ -99,7 +99,6 @@ fn a_name_with_a_line_break_or_a_tab_comes_back_as_written() {
     assert_eq!(node.attr("name"), Some(name));
 }
 
-
 #[test]
 fn wav_header_is_read() {
     assert_eq!(wav_format(&wav(480)), Some((48_000, 2, 480)));

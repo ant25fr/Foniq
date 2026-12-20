@@ -151,32 +151,50 @@ mod tests {
 
     #[test]
     fn a_tempo_set_in_the_session_is_taken_once() {
-        let session = State { bpm: 140.0, ..AT_120 };
+        let session = State {
+            bpm: 140.0,
+            ..AT_120
+        };
         let r = reconcile(AT_120, AT_120, session);
         assert_eq!(r.take_bpm, Some(140.0));
         assert_eq!(r.give_bpm, None);
         // Next round, local follows and nothing more is asked.
-        let local = State { bpm: 140.0, ..AT_120 };
+        let local = State {
+            bpm: 140.0,
+            ..AT_120
+        };
         let again = reconcile(r.agreed, local, session);
         assert_eq!((again.take_bpm, again.give_bpm), (None, None));
     }
 
     #[test]
     fn a_tempo_set_here_is_given_once() {
-        let local = State { bpm: 90.0, ..AT_120 };
+        let local = State {
+            bpm: 90.0,
+            ..AT_120
+        };
         let r = reconcile(AT_120, local, AT_120);
         assert_eq!(r.give_bpm, Some(90.0));
         assert_eq!(r.take_bpm, None);
         // The session now shows it: no echo back.
-        let session = State { bpm: 90.0, ..AT_120 };
+        let session = State {
+            bpm: 90.0,
+            ..AT_120
+        };
         let again = reconcile(r.agreed, local, session);
         assert_eq!((again.take_bpm, again.give_bpm), (None, None));
     }
 
     #[test]
     fn when_both_changed_the_session_wins() {
-        let local = State { bpm: 90.0, ..AT_120 };
-        let session = State { bpm: 150.0, ..AT_120 };
+        let local = State {
+            bpm: 90.0,
+            ..AT_120
+        };
+        let session = State {
+            bpm: 150.0,
+            ..AT_120
+        };
         let r = reconcile(AT_120, local, session);
         assert_eq!(r.take_bpm, Some(150.0));
         assert_eq!(r.give_bpm, None);
@@ -184,7 +202,10 @@ mod tests {
 
     #[test]
     fn start_and_stop_cross_both_ways_without_echo() {
-        let playing = State { playing: true, ..AT_120 };
+        let playing = State {
+            playing: true,
+            ..AT_120
+        };
         let r = reconcile(AT_120, AT_120, playing);
         assert_eq!(r.take_playing, Some(true));
         let r2 = reconcile(r.agreed, playing, playing);
@@ -197,7 +218,14 @@ mod tests {
 
     #[test]
     fn tempos_are_kept_in_what_link_carries() {
-        let r = reconcile(AT_120, State { bpm: 5000.0, ..AT_120 }, AT_120);
+        let r = reconcile(
+            AT_120,
+            State {
+                bpm: 5000.0,
+                ..AT_120
+            },
+            AT_120,
+        );
         assert_eq!(r.give_bpm, Some(MAX_BPM));
         let r = reconcile(AT_120, AT_120, State { bpm: 1.0, ..AT_120 });
         assert_eq!(r.take_bpm, Some(MIN_BPM));

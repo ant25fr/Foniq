@@ -93,8 +93,7 @@ fn audio_input_routing_roundtrips_and_old_tracks_receive_safe_defaults() {
     let source = TrackId::new();
     let mut track = TrackInfo::new("Resample");
     track.audio_input_route = AudioInputRoute::Resample { track_id: source };
-    let decoded: TrackInfo =
-        serde_json::from_str(&serde_json::to_string(&track).unwrap()).unwrap();
+    let decoded: TrackInfo = serde_json::from_str(&serde_json::to_string(&track).unwrap()).unwrap();
     assert_eq!(
         decoded.audio_input_route,
         AudioInputRoute::Resample { track_id: source }
@@ -105,8 +104,7 @@ fn audio_input_routing_roundtrips_and_old_tracks_receive_safe_defaults() {
 fn midi_from_roundtrips_and_old_or_unrouted_tracks_have_none() {
     let mut track = TrackInfo::new("Lead");
     track.midi_from = crate::midi_from::MidiFrom::new(track.id, TrackId::new());
-    let decoded: TrackInfo =
-        serde_json::from_str(&serde_json::to_string(&track).unwrap()).unwrap();
+    let decoded: TrackInfo = serde_json::from_str(&serde_json::to_string(&track).unwrap()).unwrap();
     assert_eq!(decoded.midi_from, track.midi_from);
 
     let unrouted = serde_json::to_value(TrackInfo::new("Bass")).unwrap();
@@ -518,5 +516,8 @@ fn a_sampler_state_without_zones_loads_and_zones_survive_a_round_trip() {
         }],
     };
     let text = serde_json::to_string(&with).unwrap();
-    assert_eq!(serde_json::from_str::<InstrumentStateInfo>(&text).unwrap(), with);
+    assert_eq!(
+        serde_json::from_str::<InstrumentStateInfo>(&text).unwrap(),
+        with
+    );
 }

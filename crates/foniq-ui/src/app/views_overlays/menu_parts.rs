@@ -1,9 +1,7 @@
 //! Pieces shared by the context menus and dialogs.
 
 use foniq_core::id::TrackId;
-use iced::widget::{
-    button, column, container, horizontal_space, row, text,
-};
+use iced::widget::{button, column, container, horizontal_space, row, text};
 use iced::{Element, Length, Theme};
 
 use crate::domains::arrangement::{ArrangementMsg, AudioSliceMarkers};
@@ -12,8 +10,6 @@ use crate::icons;
 use crate::message::{MenuOverlay, Message};
 use crate::state::ContextMenuTarget;
 use crate::theme as th;
-
-
 
 pub(super) fn project_track_deletion_list_height(location_count: usize) -> f32 {
     match location_count {
@@ -50,7 +46,10 @@ pub(super) fn context_menu_width(target: &ContextMenuTarget) -> f32 {
 
 /// A context-menu row that runs `msg` as-is, leaving the menu open (unlike
 /// [`menu_ctx_item`], which dismisses the menu after running).
-pub(super) fn menu_raw_button<'a>(content: Element<'a, Message>, msg: Message) -> Element<'a, Message> {
+pub(super) fn menu_raw_button<'a>(
+    content: Element<'a, Message>,
+    msg: Message,
+) -> Element<'a, Message> {
     button(content)
         .on_press(msg)
         .padding([6, 12])
@@ -71,7 +70,11 @@ pub(super) fn menu_raw_button<'a>(content: Element<'a, Message>, msg: Message) -
 }
 
 /// A context-menu row that runs `msg` then dismisses the menu.
-pub(super) fn menu_ctx_item(icon_char: char, label_text: String, msg: Message) -> Element<'static, Message> {
+pub(super) fn menu_ctx_item(
+    icon_char: char,
+    label_text: String,
+    msg: Message,
+) -> Element<'static, Message> {
     menu_raw_button(
         row![
             icons::icon(icon_char).size(13).color(th::text()),
@@ -187,7 +190,11 @@ pub(super) fn menu_caption(label: String) -> Element<'static, Message> {
 }
 
 /// One colour swatch of the tag recolour row; `active` rings it.
-pub(super) fn tag_swatch_button(color: iced::Color, active: bool, msg: Message) -> Element<'static, Message> {
+pub(super) fn tag_swatch_button(
+    color: iced::Color,
+    active: bool,
+    msg: Message,
+) -> Element<'static, Message> {
     button(
         container(iced::widget::Space::with_width(12.0).height(12.0)).style(
             move |_theme: &Theme| container::Style {
@@ -281,7 +288,9 @@ pub(super) fn convert_to_midi_entries(
     ]
 }
 
-pub(super) fn track_header_menu(track_id: foniq_core::id::TrackId) -> [(char, &'static str, Message); 1] {
+pub(super) fn track_header_menu(
+    track_id: foniq_core::id::TrackId,
+) -> [(char, &'static str, Message); 1] {
     [(
         icons::TRASH_2,
         "Delete Track",
@@ -452,4 +461,3 @@ pub(super) fn clear_controller_entries(
         .chain(kinds)
         .collect()
 }
-

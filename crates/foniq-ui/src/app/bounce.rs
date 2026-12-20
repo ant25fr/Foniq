@@ -20,8 +20,7 @@ use super::*;
 pub(super) struct BounceAssets {
     pub(super) clips:
         std::collections::HashMap<ClipId, Arc<foniq_core::audio_buffer::DecodedAudio>>,
-    pub(super) samplers:
-        std::collections::HashMap<TrackId, foniq_engine::render::SamplerMedia>,
+    pub(super) samplers: std::collections::HashMap<TrackId, foniq_engine::render::SamplerMedia>,
     pub(super) pads: std::collections::HashMap<
         (TrackId, usize),
         (Arc<foniq_core::audio_buffer::DecodedAudio>, String),

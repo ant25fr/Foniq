@@ -165,7 +165,9 @@ impl MpeTracker {
         state.pitch = Some(pitch);
         let at = |expression| Some(NoteGesture { pitch, expression });
         [
-            (state.bend != 0.0).then_some(NoteExpression::Bend(state.bend)).and_then(at),
+            (state.bend != 0.0)
+                .then_some(NoteExpression::Bend(state.bend))
+                .and_then(at),
             state
                 .slide
                 .filter(|slide| (*slide - SLIDE_REST).abs() > 1e-6)

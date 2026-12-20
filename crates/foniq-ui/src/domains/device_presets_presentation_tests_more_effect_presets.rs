@@ -105,7 +105,6 @@ fn delay_choices_in_a_preset_must_be_whole() {
     }
 }
 
-
 #[test]
 fn reverb_factory_presets_are_valid_distinct_and_start_from_init() {
     let effect = reverb();
@@ -139,8 +138,6 @@ fn reverb_choices_in_a_preset_must_be_whole() {
         assert!(prepare_updates(&effect, &fractional).is_err(), "{key}");
     }
 }
-
-
 
 #[test]
 fn every_instrument_has_presets_that_apply_and_read_back() {
@@ -284,8 +281,7 @@ fn every_factory_preset_sounds_without_silence_overload_or_nan() {
             for (index, value) in prepare_updates(&effect, &preset).unwrap() {
                 values[index] = value;
             }
-            let mut fx =
-                foniq_dsp::factory::create_effect_with_params(effect_type, RATE, &values);
+            let mut fx = foniq_dsp::factory::create_effect_with_params(effect_type, RATE, &values);
             let mut output = input.clone();
             for block in output.chunks_mut(1024) {
                 fx.process(block, 2);

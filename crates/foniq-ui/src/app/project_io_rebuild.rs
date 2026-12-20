@@ -6,7 +6,12 @@ use super::*;
 /// rebuild is done, so the steps collect them here and the last one spawns them.
 #[derive(Default)]
 pub(super) struct PluginRequests {
-    pub(super) effects: Vec<(TrackId, EffectId, usize, foniq_core::effect::PluginDeviceInfo)>,
+    pub(super) effects: Vec<(
+        TrackId,
+        EffectId,
+        usize,
+        foniq_core::effect::PluginDeviceInfo,
+    )>,
     pub(super) instruments: Vec<(TrackId, foniq_core::effect::PluginDeviceInfo)>,
 }
 
@@ -52,12 +57,10 @@ impl App {
         self.state.project.history.clear();
         Arc::make_mut(&mut self.state.project_tracks).reduced_latency_monitoring =
             project.reduced_latency_monitoring;
-        Arc::make_mut(&mut self.state.project_tracks).midi_mappings =
-            project.midi_mappings.clone();
+        Arc::make_mut(&mut self.state.project_tracks).midi_mappings = project.midi_mappings.clone();
         self.state.folded_devices = project.folded_devices.iter().copied().collect();
         self.state.view.pitch.restore(&project.pitch_view);
-        Arc::make_mut(&mut self.state.project_tracks).cue_markers =
-            project.cue_markers.clone();
+        Arc::make_mut(&mut self.state.project_tracks).cue_markers = project.cue_markers.clone();
         Arc::make_mut(&mut self.state.project_tracks).key = project.key;
         self.state.cue_marker_selected = None;
         // A file may hold a tempo the engine would refuse: both count alike.
@@ -93,13 +96,10 @@ impl App {
         track.input_monitoring = track_info.input_monitoring;
         track.midi_from = track_info.midi_from;
         track.swing_offset = track_info.swing_offset;
-        track.track_delay_ms =
-            foniq_core::track::clamp_track_delay_ms(track_info.track_delay_ms);
+        track.track_delay_ms = foniq_core::track::clamp_track_delay_ms(track_info.track_delay_ms);
         track.midi_output = track_info.midi_output;
-        let automation = super::project_sections::legacy_automation_for_track(
-            project,
-            track_info.id,
-        );
+        let automation =
+            super::project_sections::legacy_automation_for_track(project, track_info.id);
         self.state.arrange_content_mut(track_info.id).automation = automation.clone();
         track.instrument_kind = track_info.instrument;
         track.has_instrument = track_info.instrument.is_some();
@@ -253,12 +253,9 @@ impl App {
     ) {
         for (chain_pos, effect_info) in track_info.effects.iter().enumerate() {
             if let Some(dev) = &effect_info.plugin {
-                requests.effects.push((
-                    track_info.id,
-                    effect_info.id,
-                    chain_pos,
-                    dev.clone(),
-                ));
+                requests
+                    .effects
+                    .push((track_info.id, effect_info.id, chain_pos, dev.clone()));
                 track
                     .effects
                     .push(UiEffect::unavailable_plugin(effect_info));
@@ -376,10 +373,8 @@ impl App {
                 &mut requests.effects,
             );
             Arc::make_mut(&mut self.state.project_tracks).master.effects = effects;
-            let automation = super::project_sections::legacy_automation_for_track(
-                project,
-                TrackId::MASTER,
-            );
+            let automation =
+                super::project_sections::legacy_automation_for_track(project, TrackId::MASTER);
             self.state.arrange_content_mut(TrackId::MASTER).automation = automation.clone();
             for lane in &automation {
                 self.send_command(EngineCommand::SetAutomationLane {
@@ -405,8 +400,7 @@ impl App {
     ) {
         let removed_eqs = &project.removed_channel_eqs;
         self.send_command(EngineCommand::add_bus(bus_info.id));
-        let mut bus =
-            ProjectTrack::new(bus_info.id, bus_info.name.clone(), bus_info.color_index);
+        let mut bus = ProjectTrack::new(bus_info.id, bus_info.name.clone(), bus_info.color_index);
         bus.gain = bus_info.gain;
         bus.pan = bus_info.pan;
         bus.mute = bus_info.mute;
@@ -434,13 +428,9 @@ impl App {
         self.send_command(EngineCommand::SetTrackPan(bus_info.id, bus_info.pan));
         self.send_command(EngineCommand::SetTrackMute(bus_info.id, bus_info.mute));
         self.send_command(EngineCommand::SetTrackSolo(bus_info.id, bus_info.solo));
-        bus.effects = self.load_saved_effects(
-            &bus_info.effects,
-            bus_info.id,
-            &mut requests.effects,
-        );
-        let automation =
-            super::project_sections::legacy_automation_for_track(project, bus_info.id);
+        bus.effects =
+            self.load_saved_effects(&bus_info.effects, bus_info.id, &mut requests.effects);
+        let automation = super::project_sections::legacy_automation_for_track(project, bus_info.id);
         self.state.arrange_content_mut(bus_info.id).automation = automation.clone();
         for lane in &automation {
             self.send_command(EngineCommand::SetAutomationLane {
@@ -459,10 +449,7 @@ impl App {
     }
 
     /// Audio clips the load hydrated: engine commands and timeline entries.
-    pub(super) fn install_loaded_clips(
-        &mut self,
-        clips: Vec<crate::message::LoadedTimelineClip>,
-    ) {
+    pub(super) fn install_loaded_clips(&mut self, clips: Vec<crate::message::LoadedTimelineClip>) {
         for loaded_clip in clips {
             let location = loaded_clip.location;
             let clip = loaded_clip.clip;
@@ -643,8 +630,7 @@ impl App {
         // as it was shipped.
         let imported = foniq_project::dawproject::is_dawproject(path);
         let demonstration = project.demonstration;
-        self.state.project.current_path =
-            (!imported && !demonstration).then(|| path.to_path_buf());
+        self.state.project.current_path = (!imported && !demonstration).then(|| path.to_path_buf());
         self.state.project.dirty = imported;
         self.save_runtime.reset_document();
         let provenance_suffix = remote_provenance

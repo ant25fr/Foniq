@@ -377,8 +377,7 @@ impl ClapGuiHandle {
         }
         let plugin_ref = &*plugin_ptr;
         let get_extension = plugin_ref.get_extension?;
-        let ext_ptr =
-            get_extension(plugin_ptr, CLAP_EXT_GUI.as_ptr()) as *const clap_plugin_gui;
+        let ext_ptr = get_extension(plugin_ptr, CLAP_EXT_GUI.as_ptr()) as *const clap_plugin_gui;
         if ext_ptr.is_null() {
             eprintln!("foniq: ClapGuiHandle::new - plugin has no GUI extension");
             return None;
@@ -451,7 +450,8 @@ impl ClapGuiHandle {
     /// # Safety
     /// The parent must be valid on the UI thread and outlive this GUI.
     unsafe fn attach_to_parent(&self, parent: GuiParent) -> bool {
-        if self.gui_ext.is_null() || !self.life.is_alive() || !self.open || parent.api() != self.api {
+        if self.gui_ext.is_null() || !self.life.is_alive() || !self.open || parent.api() != self.api
+        {
             return false;
         }
         // SAFETY: `gui_ext` is the plugin's `clap_plugin_gui`, checked non-null by the caller

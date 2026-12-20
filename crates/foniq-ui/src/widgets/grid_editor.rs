@@ -50,7 +50,6 @@ const PAN_REACH: f32 = 4_000.0;
 /// The room left around a patch framed whole.
 const FIT_MARGIN: f32 = 12.0;
 
-
 #[path = "grid_editor_geometry.rs"]
 mod geometry;
 pub use geometry::module_rect;
@@ -391,9 +390,7 @@ impl GridCanvas<'_> {
             }
             self.start_pan(state, screen, mouse::Button::Left);
             // The bare surface drops the cable picked.
-            return self
-                .selected
-                .map(|_| Message::Grid(GridMsg::Select(None)));
+            return self.selected.map(|_| Message::Grid(GridMsg::Select(None)));
         };
         match found {
             Hit::Wire(wire) => Some(Message::Grid(GridMsg::Select(Some((
@@ -594,9 +591,7 @@ impl GridCanvas<'_> {
             _ => None,
         }
     }
-
 }
-
 
 impl canvas::Program<Message> for GridCanvas<'_> {
     type State = GridState;

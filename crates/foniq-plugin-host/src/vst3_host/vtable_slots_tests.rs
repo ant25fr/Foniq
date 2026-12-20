@@ -104,7 +104,10 @@ mod layouts {
     #[test]
     fn process_setup_matches() {
         assert_eq!(size_of::<ProcessSetupRaw>(), size_of::<ProcessSetup>());
-        assert_eq!(offset_of!(ProcessSetupRaw, process_mode), offset_of!(ProcessSetup, processMode));
+        assert_eq!(
+            offset_of!(ProcessSetupRaw, process_mode),
+            offset_of!(ProcessSetup, processMode)
+        );
         assert_eq!(
             offset_of!(ProcessSetupRaw, symbolic_sample_size),
             offset_of!(ProcessSetup, symbolicSampleSize)
@@ -113,12 +116,18 @@ mod layouts {
             offset_of!(ProcessSetupRaw, max_samples_per_block),
             offset_of!(ProcessSetup, maxSamplesPerBlock)
         );
-        assert_eq!(offset_of!(ProcessSetupRaw, sample_rate), offset_of!(ProcessSetup, sampleRate));
+        assert_eq!(
+            offset_of!(ProcessSetupRaw, sample_rate),
+            offset_of!(ProcessSetup, sampleRate)
+        );
     }
 
     #[test]
     fn audio_bus_buffers_match() {
-        assert_eq!(size_of::<AudioBusBuffersRaw>(), size_of::<AudioBusBuffers>());
+        assert_eq!(
+            size_of::<AudioBusBuffersRaw>(),
+            size_of::<AudioBusBuffers>()
+        );
         assert_eq!(
             offset_of!(AudioBusBuffersRaw, num_channels),
             offset_of!(AudioBusBuffers, numChannels)
@@ -136,16 +145,34 @@ mod layouts {
     #[test]
     fn process_data_matches() {
         assert_eq!(size_of::<ProcessDataRaw>(), size_of::<ProcessData>());
-        assert_eq!(offset_of!(ProcessDataRaw, process_mode), offset_of!(ProcessData, processMode));
+        assert_eq!(
+            offset_of!(ProcessDataRaw, process_mode),
+            offset_of!(ProcessData, processMode)
+        );
         assert_eq!(
             offset_of!(ProcessDataRaw, symbolic_sample_size),
             offset_of!(ProcessData, symbolicSampleSize)
         );
-        assert_eq!(offset_of!(ProcessDataRaw, num_samples), offset_of!(ProcessData, numSamples));
-        assert_eq!(offset_of!(ProcessDataRaw, num_inputs), offset_of!(ProcessData, numInputs));
-        assert_eq!(offset_of!(ProcessDataRaw, num_outputs), offset_of!(ProcessData, numOutputs));
-        assert_eq!(offset_of!(ProcessDataRaw, inputs), offset_of!(ProcessData, inputs));
-        assert_eq!(offset_of!(ProcessDataRaw, outputs), offset_of!(ProcessData, outputs));
+        assert_eq!(
+            offset_of!(ProcessDataRaw, num_samples),
+            offset_of!(ProcessData, numSamples)
+        );
+        assert_eq!(
+            offset_of!(ProcessDataRaw, num_inputs),
+            offset_of!(ProcessData, numInputs)
+        );
+        assert_eq!(
+            offset_of!(ProcessDataRaw, num_outputs),
+            offset_of!(ProcessData, numOutputs)
+        );
+        assert_eq!(
+            offset_of!(ProcessDataRaw, inputs),
+            offset_of!(ProcessData, inputs)
+        );
+        assert_eq!(
+            offset_of!(ProcessDataRaw, outputs),
+            offset_of!(ProcessData, outputs)
+        );
         assert_eq!(
             offset_of!(ProcessDataRaw, input_parameter_changes),
             offset_of!(ProcessData, inputParameterChanges)
@@ -154,7 +181,10 @@ mod layouts {
             offset_of!(ProcessDataRaw, output_parameter_changes),
             offset_of!(ProcessData, outputParameterChanges)
         );
-        assert_eq!(offset_of!(ProcessDataRaw, input_events), offset_of!(ProcessData, inputEvents));
+        assert_eq!(
+            offset_of!(ProcessDataRaw, input_events),
+            offset_of!(ProcessData, inputEvents)
+        );
         assert_eq!(
             offset_of!(ProcessDataRaw, output_events),
             offset_of!(ProcessData, outputEvents)
@@ -170,9 +200,18 @@ mod layouts {
         use crate::vst3_host::scanner::PClassInfoRaw;
         assert_eq!(size_of::<PClassInfoRaw>(), size_of::<PClassInfo>());
         assert_eq!(offset_of!(PClassInfoRaw, cid), offset_of!(PClassInfo, cid));
-        assert_eq!(offset_of!(PClassInfoRaw, cardinality), offset_of!(PClassInfo, cardinality));
-        assert_eq!(offset_of!(PClassInfoRaw, category), offset_of!(PClassInfo, category));
-        assert_eq!(offset_of!(PClassInfoRaw, name), offset_of!(PClassInfo, name));
+        assert_eq!(
+            offset_of!(PClassInfoRaw, cardinality),
+            offset_of!(PClassInfo, cardinality)
+        );
+        assert_eq!(
+            offset_of!(PClassInfoRaw, category),
+            offset_of!(PClassInfo, category)
+        );
+        assert_eq!(
+            offset_of!(PClassInfoRaw, name),
+            offset_of!(PClassInfo, name)
+        );
         assert!(size_of::<PClassInfo2>() >= size_of::<PClassInfo>());
     }
 
@@ -199,16 +238,34 @@ mod layouts {
             offset_of!(ParamQueueVtbl, get_point_count),
             offset_of!(IParamValueQueueVtbl, getPointCount)
         );
-        assert_eq!(offset_of!(ParamQueueVtbl, get_point), offset_of!(IParamValueQueueVtbl, getPoint));
-        assert_eq!(offset_of!(ParamQueueVtbl, add_point), offset_of!(IParamValueQueueVtbl, addPoint));
+        assert_eq!(
+            offset_of!(ParamQueueVtbl, get_point),
+            offset_of!(IParamValueQueueVtbl, getPoint)
+        );
+        assert_eq!(
+            offset_of!(ParamQueueVtbl, add_point),
+            offset_of!(IParamValueQueueVtbl, addPoint)
+        );
         assert_eq!(
             offset_of!(EventListVtbl, get_event_count),
             offset_of!(IEventListVtbl, getEventCount)
         );
-        assert_eq!(offset_of!(EventListVtbl, get_event), offset_of!(IEventListVtbl, getEvent));
-        assert_eq!(offset_of!(EventListVtbl, add_event), offset_of!(IEventListVtbl, addEvent));
+        assert_eq!(
+            offset_of!(EventListVtbl, get_event),
+            offset_of!(IEventListVtbl, getEvent)
+        );
+        assert_eq!(
+            offset_of!(EventListVtbl, add_event),
+            offset_of!(IEventListVtbl, addEvent)
+        );
         assert_eq!(size_of::<EventListVtbl>(), size_of::<IEventListVtbl>());
-        assert_eq!(size_of::<ParamQueueVtbl>(), size_of::<IParamValueQueueVtbl>());
-        assert_eq!(size_of::<ParamChangesVtbl>(), size_of::<IParameterChangesVtbl>());
+        assert_eq!(
+            size_of::<ParamQueueVtbl>(),
+            size_of::<IParamValueQueueVtbl>()
+        );
+        assert_eq!(
+            size_of::<ParamChangesVtbl>(),
+            size_of::<IParameterChangesVtbl>()
+        );
     }
 }

@@ -268,7 +268,10 @@ impl App {
 impl App {
     /// Asks for a folder of samples and reads it as a multisample: each
     /// file's root note and velocity layer come from its name.
-    pub(in crate::app) fn on_load_sampler_multisample(&mut self, track_id: TrackId) -> Task<Message> {
+    pub(in crate::app) fn on_load_sampler_multisample(
+        &mut self,
+        track_id: TrackId,
+    ) -> Task<Message> {
         let sample_rate = self.state.transport.sample_rate;
         Task::perform(
             async move {
@@ -385,10 +388,7 @@ async fn read_multisample(
                 reading.push((
                     name,
                     spec,
-                    tokio::spawn(decode_and_stage_local_async(
-                        path,
-                        sample_rate,
-                    )),
+                    tokio::spawn(decode_and_stage_local_async(path, sample_rate)),
                 ));
             }
             _ => left_out.push(name.clone()),

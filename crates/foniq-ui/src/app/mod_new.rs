@@ -26,10 +26,8 @@ impl App {
         let transport = engine
             .take_transport_sender()
             .expect("a new engine still holds its transport sender");
-        let direct_midi = live_midi::DirectMidi::new(
-            engine.take_live_note_sender(),
-            Some(engine.live_clock()),
-        );
+        let direct_midi =
+            live_midi::DirectMidi::new(engine.take_live_note_sender(), Some(engine.live_clock()));
         let midi_out_ring = engine.take_midi_out_receiver();
         let eq_spectrum_rx = engine.take_effect_spectrum_consumer();
         let parametric_spectrum_rx = engine.take_second_effect_spectrum_consumer();
@@ -39,8 +37,7 @@ impl App {
         let interface_scale = ui_settings.clamped_interface_scale();
         let shortcuts =
             crate::shortcuts::Shortcuts::from_overrides(ui_settings.shortcut_overrides.clone());
-        let midi_out =
-            midi_out::MidiOut::start(midi_out_ring, ui_settings.midi_out.clone());
+        let midi_out = midi_out::MidiOut::start(midi_out_ring, ui_settings.midi_out.clone());
         let audio = Self::open_startup_audio(engine, &ui_settings);
         let input_bridge = audio.stream.input_bridge();
         let mut state = Self::initial_state(

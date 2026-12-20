@@ -182,7 +182,6 @@ fn public_add_note_clip_at_exhausted_capacity_preserves_schedule_and_voice_witho
     );
 }
 
-
 #[test]
 fn pending_note_clip_growth_preserves_current_duplicate_edits_and_voice_release_fifo() {
     use crate::clip_insertion::{ClipInsertionOutcome, PreparedNoteClipInsertion};

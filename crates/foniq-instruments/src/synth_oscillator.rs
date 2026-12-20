@@ -95,7 +95,14 @@ mod tests {
             assert_eq!(fract(phase), phase.fract(), "phase {phase}");
             phase += 0.000_731_9;
         }
-        for phase in [0.0, 1.0, -1.0, 0.999_999_999_9, 1.000_000_000_1, 1e12 + 0.25] {
+        for phase in [
+            0.0,
+            1.0,
+            -1.0,
+            0.999_999_999_9,
+            1.000_000_000_1,
+            1e12 + 0.25,
+        ] {
             assert_eq!(fract(phase), phase.fract(), "phase {phase}");
         }
     }

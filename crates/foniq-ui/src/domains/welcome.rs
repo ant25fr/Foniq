@@ -248,7 +248,9 @@ impl ProjectSummary {
             }
         };
         let mut totals = vec![
-            tr_args("summary-bpm", |args| args.set("bpm", format!("{:.0}", self.bpm))),
+            tr_args("summary-bpm", |args| {
+                args.set("bpm", format!("{:.0}", self.bpm))
+            }),
             count("summary-arrange-clips", self.arrange_clips),
             count("summary-perform-clips", self.launcher_clips),
             count("summary-scenes", self.scenes),

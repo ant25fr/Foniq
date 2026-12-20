@@ -36,8 +36,7 @@ fn zoom_in_keeps_the_lane_centre_on_the_same_beat() {
     let centre_x: f32 = 400.0;
     let before = view.viewport.scroll_offset_beats
         + centre_x as f64
-            / TimelineGeometry::from_zoom(view.viewport.zoom_level, 0.0).pixels_per_beat()
-                as f64;
+            / TimelineGeometry::from_zoom(view.viewport.zoom_level, 0.0).pixels_per_beat() as f64;
 
     view.update(
         ViewMsg::ZoomIn,
@@ -51,8 +50,7 @@ fn zoom_in_keeps_the_lane_centre_on_the_same_beat() {
 
     let after = view.viewport.scroll_offset_beats
         + centre_x as f64
-            / TimelineGeometry::from_zoom(view.viewport.zoom_level, 0.0).pixels_per_beat()
-                as f64;
+            / TimelineGeometry::from_zoom(view.viewport.zoom_level, 0.0).pixels_per_beat() as f64;
     assert!((after - before).abs() < 1.0e-9);
 }
 

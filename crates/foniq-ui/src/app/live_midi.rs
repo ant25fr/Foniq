@@ -5,8 +5,8 @@
 //! interface alike.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use foniq_audio_io::midi_input::{DirectHook, MidiEvent};
 use foniq_core::id::TrackId;

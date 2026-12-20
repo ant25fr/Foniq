@@ -611,7 +611,8 @@ impl App {
         } else {
             Task::none()
         };
-        let remote_states_task = self.refresh_remote_states_in_background(std::time::Instant::now());
+        let remote_states_task =
+            self.refresh_remote_states_in_background(std::time::Instant::now());
         Task::batch([
             export_task,
             tempo_task,

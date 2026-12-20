@@ -35,7 +35,6 @@ fn right_clicking_waveform_opens_transient_context_at_source_frame() {
     ));
 }
 
-
 #[test]
 fn audio_loop_end_marker_drag_edits_source_frames() {
     let widget = widget();
@@ -167,7 +166,6 @@ fn an_audio_clip_opens_on_its_whole_sample_from_before_its_offset() {
         (widget.timeline_to_x(1_000, &bounds) - (800.0 - 2.0 * FRAME_MARGIN_PIXELS)).abs() < 1e-3
     );
 }
-
 
 #[test]
 fn shift_wheel_zooms_the_audio_editor_around_the_pointer() {

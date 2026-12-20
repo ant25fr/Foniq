@@ -5,8 +5,8 @@ mod background_save;
 #[doc(hidden)]
 pub mod dev_gallery;
 mod domains;
-pub mod icons;
 mod i18n;
+pub mod icons;
 mod message;
 mod note_rows;
 mod played_audio;

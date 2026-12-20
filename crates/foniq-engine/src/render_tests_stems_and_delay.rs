@@ -67,11 +67,6 @@ fn strict_render_uses_prepared_plugin_instrument_and_reports_progress() {
     assert!(progress.windows(2).all(|pair| pair[0] <= pair[1]));
 }
 
-
-
-
-
-
 #[test]
 fn stems_split_the_mix_into_its_channels() {
     let first = TrackId::new();
@@ -135,7 +130,6 @@ fn stems_split_the_mix_into_its_channels() {
         assert!(stems[0].1.channels[0][frame] > 0.1);
     }
 }
-
 
 #[test]
 fn the_track_delay_shifts_the_offline_render_like_live_playback() {

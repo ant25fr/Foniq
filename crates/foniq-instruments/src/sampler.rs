@@ -183,7 +183,10 @@ impl Sampler {
     fn start(&mut self, pitch: u8, semitones: f32, velocity: u8, take_over: bool, zone: u8) {
         let region = match zone {
             0 => self.region,
-            n => self.zones.get(usize::from(n) - 1).and_then(|zone| zone.region),
+            n => self
+                .zones
+                .get(usize::from(n) - 1)
+                .and_then(|zone| zone.region),
         };
         let Some(region) = region else {
             return;

@@ -278,7 +278,6 @@ fn instrument_card<'a>(
     shell(header, body, card_width)
 }
 
-
 mod effects;
 mod effects_time;
 mod instruments;

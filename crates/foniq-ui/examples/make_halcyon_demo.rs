@@ -16,7 +16,9 @@ use foniq_core::id::TrackId;
 use foniq_core::midi::{InstrumentKind, MidiNote};
 use foniq_core::modulation::{ModDivision, ModShape};
 use foniq_core::scale::{Scale, ScaleKind};
-use foniq_core::track::{DrumPadState, InstrumentStateInfo, MediaSourceRef, TrackInfo, DRUM_RACK_PAD_COUNT};
+use foniq_core::track::{
+    DrumPadState, InstrumentStateInfo, MediaSourceRef, TrackInfo, DRUM_RACK_PAD_COUNT,
+};
 use foniq_instruments::fm_params::param as fm;
 use foniq_instruments::synth_params::{self, param as synth};
 use foniq_instruments::wavetable_params::param as wave;
@@ -172,13 +174,33 @@ fn held_chord_bar(bar: u32) -> Vec<MidiNote> {
 /// The eight-bar hook as `(pitch, start, length)` within each bar.
 fn hook(bar: u32) -> &'static [(u8, f64, f64)] {
     match bar % 8 {
-        0 => &[(81, 0.0, 1.0), (84, 1.0, 0.5), (81, 1.5, 0.5), (77, 2.0, 2.0)],
+        0 => &[
+            (81, 0.0, 1.0),
+            (84, 1.0, 0.5),
+            (81, 1.5, 0.5),
+            (77, 2.0, 2.0),
+        ],
         1 => &[(79, 0.0, 1.5), (81, 1.5, 1.0), (84, 2.5, 1.5)],
-        2 => &[(86, 0.0, 2.0), (84, 2.0, 0.5), (81, 2.5, 0.5), (79, 3.0, 1.0)],
+        2 => &[
+            (86, 0.0, 2.0),
+            (84, 2.0, 0.5),
+            (81, 2.5, 0.5),
+            (79, 3.0, 1.0),
+        ],
         3 => &[(77, 0.0, 3.0), (79, 3.0, 0.5), (81, 3.5, 0.5)],
-        4 => &[(84, 0.0, 1.5), (88, 1.5, 0.5), (86, 2.0, 1.0), (84, 3.0, 1.0)],
+        4 => &[
+            (84, 0.0, 1.5),
+            (88, 1.5, 0.5),
+            (86, 2.0, 1.0),
+            (84, 3.0, 1.0),
+        ],
         5 => &[(81, 0.0, 1.0), (84, 1.0, 1.5), (81, 2.5, 1.5)],
-        6 => &[(79, 0.0, 1.0), (81, 1.0, 1.0), (84, 2.0, 1.0), (86, 3.0, 1.0)],
+        6 => &[
+            (79, 0.0, 1.0),
+            (81, 1.0, 1.0),
+            (84, 2.0, 1.0),
+            (86, 3.0, 1.0),
+        ],
         _ => &[(89, 0.0, 2.5), (86, 2.5, 0.5), (84, 3.0, 1.0)],
     }
 }
@@ -378,10 +400,7 @@ fn demo() -> Project {
     // The sub synth's own filter holds it under 400 Hz; the EQ removes the
     // rumble below 30 Hz.
     sub.effects = vec![
-        effect(
-            EffectType::Eq,
-            &[(17, 1.0), (18, 30.0)],
-        ),
+        effect(EffectType::Eq, &[(17, 1.0), (18, 30.0)]),
         effect(EffectType::Saturator, &[(0, 3.0), (2, -2.0), (11, 0.0)]),
         ducked_by(&kick_snare, 0.5, 90.0),
     ];
@@ -723,7 +742,15 @@ fn demo() -> Project {
             }
         }));
     }
-    for at in [DROP_1, HALF, MAIN_1, MAIN_1 + 16, MAIN_2, MAIN_2 + 16, BREAK_2] {
+    for at in [
+        DROP_1,
+        HALF,
+        MAIN_1,
+        MAIN_1 + 16,
+        MAIN_2,
+        MAIN_2 + 16,
+        BREAK_2,
+    ] {
         note_clips.push(clip(&crash, "Impact", at, at + 2, move |bar| {
             if bar == at {
                 vec![note(CYMBAL, 112, 0.0, 4.0)]

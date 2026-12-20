@@ -290,6 +290,9 @@ fn a_group_the_project_already_held_empty_stays() {
     // Emptied by hand outside Arrange, as an older file could be.
     a.tracks[0].output = None;
     send(&mut a, ArrangementMsg::SelectTrack(ids[1]));
-    send(&mut a, ArrangementMsg::MoveSelectionTo(TrackPlace::After(ids[2])));
+    send(
+        &mut a,
+        ArrangementMsg::MoveSelectionTo(TrackPlace::After(ids[2])),
+    );
     assert!(a.buses.iter().any(|bus| bus.id == group));
 }

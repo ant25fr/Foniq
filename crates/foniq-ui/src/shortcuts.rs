@@ -828,8 +828,8 @@ impl Shortcuts {
             combos.clone()
         };
         for &other in ShortcutAction::ALL {
-            let same_group = other.is_grid() == action.is_grid()
-                && other.is_grid_key() == action.is_grid_key();
+            let same_group =
+                other.is_grid() == action.is_grid() && other.is_grid_key() == action.is_grid_key();
             if other == action || !same_group {
                 continue;
             }

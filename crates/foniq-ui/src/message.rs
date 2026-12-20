@@ -296,7 +296,10 @@ pub enum Message {
     LoadSamplerMultisample(TrackId),
     /// Sampler: the folder's samples, read and placed by their names, with
     /// the names that told no note and so were left out.
-    SamplerZonesLoaded(TrackId, Result<Box<crate::message::LoadedMultisample>, String>),
+    SamplerZonesLoaded(
+        TrackId,
+        Result<Box<crate::message::LoadedMultisample>, String>,
+    ),
     /// Sampler: drop every zone of the multisample.
     ClearSamplerZones(TrackId),
     /// The file picked for a Grid's Sampler module, decoded.

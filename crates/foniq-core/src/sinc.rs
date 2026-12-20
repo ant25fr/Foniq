@@ -190,8 +190,8 @@ fn fast_kernels() -> &'static [Cut] {
                         let distance = ((tap - half + 1) as f64 - t).abs() / rate;
                         let position = distance * KERNEL_STEPS as f64;
                         let at = (position as usize).min(last_step);
-                        let weight =
-                            kernel[at] + (kernel[at + 1] - kernel[at]) * (position - at as f64) as f32;
+                        let weight = kernel[at]
+                            + (kernel[at + 1] - kernel[at]) * (position - at as f64) as f32;
                         rows.push(weight);
                     }
                     let total: f32 = rows[start..].iter().sum();
@@ -337,7 +337,10 @@ mod tests {
         };
         let (plain, filtered) = (energy(false), energy(true));
         assert!(plain > 0.2, "the unfiltered read keeps the tone: {plain}");
-        assert!(filtered < plain / 100.0, "filtered {filtered} plain {plain}");
+        assert!(
+            filtered < plain / 100.0,
+            "filtered {filtered} plain {plain}"
+        );
     }
 
     #[test]

@@ -75,7 +75,9 @@ mod tests {
         let mut tone = [0.25_f32; 4096];
         dither.apply(&mut tone);
         let step = 1.0 / 32_768.0;
-        assert!(tone.iter().all(|&sample| (sample - 0.25).abs() <= step * 1.001));
+        assert!(tone
+            .iter()
+            .all(|&sample| (sample - 0.25).abs() <= step * 1.001));
         let mean = tone.iter().map(|&sample| sample - 0.25).sum::<f32>() / tone.len() as f32;
         assert!(mean.abs() < step * 0.1, "the noise has a bias: {mean}");
         assert!(tone.iter().any(|&sample| sample != 0.25));

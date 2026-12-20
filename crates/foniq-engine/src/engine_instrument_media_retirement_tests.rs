@@ -15,7 +15,6 @@ fn audio(value: f32) -> Arc<DecodedAudio> {
     })
 }
 
-
 #[path = "engine_instrument_media_retirement_tests_sampler_and_drum_replacement.rs"]
 mod sampler_and_drum_replacement;
 

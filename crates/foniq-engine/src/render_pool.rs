@@ -392,11 +392,22 @@ mod tests {
             pool.run(jobs, &|index| {
                 // SAFETY: `index < jobs <= 16`, and no other job has this index.
                 let slot = unsafe { &mut *shared.slot(index) };
-                assert_eq!(*slot, if round == 1 { 0 } else { slot_before(round, index) });
+                assert_eq!(
+                    *slot,
+                    if round == 1 {
+                        0
+                    } else {
+                        slot_before(round, index)
+                    }
+                );
                 *slot = round;
             });
             for (index, slot) in slots.iter().enumerate() {
-                let expected = if index < jobs { round } else { slot_before(round, index) };
+                let expected = if index < jobs {
+                    round
+                } else {
+                    slot_before(round, index)
+                };
                 assert_eq!(*slot, expected, "round {round} slot {index}");
             }
         }

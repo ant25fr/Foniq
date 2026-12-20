@@ -8,8 +8,8 @@ fn capture_hears_a_send_knob() {
         foniq_core::id::TrackId::new(),
     );
 
-    let values = app
-        .capture_automation_values(&crate::message::Message::set_send(track_id, bus_id, 0.4));
+    let values =
+        app.capture_automation_values(&crate::message::Message::set_send(track_id, bus_id, 0.4));
 
     assert_eq!(values.len(), 1);
     assert_eq!(values[0].normalized, 0.4);
