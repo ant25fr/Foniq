@@ -89,12 +89,29 @@ pub(super) fn channel(
                     instrument =
                         foniq_instruments::create_grid(patch, req.sample_rate as f32, params);
                 }
-                InstrumentStateInfo::Sampler { params, .. } => {
+                InstrumentStateInfo::Sampler { params, zones, .. } => {
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
                     }
-                    if let Some((audio, name)) = req.sampler_audio.get(&info.id) {
-                        drop(instrument.load_sample(Arc::clone(audio), name.clone()));
+                    if let Some(media) = req.sampler_audio.get(&info.id) {
+                        if let Some((audio, name)) = &media.main {
+                            drop(instrument.load_sample(Arc::clone(audio), name.clone()));
+                        }
+                        for (zone, loaded) in zones.iter().zip(&media.zones) {
+                            if let Some((audio, name)) = loaded {
+                                drop(instrument.add_sample_zone(
+                                    Arc::clone(audio),
+                                    name.clone(),
+                                    foniq_instruments::sampler_zones::SampleZoneSpec {
+                                        root: zone.root,
+                                        key_low: zone.key_low,
+                                        key_high: zone.key_high,
+                                        velocity_low: zone.velocity_low,
+                                        velocity_high: zone.velocity_high,
+                                    },
+                                ));
+                            }
+                        }
                     }
                 }
                 InstrumentStateInfo::DrumRack { pads } => {
@@ -185,6 +202,7 @@ pub(super) fn channel(
             clip.groove_grid,
         );
         note_clip.muted = clip.muted;
+        note_clip.controllers = clip.controllers.clone();
         channel.playback_source.push_note_clip(note_clip);
     }
     channel

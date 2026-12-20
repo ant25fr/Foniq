@@ -1,24 +1,20 @@
 //! First and steady callbacks keep Arrange, Perform and monitoring within prepared stereo storage.
 
 use super::*;
-use crate::playback_source::{PreparedPlaybackSource, PreparedSectionPlaybackSource};
+use crate::playback_source::PreparedPlaybackSource;
 use foniq_core::routing::RoutingChannel;
 use graph_test_support::{constant_clip, graph_engine, routing_channel};
 
 #[derive(Debug, Clone, Copy)]
 enum SourceMode {
     Arrange,
-    Section,
+    Clips,
     Monitor,
 }
 
 #[test]
 fn graph_callbacks_render_each_clock_domain_without_memory_operations_at_hardware_widths() {
-    for mode in [
-        SourceMode::Arrange,
-        SourceMode::Section,
-        SourceMode::Monitor,
-    ] {
+    for mode in [SourceMode::Arrange, SourceMode::Clips, SourceMode::Monitor] {
         for channels in [1, 2, 4, 6, 16] {
             for frames in [64, crate::routing::MAX_BLOCK_FRAMES + 1] {
                 let track = TrackId::new();
@@ -52,22 +48,19 @@ fn graph_callbacks_render_each_clock_domain_without_memory_operations_at_hardwar
                     .unwrap();
                 match mode {
                     SourceMode::Arrange => commands.push(EngineCommand::Play).unwrap(),
-                    SourceMode::Section => commands
-                        .push(EngineCommand::LaunchSection(Box::new(
-                            PreparedSectionPlaybackSource::new(
-                                SectionId::new(),
-                                4.0,
-                                true,
-                                vec![(
-                                    track,
-                                    PreparedPlaybackSource::new(
-                                        vec![constant_clip(16_384, 0.25)],
-                                        vec![],
-                                        vec![],
-                                    ),
-                                )],
-                            ),
-                        )))
+                    SourceMode::Clips => commands
+                        .push(crate::test_support::launch_row(
+                            vec![(
+                                track,
+                                PreparedPlaybackSource::new(
+                                    vec![constant_clip(16_384, 0.25)],
+                                    vec![],
+                                    vec![],
+                                ),
+                            )],
+                            (4.0_f64 * (44100.0 * 0.5)) as u64,
+                            true,
+                        ))
                         .unwrap(),
                     SourceMode::Monitor => {}
                 }
@@ -101,14 +94,8 @@ fn graph_callbacks_render_each_clock_domain_without_memory_operations_at_hardwar
                             let dry = if channel < 2 { 0.25 * pan } else { 0.0 };
                             assert!((mixed[channel] - dry * 1.5).abs() < 1e-6,
                                 "{mode:?}, channels={channels}, frames={frames}, callback={callback}, channel={channel}: {}", mixed[channel]);
-                            if matches!(mode, SourceMode::Section) {
-                                // Section playback does not publish a resampling tap yet.
-                                assert_eq!(selected[channel], 0.0,
-                                    "{mode:?}, channels={channels}, frames={frames}, callback={callback}, frame={frame}, channel={channel}");
-                            } else {
-                                assert!((selected[channel] - dry).abs() < 1e-6,
+                            assert!((selected[channel] - dry).abs() < 1e-6,
                                     "{mode:?}, channels={channels}, frames={frames}, callback={callback}, frame={frame}, channel={channel}: selected={}, expected={dry}", selected[channel]);
-                            }
                         }
                     }
                     while events.pop().is_ok() {}

@@ -78,21 +78,6 @@ impl App {
                     &mut engine,
                 )
             }
-            TimelineLocation::Section(section_id)
-                if self.state.perform.selected_section == Some(section_id) =>
-            {
-                let mut engine = TimelineResultEngine::NonResident;
-                let action = apply(
-                    self.state.perform.section_editor.editor_mut(),
-                    Arc::make_mut(&mut self.state.project_tracks),
-                    &mut engine,
-                );
-                self.state.perform.commit_selected_timeline();
-                if action.mark_dirty {
-                    self.refresh_playing_section_after_edit(section_id);
-                }
-                action
-            }
             TimelineLocation::Section(section_id) => {
                 let action = {
                     let project_tracks = Arc::make_mut(&mut self.state.project_tracks);
@@ -110,9 +95,6 @@ impl App {
                     section.timeline = editor.timeline;
                     action
                 };
-                if action.mark_dirty {
-                    self.refresh_playing_section_after_edit(section_id);
-                }
                 action
             }
         }

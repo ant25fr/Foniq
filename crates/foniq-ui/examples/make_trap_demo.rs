@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)]
 //! Generate the two Exotic Trap demos shipped in `assets/`: half-time trap
 //! beats under an oud-like plucked lead, a breathy flute and a choir cloud, on
 //! the Phrygian dominant scale (a flat second and a major third), with sliding
@@ -907,6 +908,7 @@ fn demo(song: &'static Song) -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

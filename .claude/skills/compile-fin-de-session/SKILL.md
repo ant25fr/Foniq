@@ -14,10 +14,16 @@ Avant de lancer la compilation, nettoyer le dossier target.
 `signalsmith-stretch` a besoin de libclang. Si `LIBCLANG_PATH` n'est pas défini
 et que LLVM n'est pas installé, utiliser celui du paquet Python `clang`.
 
+`asio-sys` télécharge le dernier SDK ASIO dans `%TEMP%\asio_sdk` quand
+`CPAL_ASIO_DIR` n'est pas défini, et ce SDK ne compile pas avec cpal (en-têtes
+`host/pc/asiolist.h` introuvables). Utiliser le SDK épinglé du dépôt, `.asio-sdk`
+(installé par `scripts/setup_asio_sdk.ps1`, comme dans la CI).
+
 PowerShell :
 
 ```powershell
 if (-not $env:LIBCLANG_PATH) { $env:LIBCLANG_PATH = "$env:APPDATA\Python\Python312\site-packages\clang\native" }
+if (-not $env:CPAL_ASIO_DIR -and (Test-Path .asio-sdk\common\asio.h)) { $env:CPAL_ASIO_DIR = (Resolve-Path .asio-sdk).Path }
 cargo build --workspace
 ```
 
@@ -25,6 +31,7 @@ Bash (Git Bash) :
 
 ```bash
 export LIBCLANG_PATH="${LIBCLANG_PATH:-$APPDATA\\Python\\Python312\\site-packages\\clang\\native}"
+[ -z "$CPAL_ASIO_DIR" ] && [ -f .asio-sdk/common/asio.h ] && export CPAL_ASIO_DIR="$(cygpath -w "$PWD/.asio-sdk")"
 cargo build --workspace
 ```
 

@@ -91,6 +91,22 @@ impl ArrangementFixture {
         engine: &mut impl EngineHandle,
         ctx: ArrangementCtx,
     ) -> ArrangementAction {
+        self.run(|state, project_tracks, clipboard| {
+            if msg.is_clipboard_message() {
+                state
+                    .editor
+                    .update_clipboard(project_tracks, msg, clipboard, engine, ctx)
+            } else {
+                state.update(project_tracks, msg, engine, ctx)
+            }
+        })
+    }
+
+    /// `edit` on the state, the fixture's tracks handed to it and read back.
+    pub(super) fn run<T>(
+        &mut self,
+        edit: impl FnOnce(&mut ArrangementState, &mut ProjectTracksState, &mut ClipClipboard) -> T,
+    ) -> T {
         let mut project_tracks = ProjectTracksState {
             cue_markers: Default::default(),
             key: None,
@@ -119,18 +135,11 @@ impl ArrangementFixture {
             timeline.by_track.insert(track.id, track.content());
         }
 
-        let action = if msg.is_clipboard_message() {
-            self.arrangement.editor.update_clipboard(
-                &project_tracks,
-                msg,
-                &mut self.clipboard,
-                engine,
-                ctx,
-            )
-        } else {
-            self.arrangement
-                .update(&mut project_tracks, msg, engine, ctx)
-        };
+        let action = edit(
+            &mut self.arrangement,
+            &mut project_tracks,
+            &mut self.clipboard,
+        );
         self.next_track_number = project_tracks.next_track_number;
         self.tracks = project_tracks
             .tracks

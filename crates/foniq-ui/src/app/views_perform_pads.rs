@@ -128,7 +128,7 @@ impl App {
         if clip_layout {
             pad_grid_height
                 .min(
-                    (self.state.view.window_height - self.effective_detail_height() - 306.0)
+                    (self.state.view.window_height - self.shown_detail_height() - 306.0)
                         .max(112.0),
                 )
                 .min((surface_width - 28.0 - rail_width).max(1.0))
@@ -136,7 +136,7 @@ impl App {
             // A large interface scale leaves little height: the grid takes
             // what is left rather than being cut off.
             pad_grid_height.min(
-                (self.state.view.window_height - self.effective_detail_height() - 300.0).max(112.0),
+                (self.state.view.window_height - self.shown_detail_height() - 300.0).max(112.0),
             )
         } else {
             pad_grid_height

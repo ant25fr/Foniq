@@ -6,6 +6,7 @@ mod background_save;
 pub mod dev_gallery;
 mod domains;
 pub mod icons;
+mod i18n;
 mod message;
 mod note_rows;
 mod played_audio;

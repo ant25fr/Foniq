@@ -21,6 +21,7 @@ fn synth_track(kind: InstrumentKind) -> TrackInfo {
 
 fn clip(track: TrackId, notes: Vec<MidiNote>) -> NoteClipInfo {
     NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         track_id: track,

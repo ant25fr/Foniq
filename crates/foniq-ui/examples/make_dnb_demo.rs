@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Generate the Drum and Bass demo shipped in `assets/`: an original dark,
 //! rolling piece played by the built-in instruments only.
 //! Run: cargo run -p foniq-ui --example make_dnb_demo
@@ -639,6 +640,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

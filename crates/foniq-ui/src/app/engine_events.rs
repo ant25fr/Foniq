@@ -3,11 +3,8 @@
 use foniq_engine::events::EngineEvent;
 use foniq_engine::events::{
     AutomationGestureChangedEvent, AutomationOverrideChangedEvent, InstrumentNoteInputEvent,
-    MeteringEvent, NoteRepeatedEvent, PerformanceCaptureStartedEvent, SectionPlaybackPositionEvent,
-    SectionQueuedEvent, SectionRecordArmedEvent, SectionRecordStartedEvent,
-    SectionRecordStoppedEvent, SectionSourceRefreshedEvent, SectionTransitionedEvent,
-    SourceNoteInputEvent, SourceNoteRepeatedEvent, TrackMeterEvent, TrackMuteChangedEvent,
-    TrackNoteActivityEvent,
+    MeteringEvent, PerformanceCaptureStartedEvent, SourceNoteInputEvent, TrackMeterEvent,
+    TrackMuteChangedEvent, TrackNoteActivityEvent,
 };
 
 use crate::domains::perform::CapturedTimelineSource;
@@ -17,31 +14,6 @@ use super::*;
 
 fn apply_performed_note(perform: &mut crate::domains::perform::PerformState, event: EngineEvent) {
     match event {
-        EngineEvent::SourceNoteRepeated(SourceNoteRepeatedEvent {
-            track_id,
-            pitch,
-            velocity,
-            rate,
-            position,
-        }) => {
-            perform.clip_record.repeated_note(
-                track_id,
-                pitch,
-                velocity,
-                rate,
-                position.effective_at_samples,
-                position.canonical_at_samples,
-            );
-            perform.section_record.repeated_note(
-                position.section_id,
-                track_id,
-                pitch,
-                velocity,
-                rate,
-                position.effective_at_samples,
-                position.canonical_section_position_samples,
-            );
-        }
         EngineEvent::SourceNoteInput(SourceNoteInputEvent {
             track_id,
             pitch,
@@ -55,35 +27,6 @@ fn apply_performed_note(perform: &mut crate::domains::perform::PerformState, eve
                 velocity,
                 on,
                 position.effective_at_samples,
-            );
-            perform.section_record.input_note(
-                crate::domains::perform::section_record::SectionRecordInput {
-                    target_id: position.section_id,
-                    track_id,
-                    pitch,
-                    velocity,
-                    on,
-                    effective_at_samples: position.effective_at_samples,
-                    local_position_samples: position.section_position_samples,
-                },
-            );
-        }
-        EngineEvent::NoteRepeated(NoteRepeatedEvent {
-            track_id,
-            pitch,
-            velocity,
-            rate,
-            effective_at_samples,
-            canonical_at_samples,
-            ..
-        }) => {
-            perform.capture.repeated_note(
-                track_id,
-                pitch,
-                velocity,
-                rate,
-                effective_at_samples,
-                canonical_at_samples,
             );
         }
         EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
@@ -100,24 +43,6 @@ fn apply_performed_note(perform: &mut crate::domains::perform::PerformState, eve
         }
         _ => {}
     }
-}
-
-fn apply_track_mute_event(
-    state: &mut crate::state::AppState,
-    track_id: foniq_core::id::TrackId,
-    muted: bool,
-) -> bool {
-    let pending = state.perform.pending_track_mute(track_id).is_some();
-    if pending && state.project_tracks.find(track_id).is_some() {
-        let snapshot = state.project_snapshot();
-        state.project.history.push_edit(snapshot, None);
-        state.project.dirty = true;
-    }
-    state.perform.take_pending_track_mute(track_id);
-    if let Some(track) = state.find_track_mut(track_id) {
-        track.mute = muted;
-    }
-    pending
 }
 
 fn active_audition_status(status: &str) -> bool {
@@ -144,10 +69,7 @@ fn apply_drum_pad_flash(
                 notes &= notes - 1;
             }
         }
-        EngineEvent::NoteRepeated(NoteRepeatedEvent {
-            track_id, pitch, ..
-        })
-        | EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
+        EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
             track_id,
             pitch,
             on: true,
@@ -251,7 +173,6 @@ impl App {
         {
             self.send_command(command);
         }
-        let mut completed_section_recordings = Vec::new();
         let mut completed_captures = Vec::new();
         {
             while let Some(event) = self.event_rx.as_mut().and_then(|rx| rx.pop().ok()) {
@@ -548,12 +469,6 @@ impl App {
                         // A relaunched Clip starts its follow actions over;
                         // keeping the fired periods would skip the first one.
                         self.state.perform.clip_editor.followed.clear();
-                        self.state.perform.playing_section = None;
-                        self.state.perform.queued_section = None;
-                        self.state.perform.sent_section = None;
-                        self.state.perform.pending_section_boundary_samples = None;
-                        self.state.perform.section_playhead_samples = 0;
-                        self.state.perform.clear_pending_track_mutes();
                     }
                     EngineEvent::PlaybackStarted => self.state.transport.follow_engine(true),
                     EngineEvent::AuditionStopped => {
@@ -608,28 +523,9 @@ impl App {
                             muted,
                             effective_at_samples,
                         );
-                        if apply_track_mute_event(&mut self.state, track_id, muted) {
-                            self.save_runtime.project_changed(
-                                self.state.auto_save_enabled,
-                                self.state.project.current_path.is_some(),
-                                std::time::Instant::now(),
-                            );
+                        if let Some(track) = self.state.find_track_mut(track_id) {
+                            track.mute = muted;
                         }
-                    }
-                    EngineEvent::TrackMuteQueued {
-                        track_id,
-                        muted,
-                        effective_at_samples,
-                    } => {
-                        self.state.perform.queue_track_mute_ui(
-                            track_id,
-                            muted,
-                            effective_at_samples,
-                        );
-                    }
-                    EngineEvent::TrackMuteQueueCancelled { track_id } => {
-                        self.state.perform.cancel_track_mute_ui(track_id);
-                        self.state.status_text = "Pending Track Mute cleared".into();
                     }
                     EngineEvent::AutomationOverrideChanged(AutomationOverrideChangedEvent {
                         track_id,
@@ -656,83 +552,14 @@ impl App {
                         );
                     }
                     event @ (EngineEvent::SourceNoteInput(_)
-                    | EngineEvent::SourceNoteRepeated(_)
-                    | EngineEvent::NoteRepeated(_)
                     | EngineEvent::InstrumentNoteInput(_)) => {
                         apply_performed_note(&mut self.state.perform, event)
                     }
-                    EngineEvent::SectionRecordArmed(SectionRecordArmedEvent {
-                        section_id,
-                        track_id,
+                    EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
                         effective_at_samples,
                         ..
                     }) => {
-                        self.state.perform.section_record.arm(
-                            section_id,
-                            track_id,
-                            effective_at_samples,
-                        );
-                        self.state.status_text =
-                            format!("Section Record pending at sample {effective_at_samples}");
-                    }
-                    EngineEvent::SectionRecordStarted(SectionRecordStartedEvent {
-                        section_id,
-                        track_id,
-                        effective_at_samples,
-                        section_position_samples,
-                    }) => {
-                        self.state.perform.section_record.start(
-                            section_id,
-                            track_id,
-                            effective_at_samples,
-                            section_position_samples,
-                        );
-                        self.state.status_text = "Section Record running".into();
-                    }
-                    EngineEvent::SectionRecordStopped(SectionRecordStoppedEvent {
-                        section_id,
-                        track_id,
-                        effective_at_samples,
-                        section_position_samples,
-                        started,
-                        retired,
-                    }) => {
-                        let completed = self.state.perform.section_record.finish(
-                            section_id,
-                            track_id,
-                            effective_at_samples,
-                            section_position_samples,
-                            started,
-                        );
-                        drop(retired);
-                        completed_section_recordings.push(completed);
-                    }
-                    EngineEvent::PerformanceCaptureStarted(PerformanceCaptureStartedEvent {
-                        offsets,
-                        effective_at_samples,
-                        section_id,
-                        section_position_samples,
-                    }) => {
-                        let active = section_id.zip(section_position_samples).and_then(
-                            |(section_id, position)| {
-                                self.state
-                                    .perform
-                                    .sections
-                                    .by_id(section_id)
-                                    .map(|section| {
-                                        (
-                                            CapturedTimelineSource::from_section_with_offsets(
-                                                section, offsets,
-                                            ),
-                                            position,
-                                        )
-                                    })
-                            },
-                        );
-                        self.state
-                            .perform
-                            .capture
-                            .start(effective_at_samples, active);
+                        self.state.perform.capture.start(effective_at_samples);
                         let signature = self.state.perform.clip_editor.meter.signature;
                         self.state
                             .perform
@@ -748,94 +575,12 @@ impl App {
                                 .push(self.state.perform.capture.finish(effective_at_samples));
                         }
                     }
-                    EngineEvent::SectionCaptureSource {
-                        section_id,
-                        effective_at_samples,
-                        section_position_samples,
-                        refreshed,
-                        offsets,
-                    } => {
-                        let perform = &self.state.perform;
-                        let source = perform
-                            .sections
-                            .by_id(section_id)
-                            .or_else(|| perform.capture.deleted_section(section_id))
-                            .map(|section| {
-                                CapturedTimelineSource::from_section_with_offsets(section, offsets)
-                            });
-                        if let Some(source) = source {
-                            if refreshed {
-                                self.state.perform.capture.refresh(
-                                    source,
-                                    effective_at_samples,
-                                    section_position_samples,
-                                );
-                            } else {
-                                self.state
-                                    .perform
-                                    .capture
-                                    .transition(source, effective_at_samples);
-                            }
-                        }
-                    }
-                    EngineEvent::SectionCaptureStopped {
-                        effective_at_samples,
-                    } => self.state.perform.capture.end_source(effective_at_samples),
                     EngineEvent::CaptureTimingRetired(offsets) => drop(offsets),
                     EngineEvent::PresentationCancelled => {}
-                    EngineEvent::SectionTransitioned(SectionTransitionedEvent {
-                        section_id,
-                        effective_at_samples,
-                        retired,
-                    }) => {
-                        self.state.perform.playing_section = Some(section_id);
-                        self.state.perform.queued_section = None;
-                        self.state.perform.pending_section_boundary_samples = None;
-                        self.state.perform.section_playhead_samples = 0;
-                        self.state.status_text =
-                            format!("Section playing at sample {effective_at_samples}");
-                        drop(retired);
-                    }
-                    EngineEvent::SectionQueued(SectionQueuedEvent {
-                        section_id,
-                        effective_at_samples,
-                        retired,
-                    }) => {
-                        self.state.perform.queued_section = Some(section_id);
-                        self.state.perform.pending_section_boundary_samples =
-                            Some(effective_at_samples);
-                        drop(retired);
-                    }
-                    EngineEvent::SectionQueueCancelled { retired } => {
-                        self.state.perform.queued_section = None;
-                        self.state.perform.pending_section_boundary_samples = None;
-                        drop(retired);
-                    }
-                    EngineEvent::SectionPlaybackPosition(SectionPlaybackPositionEvent {
-                        section_id,
-                        position_samples,
-                    }) => {
-                        if self.state.perform.playing_section == Some(section_id) {
-                            self.state.perform.section_playhead_samples = position_samples;
-                        }
-                        self.state
-                            .perform
-                            .section_record
-                            .observe_playhead(section_id, position_samples);
-                    }
-                    EngineEvent::SectionSourceRefreshed(SectionSourceRefreshedEvent {
-                        retired,
-                        ..
-                    }) => {
-                        drop(retired);
-                    }
                 }
             }
         }
         self.refresh_clip_record(self.state.perform.performance_position_samples);
-        for completed in completed_section_recordings {
-            self.finish_section_record_session(completed);
-        }
         for completed in completed_captures {
             self.finish_performance_capture(completed);
         }
@@ -846,222 +591,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domains::perform::PendingTrackMute;
-    use crate::state::ProjectTrack;
+
     use foniq_core::id::TrackId;
-
-    fn section_refresh_return(
-        section_id: foniq_core::id::SectionId,
-        track_id: TrackId,
-        audio: Arc<foniq_core::audio_buffer::DecodedAudio>,
-    ) -> Box<foniq_engine::playback_source::PreparedSectionPlaybackSource> {
-        use foniq_engine::playback_source::{
-            EngineClip, PreparedPlaybackSource, PreparedSectionPlaybackSource,
-        };
-        Box::new(PreparedSectionPlaybackSource::new(
-            section_id,
-            32.0,
-            true,
-            vec![(
-                track_id,
-                PreparedPlaybackSource::new(
-                    vec![EngineClip {
-                        gain_envelope: Default::default(),
-                        muted: false,
-                        tempo_rate: 1.0,
-                        follows_tempo: false,
-                        audition: false,
-                        id: foniq_core::id::ClipId::new(),
-                        audio,
-                        position: 0,
-                        source_offset: 0,
-                        start_marker: 0,
-                        duration: 4096,
-                        loop_enabled: false,
-                        loop_start: 0,
-                        loop_end: 0,
-                        linear_gain: 1.0,
-                        fades: Default::default(),
-                        playback_direction: Default::default(),
-                        warp_markers: Default::default(),
-                    }],
-                    vec![],
-                    vec![],
-                ),
-            )],
-        ))
-    }
-
-    #[test]
-    fn section_refresh_stale_target_returns_are_disposed_by_actual_app_poll_after_project_reset() {
-        for after_reset in [false, true] {
-            for applied in [false, true] {
-                let mut app = super::super::test_support::app();
-                let (mut producer, consumer) = rtrb::RingBuffer::new(4);
-                app.event_rx = Some(consumer);
-                let stale_section = foniq_core::id::SectionId::new();
-                let stale_track = TrackId::new();
-                let audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
-                    channels: vec![vec![0.25; 4096]],
-                    sample_rate: 1000,
-                });
-                let owner = Arc::downgrade(&audio);
-                producer
-                    .push(EngineEvent::SectionSourceRefreshed(
-                        foniq_engine::events::SectionSourceRefreshedEvent {
-                            section_id: stale_section,
-                            applied,
-                            effective_at_samples: 96,
-                            section_position_samples: applied.then_some(96),
-                            retired: foniq_engine::events::DisposalCell::new(
-                                section_refresh_return(stale_section, stale_track, audio),
-                            ),
-                        },
-                    ))
-                    .unwrap();
-                if after_reset {
-                    app.reset_to_new_project();
-                }
-                assert_eq!(owner.strong_count(), 1);
-                let status = app.state.status_text.clone();
-                let playing = app.state.perform.playing_section;
-                let selected = app.state.perform.selected_section;
-                let history = app.state.project.history.undo.len();
-                let arrange = Arc::clone(&app.state.arrangement.timeline);
-                app.poll_engine_events();
-                assert_eq!(
-                    owner.strong_count(),
-                    0,
-                    "stale IDs cannot bypass complete owner disposal"
-                );
-                assert_eq!(app.state.perform.playing_section, playing);
-                assert_eq!(app.state.perform.selected_section, selected);
-                assert_eq!(app.state.status_text, status);
-                assert_eq!(app.state.project.history.undo.len(), history);
-                assert!(Arc::ptr_eq(&app.state.arrangement.timeline, &arrange));
-                assert!(!app.state.perform.capture.is_active());
-                assert!(app.event_rx.as_ref().unwrap().is_empty());
-            }
-        }
-    }
-
-    #[test]
-    fn section_refresh_late_capture_feed_cannot_restart_actual_app_capture_or_append_content_after_stop(
-    ) {
-        use crate::domains::perform::{CapturePhase, Section};
-        use foniq_core::id::ClipId;
-        let mut app = super::super::test_support::app();
-        let track = TrackId::new();
-        Arc::make_mut(&mut app.state.project_tracks)
-            .tracks
-            .push(ProjectTrack::new_instrument(
-                track,
-                "Capture target".into(),
-                foniq_core::midi::TrackKind::Midi,
-                0,
-            ));
-        let mut section = Section::new(0);
-        let mut clip = crate::domains::perform::clip_record::empty_midi_clip(
-            ClipId::new(),
-            track,
-            0,
-            "Held note".into(),
-            8.0,
-        );
-        Arc::make_mut(&mut clip.timeline).ensure(track).note_clips[0]
-            .notes
-            .push(foniq_core::midi::MidiNote {
-                play: Default::default(),
-                pitch: 60,
-                velocity: 100,
-                start_beat: 0.0,
-                duration_beats: 8.0,
-            });
-        section.timeline = clip.timeline;
-        let section_id = section.id;
-        Arc::make_mut(&mut app.state.perform.sections).insert(section);
-        app.state.perform.playing_section = Some(section_id);
-        app.state.transport.sample_rate = 1000;
-        app.state.transport.bpm = 60.0;
-        app.state.perform.capture.phase = CapturePhase::Starting;
-        app.state.perform.capture.prepare(0, 1000, 60.0);
-        let (mut producer, consumer) = rtrb::RingBuffer::new(2);
-        app.event_rx = Some(consumer);
-        producer
-            .push(EngineEvent::PerformanceCaptureStarted(
-                foniq_engine::events::PerformanceCaptureStartedEvent {
-                    offsets: Arc::from([]),
-                    effective_at_samples: 32,
-                    section_id: Some(section_id),
-                    section_position_samples: Some(32),
-                },
-            ))
-            .unwrap();
-        app.poll_engine_events();
-        assert!(app.state.perform.capture.is_active());
-        let old = Arc::new(foniq_core::audio_buffer::DecodedAudio {
-            channels: vec![vec![0.25; 4096]],
-            sample_rate: 1000,
-        });
-        let owner = Arc::downgrade(&old);
-        producer
-            .push(EngineEvent::SectionSourceRefreshed(
-                foniq_engine::events::SectionSourceRefreshedEvent {
-                    section_id,
-                    applied: true,
-                    effective_at_samples: 128,
-                    section_position_samples: Some(128),
-                    retired: foniq_engine::events::DisposalCell::new(section_refresh_return(
-                        section_id, track, old,
-                    )),
-                },
-            ))
-            .unwrap();
-        producer
-            .push(EngineEvent::PerformanceCaptureStopped {
-                effective_at_samples: 64,
-            })
-            .unwrap();
-        assert!(producer.is_full());
-        assert_eq!(owner.strong_count(), 1);
-        assert!(
-            app.state.perform.capture.is_active(),
-            "the App has not consumed the stop yet"
-        );
-        app.poll_engine_events();
-        assert_eq!(owner.strong_count(), 0);
-        assert!(!app.state.perform.capture.is_active());
-        assert!(app.state.perform.capture.arrange_start_samples().is_none());
-        assert!(
-            !app.state
-                .arrangement
-                .timeline
-                .get(track)
-                .expect("Capture track was materialized")
-                .note_clips
-                .is_empty(),
-            "the accepted interval produced real Capture content"
-        );
-        let committed = Arc::clone(&app.state.arrangement.timeline);
-        let history = app.state.project.history.undo.len();
-        let status = app.state.status_text.clone();
-        producer
-            .push(EngineEvent::SectionCaptureSource {
-                section_id,
-                effective_at_samples: 128,
-                section_position_samples: 128,
-                refreshed: true,
-                offsets: Arc::from([]),
-            })
-            .unwrap();
-        app.poll_engine_events();
-        assert!(!app.state.perform.capture.is_active());
-        assert!(app.state.perform.capture.arrange_start_samples().is_none());
-        assert!(Arc::ptr_eq(&app.state.arrangement.timeline, &committed));
-        assert_eq!(app.state.project.history.undo.len(), history);
-        assert_eq!(app.state.status_text, status);
-        assert_eq!(app.state.perform.playing_section, Some(section_id));
-    }
 
     #[test]
     fn blocked_engine_transition_returns_owner_and_recovers_the_actual_launcher_state() {
@@ -1079,7 +610,6 @@ mod tests {
         }
         let clip = empty_midi_clip(ClipId::new(), track, 0, "Take".into(), 4.0);
         let mut state = AppState::default();
-        state.perform.layout = foniq_project::PerformLayout::Clips;
         Arc::make_mut(&mut state.perform.clips)
             .clips
             .push(clip.clone());
@@ -1160,7 +690,7 @@ mod tests {
         state.transport.bpm = 120.0;
         state.perform.capture.phase = crate::domains::perform::CapturePhase::Starting;
         state.perform.capture.prepare(0, 8, 120.0);
-        state.perform.capture.start(0, None);
+        state.perform.capture.start(0);
         state.perform.clip_editor.pending.insert(1, clip.clone());
         state.perform.clip_editor.next_request = 1;
         apply_clip_resync(
@@ -1217,29 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn effective_quantized_mute_commits_one_undoable_project_edit() {
-        let track_id = TrackId::new();
-        let mut state = AppState::default();
-        Arc::make_mut(&mut state.project_tracks)
-            .tracks
-            .push(ProjectTrack::new(track_id, "Bass".into(), 0));
-        state.perform.queue_track_mute_ui(track_id, true, 48_000);
-
-        assert!(apply_track_mute_event(&mut state, track_id, true));
-        assert!(state.project_tracks.tracks[0].mute);
-        assert_eq!(state.project.history.undo.len(), 1);
-        let before = state.project.history.pop_undo().expect("mute undo");
-        assert!(!before.project_tracks.tracks[0].mute);
-        assert_eq!(
-            state.perform.pending_track_mute(track_id),
-            None::<PendingTrackMute>
-        );
-    }
-
-    #[test]
     fn every_drum_pad_feedback_event_path_drives_the_same_flash_state() {
-        use foniq_core::perform::NoteRepeatRate;
-
         let track_id = TrackId::new();
         let now = std::time::Instant::now();
         let mut view = crate::state::ViewState::default();
@@ -1247,25 +755,12 @@ mod tests {
             track_id,
             triggered_notes: (1u128 << 41) | (1u128 << 44),
         });
-        let repeated = EngineEvent::NoteRepeated(NoteRepeatedEvent {
-            track_id,
-            pitch: 42,
-            velocity: 100,
-            rate: NoteRepeatRate::Eighth,
-            effective_at_samples: 0,
-            canonical_at_samples: 0,
-            section_id: None,
-            section_position_samples: None,
-            canonical_section_position_samples: None,
-        });
         let input = EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
             track_id,
             pitch: 43,
             velocity: 100,
             on: true,
             effective_at_samples: 0,
-            section_id: None,
-            section_position_samples: None,
         });
         let input_note_off = EngineEvent::InstrumentNoteInput(InstrumentNoteInputEvent {
             track_id,
@@ -1273,17 +768,13 @@ mod tests {
             velocity: 0,
             on: false,
             effective_at_samples: 0,
-            section_id: None,
-            section_position_samples: None,
         });
 
         apply_drum_pad_flash(&mut view, &clip_activity, now);
-        apply_drum_pad_flash(&mut view, &repeated, now);
         apply_drum_pad_flash(&mut view, &input, now);
         apply_drum_pad_flash(&mut view, &input_note_off, now);
 
         assert!(view.drum_pad_is_flashing(track_id, 41, now));
-        assert!(view.drum_pad_is_flashing(track_id, 42, now));
         assert!(view.drum_pad_is_flashing(track_id, 43, now));
         assert!(view.drum_pad_is_flashing(track_id, 44, now));
         assert!(!view.drum_pad_is_flashing(track_id, 45, now));

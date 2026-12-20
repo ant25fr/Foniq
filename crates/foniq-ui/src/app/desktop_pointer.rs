@@ -8,7 +8,6 @@ use iced::{Point, Task};
 use super::App;
 use crate::domains::desktop_pointer::{LaneTiming, PointerTarget};
 use crate::message::Message;
-use crate::state::Workspace;
 
 /// The id the view gives the container around `target`.
 pub(super) fn target_id(target: PointerTarget) -> iced::widget::container::Id {
@@ -61,11 +60,7 @@ impl App {
         if !self.state.browser.polls_desktop_pointer() {
             return Task::none();
         }
-        let geometry = if self.state.view.workspace == Workspace::Perform {
-            self.state.perform.section_editor.viewport().geometry()
-        } else {
-            self.state.view.viewport.geometry()
-        };
+        let geometry = self.state.view.viewport.geometry();
         let timing = LaneTiming {
             geometry,
             grid: self.state.view.arrange_grid,

@@ -17,6 +17,8 @@ use crate::typography::{PERFORM_LABEL, PERFORM_TECH, USER_TEXT_SHAPING};
 use crate::widgets::control_style;
 use crate::widgets::quiet_scroll;
 
+use crate::i18n::tr;
+
 use super::welcome::TEMPLATE_NAME_INPUT_ID;
 use super::App;
 
@@ -128,7 +130,7 @@ fn tool<'a>(
     content: impl Into<Element<'a, Message>>,
     lit: bool,
     message: WelcomeMsg,
-    hint: &'static str,
+    hint: impl iced::widget::text::IntoFragment<'a>,
 ) -> Element<'a, Message> {
     crate::widgets::hint::with_hint(
         button(content)
@@ -139,7 +141,7 @@ fn tool<'a>(
     )
 }
 
-fn heading<'a>(label: &'static str) -> Element<'a, Message> {
+fn heading<'a>(label: impl iced::widget::text::IntoFragment<'a>) -> Element<'a, Message> {
     text(label)
         .font(PERFORM_LABEL)
         .size(10)
@@ -147,7 +149,7 @@ fn heading<'a>(label: &'static str) -> Element<'a, Message> {
         .into()
 }
 
-fn note<'a>(label: &'static str) -> Element<'a, Message> {
+fn note<'a>(label: impl iced::widget::text::IntoFragment<'a>) -> Element<'a, Message> {
     container(text(label).size(11).color(th::text_muted()))
         .padding([7, 10])
         .into()
@@ -166,9 +168,9 @@ impl App {
             .padding([4, 8])
             .style(control_style::style(None));
         let header = row![
-            text("Welcome to FONIQ").size(18).color(th::text()),
+            text(tr("welcome-title")).size(18).color(th::text()),
             horizontal_space(),
-            crate::widgets::hint::with_hint(close, "Close and keep the empty project (Escape)")
+            crate::widgets::hint::with_hint(close, tr("welcome-close-hint"))
         ]
         .align_y(iced::Alignment::Center);
 
@@ -178,10 +180,10 @@ impl App {
             let lit = welcome.default_template.as_ref() == Some(&template);
             let message = WelcomeMsg::SetDefault((!lit).then_some(template));
             tool(
-                text(if lit { "Default" } else { "Set default" }).size(10),
+                text(tr(if lit { "welcome-default" } else { "welcome-set-default" })).size(10),
                 lit,
                 message,
-                "The application starts with the default template",
+                tr("welcome-default-hint"),
             )
         };
         let mut templates = Column::new();
@@ -190,8 +192,8 @@ impl App {
             templates = templates.push(
                 row![
                     entry(
-                        template.name().into(),
-                        template.description().into(),
+                        tr(template.name_key()),
+                        tr(template.description_key()),
                         WelcomeMsg::New(template),
                         of.clone(),
                     ),
@@ -201,9 +203,9 @@ impl App {
                 .align_y(iced::Alignment::Center),
             );
         }
-        templates = templates.push(heading("MY TEMPLATES"));
+        templates = templates.push(heading(tr("welcome-my-templates")));
         if welcome.templates.is_empty() {
-            templates = templates.push(note("File, Save as Template keeps the open project here"));
+            templates = templates.push(note(tr("welcome-my-templates-empty")));
         }
         for template in &welcome.templates {
             let path = &template.path;
@@ -276,7 +278,7 @@ impl App {
 
         let mut recent = Column::new();
         if self.state.project.recent_project_paths.is_empty() {
-            recent = recent.push(note("No recent projects"));
+            recent = recent.push(note(tr("welcome-recent-empty")));
         }
         for path in &self.state.project.recent_project_paths {
             let name = path
@@ -295,19 +297,19 @@ impl App {
                 TemplateRef::File(path.clone()),
             ));
         }
-        let browse = button(text("Open a project...").size(12))
+        let browse = button(text(tr("welcome-open-project")).size(12))
             .on_press(Message::Welcome(WelcomeMsg::Browse))
             .padding([7, 12])
             .style(control_style::style(None));
 
         let columns = row![
-            column![heading("NEW PROJECT"), scrolled(templates)]
+            column![heading(tr("welcome-new-project")), scrolled(templates)]
                 .spacing(8)
                 .width(Length::FillPortion(1)),
             column![
-                heading("RECENT PROJECTS"),
+                heading(tr("welcome-recent-projects")),
                 scrolled(recent),
-                crate::widgets::hint::with_hint(browse, "Choose a project file on this computer"),
+                crate::widgets::hint::with_hint(browse, tr("welcome-open-project-hint")),
             ]
             .spacing(8)
             .width(Length::FillPortion(1)),
@@ -315,12 +317,12 @@ impl App {
         .spacing(16);
 
         let footer = row![
-            checkbox("Show at startup", self.state.welcome.show_at_startup)
+            checkbox(tr("welcome-show-at-startup"), self.state.welcome.show_at_startup)
                 .on_toggle(|show| Message::Welcome(WelcomeMsg::SetShowAtStartup(show)))
                 .size(14)
                 .text_size(11),
             horizontal_space(),
-            text("Esc closes")
+            text(tr("welcome-esc-closes"))
                 .font(PERFORM_TECH)
                 .size(9)
                 .color(th::text_muted()),
@@ -346,17 +348,17 @@ impl App {
 impl App {
     /// What the template or project pointed at holds.
     fn view_preview(&self) -> Element<'_, Message> {
-        let mut lines = Column::new().spacing(3).push(heading("PREVIEW"));
+        let mut lines = Column::new().spacing(3).push(heading(tr("welcome-preview")));
         match &self.state.welcome.preview {
             None => {
                 lines = lines.push(
-                    text("Point at a template or a project to see what it holds")
+                    text(tr("welcome-preview-idle"))
                         .size(11)
                         .color(th::text_muted()),
                 )
             }
             Some((_, None)) => {
-                lines = lines.push(text("Reading...").size(11).color(th::text_muted()));
+                lines = lines.push(text(tr("welcome-preview-reading")).size(11).color(th::text_muted()));
             }
             Some((_, Some(Err(error)))) => {
                 lines = lines.push(

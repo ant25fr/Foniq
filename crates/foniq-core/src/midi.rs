@@ -63,22 +63,39 @@ impl MidiNote {
 /// start marker placed past the clip's end stays finite.
 pub const NOTE_CONTENT_END_BEATS: f64 = 16_384.0;
 
+/// A time from a project file, kept within what a note Clip can reach, so a
+/// damaged file cannot stall whatever walks the Clip.
+fn bounded_beats<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let beats = f64::deserialize(deserializer)?;
+    Ok(if beats.is_finite() {
+        beats.clamp(0.0, NOTE_CONTENT_END_BEATS)
+    } else {
+        0.0
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NoteClipInfo {
     pub id: ClipId,
     pub track_id: TrackId,
     pub name: String,
+    #[serde(deserialize_with = "bounded_beats")]
     pub position_beats: f64,
+    /// Bounded as it is read: loop passes are counted out over it.
+    #[serde(deserialize_with = "bounded_beats")]
     pub duration_beats: f64,
     pub notes: Vec<MidiNote>,
+    /// The wheels and aftertouch played with the notes, in beat order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<crate::midi_expression::ControllerEvent>,
     /// Initial playback position. Older projects start where their loop starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_marker_beats: Option<f64>,
     #[serde(default)]
     pub loop_enabled: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "bounded_beats")]
     pub loop_start_beats: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "bounded_beats")]
     pub loop_end_beats: f64,
     #[serde(default)]
     pub groove_grid: GrooveGrid,
@@ -201,6 +218,22 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_file_s_clip_times_are_bounded_as_they_are_read() {
+        let json = serde_json::json!({
+            "id": ClipId::new(), "track_id": TrackId::new(), "name": "x",
+            "position_beats": -3.0, "duration_beats": 1e30, "notes": [],
+            "loop_enabled": true, "loop_end_beats": 1e-12,
+        });
+        let clip: NoteClipInfo = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            (clip.position_beats, clip.duration_beats),
+            (0.0, NOTE_CONTENT_END_BEATS)
+        );
+        let timeline = BeatClipTimeline::new(0.0, 0.0, clip.loop_end_beats, 16.0, true);
+        assert!(!timeline.is_looping());
+    }
+
+    #[test]
     fn midi_note_frequency() {
         let note = MidiNote {
             pitch: 69,
@@ -244,6 +277,7 @@ mod tests {
     #[test]
     fn note_clip_serde_roundtrip() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
@@ -287,6 +321,7 @@ mod tests {
     #[test]
     fn legacy_note_clip_defaults_the_groove_grid_to_off() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
@@ -314,6 +349,7 @@ mod tests {
     #[test]
     fn resolved_start_marker_may_sit_past_an_unlooped_clips_length() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),
@@ -335,6 +371,7 @@ mod tests {
     #[test]
     fn resolved_start_marker_is_clamped_before_loop_end() {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: TrackId::new(),

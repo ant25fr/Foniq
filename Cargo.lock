@@ -781,6 +781,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "codespan-reporting"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1597,6 +1606,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8bf7cc16383c4b8d58b9905a8509f02926ce3058053c056376248d958c9df1e8"
 
 [[package]]
+name = "fluent-bundle"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01203cb8918f5711e73891b347816d932046f95f54207710bda99beaeb423bf4"
+dependencies = [
+ "fluent-langneg",
+ "fluent-syntax",
+ "intl-memoizer",
+ "intl_pluralrules",
+ "rustc-hash 2.1.1",
+ "self_cell",
+ "smallvec",
+ "unic-langid",
+]
+
+[[package]]
+name = "fluent-langneg"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7eebbe59450baee8282d71676f3bfed5689aeab00b27545e83e5f14b1195e8b0"
+dependencies = [
+ "unic-langid",
+]
+
+[[package]]
+name = "fluent-syntax"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54f0d287c53ffd184d04d8677f590f4ac5379785529e5e08b1c8083acdd5c198"
+dependencies = [
+ "memchr",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1610,7 +1654,7 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "foniq"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "foniq-plugin-host",
  "foniq-ui",
@@ -1621,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-audio-io"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -1633,6 +1677,7 @@ dependencies = [
  "midir",
  "mp3lame-encoder",
  "rubato",
+ "rusty_link",
  "serde",
  "serde_json",
  "symphonia",
@@ -1641,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "midly",
  "rustfft",
@@ -1651,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-dsp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "foniq-core",
  "rustfft",
@@ -1661,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-engine"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "audio_thread_priority",
  "foniq-core",
@@ -1672,15 +1717,14 @@ dependencies = [
 
 [[package]]
 name = "foniq-instruments"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "foniq-core",
- "rustfft",
 ]
 
 [[package]]
 name = "foniq-plugin-host"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "audio_thread_priority",
  "clap-sys",
@@ -1708,7 +1752,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-project"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "foniq-core",
  "quick-xml",
@@ -1730,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "foniq-stem-worker"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "foniq-audio-io",
  "foniq-core",
@@ -1741,10 +1785,11 @@ dependencies = [
 
 [[package]]
 name = "foniq-ui"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 5.0.1",
+ "fluent-bundle",
  "foniq-audio-io",
  "foniq-core",
  "foniq-dsp",
@@ -1771,9 +1816,11 @@ dependencies = [
  "serde_json",
  "sha2",
  "syn 2.0.117",
+ "sys-locale",
  "tempfile",
  "tiny-skia",
  "tokio",
+ "unic-langid",
  "windows-sys 0.59.0",
  "winit",
  "x11rb",
@@ -2689,6 +2736,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "intl-memoizer"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "310da2e345f5eb861e7a07ee182262e94975051db9e4223e909ba90f392f163f"
+dependencies = [
+ "type-map",
+ "unic-langid",
+]
+
+[[package]]
+name = "intl_pluralrules"
+version = "7.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972"
+dependencies = [
+ "unic-langid",
 ]
 
 [[package]]
@@ -4794,6 +4860,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_link"
+version = "0.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4169045a50ee3c874ee11128b8f06a46947776b23e3ee5f4bca293b6f3bb6f07"
+dependencies = [
+ "bindgen 0.72.1",
+ "cmake",
+]
+
+[[package]]
 name = "rustybuzz"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5543,6 +5619,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42d3e9c45c09de15d06dd8acf5f4e0e399e85927b7f00711024eb7ae10fa4869"
 dependencies = [
  "displaydoc",
+ "serde_core",
  "zerovec",
 ]
 
@@ -5739,6 +5816,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
+name = "type-map"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb30dbbd9036155e74adad6812e9898d03ec374946234fbcebd5dfc7b9187b90"
+dependencies = [
+ "rustc-hash 2.1.1",
+]
+
+[[package]]
 name = "typenum"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5760,6 +5846,24 @@ name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "unic-langid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ba52c9b05311f4f6e62d5d9d46f094bd6e84cb8df7b3ef952748d752a7d05"
+dependencies = [
+ "unic-langid-impl",
+]
+
+[[package]]
+name = "unic-langid-impl"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658"
+dependencies = [
+ "tinystr",
+]
 
 [[package]]
 name = "unicode-bidi"
@@ -7275,6 +7379,7 @@ version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c28719294829477f525be0186d13efa9a3c602f7ec202ca9e353d310fb9a002"
 dependencies = [
+ "serde",
  "yoke",
  "zerofrom",
  "zerovec-derive",

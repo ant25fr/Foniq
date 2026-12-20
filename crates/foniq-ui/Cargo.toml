@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 foniq-core = { workspace = true }
 foniq-engine = { workspace = true }
@@ -30,6 +33,11 @@ rfd = "0.15"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 dirs = "5"
+# Interface texts, one .ftl file per language (see i18n.rs).
+fluent-bundle = "0.16"
+unic-langid = "0.9"
+# The language the system is set to, for the "System" choice.
+sys-locale = "0.3"
 
 [features]
 # Device card gallery for screenshot checks; never part of the app build.

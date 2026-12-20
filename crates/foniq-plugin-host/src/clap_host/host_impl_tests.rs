@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 

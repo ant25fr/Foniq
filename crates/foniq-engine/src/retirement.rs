@@ -13,7 +13,7 @@ struct ChannelSlot {
     occupied: AtomicBool,
     owner: UnsafeCell<Option<Box<EngineTrack>>>,
 }
-// The audio producer writes only a free slot. Its unique event token publishes
+// SAFETY: the audio producer writes only a free slot. Its unique event token publishes
 // that owner to the UI, whose final Release makes the empty slot reusable.
 unsafe impl Sync for ChannelSlot {}
 
@@ -37,26 +37,29 @@ impl ChannelRetirementPool {
             .iter()
             .any(|slot| !slot.occupied.load(Ordering::Acquire))
     }
-    fn retire(self: &Arc<Self>, track: Box<EngineTrack>) -> RetiredChannel {
-        let index = self
-            .slots
-            .iter()
-            .position(|slot| {
-                slot.occupied
-                    .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-                    .is_ok()
-            })
-            .expect("command drain reserves channel retirement capacity");
+    /// Parks `track` in a free slot. The command drain reserves capacity first;
+    /// should none be free the track is dropped here (a late free on the audio
+    /// thread, never a panic) and `None` is returned.
+    fn retire(self: &Arc<Self>, track: Box<EngineTrack>) -> Option<RetiredChannel> {
+        let index = self.slots.iter().position(|slot| {
+            slot.occupied
+                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+        })?;
+        // SAFETY: the slot was just claimed by the compare-exchange above, so no other thread
+        // reads or writes its owner until `occupied` is released.
         unsafe {
             *self.slots[index].owner.get() = Some(track);
         }
-        RetiredChannel {
+        Some(RetiredChannel {
             pool: Arc::clone(self),
             index,
-        }
+        })
     }
     fn take(&self, index: usize) -> Option<Box<EngineTrack>> {
         let slot = &self.slots[index];
+        // SAFETY: the caller holds the unique `RetiredChannel` token for this slot, so
+        // `occupied` is set and no one else touches the owner until it is cleared below.
         let owner = unsafe { (*slot.owner.get()).take() };
         slot.occupied.store(false, Ordering::Release);
         owner
@@ -83,14 +86,6 @@ impl Drop for RetiredChannel {
 
 impl crate::engine::AudioEngine {
     pub(super) fn flush_retirements(&mut self) {
-        // A newly stopped recording precedes older ordinary returns, matching
-        // the existing LIFO retirement order without growing that store.
-        if !self.flush_section_record_stop() {
-            return;
-        }
-        if !self.flush_returning_section() {
-            return;
-        }
         self.pending_retirements.flush(&mut self.event_tx);
     }
     pub(super) fn flush_removed_clip_owners(&mut self) -> bool {
@@ -100,7 +95,6 @@ impl crate::engine::AudioEngine {
                 let track = &mut self.tracks_mut_for_retirement()[index];
                 let sources = [
                     track.playback_source.as_mut(),
-                    track.section_playback_source.as_mut(),
                     track.launcher_source.as_mut(),
                     track.empty_launcher_source.as_mut(),
                 ];
@@ -115,12 +109,10 @@ impl crate::engine::AudioEngine {
                 };
                 let event = if let Some(clip) = source.pop_removed_audio_clip() {
                     EngineEvent::RetiredAudioClip(clip)
+                } else if let Some(clip) = source.pop_removed_note_clip() {
+                    EngineEvent::RetiredNoteClip(clip)
                 } else {
-                    EngineEvent::RetiredNoteClip(
-                        source
-                            .pop_removed_note_clip()
-                            .expect("pending note clip owner"),
-                    )
+                    break;
                 };
                 self.retire_event(event, &mut allowance);
             }
@@ -153,13 +145,16 @@ impl crate::engine::AudioEngine {
     }
 
     pub(super) fn retire_event(&mut self, event: EngineEvent, allowance: &mut RetirementAllowance) {
-        let permit = allowance
-            .next()
-            .expect("the closed owner-return path stays within its admitted budget");
-        self.pending_retirements
+        // The closed owner-return path stays within its admitted budget, and the
+        // engine's sole queue issued the allowance. Were either untrue, the owner
+        // is dropped here (a late free on the audio thread) rather than panicking.
+        let Some(permit) = allowance.next() else {
+            return;
+        };
+        let _ = self
+            .pending_retirements
             .publish(&mut self.event_tx, event, permit)
-            .map_err(crate::retirement_queue::WrongQueue::into_parts)
-            .expect("the engine's sole queue issued this allowance");
+            .map_err(crate::retirement_queue::WrongQueue::into_parts);
     }
     pub(super) fn dispose_effect(
         &mut self,
@@ -194,8 +189,9 @@ impl crate::engine::AudioEngine {
         if let Some(instrument) = channel.instrument.as_mut() {
             instrument.stop_processing();
         }
-        let token = self.channel_retirement.retire(channel);
-        self.retire_event(EngineEvent::RetiredChannel(token), allowance);
+        if let Some(token) = self.channel_retirement.retire(channel) {
+            self.retire_event(EngineEvent::RetiredChannel(token), allowance);
+        }
     }
 }
 

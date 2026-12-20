@@ -58,9 +58,11 @@ pub(super) struct ChainBlock<'a> {
     pub tracks: *mut Box<crate::mixer::EngineTrack>,
 }
 
-// Each job renders one channel, and a channel's nodes, incoming edges and
-// track belong to it alone (see `AudioEngine::plan_chains`); the rest is
-// only read while the jobs run.
+// SAFETY: each job renders one channel, and a channel's nodes, incoming edges, per-node
+// bypass buffers and track belong to it alone. `PreparedRouting::check_chain_disjointness`
+// (routing_disjoint.rs) proves that when the routing is prepared and refuses a routing that
+// breaks it; `plan_chains` lists each channel at most once and only when every edge into its
+// chain starts in the chain. The rest is only read while the jobs run.
 unsafe impl Sync for ChainBlock<'_> {}
 
 impl AudioEngine {
@@ -107,7 +109,6 @@ impl AudioEngine {
                 || !input_kept
                 || pending == Some(id)
                 || (arrange_playback && track.frozen.is_some())
-                || track.repeats_notes()
                 || prepared.chain_nodes[channel].is_empty()
             {
                 continue;
@@ -149,6 +150,7 @@ impl AudioEngine {
             self.forget_played_notes(channel_index);
             self.admit_routed_notes(channel_index, frames as u32);
             self.admit_audition_notes(channel_index, frames as u32);
+            self.admit_live_notes(channel_index, frames as u32);
             let binding = self.routing.channels[channel_index].binding;
             let prepared = self.routing.as_mut();
             let Some(track) = binding.get_mut(&mut self.tracks, &mut self.buses, &mut self.master)
@@ -158,21 +160,12 @@ impl AudioEngine {
             if track.routed_notes.notes().is_empty() {
                 continue;
             }
-            let pos = if self.clip_performance {
-                track
-                    .active_clip
-                    .map_or(0, |clip| clip.position.saturating_add(block.pos))
-            } else {
-                block.pos
-            };
             let id = track.id;
             let path = prepared.channels[channel_index].direct_latency;
             let omitted = prepared.compensation.output_latency.saturating_sub(path);
             let clock = super::live_note_clock::LiveNoteClock {
                 arrange: block.pos,
-                local: pos,
                 perform: block.repeat_pos,
-                section: self.active_section,
                 presentation: &prepared.presentation,
                 omitted,
                 path,
@@ -188,7 +181,7 @@ impl AudioEngine {
                     id,
                     note,
                     clock.source(sample, sample),
-                    clock.heard(sample, sample),
+                    clock.heard(sample),
                 );
                 overflow = overflow
                     || !presentation_queue::emit_pair(
@@ -271,12 +264,11 @@ impl AudioEngine {
         let effects_watched = self.effect_spectrum.watches(id)
             || self.side_spectrum.watches(id)
             || self.mid_spectrum.watches(id);
-        let spectrum = self.spectrum_track == Some(id);
         let captured = capture
             .as_ref()
             .is_some_and(|capture| capture.source_track_raw == id.raw());
         let stem = self.offline_stems.iter().any(|(stem, _)| *stem == id);
-        if !(effects_watched || spectrum || captured || stem) {
+        if !(effects_watched || captured || stem) {
             return;
         }
         let prepared = self.routing.as_mut();
@@ -307,9 +299,6 @@ impl AudioEngine {
                             channels,
                         );
                     }
-                }
-                NodeStage::AfterEffects if spectrum => {
-                    super::push_spectrum(&mut self.spectrum_tx, samples, channels);
                 }
                 NodeStage::AfterFader => {
                     if let Some(capture) = capture.as_deref_mut().filter(|capture| {
@@ -483,37 +472,32 @@ unsafe fn render_source(
             playing: !block.idle,
         });
     }
-    // Note Repeat is off on every chain rendered here, so nothing repeats
-    // to present.
-    let mut repeated = |_: crate::note_repeat::NoteRepeatTrigger| {};
     if track.instrument.is_some() {
         if block.idle {
-            track.render_instrument_idle(
-                b.repeat_pos,
-                frames,
-                channels,
-                block.tempo,
-                block.project_swing,
-                &mut repeated,
-            );
+            track.render_instrument_idle(frames, channels);
         } else {
-            track.render_instrument(
-                InstrumentRenderContext {
-                    pos,
-                    repeat_pos: b.repeat_pos,
-                    frames,
-                    positions: block.positions,
-                    channels,
-                    tempo_map: block.tempo,
-                    project_swing: block.project_swing,
-                    loop_pass: block.loop_pass,
-                },
-                &mut repeated,
-            );
+            track.render_instrument(InstrumentRenderContext {
+                pos,
+                frames,
+                positions: block.positions,
+                channels,
+                tempo_map: block.tempo,
+                project_swing: block.project_swing,
+                loop_pass: block.loop_pass,
+            });
         }
     } else if block.idle {
         track.clear_buffer(frames, channels);
     } else {
+        track.render_hardware_notes_only(InstrumentRenderContext {
+            pos,
+            frames,
+            positions: block.positions,
+            channels,
+            tempo_map: block.tempo,
+            project_swing: block.project_swing,
+            loop_pass: block.loop_pass,
+        });
         track.render_repitched(pos, block.positions, frames, channels, b.loop_region);
     }
     let id = track.id;

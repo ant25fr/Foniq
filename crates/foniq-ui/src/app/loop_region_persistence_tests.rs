@@ -44,6 +44,7 @@ fn looped_audio(track_id: TrackId, source: &Path) -> ClipInfo {
 
 fn looped_pattern(track_id: TrackId) -> NoteClipInfo {
     NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         id: ClipId::new(),
         track_id,
@@ -140,6 +141,7 @@ fn undo_and_redo_of_a_shrink_keep_the_loop() {
         .ensure(track_id)
         .note_clips
         .push(UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id: clip_id,
             name: pattern.name,

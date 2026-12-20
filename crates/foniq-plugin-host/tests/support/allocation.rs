@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 //! Callback allocation and ownership-destruction observations.
 
 use std::alloc::{GlobalAlloc, Layout, System};

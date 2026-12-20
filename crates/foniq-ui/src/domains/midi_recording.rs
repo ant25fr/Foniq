@@ -8,12 +8,18 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use foniq_core::id::TrackId;
+use foniq_core::midi_expression::{sort_controllers, ControllerEvent, MidiExpression};
+
 use foniq_core::midi::MidiNote;
 use serde::{Deserialize, Serialize};
 
+use crate::domains::arrangement::visible_controllers;
 use crate::state::UiNoteClip;
 
 /// The shortest note a take keeps, in beats: a sixty-fourth.
+/// Beats under which a moving wheel is written once.
+const GESTURE_SPACING: f64 = 0.01;
+
 const SHORTEST_NOTE: f64 = 1.0 / 16.0;
 /// How long a stopped take waits for the engine to place its last keys.
 const PLACE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -99,12 +105,19 @@ fn quantize(notes: &mut Vec<MidiNote>, grid: RecordGrid, loop_region: Option<(f6
     }
 }
 
-/// A key waiting for the engine to say where it happened.
+/// What was played and is waiting to be placed.
+#[derive(Debug, Clone, Copy)]
+enum Heard {
+    /// A key going down with its velocity; `None` for one coming up.
+    Key { pitch: u8, velocity: Option<u8> },
+    /// A wheel or the aftertouch.
+    Gesture(MidiExpression),
+}
+
+/// Something played, waiting for the engine to say where it happened.
 #[derive(Debug, Clone, Copy)]
 struct Waiting {
-    pitch: u8,
-    /// The velocity of a key going down; `None` for one coming up.
-    velocity: Option<u8>,
+    heard: Heard,
     /// Beats between the sound of the key and the position stamped.
     lead_beats: f64,
 }
@@ -116,6 +129,10 @@ struct Take {
     loop_region: Option<(f64, f64)>,
     /// The notes closed so far, at song positions.
     notes: Vec<MidiNote>,
+    /// The wheels and aftertouch, at song positions.
+    controllers: Vec<ControllerEvent>,
+    /// Where each gesture was last written.
+    wrote_at: [Option<f64>; 3],
     /// Keys down: where each went down, and how hard.
     held: HashMap<u8, (f64, u8)>,
     waiting: HashMap<u32, Waiting>,
@@ -126,6 +143,49 @@ struct Take {
 }
 
 impl Take {
+    /// Keeps a gesture, a moving wheel at most once per hundredth of a
+    /// beat. What an earlier pass of the loop wrote where the wheel now
+    /// moves is replaced, as when Live overdubs a controller.
+    fn write_gesture(&mut self, beat: f64, expression: MidiExpression) {
+        let slot = expression.slot();
+        let from = self.wrote_at[slot];
+        let replaced = |at: f64| match from {
+            Some(from) if from <= beat => at > from && at <= beat,
+            // The loop turned between the two.
+            Some(from) => at > from || at <= beat,
+            None => false,
+        };
+        let held = from.and_then(|from| {
+            self.controllers
+                .iter()
+                .rev()
+                .find(|event| event.expression.slot() == slot && event.beat <= from)
+                .map(|event| event.expression)
+        });
+        if held.unwrap_or(MidiExpression::AT_REST[slot]) == expression {
+            return;
+        }
+        self.wrote_at[slot] = Some(beat);
+        if let (Some(from), Some(last)) = (
+            from,
+            self.controllers
+                .iter_mut()
+                .rev()
+                .find(|event| event.expression.slot() == slot),
+        ) {
+            if (0.0..GESTURE_SPACING).contains(&(beat - from)) && last.beat == from {
+                last.expression = expression;
+                self.wrote_at[slot] = Some(from);
+                return;
+            }
+        }
+        self.controllers
+            .retain(|event| event.expression.slot() != slot || !replaced(event.beat));
+        let at = self.controllers.partition_point(|event| event.beat <= beat);
+        self.controllers
+            .insert(at, ControllerEvent { beat, expression });
+    }
+
     /// Ends the note `pitch` at `end`; one released in an earlier pass of
     /// the loop than it ends in lasts to the loop's end.
     fn close(&mut self, pitch: u8, end: f64) {
@@ -158,6 +218,8 @@ pub struct Landing {
     pub position_beats: f64,
     pub duration_beats: f64,
     pub notes: Vec<MidiNote>,
+    /// The wheels and aftertouch, counted as the notes and in beat order.
+    pub controllers: Vec<ControllerEvent>,
 }
 
 impl Landing {
@@ -174,7 +236,26 @@ impl Landing {
         for note in &mut self.notes {
             note.start_beat += moved;
         }
+        for event in &mut self.controllers {
+            event.beat += moved;
+        }
+        // Where the take moved a wheel, its moves stand.
+        let mut touched: [Option<(f64, f64)>; 3] = [None; 3];
+        for event in &self.controllers {
+            let span = &mut touched[event.expression.slot()];
+            let (first, last) = span.unwrap_or((event.beat, event.beat));
+            *span = Some((first.min(event.beat), last.max(event.beat)));
+        }
+        let mut below = Vec::new();
         for clip in under {
+            below.extend(
+                visible_controllers(clip, 0.0, clip.duration_beats)
+                    .into_iter()
+                    .map(|event| ControllerEvent {
+                        beat: clip.position_beats + event.beat - start,
+                        ..event
+                    }),
+            );
             for note in &clip.notes {
                 for at in clip.note_occurrences(note.start_beat) {
                     if (0.0..clip.duration_beats).contains(&at) {
@@ -187,11 +268,17 @@ impl Landing {
                 }
             }
         }
+        below.retain(|event: &ControllerEvent| {
+            touched[event.expression.slot()]
+                .is_none_or(|(first, last)| event.beat < first || event.beat > last)
+        });
+        self.controllers.append(&mut below);
         self.notes.sort_by(|a, b| {
             a.start_beat
                 .total_cmp(&b.start_beat)
                 .then(a.pitch.cmp(&b.pitch))
         });
+        sort_controllers(&mut self.controllers);
         self.position_beats = start;
         self.duration_beats = end - start;
     }
@@ -246,6 +333,8 @@ impl MidiRecordingState {
             start_beats: take.start_beats,
             loop_region: take.loop_region,
             notes,
+            controllers: take.controllers.clone(),
+            wrote_at: [None; 3],
             held: HashMap::new(),
             waiting: HashMap::new(),
             stopped: None,
@@ -263,6 +352,8 @@ impl MidiRecordingState {
             start_beats,
             loop_region: loop_region.filter(|(start, end)| end > start),
             notes: Vec::new(),
+            controllers: Vec::new(),
+            wrote_at: [None; 3],
             held: HashMap::new(),
             waiting: HashMap::new(),
             stopped: None,
@@ -288,19 +379,27 @@ impl MidiRecordingState {
         velocity: Option<u8>,
         lead_beats: f64,
     ) -> Option<u32> {
+        self.await_place(track, Heard::Key { pitch, velocity }, lead_beats)
+    }
+
+    /// As [`Self::expect`], for a wheel or the aftertouch.
+    pub fn expect_gesture(
+        &mut self,
+        track: TrackId,
+        expression: MidiExpression,
+        lead_beats: f64,
+    ) -> Option<u32> {
+        self.await_place(track, Heard::Gesture(expression), lead_beats)
+    }
+
+    fn await_place(&mut self, track: TrackId, heard: Heard, lead_beats: f64) -> Option<u32> {
         let take = self
             .take
             .as_mut()
             .filter(|take| take.track == track && take.stopped.is_none())?;
         self.next_token = self.next_token.wrapping_add(1);
-        take.waiting.insert(
-            self.next_token,
-            Waiting {
-                pitch,
-                velocity,
-                lead_beats,
-            },
-        );
+        take.waiting
+            .insert(self.next_token, Waiting { heard, lead_beats });
         Some(self.next_token)
     }
 
@@ -325,12 +424,19 @@ impl MidiRecordingState {
             None => beat = beat.max(take.start_beats),
         }
         let beat = beat.max(0.0);
-        match key.velocity {
-            Some(velocity) => {
-                take.close(key.pitch, beat);
-                take.held.insert(key.pitch, (beat, velocity));
+        match key.heard {
+            Heard::Key {
+                pitch,
+                velocity: Some(velocity),
+            } => {
+                take.close(pitch, beat);
+                take.held.insert(pitch, (beat, velocity));
             }
-            None => take.close(key.pitch, beat),
+            Heard::Key {
+                pitch,
+                velocity: None,
+            } => take.close(pitch, beat),
+            Heard::Gesture(expression) => take.write_gesture(beat, expression),
         }
     }
 
@@ -373,10 +479,17 @@ impl MidiRecordingState {
 /// The clip a take's notes make: whole beats round the first and last.
 fn landing(take: Take) -> Option<Landing> {
     let mut notes = take.notes;
-    let first = notes.iter().map(|n| n.start_beat).min_by(f64::total_cmp)?;
+    let mut controllers = take.controllers;
+    // A take of wheel moves alone makes a clip too.
+    let first = notes
+        .iter()
+        .map(|n| n.start_beat)
+        .min_by(f64::total_cmp)
+        .or_else(|| controllers.iter().map(|c| c.beat).min_by(f64::total_cmp))?;
     let last = notes
         .iter()
         .map(|n| n.start_beat + n.duration_beats)
+        .chain(controllers.iter().map(|c| c.beat))
         .max_by(f64::total_cmp)?;
     let position = first.floor();
     let duration = (last.ceil() - position).max(1.0);
@@ -388,11 +501,16 @@ fn landing(take: Take) -> Option<Landing> {
             .total_cmp(&b.start_beat)
             .then(a.pitch.cmp(&b.pitch))
     });
+    for event in &mut controllers {
+        event.beat = (event.beat - position).max(0.0);
+    }
+    controllers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     Some(Landing {
         track: take.track,
         position_beats: position,
         duration_beats: duration,
         notes,
+        controllers,
     })
 }
 

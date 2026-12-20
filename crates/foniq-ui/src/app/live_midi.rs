@@ -5,15 +5,19 @@
 //! interface alike.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use foniq_audio_io::midi_input::{DirectHook, MidiEvent};
 use foniq_core::id::TrackId;
 use foniq_engine::commands::EngineCommand;
-use foniq_engine::live_midi::{LiveNote, LiveNoteSender};
+use foniq_engine::live_midi::{LiveClock, LiveNote, LiveNoteSender};
 
 use crate::domains::hardware_keys::{HardwareKeys, PortId, SUSTAIN_PEDAL};
 use crate::domains::EngineHandle;
+
+/// The notes one key event can ask for at most: a pitch each.
+const MOST_NOTES_PER_EVENT: usize = 128;
 
 /// What the interface tells the driver's thread, to play as it would.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -54,6 +58,8 @@ pub(crate) struct DirectMidi {
     keys: Arc<Mutex<HardwareKeys>>,
     route: Arc<Mutex<Route>>,
     sender: Arc<Mutex<Option<LiveNoteSender>>>,
+    /// Where the engine's block started, to place a key inside the next one.
+    clock: Option<Arc<LiveClock>>,
     /// Key events left to the interface and not yet handled by it. While
     /// there are any, the driver's thread plays none: a key-up must not
     /// overtake the key-down the interface has yet to play.
@@ -83,9 +89,10 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl DirectMidi {
     /// With the sender to the engine, or without: nothing is then played
     /// from the driver's thread.
-    pub fn new(sender: Option<LiveNoteSender>) -> Self {
+    pub fn new(sender: Option<LiveNoteSender>, clock: Option<Arc<LiveClock>>) -> Self {
         Self {
             sender: Arc::new(Mutex::new(sender)),
+            clock,
             ..Self::default()
         }
     }
@@ -111,7 +118,7 @@ impl DirectMidi {
             return None;
         }
         let direct = self.clone();
-        Some(Arc::new(move |_at, event| direct.play(port, event)))
+        Some(Arc::new(move |at, event| direct.play(port, event, at)))
     }
 
     /// The interface has handled a key event it was left: the driver's
@@ -142,18 +149,18 @@ impl DirectMidi {
     /// Plays a key, or the pedal, on the route the interface published.
     /// `None` when the event is left to the interface: any other event, or
     /// the keys busy with it right now.
-    fn play(&self, port: PortId, event: MidiEvent) -> Option<Vec<LiveNote>> {
+    fn play(&self, port: PortId, event: MidiEvent, at: Instant) -> Option<Vec<LiveNote>> {
         if !is_key_event(event) {
             return None;
         }
-        let played = self.play_now(port, event);
+        let played = self.play_now(port, event, at);
         if played.is_none() {
             self.unhandled.fetch_add(1, Ordering::AcqRel);
         }
         played
     }
 
-    fn play_now(&self, port: PortId, event: MidiEvent) -> Option<Vec<LiveNote>> {
+    fn play_now(&self, port: PortId, event: MidiEvent, at: Instant) -> Option<Vec<LiveNote>> {
         let route = *locked(&self.route);
         if matches!(event, MidiEvent::ControlChange { .. }) && !route.pedal {
             return None;
@@ -163,15 +170,25 @@ impl DirectMidi {
         }
         let mut sender = self.sender.try_lock().ok()?;
         let sender = sender.as_mut()?;
+        // Room for every note one event can ask for (a lifted pedal lets go
+        // of all the pitches it held), checked before the keys' state moves:
+        // a key the ring cannot take is left whole to the interface, never
+        // dropped after the keys have counted it, a release included.
+        if sender.slots() < MOST_NOTES_PER_EVENT {
+            return None;
+        }
         let mut keys = self.keys.try_lock().ok()?;
         let mut notes = Notes(Vec::new());
         keys.play(port, event, route.target, &mut notes);
-        for note in &notes.0 {
-            // A full ring drops the note rather than waiting: the driver's
-            // thread never blocks.
+        // Placed where in its block the key came, as the engine's clock says.
+        let frame = self.clock.as_ref().map_or(0, |clock| clock.frame_for(at));
+        let mut notes = notes.0;
+        for note in &mut notes {
+            *note = note.at(frame);
+            // The driver's thread never blocks; there is room, as checked.
             let _ = sender.push(*note);
         }
-        Some(notes.0)
+        Some(notes)
     }
 }
 
@@ -182,7 +199,7 @@ mod tests {
 
     fn live() -> (DirectMidi, rtrb::Consumer<LiveNote>) {
         let (sender, notes) = foniq_engine::live_midi::live_note_ring();
-        (DirectMidi::new(Some(sender)), notes)
+        (DirectMidi::new(Some(sender), None), notes)
     }
 
     fn played(notes: &mut rtrb::Consumer<LiveNote>) -> Vec<LiveNote> {
@@ -372,5 +389,63 @@ mod tests {
         );
         drop(busy);
         assert_eq!(left, None);
+    }
+
+    #[test]
+    fn a_key_takes_the_frame_the_engines_clock_gives_it() {
+        use std::time::Duration;
+        let (sender, mut notes) = foniq_engine::live_midi::live_note_ring();
+        let clock = LiveClock::new();
+        let start = Instant::now();
+        clock.stamp(start, 256, 48_000);
+        let direct = DirectMidi::new(Some(sender), Some(clock));
+        let track = TrackId::new();
+        direct.publish(Route {
+            target: Some(track),
+            pedal: true,
+        });
+        let hook = direct.hook(1).unwrap();
+        let down = hook(
+            start + Duration::from_millis(1),
+            MidiEvent::NoteOn {
+                pitch: 60,
+                velocity: 90,
+            },
+        );
+        assert_eq!(down, Some(vec![LiveNote::on(track, 60, 90).at(48)]));
+        assert_eq!(played(&mut notes), [LiveNote::on(track, 60, 90).at(48)]);
+    }
+
+    #[test]
+    fn a_full_ring_leaves_a_release_to_the_interface_without_losing_it() {
+        let (direct, mut notes) = live();
+        let track = TrackId::new();
+        direct.publish(Route {
+            target: Some(track),
+            pedal: true,
+        });
+        let hook = direct.hook(1).unwrap();
+        assert!(hook(
+            Instant::now(),
+            MidiEvent::NoteOn {
+                pitch: 60,
+                velocity: 90
+            }
+        )
+        .is_some());
+        let _ = played(&mut notes);
+        // The ring fills up: the engine is not taking keys.
+        {
+            let mut sender = direct.sender.lock().unwrap();
+            let sender = sender.as_mut().unwrap();
+            while sender.slots() > 0 {
+                let _ = sender.push(LiveNote::on(track, 1, 1));
+            }
+        }
+        let up = hook(Instant::now(), MidiEvent::NoteOff { pitch: 60 });
+        // Left whole to the interface, the key still counted as held, so
+        // the interface's own release finds it and lets it go.
+        assert_eq!(up, None);
+        assert_eq!(direct.keys().held_pitches(1), vec![60]);
     }
 }

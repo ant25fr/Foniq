@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 use super::*;
 use crate::test_fixtures::{Clap, State, Vst};
 
@@ -171,4 +172,46 @@ fn embedded_clap_editor_opens_when_show_is_declined() {
     assert!(handle.create_gui());
     assert!(unsafe { handle.open_embedded(GuiParent::X11(42)) });
     assert_eq!(state.parent.get() as usize, 42);
+}
+
+#[test]
+fn a_clap_handle_whose_instance_is_gone_never_reaches_the_plugin() {
+    let state = State::new(GuiApi::native());
+    let plugin = Clap::new(&state);
+    let life = crate::PluginLife::new();
+    let mut handle = PluginGuiHandle::Clap(unsafe { ClapGuiHandle::new(plugin.ptr()) }.unwrap())
+        .with_life(life.clone());
+    assert!(handle.alive());
+    life.end();
+    assert!(!handle.alive());
+    let calls_before = (state.apis.borrow().len(), state.destroys.get());
+    assert!(!handle.can_resize());
+    assert!(!handle.create_gui());
+    assert!(!handle.show());
+    assert_eq!(handle.get_size(), None);
+    handle.destroy();
+    drop(handle);
+    assert_eq!(
+        (state.apis.borrow().len(), state.destroys.get()),
+        calls_before,
+        "no call may reach a plugin whose instance was dropped"
+    );
+}
+
+#[test]
+fn a_vst3_handle_whose_instance_is_gone_releases_nothing() {
+    let state = State::new(GuiApi::native());
+    let plugin = Vst::new(&state);
+    let life = crate::PluginLife::new();
+    let handle = PluginGuiHandle::Vst3(unsafe { Vst3GuiHandle::new(plugin.ptr()) }.unwrap())
+        .with_life(life.clone());
+    let releases_before = state.releases.get();
+    life.end();
+    assert!(!handle.alive());
+    drop(handle);
+    assert_eq!(
+        state.releases.get(),
+        releases_before,
+        "a dead plugin's COM objects are not called into"
+    );
 }

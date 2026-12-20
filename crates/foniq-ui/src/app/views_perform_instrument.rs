@@ -16,6 +16,7 @@ use crate::domains::perform::{PerformMsg, SixteenLevelsParameter};
 use crate::message::Message;
 use crate::theme as th;
 use crate::typography::{PERFORM_LABEL, PERFORM_TECH, PERFORM_TECH_STRONG};
+use crate::widgets::help::help;
 use crate::widgets::swing_knob::{offset_for_effective_percent, SwingKnobWidget};
 
 use super::*;
@@ -92,10 +93,21 @@ fn rail_button(
                 ..Default::default()
             }
         });
-    if enabled {
-        control.on_press(Message::Perform(message)).into()
+    let control = if enabled {
+        control.on_press(Message::Perform(message))
     } else {
-        control.into()
+        control
+    };
+    help(control, rail_help(label))
+}
+
+/// What a button of the instrument rail does.
+fn rail_help(label: &str) -> &'static str {
+    match label {
+        "FULL LEVEL" => "Full Level: every pad plays at velocity 127",
+        "16 LEVELS" => "16 Levels: the pads play one note at sixteen steps of velocity or pitch",
+        "NOTE REPEAT" => "Note Repeat: a held pad repeats at the rate; click to latch, or hold N",
+        _ => "The pad whose note 16 Levels spreads; click, then press a pad",
     }
 }
 
@@ -105,16 +117,23 @@ fn range_control<'a>(
     value: i16,
     on_change: impl Fn(i16) -> Message + 'a,
 ) -> Element<'a, Message> {
-    column![
-        text(label).font(PERFORM_TECH).size(8).color(th::text_dim()),
-        slider(range, value, on_change).step(1_i16),
-    ]
-    .spacing(3)
-    .into()
+    help(
+        column![
+            text(label).font(PERFORM_TECH).size(8).color(th::text_dim()),
+            slider(range, value, on_change).step(1_i16),
+        ]
+        .spacing(3),
+        "The range 16 Levels spreads across the pads; drag to set",
+    )
 }
 
 fn navigation_button(label: &'static str, message: PerformMsg) -> Element<'static, Message> {
-    button(
+    let explained = if label == "‹" {
+        "Previous bank of pads, or an octave down"
+    } else {
+        "Next bank of pads, or an octave up"
+    };
+    let control = button(
         container(
             text(label)
                 .font(PERFORM_TECH_STRONG)
@@ -157,8 +176,8 @@ fn navigation_button(label: &'static str, message: PerformMsg) -> Element<'stati
             },
             ..Default::default()
         }
-    })
-    .into()
+    });
+    help(control, explained)
 }
 
 fn compact_pick_list<'a, T>(
@@ -371,9 +390,12 @@ impl App {
                         .font(PERFORM_LABEL)
                         .size(8)
                         .color(th::text_dim()),
-                    compact_pick_list(NoteRepeatRate::ALL, Some(repeat_rate), |rate| {
-                        Message::Perform(PerformMsg::SetNoteRepeatRate(rate))
-                    }),
+                    help(
+                        compact_pick_list(NoteRepeatRate::ALL, Some(repeat_rate), |rate| {
+                            Message::Perform(PerformMsg::SetNoteRepeatRate(rate))
+                        }),
+                        "The note value Note Repeat plays",
+                    ),
                 ]
                 .spacing(4),
             )
@@ -403,7 +425,7 @@ impl App {
                     .font(PERFORM_LABEL)
                     .size(8)
                     .color(th::text_dim()),
-                assignment,
+                help(assignment, "What 16 Levels changes from pad to pad"),
             ]
             .spacing(4),
         )
@@ -594,7 +616,10 @@ impl App {
                         .font(PERFORM_LABEL)
                         .size(8)
                         .color(th::text_muted()),
-                    row![swing_value, follow_button]
+                    row![
+                        help(swing_value, "The target's swing; type a percentage"),
+                        help(follow_button, "Follow the project's swing again"),
+                    ]
                         .spacing(3)
                         .align_y(iced::Alignment::Center),
                     text(composition)
@@ -628,7 +653,7 @@ impl App {
                     .font(PERFORM_LABEL)
                     .size(8)
                     .color(th::text_muted()),
-                selector,
+                help(selector, "The MIDI track the pads and the keyboard play"),
                 navigation,
                 toggles,
                 repeat_controls,

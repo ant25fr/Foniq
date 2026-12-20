@@ -1,13 +1,13 @@
 //! Real-time project playback, prepared ownership and callback clock coordination.
 
-use crate::events::{MeteringEvent, SectionPlaybackPositionEvent};
+use crate::events::MeteringEvent;
 use crate::retirement_queue::{RetirementAllowance, RetirementQueue};
 use std::sync::Arc;
 
 #[cfg(test)]
 use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::constants::RING_BUFFER_CAPACITY;
-use foniq_core::id::{SectionId, TrackId};
+use foniq_core::id::TrackId;
 use foniq_core::perform::{GrooveProfile, SwingAmount};
 use rtrb::{Consumer, Producer, RingBuffer};
 
@@ -20,8 +20,7 @@ use crate::metering;
 use crate::mixer::{
     any_solo, equal_power_pan, EffectSlot, EngineClip, EngineTrack, InstrumentRenderContext,
 };
-use crate::note_repeat::{NoteRepeatClock, NoteRepeatStart};
-use crate::playback_source::{calculate_total_length, PreparedSectionPlaybackSource};
+use crate::playback_source::calculate_total_length;
 use crate::transport::Transport;
 
 use self::clock::ClockDomain;
@@ -52,7 +51,6 @@ pub const DEFAULT_SAMPLE_RATE: u32 = 44_100;
 /// ```
 pub struct AudioEngine {
     scheduled_presentation: Vec<presentation_queue::ScheduledPresentation>,
-    section_capture_timing: Vec<presentation::SectionCaptureTiming>,
     capture_replay: Option<presentation::CaptureReplay>,
     presentation_state: presentation_state::PresentationState,
     capture_lifecycle: capture_lifecycle::CaptureLifecycle,
@@ -83,7 +81,6 @@ pub struct AudioEngine {
     /// sends, summed into the mix before the master chain.
     buses: crate::mixer::ChannelList,
     /// Which track streams samples to the UI spectrum analyser.
-    spectrum_track: Option<TrackId>,
     effect_spectrum: crate::effect_spectrum::EffectSpectrumTap,
     effect_spectrum_rx: Option<Consumer<crate::effect_spectrum::EffectSpectrumSample>>,
     /// The second listener of the same tap: a Parametric EQ's own analyser.
@@ -128,10 +125,8 @@ pub struct AudioEngine {
     effect_meter: effect_meters::EffectMeterTarget,
     effect_meter_frames: u64,
     /// Producer side of the spectrum ring (mono samples).
-    spectrum_tx: Producer<f32>,
     /// Consumer side, parked here until the UI takes it before the
     /// engine moves to the audio thread.
-    spectrum_rx: Option<Consumer<f32>>,
     /// One-shot Browser audition after project master processing.
     audition: AuditionBus,
     sample_rate: u32,
@@ -141,6 +136,23 @@ pub struct AudioEngine {
     transport_tx: Option<crate::transport_ring::TransportSender>,
     live_note_rx: Consumer<crate::live_midi::LiveNote>,
     live_note_tx: Option<crate::live_midi::LiveNoteSender>,
+    /// Where each block starts, for the driver's thread to place keys in it.
+    live_clock: Arc<crate::live_midi::LiveClock>,
+    /// What this block sends to MIDI hardware.
+    midi_out: crate::midi_out::MidiOutWriter,
+    /// The driver's end of the ring, parked here until it is taken.
+    midi_out_rx: Option<crate::midi_out::MidiOutReceiver>,
+    midi_sync: foniq_core::midi_sync::MidiSync,
+    /// Bit n: slot n takes clock, transport messages and time code.
+    midi_sync_slots: u8,
+    /// Timeline seconds at the end of the last block, for time code.
+    midi_sync_seconds: f64,
+    /// Timeline beat at the end of the last block, to tell a jump.
+    midi_sync_beat: f64,
+    /// When the callback in progress began.
+    block_started: std::time::Instant,
+    /// Frames of the callback the piece being rendered starts after.
+    hardware_frame_base: u32,
     pub(super) event_tx: Producer<EngineEvent>,
     clip_event_drops: u64,
     reported_clip_event_drops: u64,
@@ -160,18 +172,10 @@ pub struct AudioEngine {
     count_in: Option<count_in::ArrangeCountIn>,
     /// Where in the last block that count ended, until it is asked for.
     count_in_ended_at: Option<usize>,
-    active_section: Option<ActiveSectionPlayback>,
     clip_performance: bool,
     pending_clip_batch: Option<clip_batch::PendingClipBatch>,
     scene_change: Option<clip_tempo::SceneChange>,
     perform_meter: crate::events::PerformMeter,
-    queued_section: Option<QueuedSectionPlayback>,
-    pending_section_record: Option<section_record::PendingSectionRecord>,
-    active_section_record: Option<section_record::ActiveSectionRecord>,
-    pending_section_record_stop: Option<crate::events::SectionRecordStoppedEvent>,
-    /// When a transition lands partway through the current callback, only
-    /// these frames advance the newly active Section's local playhead.
-    section_advance_override: Option<u64>,
     arrangement_audio_length: Option<u64>,
     /// Open [`EngineCommand::BeginContentRebuild`]s.
     content_rebuilds: u32,
@@ -190,32 +194,9 @@ pub struct AudioEngine {
     /// zero-based engine timeline; its playback must never mutate the
     /// canonical Arrange cursor held by `transport.position()`.
     clock_domain: ClockDomain,
-    /// FONIQ extends MPC Note Repeat to stopped transport. The first held pad
-    /// establishes this shared musical downbeat until the last repeat stops.
-    stopped_note_repeat_anchor: Option<u64>,
     /// Whether the transport was playing at the last callback, so any stop,
     /// commanded or not, releases routed notes once.
     transport_was_playing: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ActiveSectionPlayback {
-    section_id: SectionId,
-    position_samples: u64,
-    length_samples: u64,
-    looping: bool,
-}
-
-struct QueuedSectionPlayback {
-    prepared: Box<PreparedSectionPlaybackSource>,
-    effective_at_samples: u64,
-    phase: SectionQueuePhase,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SectionQueuePhase {
-    Waiting,
-    Returning,
 }
 
 #[derive(Clone, Copy)]
@@ -292,135 +273,6 @@ impl AudioEngine {
         GrooveProfile::Mpc2000XlV1
     }
 
-    /// Create a new audio engine.
-    ///
-    /// Returns `(engine, command_producer, event_consumer)`.  The caller
-    /// should move `engine` to the audio thread and keep the producer /
-    /// consumer on the UI thread.
-    pub fn new() -> (Self, Producer<EngineCommand>, Consumer<EngineEvent>) {
-        let (cmd_tx, cmd_rx) = RingBuffer::<EngineCommand>::new(RING_BUFFER_CAPACITY);
-        let (transport_tx, transport_rx) = crate::transport_ring::transport_ring();
-        let (live_note_tx, live_note_rx) = crate::live_midi::live_note_ring();
-        let (event_tx, event_rx) = RingBuffer::<EngineEvent>::new(RING_BUFFER_CAPACITY);
-        let (spectrum_tx, spectrum_rx) = RingBuffer::<f32>::new(SPECTRUM_RING_CAPACITY);
-        let (effect_spectrum, [effect_spectrum_rx, effect_spectrum_second_rx]) =
-            crate::effect_spectrum::EffectSpectrumTap::new(SPECTRUM_RING_CAPACITY);
-        let (side_spectrum, [side_spectrum_rx, _]) =
-            crate::effect_spectrum::EffectSpectrumTap::new_side(SPECTRUM_RING_CAPACITY);
-        let (mid_spectrum, [mid_spectrum_rx, _]) =
-            crate::effect_spectrum::EffectSpectrumTap::new(SPECTRUM_RING_CAPACITY);
-
-        let engine = Self {
-            routing: crate::routing::PreparedRouting::prepare(
-                &[foniq_core::routing::RoutingChannel {
-                    id: TrackId::MASTER,
-                    is_bus: true,
-                    effects: vec![],
-                    sends: vec![],
-                    output: None,
-                    midi_from: None,
-                }],
-                crate::routing::MAX_BLOCK_FRAMES,
-            )
-            .expect("static master routing is valid"),
-            project_routing_published: false,
-            bootstrap_routing: None,
-            scheduled_presentation: Vec::with_capacity(
-                presentation_queue::PRESENTATION_EVENT_CAPACITY,
-            ),
-            section_capture_timing: Vec::with_capacity(
-                presentation_queue::PRESENTATION_EVENT_CAPACITY,
-            ),
-            capture_replay: None,
-            presentation_state: presentation_state::PresentationState::default(),
-            capture_lifecycle: capture_lifecycle::CaptureLifecycle::default(),
-            pending_source_cleanup: false,
-            compensation_callback_heard_start: 0,
-            capture_clip_positions: Vec::with_capacity(
-                presentation_queue::PRESENTATION_EVENT_CAPACITY,
-            ),
-            device_handoff: device_handoff::DeviceHandoffState::default(),
-            compensation_plan: compensation_plan::CompensationPlanState::default(),
-            output_gate: output_gate::OutputGate::default(),
-            retired_routing: None,
-            pending_bus_cleanup: None,
-            pending_retirements: RetirementQueue::new(),
-            pending_clip_insertion: None,
-            channel_retirement: crate::retirement::ChannelRetirementPool::new(),
-            transport: Transport::new(),
-            tracks: Vec::with_capacity(crate::mixer::CHANNEL_CAPACITY),
-            master: Box::new(EngineTrack::new(TrackId::MASTER)),
-            buses: Vec::with_capacity(crate::mixer::CHANNEL_CAPACITY),
-            spectrum_track: None,
-            effect_spectrum,
-            effect_spectrum_rx: Some(effect_spectrum_rx),
-            effect_spectrum_second_rx: Some(effect_spectrum_second_rx),
-            side_spectrum,
-            side_spectrum_rx: Some(side_spectrum_rx),
-            metronome: false,
-            offline_stems: Vec::new(),
-            #[cfg(test)]
-            walk_only: false,
-            metronome_volume: 1.0,
-            loudness: foniq_dsp::loudness::LoudnessMeter::new(DEFAULT_SAMPLE_RATE),
-            loudness_restarts: true,
-            meter: Default::default(),
-            tempo_slice: None,
-            tempo_advance: None,
-            tempo_carry: 0.0,
-            hold_meters: false,
-            render_pool: None,
-            multicore: true,
-            chains_quiet: false,
-            mid_spectrum,
-            mid_spectrum_rx: Some(mid_spectrum_rx),
-            effect_meter: effect_meters::EffectMeterTarget::default(),
-            effect_meter_frames: 0,
-            spectrum_tx,
-            spectrum_rx: Some(spectrum_rx),
-            audition: AuditionBus::new(),
-            sample_rate: DEFAULT_SAMPLE_RATE,
-            cmd_rx,
-            transport_rx: crate::transport_ring::TransportReceiver::new(transport_rx),
-            transport_tx: Some(transport_tx),
-            live_note_rx,
-            live_note_tx: Some(live_note_tx),
-            event_tx,
-            clip_event_drops: 0,
-            reported_clip_event_drops: 0,
-            clip_resync_track: None,
-            clip_through_request: 0,
-            split_wrap_handled: false,
-            arrange_loop_pass: 0,
-            pending_jump: None,
-            count_in: None,
-            count_in_ended_at: None,
-            active_section: None,
-            clip_performance: false,
-            scene_change: None,
-            perform_meter: Default::default(),
-            pending_clip_batch: None,
-            queued_section: None,
-            pending_section_record: None,
-            active_section_record: None,
-            pending_section_record_stop: None,
-            section_advance_override: None,
-            arrangement_audio_length: None,
-            content_rebuilds: 0,
-            arrangement_recording: false,
-            project_swing: SwingAmount::default(),
-            performance_position: 0,
-            output_position: 0,
-            rendered_callback_frames: 0,
-            clip_record: None,
-            clock_domain: ClockDomain::Arrange,
-            stopped_note_repeat_anchor: None,
-            transport_was_playing: false,
-        };
-
-        (engine, cmd_tx, event_rx)
-    }
-
     /// Take the sender for Play, Stop, Seek and loop changes before the
     /// engine moves to the audio thread; returns `None` if already taken.
     pub fn take_transport_sender(&mut self) -> Option<crate::transport_ring::TransportSender> {
@@ -430,15 +282,24 @@ impl AudioEngine {
     /// Take the sender of keyboard notes played straight into the engine, for
     /// the thread of the MIDI driver, before the engine moves to the audio
     /// thread; returns `None` if already taken.
+    /// The clock the driver's thread reads to place a key inside a block.
+    pub fn live_clock(&self) -> Arc<crate::live_midi::LiveClock> {
+        Arc::clone(&self.live_clock)
+    }
+
     pub fn take_live_note_sender(&mut self) -> Option<crate::live_midi::LiveNoteSender> {
         self.live_note_tx.take()
     }
 
-    /// Take the consumer side of the spectrum-analyser ring. Must be
-    /// called on the UI thread before the engine moves to the audio
-    /// thread; returns `None` if already taken.
-    pub fn take_spectrum_consumer(&mut self) -> Option<Consumer<f32>> {
-        self.spectrum_rx.take()
+    /// Take the end of the MIDI output ring the driver's thread reads, before
+    /// the engine moves to the audio thread; `None` if already taken.
+    pub fn take_midi_out_receiver(&mut self) -> Option<crate::midi_out::MidiOutReceiver> {
+        self.midi_out_rx.take()
+    }
+
+    /// Messages the MIDI output ring had no room for.
+    pub fn midi_out_dropped(&self) -> u64 {
+        self.midi_out.dropped()
     }
 
     /// Take before moving the engine to its callback thread. This ring is
@@ -529,323 +390,6 @@ impl AudioEngine {
         self.transport.position()
     }
 
-    pub fn process_block(&mut self, block: AudioProcessBlock<'_>) {
-        let AudioProcessBlock {
-            output,
-            channels,
-            live_input,
-            mut track_output_capture,
-        } = block;
-        self.compensation_callback_heard_start = self.heard_capture_position();
-        self.flush_processing_errors();
-        self.resync_clip_events();
-        // A musical boundary due at this block start owns the same timestamp
-        // as commands drained below. Publish the recording start first so a
-        // first pad strike at the boundary cannot reach consumers while the
-        // take still appears armed.
-        self.apply_clip_record_boundary(self.performance_position);
-        self.start_section_record_if_due(self.performance_position);
-
-        // Ahead of the commands, which start the Clips due at this block's start.
-        let block_frames = output.len().checked_div(channels).unwrap_or(0) as u64;
-        self.apply_due_scene_change(self.performance_position.saturating_add(block_frames));
-
-        // ---- 1. Drain commands ------------------------------------------
-        self.drain_commands();
-        if !self.transport.is_playing() {
-            self.arrange_loop_pass = 0;
-        }
-        self.release_routed_notes_after_stop();
-        self.rendered_callback_frames = 0;
-        self.begin_device_reconfiguration();
-        self.validate_compensation();
-
-        let frames = output.len().checked_div(channels).unwrap_or(0);
-
-        // ---- 2. Zero output buffer --------------------------------------
-        output.iter_mut().for_each(|s| *s = 0.0);
-        if let Some(capture) = track_output_capture.as_mut() {
-            capture.samples.fill(0.0);
-        }
-
-        self.sequence_midi_audition(frames);
-        // A count-in holds the transport for the head of this block, or all
-        // of it: instruments and monitored input sound meanwhile.
-        let counted = self.claim_count_in(frames);
-        let held = counted.map_or(0, |counted| counted.frames);
-        if held == 0 {
-            self.process_multitrack(
-                output,
-                frames,
-                channels,
-                live_input,
-                track_output_capture.as_mut(),
-            );
-        } else {
-            let split = held * channels;
-            let (mut head, mut tail) =
-                render_paths::split_track_output_capture(track_output_capture.as_mut(), split);
-            self.render_idle_instruments(
-                &mut output[..split],
-                held,
-                channels,
-                self.performance_position,
-                live_input.map(|input| input.slice(0, held, channels)),
-                head.as_mut(),
-            );
-            if held < frames {
-                self.process_multitrack(
-                    &mut output[split..],
-                    frames - held,
-                    channels,
-                    live_input.map(|input| input.slice(held, frames - held, channels)),
-                    tail.as_mut(),
-                );
-            }
-        }
-
-        self.validate_compensation();
-        let project_muted = self.project_processing_muted();
-        if project_muted {
-            output.fill(0.0);
-            if let Some(capture) = track_output_capture.as_mut() {
-                capture.samples.fill(0.0);
-            }
-        }
-        self.apply_compensation_transition(output, channels, project_muted);
-        self.flush_processing_errors();
-        if self
-            .loudness
-            .process(output, channels, self.transport.is_playing())
-        {
-            let _ = self
-                .event_tx
-                .push(EngineEvent::Loudness(self.loudness.reading()));
-        }
-
-        // ---- 4.5 Audition Bus (post-master, outside project graph) ------
-        self.audition.process(
-            output,
-            frames,
-            channels,
-            &self.transport,
-            self.sample_rate,
-            &mut self.event_tx,
-        );
-        self.audition
-            .midi
-            .render_preview_voice(output, frames, channels, self.audition.gain);
-
-        // After the audition bus, before the transport moves on.
-        let moving = frames - held;
-        let advance = self.tempo_advance.take().unwrap_or(moving as u64);
-        if let Some(counted) = counted {
-            self.mix_count_in(output, channels, counted);
-        }
-        self.mix_metronome(&mut output[held * channels..], moving, channels, advance);
-
-        // ---- 5. Advance transport and send events -----------------------
-        let was_playing = self.transport.is_playing();
-        let pos_before = self.transport.position();
-        let performing = self.clock_domain == ClockDomain::Perform;
-        let new_pos = if performing {
-            self.transport.position()
-        } else {
-            self.transport.advance(advance)
-        };
-        if was_playing && !performing && !self.transport.is_playing() {
-            self.present_natural_playback_stop_after(self.mix_latency());
-        }
-        self.performance_position = if was_playing {
-            if performing {
-                self.performance_position.saturating_add(frames as u64)
-            } else {
-                new_pos
-            }
-        } else {
-            self.performance_position.saturating_add(frames as u64)
-        };
-
-        let mut section_ended = false;
-        let mut section_end_boundary = self.performance_position;
-        if was_playing {
-            if let Some(section) = self.active_section.as_mut() {
-                let section_frames = self
-                    .section_advance_override
-                    .take()
-                    .unwrap_or(frames as u64);
-                let advanced = section.position_samples.saturating_add(section_frames);
-                if section.looping && section.length_samples > 0 {
-                    section.position_samples = advanced % section.length_samples;
-                } else {
-                    section.position_samples = advanced.min(section.length_samples);
-                    if advanced >= section.length_samples {
-                        section_ended = true;
-                        section_end_boundary = self
-                            .performance_position
-                            .saturating_sub(advanced.saturating_sub(section.length_samples));
-                    }
-                }
-                let presented = (self.routing.compensation.output_latency > 0)
-                    .then(|| {
-                        self.routing
-                            .presentation
-                            .audible()
-                            .or(self.routing.presentation_start)
-                    })
-                    .flatten();
-                let (section_id, position_samples) = presented
-                    .and_then(|position| {
-                        position
-                            .section_id
-                            .zip(position.section)
-                            .map(|(id, local)| {
-                                (
-                                    id,
-                                    if position.section_length > 0 {
-                                        local.saturating_add(1) % position.section_length
-                                    } else {
-                                        local
-                                    },
-                                )
-                            })
-                    })
-                    .unwrap_or((section.section_id, section.position_samples));
-                let _ = self.event_tx.push(EngineEvent::SectionPlaybackPosition(
-                    SectionPlaybackPositionEvent {
-                        section_id,
-                        position_samples,
-                    },
-                ));
-            }
-        }
-        if section_ended {
-            for track in &mut self.tracks {
-                track.flush_notes();
-            }
-        }
-        // A queued Section owns the next boundary: the finished one-shot
-        // stays silent on the Perform clock until the queue takes over.
-        if section_ended
-            && !self
-                .queued_section
-                .as_ref()
-                .is_some_and(|queued| queued.phase == SectionQueuePhase::Waiting)
-        {
-            self.stop_section_record();
-            self.apply_end_of_section_track_mutes_at_queued_boundary();
-            self.cancel_queued_track_mutes();
-            let rendered = self.rendered_callback_frames;
-            self.rendered_callback_frames = frames.saturating_sub(
-                self.performance_position
-                    .saturating_sub(section_end_boundary) as usize,
-            );
-            self.section_capture_stopped(section_end_boundary);
-            self.capture_lifecycle.end();
-            self.present_cancelable_stop_after(
-                presentation_queue::CancelableStop::Performance {
-                    effective_at_samples: section_end_boundary,
-                },
-                self.mix_latency(),
-            );
-            self.rendered_callback_frames = rendered;
-            self.transport.stop();
-            self.rendered_callback_frames = frames.saturating_sub(
-                self.performance_position
-                    .saturating_sub(section_end_boundary) as usize,
-            );
-            self.present_natural_playback_stop_after(self.mix_latency());
-            self.rendered_callback_frames = rendered;
-            self.active_section = None;
-            self.clock_domain = ClockDomain::Arrange;
-            self.transport.set_audio_length(self.arrangement_end());
-        }
-
-        // Discontinuous jump NOT already handled by the loop-boundary
-        // split (auto-stop at project end, loop region moved behind
-        // the playhead): kill sounding notes, otherwise they hang
-        // forever because the note schedulers only reason about
-        // adjacent positions. When the split ran, notes started
-        // after the wrap are legitimately sounding and must survive.
-        if was_playing
-            && !performing
-            && !self.split_wrap_handled
-            && new_pos != pos_before.saturating_add(advance)
-        {
-            for track in &mut self.tracks {
-                track.flush_notes();
-            }
-        }
-        self.split_wrap_handled = false;
-
-        // Position event.
-        let audible = (self.routing.compensation.output_latency > 0)
-            .then(|| {
-                self.routing
-                    .presentation
-                    .audible()
-                    .map(|position| (position, true))
-                    .or_else(|| {
-                        self.routing
-                            .presentation_start
-                            .map(|position| (position, false))
-                    })
-            })
-            .flatten();
-        let audible_arrange = audible.map_or(new_pos, |(position, advanced)| {
-            position
-                .arrange
-                .saturating_add(u64::from(advanced && !performing))
-        });
-        let audible_arrange = if was_playing {
-            audible_arrange
-        } else {
-            audible_arrange.min(new_pos)
-        };
-        let _ = self
-            .event_tx
-            .push(EngineEvent::PlaybackPosition(audible_arrange));
-        if performing {
-            let _ = self.event_tx.push(EngineEvent::PerformancePosition(
-                audible.map_or(self.performance_position, |(position, advanced)| {
-                    position.perform.saturating_add(u64::from(advanced))
-                }),
-            ));
-        }
-
-        if self.active_section.is_none() {
-            if let Some(position) = self.routing.presentation.audible() {
-                if let Some((section_id, local)) = position.section_id.zip(position.section) {
-                    let _ = self.event_tx.push(EngineEvent::SectionPlaybackPosition(
-                        SectionPlaybackPositionEvent {
-                            section_id,
-                            position_samples: local.saturating_add(1).min(position.section_length),
-                        },
-                    ));
-                    let _ = self.event_tx.push(EngineEvent::PerformancePosition(
-                        position.perform.saturating_add(1),
-                    ));
-                }
-            }
-        }
-        self.output_position = self.output_position.saturating_add(frames as u64);
-        self.rendered_callback_frames = 0;
-        self.flush_presentation();
-        self.continue_capture_replay();
-        self.flush_presentation();
-        self.retire_section_capture_timing();
-        self.publish_effect_meters(frames);
-
-        // Master metering event.
-        let meters = metering::calculate_meters(output, channels);
-        let _ = self.event_tx.push(EngineEvent::Metering(MeteringEvent {
-            peak_l: meters.peak_l,
-            peak_r: meters.peak_r,
-            rms_l: meters.rms_l,
-            rms_r: meters.rms_r,
-        }));
-    }
-
     /// Read the current transport (for inspection / testing).
     pub fn transport(&self) -> &Transport {
         &self.transport
@@ -877,46 +421,6 @@ impl AudioEngine {
         &self.tracks
     }
 
-    fn reschedule_note_repeats(&mut self) {
-        let position = self.performance_position;
-        let bpm = self.transport.bpm();
-        let sample_rate = self.sample_rate;
-        let project_swing = self.project_swing;
-        for track in &mut self.tracks {
-            track.reschedule_note_repeats(position, bpm, sample_rate, project_swing);
-        }
-    }
-
-    fn has_active_note_repeats(&self) -> bool {
-        self.tracks
-            .iter()
-            .any(|track| track.has_active_note_repeats())
-    }
-
-    fn playing_note_repeat_anchor(&self) -> u64 {
-        self.active_section
-            .map(|section| {
-                self.performance_position
-                    .saturating_sub(section.position_samples)
-            })
-            .unwrap_or(0)
-    }
-
-    fn reanchor_note_repeats(&mut self, anchor_sample: u64, after_sample: u64) {
-        let bpm = self.transport.bpm();
-        let sample_rate = self.sample_rate;
-        let project_swing = self.project_swing;
-        for track in &mut self.tracks {
-            track.reanchor_note_repeats(
-                anchor_sample,
-                after_sample,
-                bpm,
-                sample_rate,
-                project_swing,
-            );
-        }
-    }
-
     // ------------------------------------------------------------------
     // Private helpers
     // ------------------------------------------------------------------
@@ -939,21 +443,14 @@ impl AudioEngine {
     }
 }
 
-/// Stream a block to the UI spectrum analyser as mono samples.
-/// Lock-free and allocation-free; drops samples when the ring is
-/// full (the UI drains at 60 fps, so sustained overflow just means
-/// the analyser skips audio it would have averaged away anyway).
-fn push_spectrum(tx: &mut Producer<f32>, buffer: &[f32], channels: usize) {
-    if channels >= 2 {
-        for frame in buffer.chunks_exact(channels) {
-            let _ = tx.push((frame[0] + frame[1]) * 0.5);
-        }
-    } else {
-        for &s in buffer {
-            let _ = tx.push(s);
-        }
-    }
-}
+#[path = "engine_process_block.rs"]
+mod process_block;
+
+#[path = "engine_midi_out.rs"]
+mod midi_out_blocks;
+
+#[path = "engine_new.rs"]
+mod new;
 
 #[path = "engine_drain_commands.rs"]
 mod drain_commands;
@@ -969,12 +466,6 @@ mod presentation;
 
 #[path = "engine_clock.rs"]
 mod clock;
-
-#[path = "engine_section_queue.rs"]
-mod section_queue;
-
-#[path = "engine_section_record.rs"]
-pub(crate) mod section_record;
 
 #[path = "engine_count_in.rs"]
 mod count_in;
@@ -1037,16 +528,16 @@ mod graph_test_support;
 mod graph_harness_tests;
 
 #[cfg(test)]
-#[path = "engine_stopped_repeat_clock_tests.rs"]
-mod stopped_repeat_clock_tests;
-
-#[cfg(test)]
 #[path = "engine_tests.rs"]
 mod tests;
 
 #[cfg(test)]
 #[path = "engine_stuck_note_tests.rs"]
 mod stuck_note_tests;
+
+#[cfg(test)]
+#[path = "engine_midi_out_tests.rs"]
+mod midi_out_tests;
 
 #[cfg(test)]
 #[path = "engine_midi_from_tests.rs"]
@@ -1077,31 +568,14 @@ mod track_delay_tests;
 mod note_edit_allocation_tests;
 
 #[cfg(test)]
+#[path = "engine_clip_groove_tests.rs"]
+mod clip_groove_tests;
+#[cfg(test)]
 #[path = "engine_mute_automation_tests.rs"]
 mod mute_automation_tests;
 #[cfg(test)]
-#[path = "engine_mute_event_tests.rs"]
-mod mute_event_tests;
-
-#[cfg(test)]
-#[path = "engine_note_repeat_tests.rs"]
-mod note_repeat_tests;
-
-#[cfg(test)]
-#[path = "engine_clip_groove_tests.rs"]
-mod clip_groove_tests;
-
-#[cfg(test)]
-#[path = "engine_section_playback_tests.rs"]
-mod section_playback_tests;
-
-#[cfg(test)]
-#[path = "engine_section_queue_tests.rs"]
-mod section_queue_tests;
-
-#[cfg(test)]
-#[path = "engine_section_record_tests.rs"]
-mod section_record_tests;
+#[path = "engine_swing_tests.rs"]
+mod swing_tests;
 
 #[cfg(test)]
 #[path = "engine_capture_tests.rs"]
@@ -1126,6 +600,10 @@ mod processing;
 
 #[path = "engine_graph.rs"]
 mod graph_render;
+
+#[path = "engine_graph_nodes.rs"]
+mod graph_nodes;
+use graph_nodes::NodePass;
 
 #[path = "engine_chains.rs"]
 mod chains;
@@ -1329,20 +807,12 @@ mod clip_tempo;
 mod clip_tempo_tests;
 
 #[cfg(test)]
-#[path = "engine_section_owner_retention_tests.rs"]
-mod section_owner_retention_tests;
-
-#[cfg(test)]
 #[path = "engine_presentation_review_tests.rs"]
 mod presentation_review_tests;
 
 #[cfg(test)]
 #[path = "engine_live_note_tests.rs"]
 mod live_note_tests;
-#[cfg(test)]
-#[path = "engine_recording_observation_tests.rs"]
-mod recording_observation_tests;
-
 #[cfg(test)]
 #[path = "engine_transport_timing_review_tests.rs"]
 mod transport_timing_review_tests;
@@ -1416,10 +886,6 @@ mod automation_lane_insertion_tests;
 mod automation_lane_fifo_tests;
 
 #[cfg(test)]
-#[path = "engine_retirement_pressure_tests.rs"]
-mod retirement_pressure_tests;
-
-#[cfg(test)]
 #[path = "engine_retirement_admission_tests.rs"]
 mod retirement_admission_tests;
 
@@ -1428,29 +894,8 @@ mod retirement_admission_tests;
 mod unload_routed_pressure_tests;
 
 #[cfg(test)]
-#[path = "engine_section_activation_pressure_tests.rs"]
-mod section_activation_pressure_tests;
-
-#[cfg(test)]
 #[path = "engine_clip_record_hold_tests.rs"]
 mod clip_record_hold_tests;
-#[cfg(test)]
-#[path = "engine_clip_record_pressure_tests.rs"]
-mod clip_record_pressure_tests;
-#[cfg(test)]
-#[path = "engine_resumed_record_pressure_tests.rs"]
-mod resumed_record_pressure_tests;
-#[cfg(test)]
-#[path = "engine_resumed_section_rejection_tests.rs"]
-mod resumed_section_rejection_tests;
-#[cfg(test)]
-#[path = "engine_retained_count_in_tests.rs"]
-mod retained_count_in_tests;
-
-#[cfg(test)]
-#[path = "engine_natural_playback_stop_pressure_tests.rs"]
-mod natural_playback_stop_pressure_tests;
-
 #[cfg(test)]
 #[path = "engine_effect_spectrum_tests.rs"]
 mod effect_spectrum_tests;

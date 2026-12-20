@@ -1,3 +1,5 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
+#![allow(clippy::expect_used)]
 #[cfg(target_os = "macos")]
 fn main() {
     use foniq_core::id::TrackId;
@@ -18,15 +20,15 @@ fn main() {
         let mut manager =
             PluginWindowManager::new().expect("AppKit must not require an X11 display");
         let ptr = if vst3 {
-            PluginRawPtr::Vst3(vst.ptr())
+            PluginRawPtr::Vst3(vst.ptr(), foniq_plugin_host::PluginLife::new())
         } else {
-            PluginRawPtr::Clap(clap.raw_ptr())
+            PluginRawPtr::Clap(clap.raw_ptr(), foniq_plugin_host::PluginLife::new())
         };
         let key = PluginGuiKey::Instrument {
             track_id: TrackId::new(),
         };
         for expected_destroys in 1..=2 {
-            assert!(manager.open(key, ptr, "Native plugin test".into()));
+            assert!(manager.open(key, ptr.clone(), "Native plugin test".into()));
             assert!(state.correct_api.get());
             let parent = state.parent.get();
             assert!(!parent.is_null());
@@ -47,12 +49,12 @@ fn main() {
             assert_eq!(state.destroys.get(), expected_destroys);
             assert!(state.parent_alive_at_destroy.get());
         }
-        assert!(manager.open(key, ptr, "Track teardown".into()));
+        assert!(manager.open(key, ptr.clone(), "Track teardown".into()));
         if let PluginGuiKey::Instrument { track_id } = key {
             manager.close_track_effects(track_id);
         }
         assert_eq!(state.destroys.get(), 3);
-        assert!(manager.open(key, ptr, "App teardown".into()));
+        assert!(manager.open(key, ptr.clone(), "App teardown".into()));
         drop(manager);
         assert_eq!(state.destroys.get(), 4);
         assert!(state.parent_alive_at_destroy.get());
@@ -75,15 +77,15 @@ fn main() {
         let mut manager =
             PluginWindowManager::new().expect("Win32 must not require an X11 display");
         let ptr = if vst3 {
-            PluginRawPtr::Vst3(vst.ptr())
+            PluginRawPtr::Vst3(vst.ptr(), foniq_plugin_host::PluginLife::new())
         } else {
-            PluginRawPtr::Clap(clap.raw_ptr())
+            PluginRawPtr::Clap(clap.raw_ptr(), foniq_plugin_host::PluginLife::new())
         };
         let key = PluginGuiKey::Instrument {
             track_id: TrackId::new(),
         };
         for expected_destroys in 1..=2 {
-            assert!(manager.open(key, ptr, "Native plugin test".into()));
+            assert!(manager.open(key, ptr.clone(), "Native plugin test".into()));
             assert!(state.correct_api.get());
             let hwnd = state.parent.get();
             assert!(!hwnd.is_null());
@@ -102,12 +104,12 @@ fn main() {
             assert_eq!(state.destroys.get(), expected_destroys);
             assert!(state.parent_alive_at_destroy.get());
         }
-        assert!(manager.open(key, ptr, "Track teardown".into()));
+        assert!(manager.open(key, ptr.clone(), "Track teardown".into()));
         if let PluginGuiKey::Instrument { track_id } = key {
             manager.close_track_effects(track_id);
         }
         assert_eq!(state.destroys.get(), 3);
-        assert!(manager.open(key, ptr, "App teardown".into()));
+        assert!(manager.open(key, ptr.clone(), "App teardown".into()));
         drop(manager);
         assert_eq!(state.destroys.get(), 4);
         assert!(state.parent_alive_at_destroy.get());

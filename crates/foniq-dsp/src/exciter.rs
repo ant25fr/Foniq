@@ -17,10 +17,10 @@ pub mod param {
     pub const COUNT: usize = 3;
 }
 
-/// Four pairs, as the Maximizer; channels past them pass untouched.
 /// Far above anything meant to be heard, and far below where a filter overflows.
 const LOUDEST: f32 = 1.0e6;
-const CHANNELS: usize = 8;
+/// As many as a track carries; channels past them pass untouched.
+const CHANNELS: usize = 32;
 /// Leans the curve so that even harmonics appear beside the odd ones.
 const BIAS: f32 = 0.35;
 

@@ -32,7 +32,6 @@ fn stopping_the_transport_clears_the_fired_follow_action_periods() {
     let (mut events, received) = rtrb::RingBuffer::new(16);
     app.event_rx = Some(received);
     app.state.view.workspace = Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     let track = TrackId::new();
     let clip = crate::domains::perform::clip_record::empty_midi_clip(
         ClipId::new(),
@@ -81,7 +80,6 @@ fn play_resumes_the_clips_that_were_playing_when_the_transport_stopped() {
         let (mut events, received) = rtrb::RingBuffer::new(16);
         app.event_rx = Some(received);
         app.state.view.workspace = Workspace::Perform;
-        app.state.perform.layout = foniq_project::PerformLayout::Clips;
         let track = TrackId::new();
         let clip = crate::domains::perform::clip_record::empty_midi_clip(
             ClipId::new(),

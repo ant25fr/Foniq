@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Deterministic timing probes shared by engine and downstream acceptance tests.
 
 use foniq_core::{
@@ -41,7 +42,8 @@ impl DelayProbe {
     }
 
     fn line(frames: u32) -> CompensationDelay {
-        CompensationDelay::prepare(frames, 2, frames as usize * 2).unwrap()
+        CompensationDelay::prepare(frames, 2, frames as usize * 2)
+            .expect("a test probe delay fits its own capacity")
     }
 }
 
@@ -194,4 +196,51 @@ impl Instrument for NoteLogProbe {
         self.log.lock().unwrap().0 += (buffer.len() / channels) as u64;
     }
     fn reset(&mut self) {}
+}
+
+/// One row of Clips, each track playing its source for `frames`, launched at
+/// once: how a test starts Perform playback.
+pub fn launch_row(
+    tracks: impl IntoIterator<
+        Item = (
+            foniq_core::id::TrackId,
+            crate::playback_source::PreparedPlaybackSource,
+        ),
+    >,
+    frames: u64,
+    looping: bool,
+) -> crate::commands::EngineCommand {
+    crate::commands::EngineCommand::QueueClips {
+        clips: row(tracks, frames, looping),
+        quantization: foniq_core::perform::MusicalBoundary::Immediate,
+    }
+}
+
+/// The Clips of [`launch_row`], for a test that queues them otherwise.
+pub fn row(
+    tracks: impl IntoIterator<
+        Item = (
+            foniq_core::id::TrackId,
+            crate::playback_source::PreparedPlaybackSource,
+        ),
+    >,
+    frames: u64,
+    looping: bool,
+) -> Vec<Box<crate::playback_source::PreparedClipPlayback>> {
+    static REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    tracks
+        .into_iter()
+        .map(|(track_id, source)| {
+            Box::new(crate::playback_source::PreparedClipPlayback {
+                track_id,
+                clip_id: Some(foniq_core::id::ClipId::new()),
+                request_id: REQUEST.fetch_add(1, Ordering::Relaxed),
+                length_samples: frames.max(1),
+                looping,
+                launch_mode: Default::default(),
+                start_position: 0,
+                source: Box::new(source),
+            })
+        })
+        .collect()
 }

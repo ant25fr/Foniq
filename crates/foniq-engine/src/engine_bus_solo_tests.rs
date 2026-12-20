@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Audible Bus sums and detector-only sums share one processed signal.
 
 use super::*;

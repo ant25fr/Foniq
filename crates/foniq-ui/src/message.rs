@@ -3,41 +3,12 @@ use std::sync::Arc;
 
 use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::effect::EffectType;
-use foniq_core::id::{ClipId, EffectId, SectionId, TrackId};
+use foniq_core::id::{ClipId, EffectId, TrackId};
 use foniq_core::midi::InstrumentKind;
 use foniq_core::track::{AudioInputRoute, InputMonitoring, MediaSourceRef};
 use foniq_plugin_host::gui::PluginGuiKey;
 use foniq_plugin_host::PluginId;
 use foniq_project::TimelineLocation;
-
-/// Cloneable UI-message holder for one prepared, uniquely-owned Section.
-/// The router takes the box exactly once before sending it to the engine.
-#[derive(Clone)]
-pub struct ResidentSection(
-    Arc<
-        std::sync::Mutex<Option<Box<foniq_engine::playback_source::PreparedSectionPlaybackSource>>>,
-    >,
-);
-
-impl ResidentSection {
-    pub fn new(
-        prepared: Box<foniq_engine::playback_source::PreparedSectionPlaybackSource>,
-    ) -> Self {
-        Self(Arc::new(std::sync::Mutex::new(Some(prepared))))
-    }
-
-    pub fn take(
-        &self,
-    ) -> Option<Box<foniq_engine::playback_source::PreparedSectionPlaybackSource>> {
-        self.0.lock().ok()?.take()
-    }
-}
-
-impl std::fmt::Debug for ResidentSection {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("ResidentSection")
-    }
-}
 
 use crate::domains::audio_settings::{AudioDeviceChoice, AudioSampleRate};
 use crate::state::TrackPlace;
@@ -119,9 +90,6 @@ impl HeaderDropTarget {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    /// A message emitted by one of the selected Section timeline canvases.
-    /// The router focuses that editor before dispatching the enclosed action.
-    SectionTimeline(Box<Message>),
     /// A menu item was chosen. The router dispatches the action, then closes
     /// only the overlay that produced it.
     MenuItemSelected(MenuOverlay, Box<Message>),
@@ -233,17 +201,6 @@ pub enum Message {
     Automation(crate::domains::automation::AutomationMsg),
     TrackHeight(crate::domains::track_heights::TrackHeightMsg),
     Perform(crate::domains::perform::PerformMsg),
-    SectionResidencyReady {
-        request_id: u64,
-        section_id: SectionId,
-        quantization: foniq_core::perform::SectionLaunchQuantization,
-        resident: ResidentSection,
-    },
-    SectionRecordResidencyReady {
-        request_id: u64,
-        request: crate::domains::perform::SectionRecordStartRequest,
-        resident: ResidentSection,
-    },
     KeyboardInput {
         event: iced::keyboard::Event,
         occurred_at: std::time::Instant,
@@ -284,10 +241,6 @@ pub enum Message {
     ClearClipWitness(foniq_core::id::TrackId),
     ToggleLoudnessRestarts,
     ToggleMulticore,
-    EngineMetering {
-        peak_l: f32,
-        peak_r: f32,
-    },
 
     // Multi-track
     AddClipToTrack(TrackId),
@@ -311,6 +264,11 @@ pub enum Message {
     NudgeMidiTimingOffset(i32),
     /// Plays instrument tracks from the computer keyboard, or stops.
     ToggleComputerKeyboard,
+    /// Settings: read MPE controllers (a channel per note) or not, and how far
+    /// their wheels bend.
+    SetMpe(foniq_core::mpe::MpeSettings),
+    /// Settings: share tempo and start and stop with Ableton Link peers.
+    SetLink(bool),
     /// Every note still sounding let go: the panic button.
     Panic,
     /// The pointer entered a control, which says what it is, or left it.
@@ -334,7 +292,19 @@ pub enum Message {
     SamplerFileSelected(TrackId, Option<PathBuf>),
     SamplerSampleDecoded(TrackId, Arc<DecodedAudio>, String, MediaSourceRef),
     SamplerDecodeError(TrackId, String),
+    /// Sampler: pick a folder of samples and lay it out as a multisample.
+    LoadSamplerMultisample(TrackId),
+    /// Sampler: the folder's samples, read and placed by their names, with
+    /// the names that told no note and so were left out.
+    SamplerZonesLoaded(TrackId, Result<Box<crate::message::LoadedMultisample>, String>),
+    /// Sampler: drop every zone of the multisample.
+    ClearSamplerZones(TrackId),
     /// The file picked for a Grid's Sampler module, decoded.
+    GridPatchSaved(Result<usize, String>),
+    GridPatchLoaded(
+        crate::domains::grid::GridTarget,
+        Result<Box<foniq_core::grid::GridPatch>, String>,
+    ),
     GridSampleDecoded(
         crate::domains::grid::GridTarget,
         u8,
@@ -457,6 +427,8 @@ pub enum Message {
         row: u32,
     },
     OpenProject,
+    /// Choose one of the previous versions kept beside the project.
+    OpenBackup,
     SaveProject,
     SaveProjectAs,
     ProjectOpenPathSelected(Option<PathBuf>),
@@ -466,6 +438,7 @@ pub enum Message {
         result: Box<Result<ProjectLoadResult, ProjectLoadError>>,
     },
     ProjectSaved(Box<ProjectSaveCompleted>),
+    RemotePluginStatesCaptured(Box<RemoteStatesCaptured>),
     ProjectSampleRateConverted(Box<ConvertedProject>),
 
     // Window close protection. The window is configured not to exit on its
@@ -488,14 +461,19 @@ pub enum Message {
     SetMarkerJump(crate::domains::cue_markers::MarkerJump),
     /// Settings: save named projects shortly after editing stops.
     ToggleAutoSave,
+    /// The Follow switch of the transport: Arrange scrolls with the playhead.
+    ToggleFollowPlayhead,
     SetReducedLatencyMonitoring(bool),
     /// MIDI learn and controller mappings.
     MidiMap(crate::app::midi_mapping::MidiMapMsg),
+    /// Settings and track headers: MIDI to hardware.
+    MidiOut(crate::app::midi_out::MidiOutMsg),
     /// Settings: resize the whole interface. Distinct from timeline
     /// zoom, which changes visible musical time instead.
     SetInterfaceScale(f32),
     /// Settings: how strongly track colours show over the active theme.
     SetColourStrength(crate::theme::ColourStrength),
+    SetLanguage(crate::i18n::Language),
     /// Settings: opt in or out of the startup release check. Takes
     /// effect at the next launch; it never triggers a check itself.
     ToggleCheckForUpdates,
@@ -549,7 +527,6 @@ pub enum Message {
         shift: bool,
     },
     /// A result row was double-clicked: select it and add it to the project.
-    BrowserEntryDoubleClicked(MediaSourceRef),
     /// Right-click on a result row: select it if needed, open its menu.
     BrowserEntryRightPressed(MediaSourceRef),
     /// Right-click on a tag row of the browser's TAGS section.
@@ -683,7 +660,6 @@ pub enum Message {
     SelectAdjacentBrowserResult(i8),
     /// Audition the selected Browser sample again from its start.
     ReplaySelectedBrowserSample,
-    LoadSelectedBrowserSampleToDevice,
     BrowserSampleDecoded(
         BrowserImportTarget,
         AuditionImportInput,
@@ -746,15 +722,12 @@ pub enum Message {
         PluginGuiKey,
         Result<bool, foniq_plugin_host::bridge::BridgeError>,
     ),
-    PluginRemoteGuiClosed(PluginGuiKey),
 
     // Plugin loading (via device menu)
     AddPluginToTrack(TrackId, PluginId),
-    PluginLoadError(String),
 
     // Plugin GUI windows
     OpenPluginGui(PluginGuiKey),
-    ClosePluginGui(PluginGuiKey),
 
     // Bounce / resample
     BounceSelectionToAudio,
@@ -789,12 +762,6 @@ pub enum Message {
         location: TimelineLocation,
         track_id: TrackId,
         clip_id: ClipId,
-    },
-    DetectClipTransients {
-        location: TimelineLocation,
-        track_id: TrackId,
-        clip_id: ClipId,
-        sensitivity: foniq_core::onset::TransientSensitivity,
     },
     ClipTransientsDetected(ClipTransientDetection),
     /// Background BPM detection result. `bpm` is `None` when the
@@ -906,8 +873,6 @@ pub enum Message {
     /// The title of a card that cannot be dragged was pressed, or a folded
     /// strip: twice in a row folds or unfolds it.
     DeviceTitlePressed(foniq_core::effect::FoldedDevice),
-    /// Folds a device card to a strip, or opens it again.
-    ToggleDeviceFold(foniq_core::effect::FoldedDevice),
     /// A dragged device is over this place in the chain, counted between the
     /// effects, or with `None` off the chain.
     DeviceDragOver(Option<usize>),

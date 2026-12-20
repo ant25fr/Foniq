@@ -90,6 +90,64 @@ impl App {
             ),
             switch(keyboard, Message::ToggleComputerKeyboard),
         ));
+        let peers = self.link.session.as_ref().map(|session| session.peers());
+        midi.push(setting_row(
+            "Ableton Link",
+            Some(
+                hint(match (self.link.on, peers) {
+                    (false, _) => {
+                        "Share the tempo and start and stop with other Link apps on the network."
+                            .to_string()
+                    }
+                    (true, Some(0) | None) => "On, no other app yet".to_string(),
+                    (true, Some(1)) => "On, 1 other app".to_string(),
+                    (true, Some(count)) => format!("On, {count} other apps"),
+                })
+                .into(),
+            ),
+            switch(self.link.on, Message::SetLink(!self.link.on)),
+        ));
+        let mpe = self.midi_ports.mpe().get();
+        midi.push(setting_row(
+            "MPE controller",
+            Some(
+                hint(
+                    "For a controller that gives each note its own channel (Roli Seaboard, \
+                     Linnstrument, Sensel Morph, Expressive E Osmose, Haken Continuum): \
+                     channel 1 is the master, channels 2 to 16 carry one note each, and \
+                     the bend, pressure and slide (CC 74) of a channel move that note alone. \
+                     The bend range must match the controller's (48 or 24). The built-in \
+                     synth follows; plugins and the recording take the master gestures.",
+                )
+                .into(),
+            ),
+            row![
+                switch(
+                    mpe.enabled,
+                    Message::SetMpe(foniq_core::mpe::MpeSettings {
+                        enabled: !mpe.enabled,
+                        ..mpe
+                    })
+                ),
+                action(
+                    "±48",
+                    Some(Message::SetMpe(foniq_core::mpe::MpeSettings {
+                        bend_semitones: 48.0,
+                        ..mpe
+                    })),
+                    (mpe.bend_semitones - 48.0).abs() < 0.5,
+                ),
+                action(
+                    "±24",
+                    Some(Message::SetMpe(foniq_core::mpe::MpeSettings {
+                        bend_semitones: 24.0,
+                        ..mpe
+                    })),
+                    (mpe.bend_semitones - 24.0).abs() < 0.5,
+                ),
+            ]
+            .spacing(6),
+        ));
         midi.push(setting_row(
             "Recording over clips",
             Some(
@@ -194,6 +252,7 @@ impl App {
             );
         }
 
-        column![group(midi)].spacing(16).into()
+        let out = self.view_midi_out_section();
+        column![group(midi), group(out)].spacing(16).into()
     }
 }

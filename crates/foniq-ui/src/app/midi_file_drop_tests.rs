@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! MIDI files dropped from the Browser land as note Clips, through the router
 //! and a real file read.
 
@@ -275,7 +276,6 @@ async fn a_track_per_file_track_adds_named_drum_rack_tracks_in_one_undo_step() {
 async fn a_midi_file_dropped_on_a_clip_slot_becomes_that_slots_clip() {
     let directory = tempfile::tempdir().unwrap();
     let (mut app, track_id) = app_with_track(TrackKind::Midi);
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     drag(&mut app, drum_phrase(directory.path()));
 
     run_until_idle(&mut app, Message::ImportLauncherClip { track_id, row: 2 }).await;
@@ -400,66 +400,6 @@ async fn a_new_track_reaches_the_engine_with_its_drum_rack_and_clip() {
 }
 
 #[tokio::test]
-async fn a_midi_file_dropped_on_a_section_lane_lands_in_that_section() {
-    let directory = tempfile::tempdir().unwrap();
-    let (mut app, track_id) = app_with_track(TrackKind::Midi);
-    let section = crate::domains::perform::Section::new(0);
-    let section_id = section.id;
-    Arc::make_mut(&mut app.state.perform.sections).insert(section);
-    app.state.view.workspace = crate::state::Workspace::Perform;
-    let _ = app.update(Message::Perform(
-        crate::domains::perform::PerformMsg::SelectSection(section_id),
-    ));
-
-    drop_on_lane(&mut app, track_id, 4.0, drum_phrase(directory.path())).await;
-
-    let section = app.state.perform.sections.by_id(section_id).unwrap();
-    let clips = &section.timeline.get(track_id).unwrap().note_clips;
-    assert_eq!(clips.len(), 1);
-    assert_eq!(clips[0].position_beats, 4.0);
-    assert!(note_clips(&app, track_id).is_empty());
-}
-
-#[tokio::test]
-async fn a_section_deleted_while_its_file_is_read_takes_nothing() {
-    let (mut app, track_id) = app_with_track(TrackKind::Midi);
-    let import = crate::domains::midi_file_import::MidiFileImport {
-        name: "Rebeater P3".into(),
-        file: foniq_core::midi_file::MidiFile {
-            tracks: vec![foniq_core::midi_file::MidiFileTrack {
-                name: None,
-                notes: vec![foniq_core::midi::MidiNote {
-                    play: Default::default(),
-                    pitch: 36,
-                    velocity: 100,
-                    start_beat: 0.0,
-                    duration_beats: 0.25,
-                }],
-                on_drum_channel: true,
-            }],
-            length_beats: 4.0,
-        },
-    };
-    let generation = app.browser_import_request.begin();
-
-    let _ = app.update(Message::MidiFileRead {
-        target: BrowserImportTarget::SectionClipAt {
-            section_id: foniq_core::id::SectionId::new(),
-            track_id,
-            position_samples: 0,
-            batch: None,
-            order: 0,
-        },
-        generation,
-        result: Ok(import),
-    });
-
-    assert!(app.state.project.history.undo.is_empty());
-    assert!(!app.state.project.dirty);
-    assert!(!app.state.status_text.starts_with("Imported"));
-}
-
-#[tokio::test]
 async fn a_read_no_drop_waits_for_any_more_lands_nothing() {
     let directory = tempfile::tempdir().unwrap();
     let (mut app, track_id) = app_with_track(TrackKind::Midi);
@@ -494,50 +434,9 @@ fn app_drag_path(app: &App) -> PathBuf {
 }
 
 #[tokio::test]
-async fn new_tracks_exist_in_the_engine_before_a_playing_section_refreshes() {
-    use foniq_engine::commands::EngineCommand;
-    let directory = tempfile::tempdir().unwrap();
-    let (mut app, track_id) = app_with_track(TrackKind::Midi);
-    let section = crate::domains::perform::Section::new(0);
-    let section_id = section.id;
-    Arc::make_mut(&mut app.state.perform.sections).insert(section);
-    app.state.view.workspace = crate::state::Workspace::Perform;
-    let _ = app.update(Message::Perform(
-        crate::domains::perform::PerformMsg::SelectSection(section_id),
-    ));
-    app.state.perform.playing_section = Some(section_id);
-    drop_on_lane(&mut app, track_id, 0.0, split_phrase(directory.path())).await;
-    let mut commands = record_engine(&mut app);
-
-    let _ = app.update(Message::ChooseMidiFileLayout(Some(
-        MidiFileLayout::TrackPerFileTrack,
-    )));
-
-    let sent = sent(&mut commands);
-    let refresh = sent
-        .iter()
-        .rposition(|command| matches!(command, EngineCommand::RefreshSection(_)))
-        .expect("the playing Section refreshes");
-    for track in new_tracks(&app, track_id) {
-        let added = sent
-            .iter()
-            .position(
-                |command| matches!(command, EngineCommand::AddTrack(info) if info.id == track.id),
-            )
-            .expect("the new track reaches the engine");
-        assert!(
-            added < refresh,
-            "{} is added before the refresh",
-            track.name
-        );
-    }
-}
-
-#[tokio::test]
 async fn a_track_each_on_a_clip_slot_fills_that_row_and_selects_the_first_track_and_clip() {
     let directory = tempfile::tempdir().unwrap();
     let (mut app, track_id) = app_with_track(TrackKind::Midi);
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     drag(&mut app, split_phrase(directory.path()));
     run_until_idle(&mut app, Message::ImportLauncherClip { track_id, row: 1 }).await;
 

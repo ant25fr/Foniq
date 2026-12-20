@@ -17,7 +17,6 @@ impl EngineTrack {
         Self {
             id,
             playback_source: Box::new(playback_source),
-            section_playback_source: Box::new(PreparedPlaybackSource::default()),
             launcher_source: Box::default(),
             empty_launcher_source: Box::default(),
             active_clip: None,
@@ -25,7 +24,6 @@ impl EngineTrack {
             gain: DEFAULT_TRACK_GAIN,
             pan: DEFAULT_TRACK_PAN,
             mute: false,
-            queued_mute: None,
             automation_mute: None,
             automation_overrides: AutomationOverrides::default(),
             mute_ramp: GainRamp::default(),
@@ -34,6 +32,7 @@ impl EngineTrack {
             send_glides: Vec::with_capacity(super::CHANNEL_CAPACITY),
             launch_declick: GainRamp::default(),
             pickup_launch_notes: false,
+            written_controllers: foniq_core::midi_expression::MidiExpression::AT_REST,
             solo: false,
             frozen: None,
             modulation: ModulationState::default(),
@@ -41,6 +40,10 @@ impl EngineTrack {
             midi_effects: Default::default(),
             swing_offset: None,
             track_delay: super::track_delay::TrackDelay::default(),
+            midi_output: None,
+            hardware_notes: Vec::with_capacity(foniq_core::note_output::NoteOutput::CAPACITY),
+            hardware_held: 0,
+            hardware_release_pending: false,
             automation_swing_offset: None,
             mix_buffer: Vec::with_capacity(crate::routing::MAX_BLOCK_FRAMES * 2),
             effects: Vec::with_capacity(super::DEVICE_CHAIN_CAPACITY),
@@ -49,7 +52,6 @@ impl EngineTrack {
             instrument: None,
             timed_note_ons: Vec::with_capacity(super::groove::SCHEDULED_NOTES_PER_BLOCK),
             timed_note_offs: Vec::with_capacity(super::groove::SCHEDULED_NOTES_PER_BLOCK),
-            note_repeats: TrackNoteRepeats::default(),
             active_notes: 0,
             note_owners: [None; 128],
             live_held: 0,
@@ -61,6 +63,8 @@ impl EngineTrack {
             note_epoch: 0,
             routed_notes: super::routed_notes::RoutedNotes::default(),
             audition_notes: super::RoutedNotes::default(),
+            live_notes: super::RoutedNotes::default(),
+            live_incoming: Vec::with_capacity(super::LIVE_BLOCK_NOTES),
             chain_failed: false,
             chain_failure_unreported: false,
         }
@@ -104,6 +108,7 @@ impl EngineTrack {
         }
     }
 
+    #[cfg(test)]
     /// Apply automation at `beat`; return gain and pan mix overrides.
     pub fn apply_automation(&mut self, beat: f64) -> (Option<f32>, Option<f32>) {
         self.apply_scoped_automation(beat, None)
@@ -391,8 +396,6 @@ impl EngineTrack {
             } else {
                 self.empty_launcher_source.as_ref()
             }
-        } else if timeline == PlaybackTimeline::Section {
-            self.section_playback_source.as_ref()
         } else {
             self.playback_source.as_ref()
         };
@@ -607,8 +610,12 @@ impl EngineTrack {
     /// playhead moves discontinuously; the offs reach the instrument
     /// immediately (built-ins) or on its next render (plugins).
     pub fn flush_notes(&mut self) {
+        if self.midi_output.is_some() {
+            self.hardware_release_pending = true;
+        }
         self.reset_groove_latches();
         self.pickup_launch_notes = false;
+        self.write_controllers(foniq_core::midi_expression::MidiExpression::AT_REST);
         if self.active_notes == 0 {
             return;
         }
@@ -626,6 +633,78 @@ impl EngineTrack {
     pub fn ensure_buffer(&mut self, size: usize) {
         if self.mix_buffer.len() < size {
             self.mix_buffer.resize(size, 0.0);
+        }
+    }
+
+    /// Where the clip playing at `beat` holds the wheels and aftertouch:
+    /// rest where no clip writes them.
+    pub(crate) fn controllers_under(
+        &self,
+        beat: f64,
+    ) -> [foniq_core::midi_expression::MidiExpression; 3] {
+        self.playback_source
+            .note_clips
+            .iter()
+            .find(|clip| {
+                !clip.muted
+                    && !clip.controllers.is_empty()
+                    && beat >= clip.position_beats
+                    && beat < clip.position_beats + clip.duration_beats
+            })
+            .map_or(
+                foniq_core::midi_expression::MidiExpression::AT_REST,
+                |clip| {
+                    let content = clip.timeline().source_at(beat - clip.position_beats);
+                    foniq_core::midi_expression::controllers_at(&clip.controllers, content)
+                },
+            )
+    }
+
+    /// Hands the instrument the gestures that differ from the ones it last
+    /// had from a clip. A wheel moved by hand holds until the clip's next.
+    pub(crate) fn write_controllers(
+        &mut self,
+        wanted: [foniq_core::midi_expression::MidiExpression; 3],
+    ) {
+        use foniq_core::midi_expression::MidiExpression;
+        if wanted == self.written_controllers {
+            return;
+        }
+        let before = std::mem::replace(&mut self.written_controllers, wanted);
+        let Some(instrument) = self.instrument.as_mut() else {
+            return;
+        };
+        let mut swing = None;
+        for (gesture, before) in wanted.into_iter().zip(before) {
+            if gesture == before {
+                continue;
+            }
+            match gesture {
+                MidiExpression::PitchBend(value) => {
+                    let full = if value < 0 { 8192.0 } else { 8191.0 };
+                    instrument.set_pitch_bend(
+                        f32::from(value) / full * foniq_instruments::PITCH_BEND_RANGE_SEMITONES,
+                    );
+                }
+                MidiExpression::ModWheel(_) | MidiExpression::Pressure(_) => {
+                    // The built-in instruments swing by the larger of the two.
+                    let amount = wanted
+                        .iter()
+                        .filter_map(|gesture| match gesture {
+                            MidiExpression::ModWheel(value) | MidiExpression::Pressure(value) => {
+                                Some(*value)
+                            }
+                            MidiExpression::PitchBend(_) => None,
+                        })
+                        .max()
+                        .unwrap_or_default();
+                    swing = Some(f32::from(amount.min(127)) / 127.0);
+                }
+            }
+            instrument.expression(gesture);
+        }
+        if let Some(amount) = swing {
+            instrument.set_modulation(amount);
         }
     }
 
@@ -766,21 +845,6 @@ impl EngineTrack {
                 None => self.mix_buffer[at..at + length * channels].fill(0.0),
             }
             offset = run.end;
-        }
-    }
-
-    pub fn process_effects(
-        &mut self,
-        frames: usize,
-        channels: usize,
-        meter_generation: Option<u64>,
-    ) {
-        let buf_size = frames * channels;
-        if buf_size == 0 {
-            return;
-        }
-        for slot in &mut self.effects {
-            slot.process(&mut self.mix_buffer[..buf_size], channels, meter_generation);
         }
     }
 }

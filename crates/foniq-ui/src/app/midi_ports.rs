@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use foniq_audio_io::midi_input::{
-    list_midi_input_ports, open_midi_input_with, stable_port_name, MidiInputHandle,
+    list_midi_input_ports, open_midi_input_mpe, stable_port_name, MidiInputHandle,
 };
 
 use crate::domains::hardware_keys::PortId;
@@ -22,6 +22,8 @@ pub(crate) struct MidiPorts {
     /// Names of the inputs the user enabled, open or not.
     pub wanted: Vec<String>,
     next_id: PortId,
+    /// MPE as the open inputs read it, shared with their drivers' threads.
+    mpe: std::sync::Arc<foniq_core::mpe::SharedMpe>,
     /// What plays the keys from the driver's thread, for each port opened.
     direct: super::live_midi::DirectMidi,
     checked_at: Option<Instant>,
@@ -83,11 +85,13 @@ impl MidiPorts {
     /// Opens the saved inputs that are present. With nothing saved yet
     /// (`saved` empty and never chosen), opens `preferred`, else the first.
     pub fn restore(
+        mpe: foniq_core::mpe::MpeSettings,
         saved: Option<&[String]>,
         preferred: Option<&str>,
         direct: super::live_midi::DirectMidi,
     ) -> Self {
         let mut ports = Self {
+            mpe: std::sync::Arc::new(foniq_core::mpe::SharedMpe::new(mpe)),
             direct,
             ..Self::default()
         };
@@ -108,6 +112,10 @@ impl MidiPorts {
         ports
     }
 
+    pub fn mpe(&self) -> &foniq_core::mpe::SharedMpe {
+        &self.mpe
+    }
+
     pub fn is_open(&self, name: &str) -> bool {
         self.open.iter().any(|port| port.handle.port_name == name)
     }
@@ -118,7 +126,7 @@ impl MidiPorts {
         }
         self.direct.reset_order();
         let id = self.next_id + 1;
-        let handle = open_midi_input_with(name, self.direct.hook(id))?;
+        let handle = open_midi_input_mpe(name, self.direct.hook(id), self.mpe.clone())?;
         self.next_id = id;
         if !self.wanted.contains(&handle.port_name) {
             self.wanted.push(handle.port_name.clone());

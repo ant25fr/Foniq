@@ -10,6 +10,20 @@ use crate::automation::{AutomationLane, AutomationTarget};
 pub const MIN_AUTOMATED_BPM: f64 = 40.0;
 pub const MAX_AUTOMATED_BPM: f64 = 240.0;
 
+/// How far into the song the tempo lane is summed beat by beat. A point
+/// placed further out (a broken file can hold any beat) would make every
+/// conversion walk billions of steps and freeze the interface; past this the
+/// tempo holds at what it reached.
+pub const MAX_TEMPO_SPAN_BEATS: f64 = 65_536.0;
+
+/// The last beat of the drawn lane, held to [`MAX_TEMPO_SPAN_BEATS`].
+fn drawn_span(lane: &AutomationLane) -> f64 {
+    lane.points
+        .last()
+        .map_or(0.0, |point| point.beat)
+        .min(MAX_TEMPO_SPAN_BEATS)
+}
+
 pub fn bpm_from_normalized(value: f32) -> f64 {
     MIN_AUTOMATED_BPM + f64::from(value.clamp(0.0, 1.0)) * (MAX_AUTOMATED_BPM - MIN_AUTOMATED_BPM)
 }
@@ -39,7 +53,7 @@ pub fn seconds_at(lanes: &[AutomationLane], beat: f64, project_bpm: f64) -> f64 
         return beat * 60.0 / project_bpm;
     };
     // Past the last point the tempo holds, so only the drawn span is summed.
-    let drawn = lane.points.last().map_or(0.0, |point| point.beat).min(beat);
+    let drawn = drawn_span(lane).min(beat);
     let steps = (drawn * 4.0).ceil() as usize;
     let mut seconds = 0.0;
     for step in 0..steps {
@@ -47,7 +61,7 @@ pub fn seconds_at(lanes: &[AutomationLane], beat: f64, project_bpm: f64) -> f64 
         let to = (from + 0.25).min(drawn);
         seconds += (to - from) * 60.0 / bpm_at(lanes, (from + to) * 0.5, project_bpm);
     }
-    seconds + (beat - drawn) * 60.0 / bpm_at(lanes, beat, project_bpm)
+    seconds + (beat - drawn) * 60.0 / bpm_at(lanes, beat.min(MAX_TEMPO_SPAN_BEATS), project_bpm)
 }
 
 /// The beat reached `seconds` after the song start: [`seconds_at`] reversed.
@@ -56,7 +70,7 @@ pub fn beat_at(lanes: &[AutomationLane], seconds: f64, project_bpm: f64) -> f64 
     let Some(lane) = tempo_lane(lanes) else {
         return seconds * project_bpm / 60.0;
     };
-    let drawn = lane.points.last().map_or(0.0, |point| point.beat);
+    let drawn = drawn_span(lane);
     let steps = (drawn * 4.0).ceil() as usize;
     let mut elapsed = 0.0;
     for step in 0..steps {
@@ -81,7 +95,7 @@ pub fn tempo_steps(lanes: &[AutomationLane], end: f64, project_bpm: f64) -> Vec<
     let Some(lane) = tempo_lane(lanes) else {
         return vec![(0.0, project_bpm)];
     };
-    let drawn = lane.points.last().map_or(0.0, |point| point.beat).max(0.0);
+    let drawn = drawn_span(lane).max(0.0);
     let steps = (drawn.min(end.max(0.0)) * 4.0).ceil() as usize;
     let mut tempos: Vec<(f64, f64)> = Vec::new();
     let mut push = |beat: f64, bpm: f64| {
@@ -98,7 +112,7 @@ pub fn tempo_steps(lanes: &[AutomationLane], end: f64, project_bpm: f64) -> Vec<
     if end > drawn || steps == 0 {
         push(
             drawn.min(end.max(0.0)),
-            bpm_at(lanes, drawn.max(end), project_bpm),
+            bpm_at(lanes, drawn.max(end.min(MAX_TEMPO_SPAN_BEATS)), project_bpm),
         );
     }
     tempos
@@ -199,5 +213,27 @@ mod tests {
     fn the_range_clamps() {
         assert_eq!(bpm_from_normalized(2.0), MAX_AUTOMATED_BPM);
         assert_eq!(normalized_from_bpm(1.0), 0.0);
+    }
+
+    #[test]
+    fn a_point_far_beyond_the_song_cannot_freeze_the_conversions() {
+        let mut lane = AutomationLane::new(AutomationTarget::Tempo);
+        for (beat, bpm) in [(0.0, 90.0), (1.0e12, 150.0)] {
+            lane.insert_point(AutomationPoint {
+                beat,
+                value: normalized_from_bpm(bpm),
+                curve: 0.0,
+            });
+        }
+        let lanes = std::slice::from_ref(&lane);
+        let started = std::time::Instant::now();
+        let seconds = seconds_at(lanes, 1.0e13, 120.0);
+        let beat = beat_at(lanes, seconds, 120.0);
+        let steps = tempo_steps(lanes, 1.0e13, 120.0);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(seconds.is_finite() && beat.is_finite());
+        assert!(steps.len() <= (MAX_TEMPO_SPAN_BEATS as usize) * 4 + 2);
+        // Inside the summed span nothing changes.
+        assert!((beat_at(lanes, seconds_at(lanes, 100.0, 120.0), 120.0) - 100.0).abs() < 1e-6);
     }
 }

@@ -54,7 +54,7 @@ fn content_end(timeline: &TimelineContent, step: &StepInput) -> Option<f64> {
     Some(if clip.loop_enabled {
         clip.loop_end_beats
     } else {
-        clip.duration_beats
+        clip.start_marker_beats + clip.duration_beats
     })
 }
 

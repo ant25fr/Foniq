@@ -11,10 +11,12 @@ use foniq_core::track::MediaSourceRef;
 
 use super::test_support::app;
 use super::*;
-use crate::domains::piano_roll::PianoRollMsg;
+use crate::domains::arrangement::ArrangementMsg;
 use crate::message::{BrowserImportTarget, PreparedBrowserImport};
+use crate::state::ArrangementSelection;
 use crate::state::{ProjectTrack, UiNoteClip};
 use crate::widgets::piano_roll::{default_scroll_y, framing_scroll_y};
+use foniq_core::id::ClipId;
 
 fn app_with_track(name: &str) -> (App, TrackId) {
     let mut app = app();
@@ -63,8 +65,7 @@ fn a_note_clip_opens_scrolled_to_its_notes() {
     let id = clip.id;
     app.state.arrange_content_mut(drums).note_clips.push(clip);
 
-    let _ =
-        app.update_and_refresh_clips(Message::PianoRoll(PianoRollMsg::SelectNoteClip(drums, id)));
+    let _ = app.update_and_refresh_clips(open_clip(drums, id));
 
     let height = app.piano_roll_canvas_height();
     let framed = framing_scroll_y(36, 42, height);
@@ -73,8 +74,7 @@ fn a_note_clip_opens_scrolled_to_its_notes() {
 
     // Scrolling afterwards is left alone while the same clip stays open.
     app.state.piano_roll.scroll_y = 10.0;
-    let _ =
-        app.update_and_refresh_clips(Message::PianoRoll(PianoRollMsg::SelectNoteClip(drums, id)));
+    let _ = app.update_and_refresh_clips(open_clip(drums, id));
     assert_eq!(app.state.piano_roll.scroll_y, 10.0);
 }
 
@@ -181,4 +181,37 @@ fn files_prepared_side_by_side_all_land() {
         .map(|content| content.clips.len())
         .sum();
     assert_eq!(clips, 2);
+}
+
+#[test]
+fn doubling_a_note_clip_takes_the_place_of_its_neighbor() {
+    let (mut app, keys) = app_with_track("Keys");
+    let clip = UiNoteClip::test_clip(0.0, 4.0);
+    let id = clip.id;
+    let neighbor = UiNoteClip::test_clip(6.0, 4.0);
+    let lane = app.state.arrange_content_mut(keys);
+    lane.note_clips.push(clip);
+    lane.note_clips.push(neighbor);
+
+    let _ = app.update_and_refresh_clips(Message::PianoRoll(
+        crate::domains::piano_roll::PianoRollMsg::DoubleNoteClip(keys, id),
+    ));
+
+    let spans: Vec<_> = app
+        .state
+        .arrange_content(keys)
+        .unwrap()
+        .note_clips
+        .iter()
+        .map(|clip| (clip.position_beats, clip.duration_beats))
+        .collect();
+    assert_eq!(spans, [(0.0, 8.0), (8.0, 2.0)]);
+}
+
+/// A click on the note clip in Arrange, which opens it in the piano roll.
+fn open_clip(track_id: TrackId, clip_id: ClipId) -> Message {
+    Message::Arrangement(ArrangementMsg::SelectArrangementClip {
+        selection: ArrangementSelection::NoteClip { track_id, clip_id },
+        shift_held: false,
+    })
 }

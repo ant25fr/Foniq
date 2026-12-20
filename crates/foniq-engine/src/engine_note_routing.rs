@@ -16,6 +16,14 @@ impl AudioEngine {
         if let ChannelIndex::Track(track) = self.routing.channels[channel_index].binding {
             self.tracks[track].routed_notes.release();
             self.tracks[track].audition_notes.release();
+            self.tracks[track].forget_live_notes();
+        }
+    }
+
+    /// Hands the track the keys the MIDI driver placed in this block.
+    pub(super) fn admit_live_notes(&mut self, channel_index: usize, frames: u32) {
+        if let ChannelIndex::Track(track) = self.routing.channels[channel_index].binding {
+            self.tracks[track].admit_live_notes(frames);
         }
     }
 

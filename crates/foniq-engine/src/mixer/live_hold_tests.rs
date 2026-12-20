@@ -47,19 +47,15 @@ fn track_playing(notes: Vec<MidiNote>, log: &NoteLog, batch: bool) -> EngineTrac
 fn render(track: &mut EngineTrack, from: u64, to: u64) {
     let tempo_map = TempoMap::new(60.0, 100);
     for pos in (from..to).step_by(BLOCK) {
-        track.render_instrument(
-            InstrumentRenderContext {
-                pos,
-                repeat_pos: pos,
-                frames: BLOCK,
-                positions: BLOCK,
-                channels: 1,
-                tempo_map: &tempo_map,
-                project_swing: SwingAmount::STRAIGHT,
-                loop_pass: 0,
-            },
-            &mut |_| {},
-        );
+        track.render_instrument(InstrumentRenderContext {
+            pos,
+            frames: BLOCK,
+            positions: BLOCK,
+            channels: 1,
+            tempo_map: &tempo_map,
+            project_swing: SwingAmount::STRAIGHT,
+            loop_pass: 0,
+        });
     }
 }
 

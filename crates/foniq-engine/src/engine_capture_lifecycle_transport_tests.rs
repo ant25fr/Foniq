@@ -1,9 +1,9 @@
+#![allow(clippy::unreachable)]
 //! Public transport and Section boundaries retain Capture activity and episode ownership at real PDC.
 
 use super::capture_lifecycle_admission_tests::{discard_setup, fixture, state, teardown, Fixture};
 use super::*;
 use foniq_core::id::EffectId;
-use foniq_core::perform::SectionLaunchQuantization;
 use foniq_core::routing::{NodeStage, RoutingNode};
 use graph_test_support::{routing_channel, routing_effect};
 
@@ -99,7 +99,7 @@ struct Events {
     owners: Vec<u32>,
 }
 
-fn collect(fixture: &mut Fixture, sections: &[(SectionId, usize)]) -> Events {
+fn collect(fixture: &mut Fixture) -> Events {
     let mut observed = Events::default();
     while let Ok(event) = fixture.events.pop() {
         match event {
@@ -111,29 +111,6 @@ fn collect(fixture: &mut Fixture, sections: &[(SectionId, usize)]) -> Events {
             }
             EngineEvent::PlaybackStopped => observed.order.push("playback-stop"),
             EngineEvent::PlaybackStarted => observed.order.push("playback-start"),
-            EngineEvent::SectionCaptureStopped {
-                effective_at_samples,
-            } => {
-                observed.order.push("section-stop");
-                observed.times.push(effective_at_samples);
-            }
-            EngineEvent::SectionCaptureSource {
-                section_id,
-                effective_at_samples,
-                section_position_samples,
-                refreshed,
-                offsets,
-            } => {
-                assert!(sections.iter().any(|(id, _)| *id == section_id));
-                assert_eq!(section_position_samples, 0);
-                assert!(!refreshed);
-                assert!(Arc::ptr_eq(
-                    &offsets,
-                    &fixture.engine.routing.capture_offsets
-                ));
-                observed.order.push("section-source");
-                observed.times.push(effective_at_samples);
-            }
             EngineEvent::CaptureTimingRetired(offsets) => {
                 assert!(Arc::ptr_eq(
                     &offsets,
@@ -141,35 +118,10 @@ fn collect(fixture: &mut Fixture, sections: &[(SectionId, usize)]) -> Events {
                 ));
                 observed.order.push("offsets-retired");
             }
-            EngineEvent::SectionTransitioned(crate::events::SectionTransitionedEvent {
-                section_id,
-                effective_at_samples,
-                retired,
-            }) => {
-                let index = sections
-                    .iter()
-                    .position(|(id, _)| *id == section_id)
-                    .unwrap();
-                assert_eq!(std::ptr::from_ref(&*retired) as usize, sections[index].1);
-                observed.owners.push(index as u32 + 1);
-                observed.order.push("section");
-                observed.times.push(effective_at_samples);
-            }
-            EngineEvent::SectionQueued(crate::events::SectionQueuedEvent {
-                section_id,
-                effective_at_samples,
-                retired,
-            }) => {
-                assert_eq!(section_id, sections[1].0);
-                assert_eq!(effective_at_samples, 8);
-                assert!(retired.is_none());
-                observed.order.push("queued");
-            }
             EngineEvent::TrackMeter(_)
             | EngineEvent::Metering(_)
             | EngineEvent::PlaybackPosition(_)
-            | EngineEvent::PerformancePosition(_)
-            | EngineEvent::SectionPlaybackPosition(_) => {}
+            | EngineEvent::PerformancePosition(_) => {}
             event => panic!("unexpected Capture transport event: {event:?}"),
         }
     }
@@ -275,7 +227,7 @@ fn transport_commands_preserve_the_episode_rearmed_by_start_at_zero_and_positive
             let after = state(&fixture.engine);
             assert_eq!(after, expected, "{case}/{delay}");
             assert_eq!(fixture.engine.clock_domain == ClockDomain::Perform, perform);
-            let observed = collect(&mut fixture, &[]);
+            let observed = collect(&mut fixture);
             assert_eq!(observed.order, order, "{case}/{delay}");
             assert_eq!(
                 observed.times,
@@ -289,140 +241,6 @@ fn transport_commands_preserve_the_episode_rearmed_by_start_at_zero_and_positive
             assert!(!fixture.engine.capture_stop_pending());
             let calls = fixture.calls.observed();
             assert!(calls.is_empty());
-            teardown(fixture);
-        }
-    }
-}
-
-fn section(length: u64, looping: bool) -> Box<PreparedSectionPlaybackSource> {
-    Box::new(PreparedSectionPlaybackSource::new(
-        SectionId::new(),
-        length as f64 * 120.0 / (f64::from(DEFAULT_SAMPLE_RATE) * 60.0),
-        looping,
-        vec![],
-    ))
-}
-
-#[test]
-fn local_refailure_closes_capture_without_changing_section_end_boundaries_at_real_pdc() {
-    for delay in [0, 7] {
-        for queued in [false, true] {
-            let (mut fixture, _) = prepared(delay);
-            fixture
-                .commands
-                .push(EngineCommand::StartPerformanceCapture)
-                .unwrap();
-            drain(&mut fixture);
-            discard_setup(&mut fixture);
-            let first = section(8, false);
-            let mut sections = vec![(
-                first.section_id,
-                std::ptr::from_ref(first.as_ref()) as usize,
-            )];
-            fixture
-                .commands
-                .push(EngineCommand::LaunchSection(first))
-                .unwrap();
-            if queued {
-                let next = section(16, true);
-                sections.push((next.section_id, std::ptr::from_ref(next.as_ref()) as usize));
-                fixture
-                    .commands
-                    .push(EngineCommand::QueueSection {
-                        prepared: next,
-                        quantization: SectionLaunchQuantization::EndOfSection,
-                    })
-                    .unwrap();
-            }
-            fixture.commands.push(local(&fixture, true)).unwrap();
-            fixture.calls.clear();
-            for (stage, frames) in [("end", 8), ("settled", 7)] {
-                let mut audio = [0.0; 16];
-                render(&mut fixture, &mut audio[..frames * 2]);
-                for (index, frame) in audio[..frames * 2].as_chunks::<2>().0.iter().enumerate() {
-                    assert_eq!(
-                        *frame,
-                        [
-                            if stage == "end" && index < delay as usize {
-                                0.25
-                            } else {
-                                0.0
-                            },
-                            0.0
-                        ]
-                    );
-                }
-                let after = state(&fixture.engine);
-                let elapsed = if stage == "end" { 8 } else { 15 };
-                assert_eq!(
-                    after,
-                    [0, 1, 1, u64::from(queued), 32, elapsed, 32 + elapsed]
-                );
-                assert_eq!(fixture.engine.clock_domain == ClockDomain::Perform, queued);
-                assert_eq!(
-                    fixture
-                        .engine
-                        .active_section
-                        .map(|section| section.section_id),
-                    queued.then(|| sections[usize::from(stage == "settled")].0)
-                );
-                let pending = fixture.engine.capture_stop_pending();
-                assert_eq!(pending, !queued && delay != 0 && stage == "end");
-                assert_eq!(
-                    Arc::strong_count(&fixture.engine.routing.capture_offsets),
-                    1 + usize::from(stage == "end" || queued)
-                );
-                let observed = collect(&mut fixture, &sections);
-                assert_eq!(
-                    Arc::strong_count(&fixture.engine.routing.capture_offsets),
-                    1
-                );
-                let (order, times, owners) = match (queued, delay, stage) {
-                    (false, 0, "end") => (
-                        vec![
-                            "section-source",
-                            "section",
-                            "stop",
-                            "section-stop",
-                            "stop",
-                            "playback-stop",
-                        ],
-                        vec![0, 0, 32, 8, 8],
-                        vec![1],
-                    ),
-                    (false, 7, "end") => (
-                        vec!["stop", "offsets-retired", "section"],
-                        vec![25, 0],
-                        vec![1],
-                    ),
-                    (false, 7, "settled") => (
-                        vec!["section-stop", "stop", "playback-stop"],
-                        vec![8, 8],
-                        vec![],
-                    ),
-                    (true, 0, "end") => (
-                        vec!["section-source", "section", "queued", "stop"],
-                        vec![0, 0, 32],
-                        vec![1],
-                    ),
-                    (true, 7, "end") => (
-                        vec!["queued", "stop", "offsets-retired", "section"],
-                        vec![25, 0],
-                        vec![1],
-                    ),
-                    (true, _, "settled") => {
-                        (vec!["section-source", "section"], vec![8, 8], vec![2])
-                    }
-                    (false, 0, "settled") => (vec![], vec![], vec![]),
-                    _ => unreachable!(),
-                };
-                assert_eq!(observed.order, order, "{queued}/{delay}/{stage}");
-                assert_eq!(observed.times, times);
-                assert_eq!(observed.owners, owners);
-                let calls = fixture.calls.observed();
-                assert!(!calls.is_empty());
-                fixture.calls.clear();
-            }
             teardown(fixture);
         }
     }

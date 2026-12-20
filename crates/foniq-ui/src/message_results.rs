@@ -3,7 +3,7 @@
 use crate::state::{AuditionImportInput, SampleBrowserEntry, SampleBrowserFolder};
 use foniq_core::{
     audio_buffer::DecodedAudio,
-    id::{ClipId, SectionId, TrackId},
+    id::{ClipId, TrackId},
     track::{ClipInfo, ClipTranspose, DrumPadState, MediaSourceRef},
 };
 use foniq_project::{project_format_v1::SaveObservation, Project, TimelineLocation};
@@ -80,6 +80,25 @@ pub struct LoadedSamplerData {
     pub source: MediaSourceRef,
     pub audio: Arc<DecodedAudio>,
     pub name: String,
+}
+
+/// A folder read as a multisample.
+#[derive(Debug, Clone)]
+pub struct LoadedMultisample {
+    pub zones: Vec<LoadedSamplerZone>,
+    /// Files that told no root note, or that could not be read, or that did
+    /// not fit, left out.
+    pub left_out: Vec<String>,
+}
+
+/// A zone of a multisample Sampler, read when a project was opened.
+#[derive(Debug, Clone)]
+pub struct LoadedSamplerZone {
+    pub track_id: TrackId,
+    pub source: MediaSourceRef,
+    pub audio: Arc<DecodedAudio>,
+    pub name: String,
+    pub spec: foniq_instruments::sampler_zones::SampleZoneSpec,
 }
 
 #[derive(Debug, Clone)]
@@ -250,25 +269,11 @@ pub enum BrowserImportTarget {
         /// in that order (see `app::drop_gate`). Unused without a batch.
         order: usize,
     },
-    SectionClipAt {
-        section_id: SectionId,
-        track_id: TrackId,
-        position_samples: u64,
-        /// See [`Self::ArrangementClipAt`].
-        batch: Option<u64>,
-        /// See [`Self::ArrangementClipAt`].
-        order: usize,
-    },
     ArrangementNewTrackAt {
         position_samples: u64,
         /// Multi-row drop grouping: sources sharing a group land on the one
         /// track the group's first source created, instead of one track each.
         group: Option<u64>,
-    },
-    /// A new track whose Clip goes in `section_id` at `position_samples`.
-    SectionNewTrackAt {
-        section_id: SectionId,
-        position_samples: u64,
     },
     /// A new track whose Clip goes in the clip launcher's `row`.
     LauncherNewTrackAt {
@@ -290,11 +295,6 @@ impl BrowserImportTarget {
     pub fn drop_slot(&self) -> Option<(u64, usize)> {
         match self {
             Self::ArrangementClipAt {
-                batch: Some(batch),
-                order,
-                ..
-            }
-            | Self::SectionClipAt {
                 batch: Some(batch),
                 order,
                 ..
@@ -331,6 +331,7 @@ pub struct ProjectLoadResult {
     /// of the arrangement but must survive the next save for relinking.
     pub unresolved_clips: Vec<UnresolvedTimelineClip>,
     pub sampler_samples: Vec<LoadedSamplerData>,
+    pub sampler_zones: Vec<LoadedSamplerZone>,
     pub drum_rack_pad_samples: Vec<LoadedDrumRackPadData>,
     pub warnings: Vec<String>,
 }
@@ -377,6 +378,24 @@ pub struct ProjectSaveToken {
     pub document_id: u64,
     pub revision: u64,
     pub automatic: bool,
+}
+
+/// What a save does once the sandboxed plugins' states are in.
+#[derive(Debug, Clone)]
+pub enum AfterRemoteStates {
+    Save,
+    AutoSave,
+    SaveTo(Option<std::path::PathBuf>),
+    /// The periodic refresh: nothing waits for it.
+    Nothing,
+}
+
+/// The live states of the sandboxed plugins, asked of their bridges off the
+/// interface thread, and the save waiting for them.
+#[derive(Debug, Clone)]
+pub struct RemoteStatesCaptured {
+    pub states: Vec<(foniq_plugin_host::PluginGuiKey, Option<String>)>,
+    pub then: AfterRemoteStates,
 }
 
 #[derive(Debug, Clone)]

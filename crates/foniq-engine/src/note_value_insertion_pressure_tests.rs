@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Note values and both live cache allocations remain indivisible under retirement pressure.
 
 use super::*;

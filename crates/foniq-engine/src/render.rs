@@ -38,6 +38,24 @@ pub enum BounceMode {
     },
 }
 
+/// The samples of a Sampler in a render: the main one and, aligned with the
+/// zones of its saved state, those of a multisample (`None` for a zone whose
+/// file could not be read).
+#[derive(Clone, Default)]
+pub struct SamplerMedia {
+    pub main: Option<(Arc<DecodedAudio>, String)>,
+    pub zones: Vec<Option<(Arc<DecodedAudio>, String)>>,
+}
+
+impl SamplerMedia {
+    pub fn of_main(audio: Arc<DecodedAudio>, name: String) -> Self {
+        Self {
+            main: Some((audio, name)),
+            zones: Vec::new(),
+        }
+    }
+}
+
 /// Snapshot of the parts of a project needed to render offline, plus the
 /// decoded audio for every asset referenced by the snapshot. The live Audition
 /// Bus is intentionally absent, so exports, stems, and resampling cannot capture
@@ -52,7 +70,7 @@ pub struct BounceRequest {
     pub audio_clips: Vec<ClipInfo>,
     pub note_clips: Vec<NoteClipInfo>,
     pub clip_audio: HashMap<ClipId, Arc<DecodedAudio>>,
-    pub sampler_audio: HashMap<TrackId, (Arc<DecodedAudio>, String)>,
+    pub sampler_audio: HashMap<TrackId, SamplerMedia>,
     pub drum_pad_audio: HashMap<(TrackId, usize), (Arc<DecodedAudio>, String)>,
     pub mode: BounceMode,
     /// Render window in absolute samples: `[start, end)` at `sample_rate`.
@@ -85,8 +103,14 @@ const CHANNELS: usize = 2;
 /// Render the request and return interleaved stereo [`DecodedAudio`] at the
 /// project's sample rate.
 pub fn render_offline(req: &BounceRequest) -> BounceResult {
-    render_offline_inner(req, None, |_| {})
-        .expect("offline rendering requires a valid graph and render range")
+    render_offline_inner(req, None, |_| {}).unwrap_or_else(|error| BounceResult {
+        // An invalid graph or render range renders silence and says why.
+        audio: DecodedAudio {
+            channels: vec![Vec::new(); CHANNELS],
+            sample_rate: req.sample_rate,
+        },
+        warnings: vec![error],
+    })
 }
 
 /// Strict production renderer used by project export.

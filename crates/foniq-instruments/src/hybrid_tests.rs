@@ -305,3 +305,15 @@ fn the_vowel_keeps_the_width_of_a_swarm() {
         .collect();
     assert!(peak(&apart) > 0.01, "{}", peak(&apart));
 }
+
+#[test]
+fn a_key_let_go_in_ad_still_ends_when_the_envelope_mode_changes() {
+    let mut hybrid = synth(&[(param::ENV_MODE, envelope_mode::AD as f32)]);
+    hybrid.note_on(57, 100);
+    render(&mut hybrid, 256);
+    hybrid.note_off(57);
+    hybrid.set_param(param::ENV_MODE, envelope_mode::ADSR as f32);
+    hybrid.set_param(param::RELEASE, 0.01);
+    render(&mut hybrid, 48_000);
+    assert!(peak(&render(&mut hybrid, 4_800)) < 1e-4);
+}

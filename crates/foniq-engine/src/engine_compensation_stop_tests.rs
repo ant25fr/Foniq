@@ -1,7 +1,7 @@
 //! Compensation recovery failures preserve transport stop and Capture event ordering.
 
 use super::*;
-use crate::playback_source::{PreparedPlaybackSource, PreparedSectionPlaybackSource};
+use crate::playback_source::PreparedPlaybackSource;
 use crate::test_support::DelayProbe;
 use foniq_core::{id::EffectId, routing::*};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -66,14 +66,11 @@ fn setup() -> (
         ))
         .unwrap();
     commands
-        .push(EngineCommand::LaunchSection(Box::new(
-            PreparedSectionPlaybackSource::new(
-                SectionId::new(),
-                8.0,
-                true,
-                vec![(track, PreparedPlaybackSource::new(vec![], vec![], vec![]))],
-            ),
-        )))
+        .push(crate::test_support::launch_row(
+            vec![(track, PreparedPlaybackSource::new(vec![], vec![], vec![]))],
+            (8.0_f64 * 128.0) as u64,
+            true,
+        ))
         .unwrap();
     engine.process(&mut [0.0; 128], 2);
     (engine, commands, events, track, effect, report)
@@ -104,11 +101,8 @@ fn stop_and_unload_retire_delayed_sources_without_resurrecting_playing_state() {
             .any(|event| matches!(event, EngineEvent::PlaybackStopped)));
         assert!(!notifications.iter().any(|event| matches!(
             event,
-            EngineEvent::SectionTransitioned(_) | EngineEvent::SectionCaptureSource { .. }
+            EngineEvent::ClipTransitioned { .. } | EngineEvent::ClipCaptureSource { .. }
         )));
-        assert!(notifications
-            .iter()
-            .any(|event| matches!(event, EngineEvent::SectionQueueCancelled { .. })));
     }
 }
 

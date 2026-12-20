@@ -11,7 +11,6 @@ use crate::domains::eq::{
     is_native_eq, is_native_parametric_eq, EqMsg, EqPanelState, SpectrumSide,
 };
 use crate::spectrum::SpectrumState;
-use crate::state::DetailPanelTab;
 
 use super::*;
 
@@ -72,7 +71,7 @@ impl App {
 
     /// The device `parametric`'s analyser should listen to.
     fn wanted_eq_tap(&self, parametric: bool) -> Option<(TrackId, EffectId, SpectrumSide)> {
-        if self.state.view.detail_panel_tab != DetailPanelTab::Devices {
+        if !self.rack_shown() {
             return None;
         }
         let track_id = self.state.active_timeline_editor().selected_track?;
@@ -193,6 +192,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::domains::devices::DevicesMsg;
+    use crate::state::DetailPanelTab;
     use crate::state::ProjectTrack;
     use foniq_core::effect::EffectType;
 

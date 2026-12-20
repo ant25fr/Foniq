@@ -137,7 +137,7 @@ fn the_midi_effects_card_folds_and_a_new_instrument_comes_unfolded() {
     assert!(app.folded_devices_to_save().contains(&midi));
 
     let instrument = FoldedDevice::instrument(track_id);
-    let _ = app.update(Message::ToggleDeviceFold(instrument));
+    app.toggle_device_fold(instrument);
     assert!(app.is_device_folded(instrument));
     let _ = app.update(Message::Devices(DevicesMsg::SetTrackInstrument(
         track_id,

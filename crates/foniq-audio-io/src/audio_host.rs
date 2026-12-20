@@ -274,12 +274,6 @@ impl AudioHost {
             output_devices: self.output_devices()?,
         })
     }
-
-    /// Get info about the default output device.
-    pub fn default_output_device_info(&self) -> Result<DeviceInfo, AudioHostError> {
-        let device = self.default_output_device()?;
-        output_device_info(&device)
-    }
 }
 
 /// Extract [`DeviceInfo`] from a cpal device.

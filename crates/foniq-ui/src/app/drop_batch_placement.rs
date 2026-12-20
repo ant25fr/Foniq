@@ -49,14 +49,6 @@ impl App {
             return origin.unwrap_or(wanted);
         };
         let content = match location {
-            TimelineLocation::Section(id) if self.state.perform.selected_section == Some(id) => {
-                self.state
-                    .perform
-                    .section_editor
-                    .editor()
-                    .timeline
-                    .get(track_id)
-            }
             TimelineLocation::Section(id) => self
                 .state
                 .perform

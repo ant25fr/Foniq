@@ -36,12 +36,11 @@ pub enum GhostMedia {
 impl GhostMedia {
     /// The note Clip a one-Clip drop of `import` makes, and whether a new
     /// track for it holds a Drum Rack.
-    pub fn midi(import: &MidiFileImport, bar_beats: f64) -> Self {
+    pub fn midi(import: &MidiFileImport, bar_beats: f64) -> Option<Self> {
         let planned = import
             .plan(None, 0.0, MidiFileLayout::OneClip, bar_beats)
             .into_iter()
-            .next()
-            .expect("a one-Clip plan holds one Clip");
+            .next()?;
         let drum_rack = matches!(
             planned.track,
             MidiClipTrack::New {
@@ -49,10 +48,10 @@ impl GhostMedia {
                 ..
             }
         );
-        Self::Midi {
+        Some(Self::Midi {
             clip: planned.clip,
             drum_rack,
-        }
+        })
     }
 
     /// How many beats the Clip a drop makes lasts.

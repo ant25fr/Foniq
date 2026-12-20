@@ -8,7 +8,7 @@
 //!   ratios can be extreme (5× or more on sparse transients) and the
 //!   pitch shift on drums is either inaudible or musically acceptable.
 //!
-//! - `pitch_preserving_stretch` / `wsola_stretch_mono` /
+//! - `pitch_preserving_stretch` /
 //!   `wsola_stretch_stereo` / `pitch_preserving_stretch_mono` —
 //!   WSOLA-based stretcher for ratios in [0.5, 2.0]. Preserves pitch
 //!   for bass and melodic material (the primary reason for having it).
@@ -83,32 +83,6 @@ pub fn pitch_preserving_stretch(audio: &DecodedAudio, target_frames: usize) -> D
     }
 
     signalsmith_stretch(audio, target_frames, 0.0)
-}
-
-/// Render a fixed-duration pitch shift in semitones.
-///
-/// This is an offline operation. Signalsmith owns both the time and pitch map,
-/// so Transpose combines with Warp in one render instead of repeatedly
-/// processing an already-rendered buffer.
-pub fn pitch_preserving_stretch_transposed(
-    audio: &DecodedAudio,
-    target_frames: usize,
-    semitones: f32,
-) -> DecodedAudio {
-    if !semitones.is_finite() || semitones.abs() < f32::EPSILON {
-        return pitch_preserving_stretch(audio, target_frames);
-    }
-    if audio.num_frames() == 0 || target_frames == 0 {
-        return DecodedAudio {
-            channels: audio
-                .channels
-                .iter()
-                .map(|_| vec![0.0; target_frames])
-                .collect(),
-            sample_rate: audio.sample_rate,
-        };
-    }
-    signalsmith_stretch(audio, target_frames, semitones)
 }
 
 /// Transposed stretch plus whether Signalsmith declined and the linear
@@ -237,12 +211,6 @@ pub fn pitch_preserving_stretch_mono(input: &[f32], target_len: usize) -> Vec<f3
     }
     let deltas = wsola_analyze(input, target_len);
     wsola_synthesize(input, target_len, &deltas)
-}
-
-/// Shorthand for the mono WSOLA path. Same ratio guards as
-/// `pitch_preserving_stretch_mono`.
-pub fn wsola_stretch_mono(input: &[f32], target_len: usize) -> Vec<f32> {
-    pitch_preserving_stretch_mono(input, target_len)
 }
 
 /// Pitch-preserving stereo stretch. Runs the WSOLA analysis on the
@@ -806,22 +774,6 @@ mod stretch_quality_tests {
     }
 
     #[test]
-    fn transpose_shifts_pitch_one_octave_without_changing_duration() {
-        let audio = sine(220.0, 1.5, 44_100);
-        let target = audio.num_frames();
-        let out = pitch_preserving_stretch_transposed(&audio, target, 12.0);
-        assert_eq!(out.num_frames(), target);
-
-        let middle = &out.channels[0][11_025..55_125];
-        let measured = zero_crossings(middle) as f32;
-        assert!(
-            (measured - 440.0).abs() / 440.0 < 0.08,
-            "octave Transpose measured {measured} Hz instead of 440 Hz"
-        );
-        assert!(middle.iter().any(|sample| sample.abs() > 0.2));
-    }
-
-    #[test]
     fn extreme_ratio_falls_back_to_resample() {
         let audio = sine(440.0, 0.5, 44_100);
         let out = pitch_preserving_stretch(&audio, 44_100 * 5);
@@ -861,7 +813,7 @@ mod stretch_quality_tests {
                 drop(std::hint::black_box(vec![1.0e30f32; frames * 3]));
                 let renders = [
                     pitch_preserving_stretch(&audio, frames * 4),
-                    pitch_preserving_stretch_transposed(&audio, 12_000, 3.0),
+                    pitch_preserving_stretch(&audio, 12_000),
                     signalsmith_fine(&audio, 16_000, 3.0).0,
                 ];
                 for render in &renders {

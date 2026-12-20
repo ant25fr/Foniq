@@ -116,6 +116,7 @@ impl App {
             Some(InstrumentKind::Sampler) => Some(InstrumentStateInfo::Sampler {
                 params: track.instrument_params.clone(),
                 source: track.sample_source.clone(),
+                zones: track.sample_zones.iter().map(crate::state::UiSampleZone::to_info).collect(),
             }),
             Some(InstrumentKind::DrumRack) => Some(InstrumentStateInfo::DrumRack {
                 pads: drum_rack_pads_for_save(&track.drum_rack_pads),
@@ -134,6 +135,7 @@ impl App {
             input_monitoring: track.input_monitoring,
             swing_offset: track.swing_offset,
             track_delay_ms: foniq_core::track::clamp_track_delay_ms(track.track_delay_ms),
+            midi_output: track.midi_output,
             effects,
             kind: track.kind,
             color_index: track.color_index,

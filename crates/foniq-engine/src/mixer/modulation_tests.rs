@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Tests of channel modulation.
 
 use super::*;

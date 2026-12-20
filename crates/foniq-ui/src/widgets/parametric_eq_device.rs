@@ -67,6 +67,28 @@ pub fn shown_bands(params: &[f32]) -> usize {
         .min(BANDS)
 }
 
+/// The colour of a band: the one exception to the single hue of a device, so
+/// that a band is told apart in the table, on the curve and by its node.
+/// Hues are spread so that neighbouring bands never share a tint.
+pub fn band_color(band: usize) -> Color {
+    const HUES: usize = 24;
+    let hue = ((band * 7) % HUES) as f32 * (360.0 / HUES as f32);
+    let (saturation, lightness) = (0.65_f32, 0.62_f32);
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let sector = hue / 60.0;
+    let second = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+    let (r, g, b) = match sector as u32 {
+        0 => (chroma, second, 0.0),
+        1 => (second, chroma, 0.0),
+        2 => (0.0, chroma, second),
+        3 => (0.0, second, chroma),
+        4 => (second, 0.0, chroma),
+        _ => (chroma, 0.0, second),
+    };
+    let base = lightness - chroma / 2.0;
+    Color::from_rgb(r + base, g + base, b + base)
+}
+
 fn x_of(plot: Rectangle, hz: f32) -> f32 {
     let position = (hz.clamp(MIN_HZ, MAX_HZ) / MIN_HZ).ln() / (MAX_HZ / MIN_HZ).ln();
     plot.x + plot.width * position
@@ -106,6 +128,15 @@ impl<'a> ParametricEqView<'a> {
         }
     }
 
+    /// A band's colour, greyed with the device when it is bypassed.
+    fn band_color(&self, band: usize) -> Color {
+        if self.effect.bypass {
+            th::text_muted()
+        } else {
+            band_color(band)
+        }
+    }
+
     fn param(&self, index: usize) -> Param<'a> {
         Param::new(self.track_id, self.effect, index, self.accent(), self.entry)
     }
@@ -122,6 +153,7 @@ impl<'a> ParametricEqView<'a> {
             effect_id: self.effect.id,
             params: &self.effect.params,
             accent: self.accent(),
+            bypass: self.effect.bypass,
             selected: self.selected(),
             spectrum: self
                 .spectrum
@@ -178,7 +210,7 @@ impl<'a> ParametricEqView<'a> {
             let has_gain = kind <= 2;
             let ink = if on { th::text() } else { th::text_muted() };
             let dim = if on { th::text_dim() } else { th::text_muted() };
-            let accent = self.accent();
+            let accent = self.band_color(band);
             let badge = container(text(format!("{}", band + 1)).size(10).color(if on {
                 th::bg_dark()
             } else {
@@ -233,27 +265,33 @@ impl<'a> ParametricEqView<'a> {
             .spacing(1)
             .width(Length::Fill);
             let chosen = band == self.selected();
+            let button = iced::widget::button(cell)
+                .on_press(Message::Card(CardMsg::ShowPlot(self.effect.id, band)))
+                .padding([3, 4])
+                .width(Length::FillPortion(1))
+                .style(move |_, status| iced::widget::button::Style {
+                    background: match (chosen, status) {
+                        (true, _) => Some(th::bg_elevated().into()),
+                        (_, iced::widget::button::Status::Hovered) => Some(th::bg_hover().into()),
+                        _ => None,
+                    },
+                    text_color: th::text(),
+                    border: iced::Border {
+                        color: if chosen { accent } else { Color::TRANSPARENT },
+                        width: 1.0,
+                        radius: 4.0.into(),
+                    },
+                    ..Default::default()
+                });
             line = line.push(
-                iced::widget::button(cell)
-                    .on_press(Message::Card(CardMsg::ShowPlot(self.effect.id, band)))
-                    .padding([3, 4])
-                    .width(Length::FillPortion(1))
-                    .style(move |_, status| iced::widget::button::Style {
-                        background: match (chosen, status) {
-                            (true, _) => Some(th::bg_elevated().into()),
-                            (_, iced::widget::button::Status::Hovered) => {
-                                Some(th::bg_hover().into())
-                            }
-                            _ => None,
-                        },
-                        text_color: th::text(),
-                        border: iced::Border {
-                            color: if chosen { accent } else { Color::TRANSPARENT },
-                            width: 1.0,
-                            radius: 4.0.into(),
-                        },
-                        ..Default::default()
-                    }),
+                container(with_hint(
+                    button,
+                    format!(
+                        "Band {}: choose it; its controls are under the table",
+                        band + 1
+                    ),
+                ))
+                .width(Length::FillPortion(1)),
             );
         }
         container(line).padding([2.0, PAD]).height(TABLE_H).into()
@@ -292,7 +330,16 @@ impl<'a> ParametricEqView<'a> {
     }
 
     fn controls(&self, band: usize, height: f32) -> Element<'a, Message> {
-        let p = |field| self.param(band_param(band, field));
+        let tint = self.band_color(band);
+        let p = |field| {
+            Param::new(
+                self.track_id,
+                self.effect,
+                band_param(band, field),
+                tint,
+                self.entry,
+            )
+        };
         let spectral = self
             .effect
             .params
@@ -353,6 +400,7 @@ struct EqPlot<'a> {
     effect_id: foniq_core::id::EffectId,
     params: &'a [f32],
     accent: Color,
+    bypass: bool,
     selected: usize,
     /// The analyser's bins in dB, none while it listens to nothing.
     spectrum: &'a [f32],
@@ -393,6 +441,15 @@ impl EqPlot<'_> {
                 })
                 .with_width(1.0),
         );
+    }
+
+    /// A band's colour, greyed with the device when it is bypassed.
+    fn band_color(&self, band: usize) -> Color {
+        if self.bypass {
+            th::text_muted()
+        } else {
+            band_color(band)
+        }
     }
 
     /// The bands a point is drawn for, in order.
@@ -547,26 +604,24 @@ impl canvas::Program<Message> for EqPlot<'_> {
                 builder.close();
             });
             let chosen = band == self.selected;
+            let tint = self.band_color(band);
             frame.fill(
                 &shape,
                 Color {
                     a: if chosen { 0.28 } else { 0.10 },
-                    ..self.accent
+                    ..tint
                 },
             );
             if chosen {
                 frame.stroke(
                     &shape,
                     canvas::Stroke::default()
-                        .with_color(Color {
-                            a: 0.7,
-                            ..self.accent
-                        })
+                        .with_color(Color { a: 0.7, ..tint })
                         .with_width(1.0),
                 );
             }
         }
-        // The sum of them, in the neutral ink so the device keeps one hue.
+        // The sum of them, in the neutral ink.
         frame.stroke(
             &canvas::Path::new(|builder| {
                 builder.move_to(curve(0));
@@ -590,7 +645,7 @@ impl canvas::Program<Message> for EqPlot<'_> {
                 continue;
             }
             let radius = if hovered == Some(index) { 9.5 } else { 8.5 };
-            frame.fill(&canvas::Path::circle(point, radius), self.accent);
+            frame.fill(&canvas::Path::circle(point, radius), self.band_color(band));
             frame.stroke(
                 &canvas::Path::circle(point, radius),
                 canvas::Stroke::default()
@@ -633,6 +688,23 @@ mod tests {
     }
 
     #[test]
+    fn every_band_has_its_own_valid_colour() {
+        let colours: Vec<Color> = (0..BANDS).map(band_color).collect();
+        for (band, colour) in colours.iter().enumerate() {
+            assert!(
+                [colour.r, colour.g, colour.b]
+                    .iter()
+                    .all(|c| (0.0..=1.0).contains(c)),
+                "band {band} is out of range"
+            );
+            assert!(
+                colours[..band].iter().all(|other| other != colour),
+                "band {band} repeats a colour"
+            );
+        }
+    }
+
+    #[test]
     fn the_frequency_and_level_scales_invert() {
         let plot = Rectangle::new(Point::new(10.0, 4.0), Size::new(400.0, 200.0));
         for hz in [20.0, 100.0, 1_000.0, 20_000.0] {
@@ -658,6 +730,7 @@ mod tests {
             effect_id: foniq_core::id::EffectId::new(),
             params: &params,
             accent: Color::WHITE,
+            bypass: false,
             selected: 4,
             spectrum: &[],
         };

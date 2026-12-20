@@ -10,3 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 clap-sys = "0.5"
 vst3 = "0.3"
+
+# Test fixture plugin, never shipped: it may unwrap.
+[lints.clippy]
+unwrap_used = "allow"

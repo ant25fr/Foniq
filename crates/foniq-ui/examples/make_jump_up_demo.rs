@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used)]
 //! Generate the two dark jump-up Drum and Bass demos shipped in `assets/`: an
 //! original piece played by the built-in instruments only, once as an
 //! arranged song and once as Clips and scenes to play in Perform.
@@ -708,6 +709,7 @@ fn band() -> Band {
 
 fn project(band: Band, name: &str) -> Project {
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

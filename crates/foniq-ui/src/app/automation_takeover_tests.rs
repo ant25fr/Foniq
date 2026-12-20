@@ -89,36 +89,6 @@ fn a_render_plays_what_was_taken_back_by_hand() {
     assert_eq!(rendered(&app, BounceMode::Master).1, targets);
 }
 
-#[test]
-fn a_lane_playing_in_a_section_not_shown_is_taken_over_too() {
-    use crate::domains::perform::Section;
-
-    let (mut app, _, bass) = app_with_lanes(&[AutomationTarget::TrackGain]);
-    let mut section = Section::new(0);
-    let id = section.id;
-    let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
-    lane.insert_point(AutomationPoint {
-        beat: 0.0,
-        value: 0.25,
-        curve: 0.0,
-    });
-    Arc::make_mut(&mut section.timeline)
-        .ensure(bass)
-        .automation
-        .push(lane);
-    Arc::make_mut(&mut app.state.perform.sections).insert(section);
-    app.state.perform.playing_section = Some(id);
-
-    let _ = app.update(Message::Arrangement(ArrangementMsg::SetTrackGain(
-        bass, 0.4,
-    )));
-
-    assert!(app
-        .state
-        .automation_ui
-        .is_overridden(bass, AutomationTarget::TrackGain));
-}
-
 /// A volume lane for `track` in a timeline of its own.
 fn automate(timeline: &mut Arc<crate::state::ArrangementTimeline>, track: TrackId) {
     let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
@@ -137,26 +107,6 @@ fn taken_over_after_a_move(app: &mut super::App, track: TrackId) -> bool {
     app.state
         .automation_ui
         .is_overridden(track, AutomationTarget::TrackGain)
-}
-
-#[test]
-fn a_lane_of_a_section_waiting_to_start_is_taken_over() {
-    use crate::domains::perform::Section;
-
-    for sent in [false, true] {
-        let (mut app, _, bass) = app_with_lanes(&[AutomationTarget::TrackGain]);
-        let mut section = Section::new(0);
-        let id = section.id;
-        automate(&mut section.timeline, bass);
-        Arc::make_mut(&mut app.state.perform.sections).insert(section);
-        if sent {
-            app.state.perform.sent_section = Some(id);
-        } else {
-            app.state.perform.queued_section = Some(id);
-        }
-
-        assert!(taken_over_after_a_move(&mut app, bass), "sent: {sent}");
-    }
 }
 
 #[test]

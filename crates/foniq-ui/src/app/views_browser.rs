@@ -7,7 +7,6 @@ use iced::{Element, Length};
 use crate::domains::browser::BrowserMsg;
 use crate::icons;
 use crate::message::Message;
-use crate::state::SampleBrowserMode;
 use crate::theme as th;
 
 use super::views_browser_style::*;
@@ -395,9 +394,7 @@ impl App {
                             ..Default::default()
                         })
                 )
-                .id(super::media::browser_results_scroll_id(
-                    SampleBrowserMode::Local,
-                ))
+                .id(super::media::browser_results_scroll_id())
                 .height(Length::Fill),
             ]
             .spacing(0)
@@ -693,9 +690,7 @@ impl App {
                             ..Default::default()
                         })
                 )
-                .id(super::media::browser_results_scroll_id(
-                    SampleBrowserMode::Local,
-                ))
+                .id(super::media::browser_results_scroll_id())
                 .height(Length::Fill)
             ]
             .spacing(0)

@@ -15,6 +15,7 @@ use crate::domains::welcome::WelcomeMsg;
 
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
+use crate::i18n::tr;
 use crate::theme as th;
 use crate::widgets::device_controls::toggle;
 use foniq_core::wav_depth::{Dither, ExportFormat, Mp3Rate, WavBitDepth};
@@ -32,7 +33,7 @@ fn file_menu_item_top(item_index: usize) -> f32 {
 
 impl App {
     pub(super) fn view_file_menu_overlay(&self) -> Element<'_, Message> {
-        let make_menu_btn = |label: &'static str, icon: char, msg: Message| {
+        let make_menu_btn = |label: String, icon: char, msg: Message| {
             button(
                 row![
                     icons::icon(icon).size(12).color(th::text()),
@@ -63,19 +64,19 @@ impl App {
 
         // New projects start from the welcome screen's templates.
         let new_btn = make_menu_btn(
-            "New Project...",
+            tr("menu-new-project"),
             icons::PLUS,
             Message::Welcome(WelcomeMsg::Open),
         );
         let export_btn = make_menu_btn(
-            "Export Audio...",
+            tr("menu-export-audio"),
             icons::AUDIO_WAVEFORM,
             Message::ExportProject,
         );
 
         // The file type of both audio exports, picked with the menu open.
         let mut formats = row![
-            text("Format").size(11).color(th::text_dim()),
+            text(tr("menu-export-format")).size(11).color(th::text_dim()),
             horizontal_space(),
         ]
         .spacing(2)
@@ -96,7 +97,7 @@ impl App {
 
         // And the sample format of WAV and FLAC files; MP3 has none.
         let mut depths = row![
-            text("Bits").size(11).color(th::text_dim()),
+            text(tr("menu-export-bits")).size(11).color(th::text_dim()),
             horizontal_space(),
         ]
         .spacing(2)
@@ -169,7 +170,7 @@ impl App {
 
         // Integer samples are dithered; float ones need none.
         let mut dithers = row![
-            text("Dither").size(11).color(th::text_dim()),
+            text(tr("menu-export-dither")).size(11).color(th::text_dim()),
             horizontal_space(),
         ]
         .spacing(2)
@@ -194,28 +195,29 @@ impl App {
         };
 
         let export_stems_btn = make_menu_btn(
-            "Export Stems...",
+            tr("menu-export-stems"),
             icons::AUDIO_WAVEFORM,
             Message::ExportStems,
         );
-        let export_midi_btn = make_menu_btn("Export MIDI...", icons::MUSIC, Message::ExportMidi);
+        let export_midi_btn = make_menu_btn(tr("menu-export-midi"), icons::MUSIC, Message::ExportMidi);
         let export_scene_midi_btn = make_menu_btn(
-            "Export Scenes as MIDI...",
+            tr("menu-export-scenes-midi"),
             icons::MUSIC,
             Message::ExportSceneMidi,
         );
 
         let export_daw_btn = make_menu_btn(
-            "Export DAWproject...",
+            tr("menu-export-dawproject"),
             icons::AUDIO_WAVEFORM,
             Message::ExportDawProject,
         );
 
-        let open_btn = make_menu_btn("Open...", icons::MUSIC, Message::OpenProject);
+        let open_btn = make_menu_btn(tr("menu-open"), icons::MUSIC, Message::OpenProject);
+        let backup_btn = make_menu_btn(tr("menu-open-backup"), icons::MUSIC, Message::OpenBackup);
         let recent_btn = button(
             row![
                 icons::icon(icons::MUSIC).size(12).color(th::text()),
-                text("Recent Projects").size(12).color(th::text()),
+                text(tr("menu-recent-projects")).size(12).color(th::text()),
                 horizontal_space(),
                 text("›")
                     .size(16)
@@ -242,20 +244,20 @@ impl App {
             ..Default::default()
         });
         let save_label = if self.state.project.dirty {
-            "Save*"
+            tr("menu-save-dirty")
         } else {
-            "Save"
+            tr("menu-save")
         };
         let save_btn = make_menu_btn(save_label, icons::COPY, Message::SaveProject);
-        let save_as_btn = make_menu_btn("Save As...", icons::COPY, Message::SaveProjectAs);
+        let save_as_btn = make_menu_btn(tr("menu-save-as"), icons::COPY, Message::SaveProjectAs);
         let template_btn =
-            make_menu_btn("Save as Template...", icons::COPY, Message::SaveAsTemplate);
+            make_menu_btn(tr("menu-save-as-template"), icons::COPY, Message::SaveAsTemplate);
         let settings_btn = button(
             row![
                 icons::icon(icons::SLIDERS_VERTICAL)
                     .size(12)
                     .color(th::text()),
-                text("Settings...").size(12).color(th::text())
+                text(tr("menu-settings")).size(12).color(th::text())
             ]
             .spacing(6)
             .align_y(iced::Alignment::Center),
@@ -277,11 +279,11 @@ impl App {
             }
         });
 
-        let about_btn = make_menu_btn("About FONIQ", icons::CIRCLE_DOT, Message::OpenAbout);
+        let about_btn = make_menu_btn(tr("menu-about"), icons::CIRCLE_DOT, Message::OpenAbout);
         // Only while a project has files it could not find.
         let missing_btn = (!self.state.missing_files.entries.is_empty()).then(|| {
             make_menu_btn(
-                "Missing Files...",
+                tr("menu-missing-files"),
                 icons::FOLDER_OPEN,
                 Message::MissingFiles(crate::domains::missing_files::MissingFilesMsg::Open),
             )
@@ -291,6 +293,7 @@ impl App {
             .spacing(FILE_MENU_ITEM_SPACING)
             .push(open_btn)
             .push(recent_btn)
+            .push(backup_btn)
             .push(save_btn)
             .push(save_as_btn)
             .push(template_btn)
@@ -324,13 +327,13 @@ impl App {
         });
 
         let recent_card = self.state.project.recent_projects_open.then(|| {
-            let mut items = column![text("RECENT PROJECTS").size(9).color(th::text_muted())]
+            let mut items = column![text(tr("welcome-recent-projects")).size(9).color(th::text_muted())]
                 .spacing(2)
                 .padding(4)
                 .width(Length::Fixed(320.0));
             if self.state.project.recent_project_paths.is_empty() {
                 items = items.push(
-                    container(text("No recent projects").size(11).color(th::text_dim()))
+                    container(text(tr("welcome-recent-empty")).size(11).color(th::text_dim()))
                         .padding([10, 12]),
                 );
             } else {
@@ -376,7 +379,7 @@ impl App {
                     button(
                         row![
                             icons::icon(icons::TRASH_2).size(11).color(th::text_dim()),
-                            text("Clear Recent Projects").size(11).color(th::text_dim()),
+                            text(tr("menu-clear-recent")).size(11).color(th::text_dim()),
                         ]
                         .spacing(6),
                     )

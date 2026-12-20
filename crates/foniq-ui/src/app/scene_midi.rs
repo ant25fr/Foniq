@@ -3,7 +3,7 @@
 
 use foniq_core::meter::TimeSignature;
 use foniq_core::midi::InstrumentKind;
-use foniq_core::midi_file::{timeline_notes, MidiExportTrack};
+use foniq_core::midi_file::{timeline_controllers, timeline_notes, MidiExportTrack};
 use foniq_project::Project;
 
 /// What a scene file holds.
@@ -48,13 +48,23 @@ pub(super) fn scene_midi(project: &Project) -> SceneMidi {
         markers: Vec::new(),
     };
     let mut per_track: Vec<(foniq_core::id::TrackId, Vec<foniq_core::midi::MidiNote>)> = Vec::new();
+    let mut controllers = Vec::new();
     let mut start = 0.0;
+    let mut scenes: Vec<_> = project.launcher_scenes.iter().collect();
+    scenes.sort_by_key(|scene| scene.row);
+    let mut scenes = scenes.into_iter().peekable();
     for row in rows {
         let settings = project
             .launcher_scenes
             .iter()
             .find(|scene| scene.row == row);
-        if let Some(tempo) = settings.and_then(|scene| scene.tempo) {
+        // Rows left out, having no notes, still set what holds after them.
+        let (mut tempo, mut new_signature) = (None, None);
+        while let Some(scene) = scenes.next_if(|scene| scene.row <= row) {
+            tempo = scene.tempo.or(tempo);
+            new_signature = scene.signature.or(new_signature);
+        }
+        if let Some(tempo) = tempo {
             if (tempo - bpm).abs() > f64::EPSILON && start > 0.0 {
                 out.tempos.push((start, tempo));
             } else if start == 0.0 {
@@ -62,7 +72,7 @@ pub(super) fn scene_midi(project: &Project) -> SceneMidi {
             }
             bpm = tempo;
         }
-        if let Some(new) = settings.and_then(|scene| scene.signature) {
+        if let Some(new) = new_signature {
             if new != signature {
                 if start == 0.0 {
                     out.signatures[0] = (0.0, new.numerator(), new.denominator());
@@ -94,6 +104,11 @@ pub(super) fn scene_midi(project: &Project) -> SceneMidi {
             if clip.muted {
                 continue;
             }
+            let gestures = timeline_controllers(clip).into_iter().map(|mut event| {
+                event.beat += start;
+                event
+            });
+            controllers.push((launched.track_id, gestures.collect::<Vec<_>>()));
             let notes = timeline_notes(clip).into_iter().map(|mut note| {
                 note.start_beat += start;
                 note
@@ -115,9 +130,16 @@ pub(super) fn scene_midi(project: &Project) -> SceneMidi {
         .iter()
         .filter_map(|track| {
             let notes = per_track.iter().find(|(id, _)| *id == track.id)?.1.clone();
+            let mut gestures: Vec<_> = controllers
+                .iter()
+                .filter(|(id, _)| *id == track.id)
+                .flat_map(|(_, gestures)| gestures.iter().copied())
+                .collect();
+            foniq_core::midi_expression::sort_controllers(&mut gestures);
             (!notes.is_empty()).then(|| MidiExportTrack {
                 name: track.name.clone(),
                 notes,
+                controllers: gestures,
                 drums: matches!(
                     track.instrument,
                     Some(InstrumentKind::DrumRack | InstrumentKind::AnalogDrums)
@@ -138,6 +160,7 @@ mod tests {
 
     fn launched(track: TrackId, row: u32, beats: f64, pitch: u8) -> LauncherClipInfo {
         let clip = NoteClipInfo {
+            controllers: Default::default(),
             muted: false,
             id: ClipId::new(),
             track_id: track,
@@ -230,6 +253,27 @@ mod tests {
         let file = scene_midi(&project);
         let starts: Vec<f64> = file.tracks[0].notes.iter().map(|n| n.start_beat).collect();
         assert_eq!(starts, [4.5]);
+        assert_eq!(file.markers.len(), 2);
+    }
+
+    #[test]
+    fn a_scene_without_notes_still_sets_the_tempo_of_the_rows_under_it() {
+        let lead = TrackInfo::new("Lead");
+        let mut project = Project {
+            bpm: 120.0,
+            tracks: vec![lead.clone()],
+            ..Project::default()
+        };
+        project.launcher_clips = vec![launched(lead.id, 0, 4.0, 60), launched(lead.id, 2, 4.0, 62)];
+        project.launcher_scenes = vec![LauncherSceneInfo {
+            row: 1,
+            name: "Audio break".into(),
+            color_index: None,
+            tempo: Some(90.0),
+            signature: None,
+        }];
+        let file = scene_midi(&project);
+        assert_eq!(file.tempos, [(0.0, 120.0), (4.0, 90.0)]);
         assert_eq!(file.markers.len(), 2);
     }
 

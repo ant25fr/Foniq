@@ -38,11 +38,8 @@ fn browser_results_scroll_offset(row_index: usize, visible_rows: usize) -> f32 {
     }
 }
 
-pub(super) fn browser_results_scroll_id(mode: crate::state::SampleBrowserMode) -> scrollable::Id {
-    let id = match mode {
-        crate::state::SampleBrowserMode::Local => "browser-local-results",
-    };
-    scrollable::Id::new(id)
+pub(super) fn browser_results_scroll_id() -> scrollable::Id {
+    scrollable::Id::new("browser-local-results")
 }
 
 struct BrowserNavigableResult {
@@ -50,9 +47,6 @@ struct BrowserNavigableResult {
     row_index: usize,
     visible_rows: usize,
 }
-
-/// What a drop says when its Section was deleted while the file was read.
-const SECTION_DROP_GONE: &str = "Section drop target no longer exists";
 
 impl App {
     /// The media rows the results pane currently lists, in display order:
@@ -93,7 +87,6 @@ impl App {
         let browser = &self.state.browser;
         let query = browser.search.trim().to_lowercase();
         let searching = !query.is_empty();
-        let mode = browser.mode;
         let results: Vec<BrowserNavigableResult> = if let Some(place) = &browser.special_place {
             let sources = browser.special_place_results(place);
             let visible_rows = sources.len().min(browser.results_visible_limit);
@@ -108,56 +101,49 @@ impl App {
                 })
                 .collect()
         } else {
-            match mode {
-                crate::state::SampleBrowserMode::Local => {
-                    let root_results = if !searching && browser.current_folder.is_none() {
-                        browser.roots.len()
-                    } else if searching && browser.search_scope_path().is_none() {
-                        browser
-                            .roots
-                            .iter()
-                            .filter(|root| {
-                                root.display().to_string().to_lowercase().contains(&query)
-                            })
-                            .count()
-                    } else {
-                        0
-                    };
-                    let folder_results = browser
-                        .folders
-                        .iter()
-                        .filter(|folder| browser.local_folder_is_result(folder, &query))
-                        .count();
-                    let media_limit = browser
-                        .results_visible_limit
-                        .saturating_sub(root_results + folder_results);
-                    let mut entries: Vec<_> = browser
-                        .entries
-                        .iter()
-                        .filter(|entry| {
-                            browser.local_entry_is_result(entry, &query)
-                                && browser.passes_tag_filters(&entry.source)
-                        })
-                        .collect();
-                    entries.sort_by(|left, right| {
-                        (left.name.to_lowercase(), &left.relative_path)
-                            .cmp(&(right.name.to_lowercase(), &right.relative_path))
-                    });
-                    let prefix_rows =
-                        (root_results + folder_results).min(browser.results_visible_limit);
-                    let entries: Vec<_> = entries.into_iter().take(media_limit).collect();
-                    let visible_rows = prefix_rows + entries.len();
-                    entries
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, entry)| BrowserNavigableResult {
-                            source: entry.source.clone(),
-                            row_index: prefix_rows + index,
-                            visible_rows,
-                        })
-                        .collect()
-                }
-            }
+            let root_results = if !searching && browser.current_folder.is_none() {
+                browser.roots.len()
+            } else if searching && browser.search_scope_path().is_none() {
+                browser
+                    .roots
+                    .iter()
+                    .filter(|root| root.display().to_string().to_lowercase().contains(&query))
+                    .count()
+            } else {
+                0
+            };
+            let folder_results = browser
+                .folders
+                .iter()
+                .filter(|folder| browser.local_folder_is_result(folder, &query))
+                .count();
+            let media_limit = browser
+                .results_visible_limit
+                .saturating_sub(root_results + folder_results);
+            let mut entries: Vec<_> = browser
+                .entries
+                .iter()
+                .filter(|entry| {
+                    browser.local_entry_is_result(entry, &query)
+                        && browser.passes_tag_filters(&entry.source)
+                })
+                .collect();
+            entries.sort_by(|left, right| {
+                (left.name.to_lowercase(), &left.relative_path)
+                    .cmp(&(right.name.to_lowercase(), &right.relative_path))
+            });
+            let prefix_rows = (root_results + folder_results).min(browser.results_visible_limit);
+            let entries: Vec<_> = entries.into_iter().take(media_limit).collect();
+            let visible_rows = prefix_rows + entries.len();
+            entries
+                .into_iter()
+                .enumerate()
+                .map(|(index, entry)| BrowserNavigableResult {
+                    source: entry.source.clone(),
+                    row_index: prefix_rows + index,
+                    visible_rows,
+                })
+                .collect()
         };
         if results.is_empty() {
             self.state.status_text = "No media result to select".into();
@@ -167,16 +153,20 @@ impl App {
             .selected_source
             .as_ref()
             .and_then(|selected| results.iter().position(|entry| &entry.source == selected));
-        let index = adjacent_result_index(results.len(), current, direction).unwrap();
+        let Some(index) = adjacent_result_index(results.len(), current, direction) else {
+            return Task::none();
+        };
         // The next row the same key reaches is decoded while this one plays.
         let ahead = adjacent_result_index(results.len(), Some(index), direction)
             .filter(|next| *next != index)
             .map(|next| results[next].source.clone());
-        let result = results.into_iter().nth(index).unwrap();
+        let Some(result) = results.into_iter().nth(index) else {
+            return Task::none();
+        };
         let selection = self.update(Message::ClickLocalBrowserEntry(result.source));
         let prefetch = self.prefetch_preview(ahead);
         let scroll = scrollable::snap_to(
-            browser_results_scroll_id(mode),
+            browser_results_scroll_id(),
             scrollable::RelativeOffset {
                 x: 0.0,
                 y: browser_results_scroll_offset(result.row_index, result.visible_rows),
@@ -330,23 +320,6 @@ impl App {
             .entries
             .iter()
             .find(|entry| &entry.source == selected)
-    }
-
-    pub(super) fn selected_browser_device_target(&self) -> Option<BrowserImportTarget> {
-        let track = self
-            .state
-            .arrangement
-            .selected_track
-            .and_then(|track_id| self.state.find_track(track_id))?;
-        match track.instrument_kind {
-            Some(InstrumentKind::Sampler) => Some(BrowserImportTarget::Sampler(track.id)),
-            Some(InstrumentKind::DrumRack) => crate::domains::sampler::selected_drum_pad(track)
-                .map(|pad_index| BrowserImportTarget::DrumRackPad {
-                    track_id: track.id,
-                    pad_index,
-                }),
-            _ => None,
-        }
     }
 
     pub(super) fn sync_drum_rack_pad_state(&mut self, track_id: TrackId, pad_index: usize) {
@@ -522,25 +495,6 @@ impl App {
             BrowserImportTarget::LauncherClipAt { track_id, row } => {
                 self.add_audio_launcher_clip(track_id, row, payload)
             }
-            BrowserImportTarget::SectionNewTrackAt {
-                section_id,
-                position_samples,
-            } => {
-                if self.state.perform.sections.by_id(section_id).is_none() {
-                    self.state.status_text = SECTION_DROP_GONE.into();
-                    return Task::none();
-                }
-                let Some(track_id) = self.new_audio_track_for_perform_import() else {
-                    return Task::none();
-                };
-                self.add_audio_clip_to_section_at(
-                    section_id,
-                    track_id,
-                    position_samples,
-                    payload,
-                    None,
-                )
-            }
             BrowserImportTarget::LauncherNewTrackAt { row } => {
                 let Some(track_id) = self.new_audio_track_for_perform_import() else {
                     return Task::none();
@@ -562,19 +516,6 @@ impl App {
                 batch,
                 ..
             } => self.add_audio_clip_to_track_at(track_id, position_samples, payload, batch),
-            BrowserImportTarget::SectionClipAt {
-                section_id,
-                track_id,
-                position_samples,
-                batch,
-                ..
-            } => self.add_audio_clip_to_section_at(
-                section_id,
-                track_id,
-                position_samples,
-                payload,
-                batch,
-            ),
             BrowserImportTarget::ArrangementNewTrackAt {
                 position_samples,
                 group,
@@ -806,136 +747,6 @@ impl App {
         );
         self.schedule_auto_detect_clip_transients(
             foniq_project::TimelineLocation::Arrange,
-            track_id,
-            clip_id,
-        )
-    }
-
-    pub(super) fn add_audio_clip_to_section_at(
-        &mut self,
-        section_id: foniq_core::id::SectionId,
-        track_id: TrackId,
-        position_samples: u64,
-        payload: PreparedBrowserImport,
-        batch: Option<u64>,
-    ) -> Task<Message> {
-        let track_name = match self.state.find_track(track_id) {
-            Some(track) if matches!(track.kind, TrackKind::Audio) => track.name.clone(),
-            Some(track) => {
-                self.state.status_text = format!(
-                    "Can't drop audio on non-audio track '{}'; drag to an audio lane.",
-                    track.name
-                );
-                return Task::none();
-            }
-            None => {
-                self.state.status_text = "Drop target not found; drag cancelled".into();
-                return Task::none();
-            }
-        };
-        let PreparedBrowserImport {
-            treatment,
-            audio,
-            original_audio,
-            name,
-            source,
-        } = payload;
-        let provenance = source.provenance().map(|value| value.display_label());
-        let duration = audio.num_frames() as u64;
-        let position_samples = self.clear_of_batch(
-            foniq_project::TimelineLocation::Section(section_id),
-            track_id,
-            batch,
-            position_samples,
-            duration,
-        );
-        let (original_bpm, warped, warped_to_bpm) = match treatment.mode {
-            AuditionMode::Raw => (None, false, None),
-            AuditionMode::Warp => (treatment.source_bpm, true, Some(self.state.transport.bpm)),
-        };
-        let clip_id = ClipId::new();
-        let clip = UiClip {
-            gain_envelope: Default::default(),
-            muted: false,
-            stretch: Default::default(),
-            color_index: None,
-            id: clip_id,
-            name: name.clone(),
-            audio,
-            source,
-            position: position_samples,
-            source_offset: 0,
-            start_marker: 0,
-            duration,
-            loop_enabled: false,
-            loop_start: 0,
-            loop_end: 0,
-            gain_db: Default::default(),
-            fades: Default::default(),
-            playback_direction: Default::default(),
-            transient_markers: Default::default(),
-            warp_markers: Default::default(),
-            transpose: Default::default(),
-            original_bpm,
-            warped,
-            warped_to_bpm,
-            original_audio,
-        };
-        if self.state.perform.selected_section == Some(section_id) {
-            let editor = self.state.perform.section_editor.editor_mut();
-            Arc::make_mut(&mut editor.timeline)
-                .ensure(track_id)
-                .clips
-                .push(clip);
-            editor.selected_track = Some(track_id);
-            editor.selected_clips.clear();
-            editor
-                .selected_clips
-                .insert(crate::state::ArrangementSelection::AudioClip {
-                    track_id,
-                    clip_id: editor
-                        .timeline
-                        .get(track_id)
-                        .unwrap()
-                        .clips
-                        .last()
-                        .unwrap()
-                        .id,
-                });
-            self.state.perform.commit_selected_timeline();
-        } else if let Some(section) =
-            Arc::make_mut(&mut self.state.perform.sections).by_id_mut(section_id)
-        {
-            Arc::make_mut(&mut section.timeline)
-                .ensure(track_id)
-                .clips
-                .push(clip);
-        } else {
-            self.state.status_text = SECTION_DROP_GONE.into();
-            return Task::none();
-        }
-        self.overwrite_under_import(
-            foniq_project::TimelineLocation::Section(section_id),
-            vec![crate::state::ArrangementSelection::AudioClip { track_id, clip_id }],
-            batch,
-        );
-        self.refresh_playing_section_after_edit(section_id);
-        self.state.arrangement.selected_track = Some(track_id);
-        let beat = if self.state.transport.sample_rate > 0 && self.state.transport.bpm > 0.0 {
-            position_samples as f64 * self.state.transport.bpm
-                / (self.state.transport.sample_rate as f64 * 60.0)
-        } else {
-            0.0
-        };
-        self.state.status_text = format!(
-            "Imported '{name}' to Section · {track_name} at beat {beat:.2} ({}){}",
-            treatment.mode.label(),
-            provenance
-                .map(|value| format!(" · source {value}"))
-                .unwrap_or_default()
-        );
-        self.schedule_auto_detect_clip_transients(
-            foniq_project::TimelineLocation::Section(section_id),
             track_id,
             clip_id,
         )

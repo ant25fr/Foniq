@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
 
-use super::fragment_geometry::{audio_fragment, visible_notes};
+use super::fragment_geometry::{audio_fragment, visible_controllers, visible_notes};
 use super::EngineHandle;
 use crate::state::{ArrangementSelection, ClipboardClip, ProjectTracksState, TimelineEditorState};
 
@@ -102,6 +102,7 @@ impl TimelineEditorState {
                     fragment.position_beats = 0.0;
                     fragment.duration_beats = overlap_end - overlap_start;
                     fragment.notes = notes;
+                    fragment.controllers = visible_controllers(clip, local_start, local_end);
                     fragment.selected_notes.clear();
                     fragment.start_marker_beats = 0.0;
                     fragment.loop_enabled = false;

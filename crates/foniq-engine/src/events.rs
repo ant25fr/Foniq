@@ -1,8 +1,7 @@
 //! Engine notifications, clock domains and identity-preserving ownership returns.
 
 use foniq_core::audio_buffer::DecodedAudio;
-use foniq_core::id::{ClipId, SectionId, TrackId};
-use foniq_core::perform::NoteRepeatRate;
+use foniq_core::id::{ClipId, TrackId};
 use std::sync::Arc;
 
 #[path = "event_recording.rs"]
@@ -12,7 +11,7 @@ mod recording;
 mod payloads;
 pub use payloads::*;
 
-use crate::playback_source::{PreparedClipPlayback, PreparedSectionPlaybackSource};
+use crate::playback_source::PreparedClipPlayback;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutomationGesturePhase {
@@ -96,26 +95,11 @@ pub struct ClipTrackState {
 pub struct SourceRecordingPosition {
     pub effective_at_samples: u64,
     pub canonical_at_samples: u64,
-    pub section_id: Option<SectionId>,
-    pub section_position_samples: Option<u64>,
-    pub canonical_section_position_samples: Option<u64>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SourceSectionClock {
-    pub(crate) id: SectionId,
-    pub(crate) local_sample: u64,
-    pub(crate) performance_sample: u64,
-    pub(crate) length: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HeardNotePosition {
     pub(crate) effective_at_samples: u64,
-    pub(crate) canonical_at_samples: u64,
-    pub(crate) section_id: Option<SectionId>,
-    pub(crate) section_position_samples: Option<u64>,
-    pub(crate) canonical_section_position_samples: Option<u64>,
 }
 
 /// Engine-to-UI events must remain cheap to construct in the audio callback.
@@ -284,16 +268,6 @@ pub enum EngineEvent {
     /// active engine-clock sample. This is the authoritative event Capture
     /// consumes.
     TrackMuteChanged(TrackMuteChangedEvent),
-    /// A live Track Mute is waiting for an engine-owned musical boundary.
-    TrackMuteQueued {
-        track_id: TrackId,
-        muted: bool,
-        effective_at_samples: u64,
-    },
-    /// A second Pad Gesture cancelled the pending Track Mute.
-    TrackMuteQueueCancelled {
-        track_id: TrackId,
-    },
     /// A manual control took precedence over automation, or automation
     /// was explicitly re-enabled.
     AutomationOverrideChanged(AutomationOverrideChangedEvent),
@@ -301,12 +275,7 @@ pub enum EngineEvent {
     /// the baseline value that became audible again at the release boundary.
     AutomationGestureChanged(AutomationGestureChangedEvent),
 
-    /// Source takes can close before delayed audio reaches output, so their
-    /// recorder feed must retain delivery coordinates independently of Capture.
-    SourceNoteRepeated(SourceNoteRepeatedEvent),
     SourceNoteInput(SourceNoteInputEvent),
-    /// Capture follows the heard retrigger while source takes use SourceNoteRepeated.
-    NoteRepeated(NoteRepeatedEvent),
 
     /// Capture follows the heard input while source takes use SourceNoteInput.
     InstrumentNoteInput(InstrumentNoteInputEvent),
@@ -330,16 +299,6 @@ pub enum EngineEvent {
         started: bool,
     },
 
-    /// Section Record is waiting for an engine-owned musical boundary.
-    SectionRecordArmed(SectionRecordArmedEvent),
-
-    /// Section Record crossed its boundary and now accepts timestamped input.
-    SectionRecordStarted(SectionRecordStartedEvent),
-
-    /// Section Record stopped. A cancelled count-in returns its resident owner
-    /// so it is dropped on the UI thread, never in the audio callback.
-    SectionRecordStopped(SectionRecordStoppedEvent),
-
     /// Capture into Arrange began on this exact engine boundary. An already
     /// active Section includes its exact local playhead for a mid-loop start.
     PerformanceCaptureStarted(PerformanceCaptureStartedEvent),
@@ -349,37 +308,7 @@ pub enum EngineEvent {
         effective_at_samples: u64,
     },
 
-    /// A resident Section is queued for this exact transport sample.
-    /// Re-queueing returns the displaced resident owner for UI-thread drop.
-    SectionQueued(SectionQueuedEvent),
-
-    /// A queued resident owner was cancelled by transport stop.
-    SectionQueueCancelled {
-        retired: Box<PreparedSectionPlaybackSource>,
-    },
-
     CaptureTimingRetired(std::sync::Arc<[(TrackId, u32)]>),
-    SectionCaptureStopped {
-        effective_at_samples: u64,
-    },
-    SectionCaptureSource {
-        section_id: SectionId,
-        effective_at_samples: u64,
-        section_position_samples: u64,
-        refreshed: bool,
-        offsets: std::sync::Arc<[(TrackId, u32)]>,
-    },
-    /// A resident Section became active at this exact transport sample.
-    /// `retired` carries displaced sources to the UI thread for destruction.
-    SectionTransitioned(SectionTransitionedEvent),
-
-    /// A Section source refresh was consumed by the engine. `applied` is
-    /// false when that Section stopped or changed before the command arrived.
-    /// In both cases `retired` returns ownership to the UI thread.
-    SectionSourceRefreshed(SectionSourceRefreshedEvent),
-
-    /// Current engine-owned local Section playhead.
-    SectionPlaybackPosition(SectionPlaybackPositionEvent),
 
     /// Playback has started (transport entered playing state).
     PlaybackStarted,
@@ -417,30 +346,21 @@ impl EngineEvent {
     pub fn time_domain(&self) -> TimeDomain {
         match self {
             Self::SourceNoteInput(_)
-            | Self::SourceNoteRepeated(_)
             | Self::ClipRecordArmed { .. }
             | Self::ClipRecordStarted { .. }
-            | Self::ClipRecordStopped { .. }
-            | Self::SectionRecordArmed(_)
-            | Self::SectionRecordStarted(_)
-            | Self::SectionRecordStopped(_) => TimeDomain::Source,
+            | Self::ClipRecordStopped { .. } => TimeDomain::Source,
             Self::PlaybackPosition(_)
             | Self::PerformancePosition(_)
-            | Self::SectionPlaybackPosition(_)
             | Self::PlaybackStarted
             | Self::PlaybackStopped
             | Self::ClipTransitioned { .. }
             | Self::ClipSourceRefreshed { .. }
             | Self::ClipCaptureSource { .. }
-            | Self::SectionTransitioned(_)
-            | Self::SectionCaptureSource { .. }
-            | Self::SectionCaptureStopped { .. }
             | Self::PerformanceCaptureStarted(_)
             | Self::PerformanceCaptureStopped { .. }
             | Self::TrackMuteChanged(_)
             | Self::AutomationGestureChanged(_)
-            | Self::InstrumentNoteInput(_)
-            | Self::NoteRepeated(_) => TimeDomain::Heard,
+            | Self::InstrumentNoteInput(_) => TimeDomain::Heard,
             Self::PresentationCancelled
             | Self::ClipInsertionStorageRequested(_)
             | Self::ClipInsertionCompleted(_)
@@ -478,13 +398,8 @@ impl EngineEvent {
             | Self::ClipStateResynced(_)
             | Self::ClipRequestRetired(_)
             | Self::ClipBatchRetired(_)
-            | Self::TrackMuteQueued { .. }
-            | Self::TrackMuteQueueCancelled { .. }
             | Self::AutomationOverrideChanged(_)
-            | Self::SectionQueued(_)
-            | Self::SectionQueueCancelled { .. }
             | Self::CaptureTimingRetired(_)
-            | Self::SectionSourceRefreshed(_)
             | Self::AuditionStopped
             | Self::AuditionQueued
             | Self::AuditionStarted
@@ -505,7 +420,6 @@ impl PartialEq for EngineEvent {
                 left == right
             }
             (Self::SourceNoteInput(left), Self::SourceNoteInput(right)) => left == right,
-            (Self::SourceNoteRepeated(left), Self::SourceNoteRepeated(right)) => left == right,
             (Self::Metering(left), Self::Metering(right)) => left == right,
             (Self::TrackMeter(left), Self::TrackMeter(right)) => left == right,
             (Self::TrackNoteActivity(left), Self::TrackNoteActivity(right)) => left == right,
@@ -516,20 +430,8 @@ impl PartialEq for EngineEvent {
             (Self::AutomationGestureChanged(left), Self::AutomationGestureChanged(right)) => {
                 left == right
             }
-            (Self::NoteRepeated(left), Self::NoteRepeated(right)) => left == right,
             (Self::InstrumentNoteInput(left), Self::InstrumentNoteInput(right)) => left == right,
-            (Self::SectionRecordArmed(left), Self::SectionRecordArmed(right)) => left == right,
-            (Self::SectionRecordStarted(left), Self::SectionRecordStarted(right)) => left == right,
             (Self::PerformanceCaptureStarted(left), Self::PerformanceCaptureStarted(right)) => {
-                left == right
-            }
-            (Self::SectionPlaybackPosition(left), Self::SectionPlaybackPosition(right)) => {
-                left == right
-            }
-            (Self::SectionRecordStopped(left), Self::SectionRecordStopped(right)) => left == right,
-            (Self::SectionQueued(left), Self::SectionQueued(right)) => left == right,
-            (Self::SectionTransitioned(left), Self::SectionTransitioned(right)) => left == right,
-            (Self::SectionSourceRefreshed(left), Self::SectionSourceRefreshed(right)) => {
                 left == right
             }
             (Self::RetiredInstrumentMedia(left), Self::RetiredInstrumentMedia(right)) => {
@@ -619,10 +521,6 @@ impl PartialEq for EngineEvent {
                     effective_at_samples: right,
                 },
             ) => left == right,
-            (
-                Self::SectionQueueCancelled { retired: left },
-                Self::SectionQueueCancelled { retired: right },
-            ) => std::ptr::eq(left.as_ref(), right.as_ref()),
             (Self::ClipEventsDropped { total: left }, Self::ClipEventsDropped { total: right }) => {
                 left == right
             }

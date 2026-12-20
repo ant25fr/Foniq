@@ -31,6 +31,26 @@ pub fn split_module_param(index: usize) -> Option<(u8, usize)> {
     Some((id, offset % MODULE_PARAMS))
 }
 
+/// A modulation's depth is addressed above the modules' parameters.
+const AMOUNT_BASE: usize = 3_000;
+
+/// The device parameter index that sets how far the modulation of `param` of
+/// module `id` swings it.
+pub fn amount_param(id: u8, param: usize) -> usize {
+    AMOUNT_BASE + usize::from(id) * MODULE_PARAMS + param
+}
+
+/// The module and parameter whose depth a device parameter index addresses.
+pub fn split_amount_param(index: usize) -> Option<(u8, usize)> {
+    let offset = index.checked_sub(AMOUNT_BASE)?;
+    let id = u8::try_from(offset / MODULE_PARAMS).ok()?;
+    Some((id, offset % MODULE_PARAMS))
+}
+
+/// The depth a new modulation of a knob starts with: heard at once, without
+/// throwing the parameter from end to end.
+const KNOB_AMOUNT: f32 = 0.25;
+
 pub const WAVE_NAMES: [&str; 4] = ["Sine", "Saw", "Square", "Triangle"];
 pub const FILTER_NAMES: [&str; 3] = ["Low-pass", "Band-pass", "High-pass"];
 pub const MATH_NAMES: [&str; 4] = ["A + B", "A - B", "A x B", "Max"];
@@ -131,6 +151,10 @@ const PAN: [ParamDescriptor; 2] = [
     knob("Pan", -1.0, 1.0, 0.0, ""),
     knob("Mod", -1.0, 1.0, 1.0, ""),
 ];
+const WIDTH: [ParamDescriptor; 2] = [
+    knob("Width", 0.0, 2.0, 1.0, ""),
+    knob("Level", 0.0, 2.0, 1.0, ""),
+];
 const OUTPUT: [ParamDescriptor; 1] = [knob("Level", 0.0, 2.0, 1.0, "")];
 const WAVETABLE: [ParamDescriptor; 4] = [
     knob("Table", 0.0, (TABLE_NAMES.len() - 1) as f32, 0.0, ""),
@@ -181,11 +205,92 @@ pub enum ModuleKind {
     Wavetable,
     /// A sample from a file, played at the pitch asked of it.
     Sampler,
+    /// An envelope reduced to its four knobs.
+    Adsr,
+    /// Takes a stereo signal apart: left, right and their middle.
+    Split,
+    /// Puts two signals on the left and right sides.
+    Merge,
+    /// Narrows a stereo signal to mono or widens it (mid/side).
+    Width,
+}
+
+/// The families the Grid offers its modules by, each a drop-down of the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ModuleFamily {
+    Input,
+    Source,
+    Filter,
+    Level,
+    Effect,
+    Modulator,
+    Utility,
+}
+
+impl ModuleFamily {
+    pub const ALL: [Self; 7] = [
+        Self::Input,
+        Self::Source,
+        Self::Filter,
+        Self::Level,
+        Self::Effect,
+        Self::Modulator,
+        Self::Utility,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Input => "Input",
+            Self::Source => "Source",
+            Self::Filter => "Filter",
+            Self::Level => "Level",
+            Self::Effect => "Effect",
+            Self::Modulator => "Modulator",
+            Self::Utility => "Utility",
+        }
+    }
+
+    /// The modules of the family, in the order its list shows them.
+    pub const fn kinds(self) -> &'static [ModuleKind] {
+        match self {
+            Self::Input => &[ModuleKind::NoteIn, ModuleKind::AudioIn],
+            Self::Source => &[
+                ModuleKind::Oscillator,
+                ModuleKind::Wavetable,
+                ModuleKind::Sampler,
+                ModuleKind::Noise,
+            ],
+            Self::Filter => &[ModuleKind::Filter],
+            Self::Level => &[ModuleKind::Amp, ModuleKind::Mixer],
+            Self::Effect => &[
+                ModuleKind::Shaper,
+                ModuleKind::Delay,
+                ModuleKind::Folder,
+                ModuleKind::Crusher,
+            ],
+            Self::Modulator => &[
+                ModuleKind::Envelope,
+                ModuleKind::Adsr,
+                ModuleKind::Lfo,
+                ModuleKind::Steps,
+                ModuleKind::Clock,
+                ModuleKind::Random,
+            ],
+            Self::Utility => &[
+                ModuleKind::Math,
+                ModuleKind::Slew,
+                ModuleKind::Pan,
+                ModuleKind::Split,
+                ModuleKind::Merge,
+                ModuleKind::Width,
+            ],
+        }
+    }
 }
 
 impl ModuleKind {
     /// The kinds a user may add, in the order they are offered.
-    pub const ADDABLE: [Self; 21] = [
+    pub const ADDABLE: [Self; 25] = [
         Self::NoteIn,
         Self::AudioIn,
         Self::Oscillator,
@@ -207,7 +312,23 @@ impl ModuleKind {
         Self::Folder,
         Self::Crusher,
         Self::Pan,
+        Self::Adsr,
+        Self::Split,
+        Self::Merge,
+        Self::Width,
     ];
+
+    /// The family whose list offers this module; the Output is in none.
+    pub fn family(self) -> Option<ModuleFamily> {
+        ModuleFamily::ALL
+            .into_iter()
+            .find(|family| family.kinds().contains(&self))
+    }
+
+    /// Whether the module shapes a level from the gate, as an envelope.
+    pub const fn is_envelope(self) -> bool {
+        matches!(self, Self::Envelope | Self::Adsr)
+    }
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -233,6 +354,10 @@ impl ModuleKind {
             Self::Output => "Output",
             Self::Wavetable => "Wavetable",
             Self::Sampler => "Sampler",
+            Self::Adsr => "ADSR",
+            Self::Split => "Split",
+            Self::Merge => "Merge",
+            Self::Width => "Width",
         }
     }
 
@@ -245,10 +370,12 @@ impl ModuleKind {
             Self::Amp => &["In", "Mod"],
             Self::Mixer => &["A", "B", "C", "D"],
             Self::Shaper | Self::Delay | Self::Output => &["In"],
-            Self::Slew | Self::Folder | Self::Crusher => &["In"],
+            Self::Slew | Self::Folder | Self::Crusher | Self::Width => &["In"],
             Self::Random => &["Clock"],
             Self::Pan => &["In", "Mod"],
-            Self::Envelope => &["Gate"],
+            Self::Envelope | Self::Adsr => &["Gate"],
+            Self::Split => &["In"],
+            Self::Merge => &["Left", "Right"],
             Self::Math => &["A", "B"],
             Self::Steps => &["Clock"],
             Self::NoteIn | Self::Noise | Self::AudioIn | Self::Lfo | Self::Clock => &[],
@@ -259,6 +386,7 @@ impl ModuleKind {
         match self {
             Self::NoteIn => &["Pitch", "Gate", "Velocity"],
             Self::Output => &[],
+            Self::Split => &["Left", "Right", "Mid"],
             _ => &["Out"],
         }
     }
@@ -272,7 +400,7 @@ impl ModuleKind {
             Self::Mixer => &MIXER,
             Self::Shaper => &SHAPER,
             Self::Delay => &DELAY,
-            Self::Envelope => &ENVELOPE,
+            Self::Envelope | Self::Adsr => &ENVELOPE,
             Self::Lfo => &LFO,
             Self::Math => &MATH,
             Self::Steps => &STEPS,
@@ -283,9 +411,10 @@ impl ModuleKind {
             Self::Crusher => &CRUSHER,
             Self::Pan => &PAN,
             Self::Output => &OUTPUT,
+            Self::Width => &WIDTH,
             Self::Wavetable => &WAVETABLE,
             Self::Sampler => &SAMPLER,
-            Self::NoteIn | Self::AudioIn => &[],
+            Self::NoteIn | Self::AudioIn | Self::Split | Self::Merge => &[],
         }
     }
 
@@ -299,6 +428,30 @@ impl ModuleKind {
             (Self::Sampler, 0) => Some(&PLAY_NAMES),
             _ => None,
         }
+    }
+
+    /// Whether a parameter moves by ratio, as frequencies and times do.
+    pub fn is_ratio(self, param: usize) -> bool {
+        self.params()
+            .get(param)
+            .is_some_and(|d| d.min > 0.0 && d.max / d.min >= 100.0)
+    }
+
+    /// `base` moved by `swing` of the parameter's whole range: a signal times
+    /// its modulation's depth. A frequency or a time swings by ratio. Runs on
+    /// the audio thread.
+    pub fn modulated(self, param: usize, base: f32, swing: f32) -> f32 {
+        let Some(d) = self.params().get(param) else {
+            return base;
+        };
+        let value = if self.is_ratio(param) {
+            base * (d.max / d.min).powf(swing)
+        } else {
+            base + swing * (d.max - d.min)
+        };
+        // Past the end, however far, is the end.
+        self.accepted(param, value.clamp(d.min, d.max))
+            .unwrap_or(base)
     }
 
     fn defaults(self) -> [f32; MODULE_PARAMS] {
@@ -336,6 +489,23 @@ pub struct Cable {
     pub output: u8,
     pub to: u8,
     pub input: u8,
+}
+
+/// An output wired onto a parameter, which it moves around where its knob is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Modulation {
+    pub from: u8,
+    pub output: u8,
+    pub to: u8,
+    pub param: u8,
+    /// The share of the parameter's range a full signal moves it, -1 to 1.
+    pub amount: f32,
+}
+
+impl Modulation {
+    fn wiring(&self) -> (u8, u8, u8, u8) {
+        (self.from, self.output, self.to, self.param)
+    }
 }
 
 /// A sample decoded for a Sampler module, with the outline its screen draws.
@@ -399,6 +569,9 @@ impl std::fmt::Debug for GridSample {
 pub struct GridPatch {
     pub modules: Vec<Module>,
     pub cables: Vec<Cable>,
+    /// The outputs wired onto parameters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<Modulation>,
     /// What the Sampler modules play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub samples: Vec<GridSample>,
@@ -577,6 +750,12 @@ impl GridPatch {
     /// however they are set.
     pub fn same_wiring(&self, other: &Self) -> bool {
         self.cables == other.cables
+            && self.mods.len() == other.mods.len()
+            && self
+                .mods
+                .iter()
+                .zip(&other.mods)
+                .all(|(a, b)| a.wiring() == b.wiring())
             && self.samples == other.samples
             && self.modules.len() == other.modules.len()
             && self
@@ -597,6 +776,15 @@ impl GridPatch {
                     .filter(|&i| now.params[i] != then.params[i])
                     .map(|i| (module_param(then.id, i), then.params[i]))
             })
+            .chain(
+                self.mods
+                    .iter()
+                    .zip(&target.mods)
+                    .filter_map(|(now, then)| {
+                        let index = amount_param(then.to, usize::from(then.param));
+                        (now.amount != then.amount).then_some((index, then.amount))
+                    }),
+            )
             .collect()
     }
 
@@ -639,6 +827,7 @@ impl GridPatch {
         self.samples.retain(|sample| sample.module != id);
         self.cables
             .retain(|cable| cable.from != id && cable.to != id);
+        self.mods.retain(|held| held.from != id && held.to != id);
         true
     }
 
@@ -706,6 +895,12 @@ impl GridPatch {
                         .filter(|cable| cable.from == id)
                         .map(|cable| cable.to),
                 );
+                pending.extend(
+                    self.mods
+                        .iter()
+                        .filter(|held| held.from == id)
+                        .map(|held| held.to),
+                );
             }
         }
         false
@@ -741,6 +936,72 @@ impl GridPatch {
         self.cables.len() != before
     }
 
+    pub fn modulation(&self, to: u8, param: usize) -> Option<Modulation> {
+        self.mods
+            .iter()
+            .copied()
+            .find(|held| held.to == to && usize::from(held.param) == param)
+    }
+
+    /// Wires an output onto a parameter, in place of what moved it, keeping
+    /// the depth already set. Refused for what does not exist and for a loop.
+    pub fn modulate(&mut self, from: u8, output: u8, to: u8, param: usize) -> bool {
+        let source = self
+            .module(from)
+            .is_some_and(|module| usize::from(output) < module.kind.outputs().len());
+        let Some(kind) = self.module(to).map(|module| module.kind) else {
+            return false;
+        };
+        if !source || param >= kind.params().len() || self.reaches(to, from) {
+            return false;
+        }
+        let before = self.modulation(to, param);
+        if before.is_some_and(|held| (held.from, held.output) == (from, output)) {
+            return false;
+        }
+        // A list steps through its choices over its whole range.
+        let fresh = if kind.choices(param).is_some() {
+            1.0
+        } else {
+            KNOB_AMOUNT
+        };
+        self.unmodulate(to, param);
+        self.mods.push(Modulation {
+            from,
+            output,
+            to,
+            param: param as u8,
+            amount: before.map_or(fresh, |held| held.amount),
+        });
+        true
+    }
+
+    pub fn unmodulate(&mut self, to: u8, param: usize) -> bool {
+        let before = self.mods.len();
+        self.mods
+            .retain(|held| held.to != to || usize::from(held.param) != param);
+        self.mods.len() != before
+    }
+
+    /// Sets how far a modulation swings its parameter; whether it changed.
+    pub fn set_amount(&mut self, to: u8, param: usize, amount: f32) -> bool {
+        if !amount.is_finite() {
+            return false;
+        }
+        let amount = amount.clamp(-1.0, 1.0);
+        let held = self
+            .mods
+            .iter_mut()
+            .find(|held| held.to == to && usize::from(held.param) == param);
+        match held {
+            Some(held) if held.amount != amount => {
+                held.amount = amount;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Places in `modules`, each after everything that feeds it.
     pub fn order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = Vec::with_capacity(self.modules.len());
@@ -753,7 +1014,12 @@ impl GridPatch {
                         .cables
                         .iter()
                         .filter(|cable| cable.to == module.id)
-                        .all(|cable| done.contains(&cable.from));
+                        .all(|cable| done.contains(&cable.from))
+                    && self
+                        .mods
+                        .iter()
+                        .filter(|held| held.to == module.id)
+                        .all(|held| done.contains(&held.from));
                 if ready {
                     order.push(index);
                     done.push(module.id);
@@ -805,6 +1071,14 @@ impl GridPatch {
         for cable in &self.cables {
             clean.connect(cable.from, cable.output, cable.to, cable.input);
         }
+        for held in &self.mods {
+            let param = usize::from(held.param);
+            if clean.modulation(held.to, param).is_none()
+                && clean.modulate(held.from, held.output, held.to, param)
+            {
+                clean.set_amount(held.to, param, held.amount);
+            }
+        }
         for sample in &self.samples {
             if clean.sample(sample.module).is_none() {
                 clean.set_sample(sample.clone());
@@ -817,7 +1091,7 @@ impl GridPatch {
 /// A position the editor can show.
 fn place(value: f32) -> f32 {
     if value.is_finite() {
-        value.clamp(0.0, 4_000.0)
+        value.clamp(-4_000.0, 4_000.0)
     } else {
         0.0
     }

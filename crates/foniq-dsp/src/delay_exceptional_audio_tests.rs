@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Requires local exceptional-audio containment while preserving finite Delay echoes and channel isolation.
 
 use crate::{delay::DelayEffect, effect::AudioEffect};

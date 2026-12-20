@@ -21,27 +21,45 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 
 /// Raw pointer needed to capture a live plugin's state from the UI
 /// thread after the instance itself has moved into the engine.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PluginStatePtr {
-    /// `*const clap_plugin`
-    Clap(*const c_void),
-    /// VST3 IComponent pointer (getState/setState live there).
-    Vst3Component(*mut c_void),
+    /// `*const clap_plugin`, and the flag that ends when the instance drops.
+    Clap(*const c_void, crate::PluginLife),
+    /// VST3 IComponent pointer (getState/setState live there), and the flag
+    /// that ends when the instance drops.
+    Vst3Component(*mut c_void, crate::PluginLife),
 }
 
 // Safety: the pointers are only dereferenced on the UI thread; the
 // enum is Send so it can live in UI state alongside PluginRawPtr.
 unsafe impl Send for PluginStatePtr {}
 
-/// Capture the plugin's current state as an opaque blob.
+impl PluginStatePtr {
+    /// Whether the plugin instance this pointer was taken from is still loaded.
+    pub fn is_alive(&self) -> bool {
+        match self {
+            Self::Clap(_, life) | Self::Vst3Component(_, life) => life.is_alive(),
+        }
+    }
+}
+
+/// Capture the plugin's current state as an opaque blob, or `None` when the
+/// plugin has no state or its instance is gone.
 ///
 /// # Safety
-/// The pointer must refer to a still-loaded plugin instance (the
-/// device must not have been removed from the engine). UI thread only.
+/// The pointer must have been taken from a plugin instance of this process;
+/// whether that instance is still loaded is checked through its life flag, on
+/// the UI thread that also drops retired instances. UI thread only.
 pub unsafe fn capture_plugin_state(ptr: &PluginStatePtr) -> Option<Vec<u8>> {
+    if !ptr.is_alive() {
+        return None;
+    }
     match ptr {
-        PluginStatePtr::Clap(p) => clap_save_state(*p as *const clap_plugin),
-        PluginStatePtr::Vst3Component(p) => vst3_component_get_state(*p),
+        // SAFETY: the instance is alive (checked above) and this runs on the UI thread, the
+        // one that drops retired instances, so it cannot be freed during the call.
+        PluginStatePtr::Clap(p, _) => unsafe { clap_save_state(*p as *const clap_plugin) },
+        // SAFETY: as above.
+        PluginStatePtr::Vst3Component(p, _) => unsafe { vst3_component_get_state(*p) },
     }
 }
 
@@ -192,4 +210,24 @@ pub(crate) unsafe fn vst3_set_state(
         );
     }
     true
+}
+
+#[cfg(test)]
+mod life_tests {
+    use super::*;
+
+    #[test]
+    fn state_of_a_dropped_instance_is_refused_without_touching_the_pointer() {
+        let life = crate::PluginLife::new();
+        // A pointer that would crash if it were ever dereferenced.
+        let ptr = PluginStatePtr::Vst3Component(std::ptr::dangling_mut(), life.clone());
+        assert!(ptr.is_alive());
+        life.end();
+        assert!(!ptr.is_alive());
+        // SAFETY: the instance is marked gone, so the pointer is never used.
+        assert_eq!(unsafe { capture_plugin_state(&ptr) }, None);
+        let clap = PluginStatePtr::Clap(std::ptr::dangling(), life);
+        // SAFETY: as above.
+        assert_eq!(unsafe { capture_plugin_state(&clap) }, None);
+    }
 }

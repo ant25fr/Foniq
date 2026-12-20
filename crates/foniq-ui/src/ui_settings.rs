@@ -41,10 +41,6 @@ pub struct UiSettings {
     pub recent_project_paths: Vec<PathBuf>,
     #[serde(default)]
     pub perform_input_mapping: crate::domains::perform::PerformInputMapping,
-    #[serde(default = "default_fixed_computer_velocity")]
-    pub fixed_computer_velocity: u8,
-    #[serde(default = "default_track_mute_quantization")]
-    pub track_mute_quantization: foniq_core::perform::TrackMuteQuantization,
     #[serde(default)]
     pub sample_library_roots: Vec<PathBuf>,
     /// Browser pins, as absolute paths, most recently pinned last.
@@ -71,8 +67,6 @@ pub struct UiSettings {
     pub sample_browser_open: bool,
     #[serde(default = "default_sample_browser_width")]
     pub sample_browser_width: f32,
-    #[serde(default = "default_perform_surface_width")]
-    pub perform_surface_width: f32,
     /// None until the detail panel's divider is first dragged.
     #[serde(default)]
     pub detail_panel_height: Option<f32>,
@@ -94,6 +88,9 @@ pub struct UiSettings {
     /// Whether Perform's launcher hides its mixer.
     #[serde(default)]
     pub session_mixer_hidden: bool,
+    /// Whether Perform hides its rack.
+    #[serde(default)]
+    pub perform_rack_hidden: bool,
     /// What Arrange shows under its timeline.
     #[serde(default)]
     pub arrange_lower: crate::state::ArrangeLowerPane,
@@ -143,6 +140,15 @@ pub struct UiSettings {
     /// single `preferred_midi_input` of older settings still applies.
     #[serde(default)]
     pub midi_inputs: Option<Vec<String>>,
+    /// Share the tempo and start and stop with Ableton Link peers.
+    #[serde(default)]
+    pub link: bool,
+    /// MPE controllers: a channel per note, read as that note's gestures.
+    #[serde(default)]
+    pub mpe: foniq_core::mpe::MpeSettings,
+    /// The MIDI outputs, the sync sent to them and its delay.
+    #[serde(default)]
+    pub midi_out: crate::app::midi_out::MidiOutSettings,
     /// `None` follows the platform's System Default Audio Input.
     #[serde(default, skip_serializing)]
     pub preferred_audio_input: Option<String>,
@@ -179,6 +185,9 @@ pub struct UiSettings {
     /// still wait for an explicit save so autosave never opens a file picker.
     #[serde(default = "default_auto_save_enabled")]
     pub auto_save_enabled: bool,
+    /// Arrange scrolls to keep the playhead in view while the song plays.
+    #[serde(default = "default_follow_playhead")]
+    pub follow_playhead: bool,
     /// Level of the metronome click, 0 to 2 where 1 is normal.
     #[serde(default = "default_metronome_volume")]
     pub metronome_volume: f32,
@@ -233,6 +242,9 @@ pub struct UiSettings {
     pub interface_scale: f32,
     #[serde(default)]
     pub colour_strength: crate::theme::ColourStrength,
+    /// The language of the interface; the system's until one is chosen.
+    #[serde(default)]
+    pub language: crate::i18n::Language,
     /// Ask GitHub at startup whether a newer release exists. On by
     /// default: the check is one request a day and the result is a
     /// dismissible chip, never a dialog. Off means no network call.
@@ -276,8 +288,6 @@ impl Default for UiSettings {
         Self {
             recent_project_paths: Vec::new(),
             perform_input_mapping: crate::domains::perform::PerformInputMapping::default(),
-            fixed_computer_velocity: default_fixed_computer_velocity(),
-            track_mute_quantization: default_track_mute_quantization(),
             sample_library_roots: Vec::new(),
             browser_pins: Vec::new(),
             browser_recent: Vec::new(),
@@ -288,12 +298,12 @@ impl Default for UiSettings {
             browser_item_tags: Vec::new(),
             sample_browser_open: default_sample_browser_open(),
             sample_browser_width: default_sample_browser_width(),
-            perform_surface_width: default_perform_surface_width(),
             detail_panel_height: None,
             automation_lane_heights: Vec::new(),
             note_lane_height: None,
             shortcut_overrides: Default::default(),
             session_mixer_hidden: false,
+            perform_rack_hidden: false,
             arrange_lower: Default::default(),
             session_mixer_height: None,
             show_welcome_screen: true,
@@ -309,6 +319,9 @@ impl Default for UiSettings {
             warp_confidence_threshold: default_warp_confidence_threshold(),
             preferred_midi_input: None,
             midi_inputs: None,
+            link: false,
+            mpe: Default::default(),
+            midi_out: Default::default(),
             preferred_audio_input: None,
             audio_backend: AudioBackend::default(),
             preferred_audio_output: None,
@@ -320,6 +333,7 @@ impl Default for UiSettings {
             theme: None,
             confirm_project_track_deletion: false,
             auto_save_enabled: default_auto_save_enabled(),
+            follow_playhead: default_follow_playhead(),
             metronome_volume: default_metronome_volume(),
             export_format: Default::default(),
             export_dither: Default::default(),
@@ -336,6 +350,7 @@ impl Default for UiSettings {
             export_bit_depth: Default::default(),
             interface_scale: default_interface_scale(),
             colour_strength: crate::theme::ColourStrength::default(),
+            language: crate::i18n::Language::default(),
             check_for_updates: default_check_for_updates(),
             last_update_check_unix: None,
         }
@@ -487,17 +502,6 @@ fn default_sample_browser_open() -> bool {
     true
 }
 
-/// Track Mutes default to Immediate for back-compat with settings written
-/// before quantization existed; the shared enum's own Default is the Section
-/// launch default (OneBar).
-const fn default_track_mute_quantization() -> foniq_core::perform::TrackMuteQuantization {
-    foniq_core::perform::TrackMuteQuantization::Immediate
-}
-
-const fn default_fixed_computer_velocity() -> u8 {
-    100
-}
-
 const fn default_audio_buffer_size() -> u32 {
     512
 }
@@ -522,12 +526,12 @@ const fn default_auto_save_enabled() -> bool {
     true
 }
 
-fn default_sample_browser_width() -> f32 {
-    crate::state::BROWSER_DOCK_DEFAULT_WIDTH
+const fn default_follow_playhead() -> bool {
+    true
 }
 
-fn default_perform_surface_width() -> f32 {
-    crate::state::PERFORM_SURFACE_DEFAULT_WIDTH
+fn default_sample_browser_width() -> f32 {
+    crate::state::BROWSER_DOCK_DEFAULT_WIDTH
 }
 
 fn default_audition_enabled() -> bool {
@@ -698,23 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn perform_surface_width_defaults_and_roundtrips() {
-        let old: UiSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(
-            old.perform_surface_width,
-            crate::state::PERFORM_SURFACE_DEFAULT_WIDTH
-        );
-
-        let settings = UiSettings {
-            perform_surface_width: 704.0,
-            ..UiSettings::default()
-        };
-        let loaded: UiSettings =
-            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-        assert_eq!(loaded.perform_surface_width, 704.0);
-    }
-
-    #[test]
     fn editor_grids_default_to_zoom_adaptive_and_roundtrip() {
         use crate::state::{GridConfig, SnapGrid};
 
@@ -814,6 +801,20 @@ mod tests {
         let loaded: UiSettings =
             serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
         assert!(loaded.confirm_project_track_deletion);
+    }
+
+    #[test]
+    fn follow_playhead_defaults_on_and_roundtrips() {
+        let old: UiSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.follow_playhead);
+
+        let settings = UiSettings {
+            follow_playhead: false,
+            ..UiSettings::default()
+        };
+        let loaded: UiSettings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(!loaded.follow_playhead);
     }
 
     #[test]
@@ -959,45 +960,8 @@ mod tests {
     }
 
     #[test]
-    fn fixed_computer_velocity_defaults_and_roundtrips_globally() {
-        let old: UiSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.fixed_computer_velocity, 100);
-
-        let settings = UiSettings {
-            fixed_computer_velocity: 73,
-            ..UiSettings::default()
-        };
-        let loaded: UiSettings =
-            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-        assert_eq!(loaded.fixed_computer_velocity, 73);
-    }
-
-    #[test]
-    fn track_mute_quantization_defaults_to_immediate_and_roundtrips_globally() {
-        use foniq_core::perform::TrackMuteQuantization;
-
-        let old: UiSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(
-            old.track_mute_quantization,
-            TrackMuteQuantization::Immediate
-        );
-
-        let settings = UiSettings {
-            track_mute_quantization: TrackMuteQuantization::OneBar,
-            ..UiSettings::default()
-        };
-        let loaded: UiSettings =
-            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-        assert_eq!(
-            loaded.track_mute_quantization,
-            TrackMuteQuantization::OneBar
-        );
-    }
-
-    #[test]
     fn rebinding_global_input_does_not_change_project_bytes() {
         use crate::domains::perform::{ComputerKey, PadPosition};
-        use foniq_core::perform::TrackMuteQuantization;
 
         let project = foniq_project::Project::default();
         let before = serde_json::to_vec(&project).unwrap();
@@ -1005,7 +969,6 @@ mod tests {
         settings
             .perform_input_mapping
             .rebind(PadPosition::ALL[0], ComputerKey::Y);
-        settings.track_mute_quantization = TrackMuteQuantization::OneBar;
         let after = serde_json::to_vec(&project).unwrap();
 
         assert_eq!(before, after);

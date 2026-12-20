@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 //! Loadable VST3 input, activation refusal and processing acceptance probe.
 
 #![allow(non_snake_case)]

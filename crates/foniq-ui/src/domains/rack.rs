@@ -141,7 +141,35 @@ pub fn target_after_rack_edit(
 /// The rack of a saved effect, within the limits the card and engine expect.
 pub fn loaded_rack(info: &EffectInfo) -> Option<RackState> {
     (info.effect_type == EffectType::Rack)
-        .then(|| info.rack.clone().unwrap_or_default().sanitized())
+        .then(|| fit_to_devices(info.rack.clone().unwrap_or_default()))
+}
+
+/// A rack read from a file, its device values and mapping ends inside what
+/// each device's parameters reach.
+pub fn fit_to_devices(rack: RackState) -> RackState {
+    let mut rack = rack.sanitized();
+    for device in rack.chains.iter_mut().flat_map(|chain| &mut chain.devices) {
+        let ranges = descriptors(device.effect_type);
+        for (value, range) in device.params.iter_mut().zip(ranges) {
+            *value = if value.is_finite() {
+                value.clamp(range.min, range.max)
+            } else {
+                range.default
+            };
+        }
+    }
+    let chains = &rack.chains;
+    for mapping in &mut rack.mappings {
+        let range = chains
+            .get(usize::from(mapping.chain))
+            .and_then(|chain| chain.devices.get(usize::from(mapping.device)))
+            .and_then(|device| descriptors(device.effect_type).get(usize::from(mapping.param)));
+        if let Some(range) = range {
+            mapping.min = mapping.min.clamp(range.min, range.max);
+            mapping.max = mapping.max.clamp(range.min, range.max);
+        }
+    }
+    rack
 }
 
 /// A device's value for `param`: its macro's when mapped, else its own.

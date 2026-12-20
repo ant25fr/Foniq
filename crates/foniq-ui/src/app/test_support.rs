@@ -37,8 +37,12 @@ pub(super) fn app() -> super::App {
     let (plugin_effect_tx, plugin_effect_rx) = std::sync::mpsc::channel();
     let (plugin_instrument_tx, plugin_instrument_rx) = std::sync::mpsc::channel();
 
+    // On the Arrange timeline; a test of another view switches to it.
+    let mut state = AppState::default();
+    state.view.workspace = crate::state::Workspace::Arrange;
+
     super::App {
-        state: AppState::default(),
+        state,
         edge_shortcuts: Default::default(),
         load_abort: None,
         shortcuts: Default::default(),
@@ -76,6 +80,11 @@ pub(super) fn app() -> super::App {
         plugin_gui_raw_ptrs: Default::default(),
         plugin_state_ptrs: Default::default(),
         plugin_remote_handles: Default::default(),
+        remote_plugin_states: Default::default(),
+        remote_states_ready: false,
+        remote_states_pending: false,
+        remote_states_refreshed_at: None,
+        remote_states_refreshing: false,
         silent_blocks_said: Default::default(),
         late_plugins_said_at: None,
         export_job: None,
@@ -85,13 +94,16 @@ pub(super) fn app() -> super::App {
         export_plugin_return_rx: None,
         browser_import_request: Default::default(),
         drop_gates: Default::default(),
-        section_residency_request: Default::default(),
         midi_ports: Default::default(),
+        link: Default::default(),
         dragged_header: None,
         dragged_device_card: None,
         device_title_clicks: Default::default(),
         pending_track_render: None,
+        bounce_document: 0,
+        converting_document: None,
         midi_learn: Default::default(),
+        midi_out: Default::default(),
         direct_midi: Default::default(),
         midi_input_ports: Vec::new(),
         interface_scale: crate::ui_settings::INTERFACE_SCALE_DEFAULT,

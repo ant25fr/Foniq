@@ -4,15 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 pub struct SampleTime(pub u64);
 
-impl SampleTime {
-    pub fn from_seconds(seconds: f64, sample_rate: u32) -> Self {
-        Self((seconds * sample_rate as f64) as u64)
-    }
-
-    pub fn to_seconds(self, sample_rate: u32) -> f64 {
-        self.0 as f64 / sample_rate as f64
-    }
-}
+impl SampleTime {}
 
 /// The same instant counted at another sample rate, to the nearest frame.
 pub fn frames_at_rate(frames: u64, from_rate: u32, to_rate: u32) -> u64 {
@@ -20,7 +12,9 @@ pub fn frames_at_rate(frames: u64, from_rate: u32, to_rate: u32) -> u64 {
         return frames;
     }
     let (from, to) = (u128::from(from_rate), u128::from(to_rate));
-    ((u128::from(frames) * to + from / 2) / from) as u64
+    // A value past the last frame stops there instead of wrapping to a
+    // small one.
+    u64::try_from((u128::from(frames) * to + from / 2) / from).unwrap_or(u64::MAX)
 }
 
 /// A 4/4 bar, which Perform and Clip editors count in. Arrange follows its
@@ -35,21 +29,12 @@ pub const TICKS_PER_BEAT: f64 = 960.0;
 pub struct MusicalTime(pub f64);
 
 impl MusicalTime {
-    pub fn from_bars(bars: f64, beats_per_bar: f64) -> Self {
-        Self(bars * beats_per_bar)
-    }
-
     pub fn bar(self, beats_per_bar: f64) -> f64 {
         self.0 / beats_per_bar
     }
 
-    /// A length as whole bars plus leftover beats, such as "1 bar 2 beats".
-    pub fn length_label(self) -> String {
-        self.length_label_in(crate::meter::TimeSignature::FOUR_FOUR)
-    }
-
-    /// [`Self::length_label`] in bars and beats of `signature`, so 6/8
-    /// reads a bar of six eighths as "1 bar".
+    /// A length as whole bars plus leftover beats of `signature`, such as
+    /// "1 bar 2 beats"; 6/8 reads a bar of six eighths as "1 bar".
     pub fn length_label_in(self, signature: crate::meter::TimeSignature) -> String {
         let unit = signature.beat_length();
         let hundredths = (self.0.max(0.0) / unit * 100.0).round() as u64;
@@ -66,35 +51,9 @@ impl MusicalTime {
         }
     }
 
-    /// The whole bars that hold this length, at least one. A length up to
-    /// `slack` beats past a bar line counts as ending on it.
-    pub fn whole_bars_holding(self, slack: f64) -> Self {
-        Self(((self.0 - slack).max(0.0) / BEATS_PER_BAR).ceil().max(1.0) * BEATS_PER_BAR)
-    }
-
-    /// A position as bar, beat and sixteenth counted from 1, such as
-    /// "33.1.1", as Ableton reads positions.
-    pub fn bar_beat_sixteenth(self) -> String {
-        // The epsilon keeps a position a hair under a line, from float
-        // error, on that line.
-        let sixteenths = (self.0.max(0.0) * 4.0 + 1e-6).floor() as u64;
-        let per_bar = (BEATS_PER_BAR * 4.0) as u64;
-        format!(
-            "{}.{}.{}",
-            sixteenths / per_bar + 1,
-            sixteenths % per_bar / 4 + 1,
-            sixteenths % 4 + 1
-        )
-    }
-
-    /// A length as whole bars, beats and sixteenths, such as "4.0.0", as
-    /// Ableton reads lengths.
-    pub fn bars_beats_sixteenths(self) -> String {
-        self.bars_beats_sixteenths_in(crate::meter::TimeSignature::FOUR_FOUR)
-    }
-
-    /// [`Self::bars_beats_sixteenths`] in bars and beats of `signature`.
-    /// The last field stays in sixteenth notes whatever the beat unit.
+    /// A length as whole bars, beats and sixteenths of `signature`, such as
+    /// "4.0.0", as Ableton reads lengths. The last field stays in sixteenth
+    /// notes whatever the beat unit.
     pub fn bars_beats_sixteenths_in(self, signature: crate::meter::TimeSignature) -> String {
         let sixteenths = (self.0.max(0.0) * 4.0).round() as u64;
         let per_beat = ((signature.beat_length() * 4.0).round() as u64).max(1);
@@ -148,14 +107,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sample_time_seconds_roundtrip() {
-        let sr = 44_100;
-        let st = SampleTime::from_seconds(2.5, sr);
-        let secs = st.to_seconds(sr);
-        assert!((secs - 2.5).abs() < 1e-6);
-    }
-
-    #[test]
     fn frames_at_rate_keeps_the_instant_to_the_nearest_frame() {
         assert_eq!(frames_at_rate(88_200, 44_100, 48_000), 96_000);
         assert_eq!(frames_at_rate(96_000, 48_000, 44_100), 88_200);
@@ -164,26 +115,9 @@ mod tests {
     }
 
     #[test]
-    fn musical_time_bars() {
-        let mt = MusicalTime::from_bars(2.0, 4.0);
-        assert!((mt.0 - 8.0).abs() < 1e-10);
-        assert!((mt.bar(4.0) - 2.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn length_label_reads_in_bars_and_leftover_beats() {
-        let label = |beats| MusicalTime(beats).length_label();
-        assert_eq!(label(16.0), "4 bars");
-        assert_eq!(label(4.0), "1 bar");
-        assert_eq!(label(6.0), "1 bar 2 beats");
-        assert_eq!(label(1.0), "1 beat");
-        assert_eq!(label(1.5), "1.5 beats");
-        assert_eq!(label(12.25), "3 bars 0.25 beats");
-    }
-
-    #[test]
-    fn length_label_hides_float_error_in_the_leftover_beats() {
-        let label = |beats| MusicalTime(beats).length_label();
+    fn length_labels_hide_float_error_in_the_leftover_beats() {
+        let four_four = crate::meter::TimeSignature::FOUR_FOUR;
+        let label = |beats| MusicalTime(beats).length_label_in(four_four);
         assert_eq!(label(4.1), "1 bar 0.1 beats");
         assert_eq!(label(12.3), "3 bars 0.3 beats");
         assert_eq!(label(4.0 + 1.0 / 3.0), "1 bar 0.33 beats");
@@ -205,26 +139,6 @@ mod tests {
             MusicalTime(3.75).bars_beats_sixteenths_in(six_eight),
             "1.1.1"
         );
-        assert_eq!(MusicalTime(8.0).bars_beats_sixteenths(), "2.0.0");
-    }
-
-    #[test]
-    fn a_position_reads_as_bar_beat_sixteenth_from_one() {
-        let label = |beats| MusicalTime(beats).bar_beat_sixteenth();
-        assert_eq!(label(0.0), "1.1.1");
-        assert_eq!(label(128.0), "33.1.1");
-        assert_eq!(label(5.75), "2.2.4");
-        assert_eq!(label(4.0 - 1e-9), "2.1.1");
-        assert_eq!(label(1.1), "1.2.1");
-    }
-
-    #[test]
-    fn a_length_reads_as_bars_beats_sixteenths_from_zero() {
-        let label = |beats| MusicalTime(beats).bars_beats_sixteenths();
-        assert_eq!(label(16.0), "4.0.0");
-        assert_eq!(label(6.5), "1.2.2");
-        assert_eq!(label(0.25), "0.0.1");
-        assert_eq!(label(12.3), "3.0.1");
     }
 
     #[test]
@@ -258,15 +172,9 @@ mod tests {
         let tm = TempoMap::new(130.0, 44_100);
         assert_eq!(tm.musical_to_sample(MusicalTime(1.0)).0, 20_354);
     }
-
     #[test]
-    fn whole_bars_hold_a_length_with_its_slack_and_at_least_one_bar() {
-        let bars = |beats: f64, slack: f64| MusicalTime(beats).whole_bars_holding(slack).0;
-        assert_eq!(bars(16.0, 0.0), 16.0);
-        assert_eq!(bars(16.01, 0.0), 20.0);
-        assert_eq!(bars(16.01, 0.03), 16.0);
-        assert_eq!(bars(16.05, 0.03), 20.0);
-        assert_eq!(bars(0.0, 0.0), 4.0);
-        assert_eq!(bars(-2.0, 0.0), 4.0);
+    fn frames_at_rate_stops_at_the_last_frame_instead_of_wrapping() {
+        assert_eq!(frames_at_rate(u64::MAX, 44_100, 96_000), u64::MAX);
+        assert_eq!(frames_at_rate(u64::MAX, 1, 2), u64::MAX);
     }
 }

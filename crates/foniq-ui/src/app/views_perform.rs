@@ -10,6 +10,7 @@ use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
 use crate::typography::{PERFORM_DISPLAY, PERFORM_LABEL, PERFORM_TECH, PERFORM_TECH_STRONG};
+use crate::widgets::help::help;
 use crate::widgets::hint::with_hint;
 use crate::widgets::timeline::CORNER_RADIUS as TIMELINE_RADIUS;
 
@@ -212,6 +213,7 @@ impl App {
                 .width(Length::Fill)
                 .into()
         } else {
+            help(
             button(
                 text(section.name.clone())
                     .shaping(crate::typography::USER_TEXT_SHAPING)
@@ -234,8 +236,9 @@ impl App {
                 text_color: th::text(),
                 border: iced::Border::default(),
                 ..Default::default()
-            })
-            .into()
+            }),
+                "Rename this Section: Enter keeps the name",
+            )
         };
         let shorten = perform_tool_button(
             icons::MINUS,

@@ -4,6 +4,7 @@ use iced::widget::{button, column, container, row, stack, text, text_input, Spac
 use iced::{Element, Length, Theme};
 
 use crate::message::Message;
+use crate::i18n::tr;
 use crate::theme as th;
 use crate::ui_settings::{INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN};
 
@@ -132,8 +133,8 @@ impl App {
         let builtins = crate::themes::builtins();
         let themes = group([column![
             label_block(
-                "Theme",
-                Some(hint("Recolours the whole interface, track colours included.").into()),
+                tr("appearance-theme"),
+                Some(hint(tr("appearance-theme-hint")).into()),
             ),
             self.theme_grid(builtins.iter()),
         ]
@@ -141,27 +142,27 @@ impl App {
         .into()]);
 
         let user_palettes: Element<'_, Message> = if self.state.user_themes.is_empty() {
-            hint("No .vzt themes yet. Save the current look below, or drop theme files in the folder.")
+            hint(tr("appearance-no-user-themes"))
                 .into()
         } else {
             self.theme_grid(self.state.user_themes.iter().map(|user| &user.palette))
         };
         let your_themes = group([
             setting_row(
-                "Your themes",
+                tr("appearance-your-themes"),
                 Some(hint(crate::themes::themes_dir().display().to_string()).into()),
-                action("Rescan", Some(Message::RescanThemes), false),
+                action(tr("appearance-rescan"), Some(Message::RescanThemes), false),
             ),
             user_palettes,
             row![
-                text_input("Theme name", &self.state.theme_save_name)
+                text_input(&tr("appearance-theme-name"), &self.state.theme_save_name)
                     .on_input(Message::ThemeSaveNameChanged)
                     .on_submit(Message::SaveCurrentTheme)
                     .size(11.5)
                     .padding([6, 10])
                     .style(super::views_browser_style::browser_search_style),
                 action(
-                    "Save current as theme",
+                    tr("appearance-save-theme"),
                     Some(Message::SaveCurrentTheme),
                     true
                 ),
@@ -176,9 +177,9 @@ impl App {
         let scale = self.interface_scale;
         let look = group([
             setting_row(
-                "Colour strength",
+                tr("appearance-colour-strength"),
                 Some(
-                    hint("How strongly track colours show on clips, headers, the mixer and Perform.")
+                    hint(tr("appearance-colour-strength-hint"))
                         .into(),
                 ),
                 crate::widgets::device_controls::segmented(
@@ -193,9 +194,9 @@ impl App {
                 ),
             ),
             setting_row(
-                "Interface scale",
+                tr("appearance-interface-scale"),
                 Some(
-                    hint("Resizes every panel, control and font together. Timeline zoom keeps its own setting.")
+                    hint(tr("appearance-interface-scale-hint"))
                         .into(),
                 ),
                 slider_control(
@@ -208,6 +209,24 @@ impl App {
             ),
         ]);
 
-        column![themes, look, your_themes].spacing(16).into()
+        // Each language is named in itself; "Auto" follows the system.
+        let language = group([setting_row(
+            crate::i18n::tr("settings-language"),
+            Some(hint(crate::i18n::tr("settings-language-hint")).into()),
+            crate::widgets::device_controls::segmented(
+                &[
+                    (crate::i18n::Language::System, "Auto"),
+                    (crate::i18n::Language::English, "English"),
+                    (crate::i18n::Language::French, "Français"),
+                ],
+                self.state.language,
+                Message::SetLanguage,
+                th::accent(),
+            ),
+        )]);
+
+        column![language, themes, look, your_themes]
+            .spacing(16)
+            .into()
     }
 }

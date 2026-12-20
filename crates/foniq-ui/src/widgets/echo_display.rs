@@ -46,16 +46,6 @@ pub fn span_bars(time_bars: f64) -> f64 {
     ((time_bars * 6.0 * 4.0).ceil() / 4.0).clamp(MIN_BARS, MAX_BARS)
 }
 
-/// The pitch wow and flutter give the repeats `seconds` in, in cents.
-pub fn pitch_cents(params: &[f32], seconds: f64) -> f64 {
-    let step = 0.001;
-    let slope = (head_travel_ms(params, seconds + step) - head_travel_ms(params, seconds - step))
-        / (2.0 * step * 1000.0);
-    // The head moving away by `slope` seconds a second plays slower by as
-    // much.
-    1200.0 * (1.0 - slope).max(0.01).log2()
-}
-
 pub struct TapsPlot<'a> {
     /// The device a drag of the plot's points edits.
     pub edit: crate::widgets::plot_points::Edit,
@@ -362,15 +352,6 @@ impl canvas::Program<Message> for MotionPlot<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use foniq_dsp::echo::style;
-
-    fn params(edits: &[(usize, f32)]) -> Vec<f32> {
-        let mut params: Vec<f32> = ECHO_PARAMS.iter().map(|d| d.default).collect();
-        for &(index, value) in edits {
-            params[index] = value;
-        }
-        params
-    }
 
     #[test]
     fn the_axis_counts_in_quarter_bars() {
@@ -387,16 +368,5 @@ mod tests {
         assert_eq!(span_bars(0.375), 2.25);
         assert_eq!(span_bars(0.01), MIN_BARS);
         assert_eq!(span_bars(2.0), MAX_BARS);
-    }
-
-    #[test]
-    fn clean_repeats_hold_their_pitch_and_wow_pulls_it() {
-        let clean = params(&[(param::STYLE, style::CLEAN as f32)]);
-        assert!((0..80).all(|i| pitch_cents(&clean, f64::from(i) / 10.0).abs() < 1e-6));
-        let wobbly = params(&[(param::CHARACTER, 1.0), (param::WOW, 1.0)]);
-        let swing = (0..80)
-            .map(|i| pitch_cents(&wobbly, f64::from(i) / 10.0).abs())
-            .fold(0.0f64, f64::max);
-        assert!(swing > 5.0 && swing < 40.0, "{swing}");
     }
 }

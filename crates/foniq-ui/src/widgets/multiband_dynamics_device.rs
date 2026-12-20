@@ -7,8 +7,7 @@ use foniq_core::id::TrackId;
 use iced::widget::{canvas, column, container, row};
 use iced::{Color, Element, Length, Size};
 
-use crate::domains::device_levels::ReadingHistory;
-use crate::domains::multiband_dynamics::{MultibandPanelState, MultibandReading};
+use crate::domains::multiband_dynamics::MultibandPanelState;
 use crate::message::Message;
 use crate::state::UiEffect;
 use crate::theme as th;
@@ -177,9 +176,6 @@ impl<'a> MultibandDynamicsView<'a> {
         .into()
     }
 }
-
-/// Keep the history type nameable for the view's scope borrow.
-pub type BandHistory = ReadingHistory<MultibandReading>;
 
 #[cfg(test)]
 mod tests {

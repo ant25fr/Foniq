@@ -69,7 +69,21 @@ impl App {
                 }
                 _ => None,
             };
+            let gesture = match &command {
+                EngineCommand::ExternalExpression {
+                    track_id,
+                    expression,
+                } => Some((*track_id, *expression)),
+                _ => None,
+            };
             self.send_command(command);
+            if let Some((track, expression)) = gesture {
+                let beats = self.beats_since(received);
+                let take = &mut self.state.midi_recording;
+                if let Some(token) = take.expect_gesture(track, expression, beats) {
+                    self.send_command(EngineCommand::StampMidiInput { token });
+                }
+            }
             if let Some((track, pitch, velocity)) = key {
                 self.place_played_key(track, pitch, velocity, received);
             }
@@ -92,6 +106,18 @@ impl App {
         velocity: Option<u8>,
         received: Instant,
     ) {
+        let beats = self.beats_since(received);
+        if let Some(token) = self
+            .state
+            .midi_recording
+            .expect(track, pitch, velocity, beats)
+        {
+            self.send_command(EngineCommand::StampMidiInput { token });
+        }
+    }
+
+    /// Beats between hearing what came in at `received` and now.
+    fn beats_since(&self, received: Instant) -> f64 {
         let audio = &self.state.audio_settings;
         let seconds = lead(
             received.elapsed(),
@@ -101,14 +127,7 @@ impl App {
         )
         .as_secs_f64();
         let offset = f64::from(self.state.midi_timing_offset_ms) / 1_000.0;
-        let beats = (seconds + offset) * self.state.transport.bpm / 60.0;
-        if let Some(token) = self
-            .state
-            .midi_recording
-            .expect(track, pitch, velocity, beats)
-        {
-            self.send_command(EngineCommand::StampMidiInput { token });
-        }
+        (seconds + offset) * self.state.transport.bpm / 60.0
     }
 
     /// The engine placed a key: it joins the take.
@@ -185,10 +204,7 @@ impl App {
             Some("MIDI recording is available in Arrange")
         } else if self.state.tempo_lane().is_some() {
             Some("Remove the tempo automation to record")
-        } else if self.state.perform.playing_section.is_some()
-            || self.state.perform.queued_section.is_some()
-            || self.state.perform.section_record.is_active()
-            || self.state.perform.clip_record.is_active()
+        } else if self.state.perform.clip_record.is_active()
             || self.state.perform.capture.is_active()
         {
             Some("Stop Perform playback before recording")
@@ -335,6 +351,7 @@ impl App {
             position_beats,
             duration_beats,
             notes,
+            controllers,
         } = landing;
         let id = ClipId::new();
         let count = notes.len();
@@ -350,6 +367,7 @@ impl App {
             position_beats,
             duration_beats,
             notes,
+            controllers,
             selected_notes: Default::default(),
             start_marker_beats: 0.0,
             loop_enabled: false,

@@ -1,9 +1,7 @@
 //! Split out of app.rs; inherent methods on [`super::App`].
 
+use crate::domains::timeline_editor::TimelineEditorAdapter;
 use iced::Task;
-
-use foniq_core::id::SectionId;
-use foniq_engine::commands::EngineCommand;
 
 use crate::message::Message;
 use crate::plugin_window::PluginWindowEvent;
@@ -14,115 +12,20 @@ use super::*;
 /// Keep edge-scroll activation inside the window border/shadow hit area.
 const TIMELINE_WINDOW_EDGE_INSET: f32 = 8.0;
 
-fn apply_track_mute_request(
-    project_tracks: &mut Arc<crate::state::ProjectTracksState>,
-    history: &mut crate::state::UndoHistory,
-    pre_edit_snapshot: crate::state::ProjectSnapshot,
-    request: crate::domains::perform::TrackMuteRequest,
-    transport_playing: bool,
-    engine: &mut impl crate::domains::EngineHandle,
-) -> Option<String> {
-    let track_name = project_tracks.find(request.track_id)?.name.clone();
-    if transport_playing
-        && request.quantization != foniq_core::perform::TrackMuteQuantization::Immediate
-    {
-        engine.send(EngineCommand::QueueTrackMute {
-            track_id: request.track_id,
-            muted: request.muted,
-            quantization: request.quantization,
-        });
-        return Some(track_name);
-    }
-
-    history.push_edit(pre_edit_snapshot, None);
-    let track = Arc::make_mut(project_tracks).find_mut(request.track_id)?;
-    track.mute = request.muted;
-    engine.send(EngineCommand::SetTrackMute(request.track_id, request.muted));
-    Some(track_name)
-}
-
-fn prepare_playing_section_refresh(
-    perform: &crate::domains::perform::PerformState,
-    project_tracks: &[crate::state::ProjectTrack],
-    changed_section: SectionId,
-) -> Option<foniq_engine::playback_source::PreparedSectionPlaybackSource> {
-    // A launch is sounding, or about to, before the engine reports it: the
-    // section handed to it is refreshed too. The engine ignores the others.
-    [
-        perform.playing_section,
-        perform.queued_section,
-        perform.sent_section,
-    ]
-    .contains(&Some(changed_section))
-    .then(|| perform.sections.by_id(changed_section))
-    .flatten()
-    .map(|section| section.prepare_playback_source(project_tracks))
-}
-
-fn section_to_refresh_after_project_track_replay(
-    replayed_track: Option<foniq_core::id::TrackId>,
-    location: foniq_project::TimelineLocation,
-) -> Option<SectionId> {
-    match (replayed_track, location) {
-        (Some(_), foniq_project::TimelineLocation::Section(section_id)) => Some(section_id),
-        _ => None,
-    }
-}
-
 impl App {
-    fn begin_section_residency(&mut self, section_id: SectionId) -> Task<Message> {
-        let Some(section) = self.state.perform.sections.by_id(section_id).cloned() else {
-            return Task::none();
+    pub(super) fn route_perform_message(
+        &mut self,
+        msg: crate::domains::perform::PerformMsg,
+    ) -> Task<Message> {
+        let ctx = crate::domains::perform::PerformCtx {
+            workspace_visible: self.state.view.workspace == crate::state::Workspace::Perform,
+            project_tracks: &self.state.project_tracks.tracks,
         };
-        let quantization = section.launch_quantization;
-        let track_ids: Vec<_> = self
-            .state
-            .project_tracks
-            .tracks
-            .iter()
-            .map(|track| track.id)
-            .collect();
-        let request_id = self.section_residency_request.begin();
-        let task = Task::perform(
-            async move {
-                let prepared = section
-                    .prepare_playback_source_in_background(track_ids)
-                    .await;
-                crate::message::ResidentSection::new(Box::new(prepared))
-            },
-            move |resident| Message::SectionResidencyReady {
-                request_id,
-                section_id,
-                quantization,
-                resident,
-            },
-        );
-        self.state.status_text = "Preparing Section…".into();
-        self.section_residency_request.attach(task)
-    }
-
-    /// Stops playback when the section that was playing is gone: nothing
-    /// shows it any more, and nothing else could stop it.
-    pub(super) fn stop_deleted_section(&mut self, playing: Option<SectionId>) {
-        if playing.is_some_and(|id| self.state.perform.sections.by_id(id).is_none()) {
-            let _ = self.update(Message::Transport(
-                crate::domains::transport::TransportMsg::Stop,
-            ));
-            self.state.perform.playing_section = None;
-            self.state.status_text = "Section deleted · playback stopped".into();
-        }
-    }
-
-    /// Refresh resident content only when the edited Section is still the one
-    /// the engine reports as active. Selection remains intentionally separate.
-    pub(super) fn refresh_playing_section_after_edit(&mut self, section_id: SectionId) {
-        if let Some(prepared) = prepare_playing_section_refresh(
-            &self.state.perform,
-            &self.state.project_tracks.tracks,
-            section_id,
-        ) {
-            self.send_command(EngineCommand::RefreshSection(Box::new(prepared)));
-        }
+        let action = {
+            let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
+            self.state.perform.update(msg, &mut engine, ctx)
+        };
+        self.apply_perform_action(action)
     }
 
     /// Apply cross-domain effects requested by Perform without giving the
@@ -147,49 +50,12 @@ impl App {
         if let Some(record_action) = action.clip_record {
             tasks.push(self.apply_clip_record_action(record_action));
         }
-        if let Some(record_action) = action.section_record {
-            tasks.push(self.apply_section_record_action(record_action));
-        }
         if let Some(capture_action) = action.capture {
             tasks.push(self.apply_capture_action(capture_action));
         }
         if action.persist_settings {
             self.persist_ui_settings();
             self.state.status_text = "Perform settings saved".into();
-        }
-        if let Some(request) = action.track_mute_request {
-            let queued = self.state.transport.is_playing()
-                && request.quantization != foniq_core::perform::TrackMuteQuantization::Immediate;
-            let pre_edit_snapshot = self.take_snapshot();
-            let changed = {
-                let mut engine = crate::domains::EngineTx(&mut self.cmd_tx);
-                apply_track_mute_request(
-                    &mut self.state.project_tracks,
-                    &mut self.state.project.history,
-                    pre_edit_snapshot,
-                    request,
-                    self.state.transport.is_playing(),
-                    &mut engine,
-                )
-            };
-            if let Some(track_name) = changed {
-                if queued {
-                    self.state.status_text = format!(
-                        "{} {track_name}",
-                        if request.muted {
-                            "Mute queued for"
-                        } else {
-                            "Unmute queued for"
-                        }
-                    );
-                } else {
-                    self.mark_project_dirty();
-                    self.state.status_text = format!(
-                        "{} {track_name}",
-                        if request.muted { "Muted" } else { "Unmuted" }
-                    );
-                }
-            }
         }
         if let Some(request) = action.track_swing_request {
             if let Some(track) =
@@ -206,24 +72,8 @@ impl App {
         }
         if let Some(track_id) = action.select_project_track {
             self.state.arrangement.selected_track = Some(track_id);
-            self.state.perform.sync_instrument_target_from_selection(
-                Some(track_id),
-                &self.state.project_tracks.tracks,
-            );
             if self.state.perform.has_selected_timeline() {
                 self.state.perform.timeline_editor_mut().selected_track = Some(track_id);
-            }
-            if let Some(track) = self.state.find_track(track_id) {
-                self.state.status_text = format!("Instrument Target: {}", track.name);
-            }
-        }
-        if let Some(section_id) = action.section_launch {
-            tasks.push(self.begin_section_residency(section_id));
-        }
-        if let Some(section_id) = action.section_content_changed {
-            self.refresh_playing_section_after_edit(section_id);
-            if self.state.perform.queued_section == Some(section_id) {
-                tasks.push(self.begin_section_residency(section_id));
             }
         }
         Task::batch(tasks)
@@ -319,11 +169,6 @@ impl App {
                 self.replay_track_to_engine(&track);
             }
         }
-        if let Some(section_id) =
-            section_to_refresh_after_project_track_replay(replayed_project_track, location)
-        {
-            self.refresh_playing_section_after_edit(section_id);
-        }
         if let Some(track_id) = action.close_track_guis {
             if let Some(ref mut mgr) = self.plugin_window_manager {
                 mgr.close_track_effects(track_id);
@@ -344,9 +189,8 @@ impl App {
             self.state
                 .perform
                 .sync_project_tracks(&self.state.project_tracks.tracks);
-            self.state
-                .perform
-                .sync_selected_timeline_editor(self.state.arrangement.selected_track);
+            self.state.perform.sync_selected_timeline_editor();
+            self.release_sends_to(track_id);
         }
         if let Some(status) = action.status {
             self.state.status_text = status;
@@ -502,6 +346,22 @@ impl App {
         &mut self,
         action: crate::domains::piano_roll::PianoRollAction,
     ) {
+        if let Some((track_id, clip_id)) = action.grown_clip {
+            if self.state.view.workspace != crate::state::Workspace::Perform
+                || !self.state.perform.has_selected_timeline()
+            {
+                let samples_per_beat = self.state.transport.samples_per_beat();
+                self.state
+                    .arrangement
+                    .resolve_timeline_mut()
+                    .editor
+                    .overwrite_under(
+                        &mut crate::domains::EngineTx(&mut self.cmd_tx),
+                        &[crate::state::ArrangementSelection::NoteClip { track_id, clip_id }],
+                        samples_per_beat,
+                    );
+            }
+        }
         if let Some(sel) = action.select_note_clip {
             if self.state.view.workspace == crate::state::Workspace::Perform
                 && self.state.perform.has_selected_timeline()
@@ -541,19 +401,6 @@ impl App {
                 self.auto_scroll_to_beat(beat);
             }
         }
-        if action.drag_resize_active {
-            if self.state.view.workspace == crate::state::Workspace::Perform
-                && self.state.perform.has_selected_timeline()
-            {
-                self.state
-                    .perform
-                    .timeline_editor_mut()
-                    .edit_drag
-                    .mark_active();
-            } else {
-                self.state.arrangement.edit_drag.mark_active();
-            }
-        }
         if let Some(status) = action.status {
             self.state.status_text = status;
         }
@@ -584,6 +431,7 @@ impl App {
             crate::domains::devices::DevicesMsg::SetSidechainSource { .. }
                 | crate::domains::devices::DevicesMsg::SetSidechainTap { .. }
         );
+        let before = self.devices_before(&msg);
         let routing = routing_edit.then(|| self.sidechain_model());
         let snapshot = routing_edit.then(|| self.take_snapshot());
         let sample_rate = self.state.transport.sample_rate;
@@ -607,6 +455,9 @@ impl App {
             self.mark_project_dirty();
         }
         self.apply_devices_action(action);
+        if let Some(before) = before {
+            self.release_left_devices(before);
+        }
     }
 
     /// Route cross-domain effects requested by the devices domain.
@@ -622,6 +473,7 @@ impl App {
             self.plugin_gui_raw_ptrs.remove(&key);
             self.plugin_state_ptrs.remove(&key);
             self.plugin_remote_handles.remove(&key);
+            self.remote_plugin_states.remove(&key);
         }
         if let Some(track_id) = action.select_track {
             self.state.arrangement.selected_track = Some(track_id);
@@ -655,6 +507,10 @@ impl App {
             TransportAction::TempoAutomated => {
                 self.state.status_text =
                     "The tempo is automated: edit or remove the Master Tempo lane".into();
+                Task::none()
+            }
+            TransportAction::TempoFrozen => {
+                self.state.status_text = "Unfreeze every track to change the tempo".into();
                 Task::none()
             }
             TransportAction::SignatureRejected => {
@@ -708,6 +564,7 @@ impl App {
         self.poll_device_meters();
         self.poll_engine_events();
         self.run_follow_actions();
+        self.follow_playhead_while_playing();
         let tempo_task = self.apply_scene_tempo();
         self.state
             .view
@@ -731,30 +588,7 @@ impl App {
         let tick_fps = 1000.0 / f64::from(self.ui_tick_interval().as_millis().max(1) as u32);
         let cursor_x = self.state.view.cursor_x;
         let right_boundary = (self.state.view.window_width - TIMELINE_WINDOW_EDGE_INSET).max(1.0);
-        let section_drag = self.state.view.workspace == crate::state::Workspace::Perform
-            && self.state.perform.timeline_editor().edit_drag.is_active();
-        if section_drag {
-            let viewport_width = self.section_timeline_viewport_width();
-            let left_boundary = (right_boundary - viewport_width).max(0.0);
-            let velocity = crate::timeline_geometry::edge_scroll_velocity(
-                cursor_x,
-                left_boundary,
-                right_boundary,
-            );
-            if velocity != 0.0 {
-                let total_beats = self
-                    .state
-                    .perform
-                    .selected_section
-                    .and_then(|id| self.state.perform.sections.by_id(id))
-                    .map_or(0.0, |section| section.length_beats);
-                self.state.perform.section_editor.viewport_mut().scroll_by(
-                    velocity / tick_fps,
-                    total_beats,
-                    viewport_width,
-                );
-            }
-        } else if self.state.arrangement.edit_drag.is_active() {
+        if self.state.arrangement.edit_drag.is_active() {
             let left_boundary =
                 self.workspace_span().left + crate::widgets::track_header::TRACK_HEADER_TOTAL_WIDTH;
             let viewport_width = (right_boundary - left_boundary).max(1.0);
@@ -777,10 +611,12 @@ impl App {
         } else {
             Task::none()
         };
+        let remote_states_task = self.refresh_remote_states_in_background(std::time::Instant::now());
         Task::batch([
             export_task,
             tempo_task,
             auto_save_task,
+            remote_states_task,
             self.poll_desktop_pointer(),
             self.read_pitch_notes(),
         ])

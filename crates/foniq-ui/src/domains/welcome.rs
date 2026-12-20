@@ -15,7 +15,6 @@ use crate::state::Workspace;
 #[derive(Debug, Clone)]
 pub enum WelcomeMsg {
     Open,
-    Close,
     /// A press on the card itself, which stays open.
     Ignore,
     SetShowAtStartup(bool),
@@ -239,9 +238,8 @@ impl ProjectSummary {
 
     /// The summary in two lines.
     pub fn lines(&self) -> [String; 2] {
-        let count = |number: usize, one: &str| {
-            format!("{number} {one}{}", if number == 1 { "" } else { "s" })
-        };
+        use crate::i18n::tr_args;
+        let count = |key: &str, number: usize| tr_args(key, |args| args.set("count", number));
         let named = |names: &[String]| {
             if names.is_empty() {
                 String::new()
@@ -250,24 +248,24 @@ impl ProjectSummary {
             }
         };
         let mut totals = vec![
-            format!("{:.0} BPM", self.bpm),
-            count(self.arrange_clips, "Arrange clip"),
-            count(self.launcher_clips, "Perform clip"),
-            count(self.scenes, "scene"),
+            tr_args("summary-bpm", |args| args.set("bpm", format!("{:.0}", self.bpm))),
+            count("summary-arrange-clips", self.arrange_clips),
+            count("summary-perform-clips", self.launcher_clips),
+            count("summary-scenes", self.scenes),
         ];
         if self.sections > 0 {
-            totals.push(count(self.sections, "section"));
+            totals.push(count("summary-sections", self.sections));
         }
         if self.groups > 0 {
-            totals.push(count(self.groups, "group"));
+            totals.push(count("summary-groups", self.groups));
         }
         [
             totals.join(" · "),
             format!(
                 "{}{} · {}{}",
-                count(self.tracks.len(), "track"),
+                count("summary-tracks", self.tracks.len()),
                 named(&self.tracks),
-                count(self.returns.len(), "return"),
+                count("summary-returns", self.returns.len()),
                 named(&self.returns),
             ),
         ]
@@ -411,6 +409,29 @@ impl ProjectTemplate {
             Self::DrumAndBass => "Drums, sub, bass and lead at 174 BPM",
             Self::Recording => "Two audio tracks and a reverb",
             Self::LiveSet => "Four instruments and named scenes in Perform",
+        }
+    }
+
+    /// The key of the name in `locales/`: the name on screen, where `name` is
+    /// what the project is called.
+    pub const fn name_key(self) -> &'static str {
+        match self {
+            Self::Empty => "template-empty",
+            Self::Beat => "template-beat",
+            Self::DrumAndBass => "template-drum-and-bass",
+            Self::Recording => "template-recording",
+            Self::LiveSet => "template-live-set",
+        }
+    }
+
+    /// The key of the description in `locales/`.
+    pub const fn description_key(self) -> &'static str {
+        match self {
+            Self::Empty => "template-empty-description",
+            Self::Beat => "template-beat-description",
+            Self::DrumAndBass => "template-drum-and-bass-description",
+            Self::Recording => "template-recording-description",
+            Self::LiveSet => "template-live-set-description",
         }
     }
 

@@ -150,7 +150,6 @@ fn perform_does_not_play_during_an_arrange_take() {
     let (mut app, _) = armed_app();
     assert!(app.state.midi_recording.begin(0.0, None));
     app.state.view.workspace = crate::state::Workspace::Perform;
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
 
     let _ = app.update(Message::Transport(TransportMsg::Play));
 
@@ -224,6 +223,7 @@ fn overdub_leaves_a_muted_clip_s_notes_out_of_the_take() {
         duration_beats: 1.0,
     };
     let landing = |pitch| crate::domains::midi_recording::Landing {
+        controllers: Default::default(),
         track,
         position_beats: 0.0,
         duration_beats: 4.0,

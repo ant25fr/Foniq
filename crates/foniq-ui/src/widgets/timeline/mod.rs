@@ -188,8 +188,8 @@ pub fn compute_clip_peaks(clip: &crate::state::UiClip) -> Arc<Vec<(f32, f32)>> {
                         .min(source_end);
                     peak_for_range(src_start, src_end)
                 }
-            } else if span >= loop_len {
-                full_loop_peak.unwrap()
+            } else if let Some(peak) = full_loop_peak.filter(|_| span >= loop_len) {
+                peak
             } else {
                 let src_start = map_source(timeline.source_at(cf_start as u64)).floor() as usize;
                 let src_end = map_source(timeline.source_at(cf_end as u64)).ceil() as usize;

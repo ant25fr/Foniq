@@ -224,6 +224,7 @@ fn a_read_that_finishes_after_another_selection_is_ignored() {
             name: "first".into(),
             file: MidiFile {
                 tracks: vec![MidiFileTrack {
+                    controllers: Vec::new(),
                     name: None,
                     notes: vec![MidiNote {
                         play: Default::default(),

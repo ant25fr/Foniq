@@ -3,7 +3,7 @@
 
 use crate::envelope::{Envelope, Times};
 use crate::synth_filter::{Coefficients, Svf};
-use crate::synth_oscillator::{sample, Waveform};
+use crate::synth_oscillator::{fract, sample, Waveform};
 use crate::synth_params::filter_type;
 
 /// A moving cutoff is worked out again every this many samples, well
@@ -31,6 +31,8 @@ pub struct Frame {
     pub filter_env: f32,
     pub cutoff_octaves: f32,
     pub pitch_semitones: f32,
+    /// How far a voice's own bend moves toward its target each sample.
+    pub note_glide: f32,
     pub amp_times: Times,
     pub filter_times: Times,
 }
@@ -57,7 +59,19 @@ pub struct Voice {
     /// The modulated cutoff's coefficients and samples until they are
     /// worked out again.
     moved: Option<(Coefficients, u8)>,
+    /// The gestures of this note alone (MPE): bend in semitones, slide as
+    /// the cutoff's shift in octaves, pressure as extra level. `bend` glides
+    /// to `bend_target`.
+    bend: f32,
+    bend_target: f32,
+    slide_octaves: f32,
+    pressure: f32,
 }
+
+/// How far the full slide moves the cutoff either way, in octaves.
+const SLIDE_OCTAVES: f32 = 2.0;
+/// How much louder the full pressure makes the note.
+const PRESSURE_GAIN: f32 = 0.5;
 
 impl crate::poly::PolyVoice for Voice {
     fn pitch(&self) -> u8 {
@@ -96,6 +110,11 @@ impl Voice {
         }
         self.pitch = pitch;
         self.age = age;
+        // A new note starts at rest, whatever the voice played before.
+        self.bend = 0.0;
+        self.bend_target = 0.0;
+        self.slide_octaves = 0.0;
+        self.pressure = 0.0;
         self.velocity = f32::from(velocity) / 127.0;
         let target = f32::from(pitch);
         match from {
@@ -112,6 +131,18 @@ impl Voice {
         if retrigger || !self.amp.active() {
             self.amp.trigger();
             self.filter_env.trigger();
+        }
+    }
+
+    /// One gesture of this voice's note.
+    pub fn express(&mut self, expression: foniq_core::mpe::NoteExpression) {
+        use foniq_core::mpe::{NoteExpression, SLIDE_REST};
+        match expression.clamped() {
+            NoteExpression::Bend(semitones) => self.bend_target = semitones,
+            NoteExpression::Slide(slide) => {
+                self.slide_octaves = (slide - SLIDE_REST) * 2.0 * SLIDE_OCTAVES;
+            }
+            NoteExpression::Pressure(pressure) => self.pressure = pressure,
         }
     }
 
@@ -139,7 +170,13 @@ impl Voice {
                 self.current = f32::from(self.pitch);
             }
         }
-        let semitones = self.current + frame.pitch_semitones;
+        if self.bend != self.bend_target {
+            self.bend += (self.bend_target - self.bend) * frame.note_glide;
+            if (self.bend_target - self.bend).abs() < 1e-4 {
+                self.bend = self.bend_target;
+            }
+        }
+        let semitones = self.current + frame.pitch_semitones + self.bend;
         if semitones != self.increment_for || self.increment == 0.0 {
             self.increment_for = semitones;
             self.increment = 440.0 * ((f64::from(semitones) - 69.0) / 12.0).exp2()
@@ -165,10 +202,10 @@ impl Voice {
             raw += frame.noise * (self.noise as f32 / u32::MAX as f32 * 2.0 - 1.0);
         }
         for (phase, increment) in self.phases.iter_mut().zip(increments) {
-            *phase = (*phase + increment).fract();
+            *phase = fract(*phase + increment);
         }
 
-        let octaves = opening * frame.filter_env + frame.cutoff_octaves;
+        let octaves = opening * frame.filter_env + frame.cutoff_octaves + self.slide_octaves;
         let coefficients = if octaves == 0.0 {
             self.moved = None;
             frame.coefficients
@@ -198,6 +235,6 @@ impl Voice {
             filter_type::BP12 => first.band,
             _ => first.low,
         };
-        filtered * level * self.velocity
+        filtered * level * self.velocity * (1.0 + PRESSURE_GAIN * self.pressure)
     }
 }

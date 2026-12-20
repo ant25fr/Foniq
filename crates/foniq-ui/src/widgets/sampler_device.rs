@@ -195,6 +195,10 @@ pub struct SamplerView<'a> {
     pub device: DeviceParams<'a>,
     /// What the Load button asks for.
     pub load: Message,
+    /// The multisample controls: the folder to read, dropping the zones,
+    /// and how many there are. `None` where the sampler has no zones (a
+    /// drum pad).
+    pub multisample: Option<(Message, Message, usize)>,
     pub audio: Option<&'a Arc<DecodedAudio>>,
     pub sample_name: Option<String>,
     pub accent: Color,
@@ -306,6 +310,22 @@ impl<'a> SamplerView<'a> {
                         .align_y(Alignment::Center),
                 );
             }
+        }
+        if let Some((pick, clear, count)) = &self.multisample {
+            if *count > 0 && !layout.compact {
+                header = header.push(
+                    button(text(format!("{count} zones ×")).size(LABEL_SIZE))
+                        .on_press(clear.clone())
+                        .padding([2, 6])
+                        .style(control_style::style(None)),
+                );
+            }
+            header = header.push(
+                button(text("Multi").size(LABEL_SIZE))
+                    .on_press(pick.clone())
+                    .padding([2, 10])
+                    .style(control_style::style(None)),
+            );
         }
         header = header.push(
             button(text("Load").size(LABEL_SIZE))

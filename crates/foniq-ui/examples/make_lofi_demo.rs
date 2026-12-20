@@ -1,3 +1,4 @@
+#![allow(clippy::expect_used, clippy::panic)]
 //! Generate the Lofi demo shipped in `assets/`: an original piece in A minor
 //! at 80 BPM, a lazy swung beat under worn electric piano chords, a vibraphone
 //! line and rain, played by the built-in instruments only.
@@ -486,6 +487,7 @@ fn demo() -> Project {
     }
 
     Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: true,

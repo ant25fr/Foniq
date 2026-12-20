@@ -272,7 +272,7 @@ impl PreparedRouting {
                 channel: channels
                     .iter()
                     .position(|channel| channel.id == node.channel)
-                    .unwrap(),
+                    .ok_or("Routing node without its channel")?,
                 incoming: graph
                     .edges
                     .iter()
@@ -380,6 +380,7 @@ impl PreparedRouting {
         routing.chain_eligible = vec![false; routing.channels.len()];
         routing.chain_jobs = Vec::with_capacity(routing.channels.len());
         routing.chain_nodes = chain_nodes;
+        routing.check_chain_disjointness()?;
         debug_assert_eq!(routing.storage_samples()?, storage_samples);
         Ok(routing)
     }
@@ -511,6 +512,9 @@ impl PreparedRouting {
 
 #[path = "routing_storage.rs"]
 mod storage;
+
+#[path = "routing_disjoint.rs"]
+mod disjoint;
 
 #[derive(Debug, Clone, Copy)]
 pub enum ChannelIndex {

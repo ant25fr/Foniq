@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Track reordering preserves stable channel identity without callback allocation.
 
 use super::*;

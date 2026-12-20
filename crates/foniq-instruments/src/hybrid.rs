@@ -111,7 +111,7 @@ pub static HYBRID_PARAMS: &[ParamDescriptor] = &[
 ];
 
 /// The parameters held to whole numbers.
-fn stepped(index: usize) -> bool {
+pub fn is_whole(index: usize) -> bool {
     matches!(
         index,
         param::OSCILLATOR
@@ -350,8 +350,12 @@ impl HybridSynth {
         if !value.is_finite() {
             return false;
         }
-        let value = if stepped(index) { value.round() } else { value }
-            .clamp(descriptor.min, descriptor.max);
+        let value = if is_whole(index) {
+            value.round()
+        } else {
+            value
+        }
+        .clamp(descriptor.min, descriptor.max);
         if index == param::VOICE_MODE && value != self.params[index] {
             // Moving between one voice and many lets every key go.
             self.held_count = 0;

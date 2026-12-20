@@ -7,15 +7,11 @@ use crate::domains::perform::{PadPosition, PerformMsg};
 use crate::message::Message;
 use crate::theme as th;
 
-use super::views_settings_rows::{
-    group, hint, label_block, pick, setting_row, slider_control, switch,
-};
+use super::views_settings_rows::{group, hint, label_block, pick, setting_row, switch};
 use super::*;
 
 impl App {
     pub(super) fn view_settings_perform_tab(&self) -> Element<'_, Message> {
-        let velocity = self.state.perform.fixed_computer_velocity();
-
         let mut grid = column![].spacing(6);
         for row_index in 0..4 {
             let mut key_row = row![].spacing(6).width(Length::Fill);
@@ -77,7 +73,7 @@ impl App {
                     "Computer keys",
                     Some(
                         hint(
-                            "Choose a pad, then press a letter or number key. The mapping \
+                            "Each key launches one Clip of a four by four window. Choose a place, then press a letter or number key. The mapping \
                              is global and applies to every project.",
                         )
                         .into(),
@@ -89,21 +85,6 @@ impl App {
             .spacing(12)
             .into()]),
             group([
-                setting_row(
-                    "Computer key velocity",
-                    Some(hint("How hard computer keys play Instrument pads.").into()),
-                    slider_control(
-                        1.0..=127.0,
-                        f32::from(velocity),
-                        1.0,
-                        |value| {
-                            Message::Perform(PerformMsg::SetFixedComputerVelocity(
-                                value.round() as u8
-                            ))
-                        },
-                        velocity.to_string(),
-                    ),
-                ),
                 setting_row(
                     "Cue marker jumps",
                     Some(hint("When a jump asked for during playback leaves, in Arrange.").into(),),

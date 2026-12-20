@@ -135,7 +135,9 @@ pub(crate) fn select_stream_config(
     };
     let sample_rate = requested_sample_rate
         .or_else(|| default.as_ref().map(|config| config.sample_rate().0))
-        .expect("a requested or default sample rate is required");
+        .ok_or_else(|| {
+            StreamOpenError::Unsupported("no sample rate requested and no default one".into())
+        })?;
     let preferred_channels =
         preferred_channels.or_else(|| default.as_ref().map(|config| config.channels()));
     let mut candidates: Vec<_> = match direction {

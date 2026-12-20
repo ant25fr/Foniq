@@ -585,9 +585,6 @@ pub fn builtin_by_name(name: &str) -> Option<ThemePalette> {
 /// A user theme scanned from the themes directory.
 #[derive(Debug, Clone)]
 pub struct UserTheme {
-    /// Source file; kept for future delete/reveal actions.
-    #[allow(dead_code)]
-    pub path: PathBuf,
     pub palette: ThemePalette,
 }
 
@@ -616,10 +613,7 @@ pub fn scan_user_themes() -> (Vec<UserTheme>, Vec<String>) {
             .map_err(|e| e.to_string())
             .and_then(|s| serde_json::from_str::<ThemePalette>(&s).map_err(|e| e.to_string()))
         {
-            Ok(palette) => themes.push(UserTheme {
-                path: path.clone(),
-                palette,
-            }),
+            Ok(palette) => themes.push(UserTheme { palette }),
             Err(e) => warnings.push(format!("{}: {e}", path.display())),
         }
     }

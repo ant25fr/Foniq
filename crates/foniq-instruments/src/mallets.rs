@@ -624,6 +624,10 @@ impl Mallets {
 
     pub fn reset(&mut self) {
         self.voices = std::array::from_fn(|_| Voice::default());
+        // The strikes' random choices start over too, so a restart sounds as
+        // the first start does.
+        self.age = 0;
+        self.tremolo_phase = 0.0;
         self.pedal_down = false;
         self.volume = self.params[param::VOLUME_DB];
         self.gain = 10f32.powf(self.volume / 20.0);

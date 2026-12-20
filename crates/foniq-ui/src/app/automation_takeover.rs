@@ -52,15 +52,6 @@ impl App {
             // Whatever plays the track now or is about to counts too, shown
             // or not.
             let perform = &self.state.perform;
-            let sections = [
-                perform.playing_section,
-                perform.queued_section,
-                perform.sent_section,
-            ]
-            .into_iter()
-            .flatten()
-            .filter_map(|id| perform.sections.by_id(id))
-            .map(|section| section.timeline.get(track_id));
             let launcher = &perform.clip_editor;
             // A launch the engine has yet to take up, then one it holds.
             let queued = launcher
@@ -83,7 +74,7 @@ impl App {
                 .map(|clip| clip.timeline.get(track_id));
             let automated = drives(self.state.arrange_content(track_id))
                 || drives(self.state.active_timeline_editor().timeline.get(track_id))
-                || sections.chain(clips).any(drives);
+                || clips.into_iter().any(drives);
             if !automated
                 || self.state.automation_ui.is_overridden(track_id, target)
                 || self.state.perform.capture.is_controlled_track(track_id)

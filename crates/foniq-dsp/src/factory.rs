@@ -143,6 +143,7 @@ pub fn create_effect_with_params(
     if fx.reconfiguration_requested() {
         let _ = fx.reconfigure_on_main_thread();
     }
+    fx.settle();
     fx
 }
 

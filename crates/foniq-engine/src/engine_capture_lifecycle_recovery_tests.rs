@@ -99,15 +99,12 @@ fn record(fixture: &mut Fixture, case: &str, original_owner: usize, expected: Ex
                 crate::events::PerformanceCaptureStartedEvent {
                     offsets,
                     effective_at_samples,
-                    section_id,
-                    section_position_samples,
                 },
             ) => {
                 assert!(Arc::ptr_eq(
                     &offsets,
                     &fixture.engine.routing.capture_offsets
                 ));
-                assert_eq!((section_id, section_position_samples), (None, None));
                 order.push("start");
                 times.push(effective_at_samples);
             }

@@ -44,6 +44,59 @@ fn played_keys_make_a_clip_on_whole_beats() {
 }
 
 #[test]
+fn wheel_moves_are_written_in_the_clip_with_the_notes() {
+    use foniq_core::midi_expression::{ControllerEvent, MidiExpression};
+    let (mut state, track) = recording(4.0, None);
+    let gesture = |state: &mut MidiRecordingState, value, at| {
+        let token = state
+            .expect_gesture(track, MidiExpression::ModWheel(value), 0.0)
+            .unwrap();
+        state.stamped(token, at);
+    };
+    key(&mut state, track, 60, true, 4.0);
+    // At rest before it ever moved: nothing to write.
+    gesture(&mut state, 0, 4.1);
+    gesture(&mut state, 40, 4.5);
+    // The same hundredth of a beat: the later value takes its place.
+    gesture(&mut state, 50, 4.505);
+    gesture(&mut state, 0, 5.5);
+    key(&mut state, track, 60, false, 6.0);
+    let now = Instant::now();
+    state.stop(6.0, now);
+    let landing = state.finish(now, None).unwrap().unwrap();
+    let written = |beat, value| ControllerEvent {
+        beat,
+        expression: MidiExpression::ModWheel(value),
+    };
+    assert_eq!(landing.controllers, [written(0.5, 50), written(1.5, 0)]);
+}
+
+#[test]
+fn a_wheel_moved_again_on_the_next_loop_pass_replaces_the_first() {
+    use foniq_core::midi_expression::MidiExpression;
+    let (mut state, track) = recording(0.0, Some((0.0, 4.0)));
+    for (value, at) in [(10, 1.0), (20, 2.0), (30, 3.0), (40, 0.5), (50, 2.5)] {
+        let token = state
+            .expect_gesture(track, MidiExpression::ModWheel(value), 0.0)
+            .unwrap();
+        state.stamped(token, at);
+    }
+    let now = Instant::now();
+    state.stop(4.0, now);
+    let landing = state.finish(now, None).unwrap().unwrap();
+    let written: Vec<_> = landing
+        .controllers
+        .iter()
+        .map(|event| (landing.position_beats + event.beat, event.expression))
+        .collect();
+    let wheel = MidiExpression::ModWheel;
+    assert_eq!(
+        written,
+        [(0.5, wheel(40)), (2.5, wheel(50)), (3.0, wheel(30))]
+    );
+}
+
+#[test]
 fn the_lead_moves_a_key_back_to_when_it_sounded() {
     let (mut state, track) = recording(4.0, None);
     let down = state.expect(track, 60, Some(100), 0.5).unwrap();

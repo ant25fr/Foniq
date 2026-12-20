@@ -101,8 +101,8 @@ impl DeviceHandoffState {
         self.pending = Some(pending);
     }
 
-    pub(super) fn take_for_restoration(&mut self) -> PendingDeviceReconfiguration {
-        self.pending.take().expect("validated device handoff")
+    pub(super) fn take_for_restoration(&mut self) -> Option<PendingDeviceReconfiguration> {
+        self.pending.take()
     }
 
     pub(super) fn cancel_pending(&mut self) {

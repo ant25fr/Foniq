@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Rejected prepared note clips return their complete unused control and storage owners.
 
 use super::*;

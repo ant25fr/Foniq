@@ -46,6 +46,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
 
     let track_id = track.id;
     let project = Project {
+        removed_channel_eqs: Default::default(),
         armed_midi_track: None,
         pitch_view: Vec::new(),
         demonstration: false,
@@ -63,6 +64,7 @@ pub fn representative_document() -> ProjectDocumentV1 {
         tracks: vec![track],
         arrange: crate::TimelineInfo {
             note_clips: vec![NoteClipInfo {
+                controllers: Default::default(),
                 muted: false,
                 id: ClipId::new(),
                 track_id,

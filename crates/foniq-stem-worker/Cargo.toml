@@ -12,6 +12,9 @@ description = "Runs a stem separation model (ONNX) for FONIQ, in a process of it
 name = "foniq-stem-worker"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 foniq-core = { workspace = true }
 foniq-dsp = { workspace = true }

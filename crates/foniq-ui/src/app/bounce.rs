@@ -21,7 +21,7 @@ pub(super) struct BounceAssets {
     pub(super) clips:
         std::collections::HashMap<ClipId, Arc<foniq_core::audio_buffer::DecodedAudio>>,
     pub(super) samplers:
-        std::collections::HashMap<TrackId, (Arc<foniq_core::audio_buffer::DecodedAudio>, String)>,
+        std::collections::HashMap<TrackId, foniq_engine::render::SamplerMedia>,
     pub(super) pads: std::collections::HashMap<
         (TrackId, usize),
         (Arc<foniq_core::audio_buffer::DecodedAudio>, String),
@@ -84,13 +84,22 @@ impl App {
                     clips.insert(clip.id, Arc::clone(&clip.audio));
                 }
             }
-            if let Some(audio) = &track.sample_audio {
+            if track.sample_audio.is_some() || !track.sample_zones.is_empty() {
                 samplers.insert(
                     track.id,
-                    (
-                        Arc::clone(audio),
-                        track.sample_name.clone().unwrap_or_default(),
-                    ),
+                    foniq_engine::render::SamplerMedia {
+                        main: track.sample_audio.as_ref().map(|audio| {
+                            (
+                                Arc::clone(audio),
+                                track.sample_name.clone().unwrap_or_default(),
+                            )
+                        }),
+                        zones: track
+                            .sample_zones
+                            .iter()
+                            .map(|zone| Some((Arc::clone(&zone.audio), zone.name.clone())))
+                            .collect(),
+                    },
                 );
             }
             for (i, pad) in track.drum_rack_pads.iter().enumerate() {
@@ -150,6 +159,16 @@ impl App {
         // A freeze or bounce in place is one undo step with what follows,
         // the removal of a replaced track included.
         let in_place = self.pending_track_render.take();
+        // Another project opened while it rendered: its tracks are not the
+        // ones this audio was made from, whatever ids they share.
+        if self.bounce_document != self.save_runtime.project_revision().0 {
+            self.state.status_text = format!(
+                "The project changed: '{}' was not placed, its audio is at {}",
+                outcome.clip_name,
+                outcome.path.display()
+            );
+            return;
+        }
         let transaction = in_place.is_some() && self.begin_project_transaction();
         self.place_bounce(outcome, in_place);
         if transaction {

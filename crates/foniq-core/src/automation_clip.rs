@@ -93,7 +93,7 @@ impl AutomationLane {
     /// or the stretch is too short.
     pub fn make_clip(&mut self, start: f64, end: f64) -> bool {
         let start = start.max(0.0);
-        if end - start < SHORTEST_CLIP {
+        if !start.is_finite() || !end.is_finite() || end - start < SHORTEST_CLIP {
             return false;
         }
         let (Some(opening), Some(closing)) = (
@@ -209,6 +209,56 @@ impl AutomationLane {
         let clip = self.clips.remove(index);
         self.clear(clip.start_beat, clip.end_beat());
         true
+    }
+
+    /// Where `beat` falls in the first pass of the Clip that repeats over it:
+    /// what is edited in a later pass is edited there, so every pass keeps it.
+    pub fn first_pass_beat(&self, beat: f64) -> f64 {
+        self.clips
+            .iter()
+            .find(|clip| {
+                // A damaged file's pass of no length repeats nothing.
+                clip.cycle_beats >= SHORTEST_CLIP
+                    && clip.contains(beat)
+                    && beat >= clip.start_beat + clip.cycle_beats - SEAM
+            })
+            .map_or(beat, |clip| {
+                clip.start_beat + (beat - clip.start_beat).rem_euclid(clip.cycle_beats)
+            })
+    }
+
+    /// The point a change to point `index` is made on: the one of the first
+    /// pass it repeats, or itself.
+    pub fn source_point(&self, index: usize) -> Option<usize> {
+        let beat = self.points.get(index)?.beat;
+        let at = self.first_pass_beat(beat);
+        if (at - beat).abs() < SEAM {
+            return Some(index);
+        }
+        self.points
+            .iter()
+            .position(|point| (point.beat - at).abs() < SEAM)
+            .or(Some(index))
+    }
+
+    /// Frees the points of `start..end` from the Clips lying there, for what
+    /// writes over them: the Clips would write their own back.
+    pub fn release_clips(&mut self, start: f64, end: f64) {
+        self.give_way(start, end);
+    }
+
+    /// Removes the points of `start..=end`. A Clip reaching into the stretch
+    /// is let go of, or its next repeat would bring them back. Says how many
+    /// points left.
+    pub fn erase(&mut self, start: f64, end: f64) -> usize {
+        let before = self.points.len();
+        self.points
+            .retain(|point| point.beat < start || point.beat > end);
+        let removed = before - self.points.len();
+        if removed > 0 {
+            self.give_way(start, end);
+        }
+        removed
     }
 
     /// Writes each Clip's first pass over the rest of its length again, as

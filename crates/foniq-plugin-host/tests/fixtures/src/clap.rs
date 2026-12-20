@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 //! Loadable CLAP input, note and parameter delivery acceptance probe.
 
 use clap_sys::{

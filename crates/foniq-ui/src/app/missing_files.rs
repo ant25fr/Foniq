@@ -108,7 +108,7 @@ impl App {
             MissingFilesMsg::Searched(found) => self.state.missing_files.take_found(&found),
             MissingFilesMsg::StopSearch => self.state.missing_files.control.stop(),
             MissingFilesMsg::Apply => return self.relink_missing_files(),
-            MissingFilesMsg::Applied(result) => self.missing_files_relinked(*result),
+            MissingFilesMsg::Applied(result) => return self.missing_files_relinked(*result),
         }
         Task::none()
     }
@@ -123,6 +123,12 @@ impl App {
         if moved == 0 {
             return Task::none();
         }
+        self.state.status_text = format!("Relinking {moved} clips...");
+        self.reload_relinked()
+    }
+
+    fn reload_relinked(&mut self) -> Task<Message> {
+        self.state.missing_files.relinking = Some(self.save_runtime.project_revision());
         let project = self.project_for_save();
         let current = self.state.project.current_path.clone();
         let path = current.clone().unwrap_or_else(|| PathBuf::from("Untitled"));
@@ -132,7 +138,6 @@ impl App {
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("foniq"))
         });
         let sample_rate = self.state.transport.sample_rate;
-        self.state.status_text = format!("Relinking {moved} clips...");
         Task::perform(
             async move { Ok(hydrate_project_async(path, project, container, sample_rate).await) },
             |result| Message::MissingFiles(MissingFilesMsg::Applied(Box::new(result))),
@@ -142,12 +147,23 @@ impl App {
     fn missing_files_relinked(
         &mut self,
         result: Result<crate::message::ProjectLoadResult, String>,
-    ) {
+    ) -> Task<Message> {
+        if let Some(asked) = self.state.missing_files.relinking.take() {
+            let now = self.save_runtime.project_revision();
+            // Another project has taken this one's place: leave it alone.
+            if now.0 != asked.0 {
+                return Task::none();
+            }
+            // Edited meanwhile: load again, with the edits.
+            if now.1 != asked.1 {
+                return self.reload_relinked();
+            }
+        }
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.state.status_text = format!("Relinking failed: {error}");
-                return;
+                return Task::none();
             }
         };
         let current = self.state.project.current_path.clone();
@@ -161,7 +177,14 @@ impl App {
             &self.state.project.unresolved_clips,
             self.state.transport.sample_rate,
         );
-        let relinked = self.state.missing_files.entries.len() - left.len();
+        // Others may have gone missing meanwhile.
+        let relinked = self
+            .state
+            .missing_files
+            .entries
+            .iter()
+            .filter(|entry| !left.iter().any(|gone| gone.original == entry.original))
+            .count();
         self.state.status_text = if left.is_empty() {
             format!("Relinked {relinked} files")
         } else {
@@ -169,6 +192,7 @@ impl App {
         };
         self.state.missing_files.open = !left.is_empty();
         self.state.missing_files.entries = left;
+        Task::none()
     }
 
     pub(super) fn view_missing_files(&self) -> Element<'_, Message> {
@@ -372,6 +396,34 @@ mod tests {
         assert!(again.state.project.unresolved_clips.is_empty());
         let track = again.state.project_tracks.tracks[0].id;
         assert_eq!(again.state.arrange_content(track).unwrap().clips.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn more_files_gone_during_a_relink_are_counted_without_underflow() {
+        let folder = tempfile::tempdir().unwrap();
+        let audio = foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.25; 2_000]; 2],
+            sample_rate: 48_000,
+        };
+        let (mut app, _) = app_with_two_break_clips(folder.path(), &audio);
+        let mut project = app.project_for_save();
+        for (index, clip) in project.arrange.clips.iter_mut().enumerate() {
+            let gone = folder.path().join(format!("gone{index}.wav"));
+            clip.source = Some(MediaSourceRef::LocalFile { path: gone.clone() });
+            clip.file_path = Some(gone);
+        }
+        let loaded =
+            super::super::hydrate_project_async(folder.path().join("s"), project, None, 48_000)
+                .await;
+
+        let _ = app.missing_files_relinked(Ok(loaded));
+
+        assert_eq!(app.state.missing_files.entries.len(), 2);
+        assert!(
+            app.state.status_text.starts_with("Relinked 0 files"),
+            "{}",
+            app.state.status_text
+        );
     }
 
     #[test]

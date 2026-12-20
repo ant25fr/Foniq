@@ -86,6 +86,86 @@ impl ArrangementState {
         action
     }
 
+    /// Removes a bus or a group; what it held goes up to the group around it.
+    fn remove_bus(
+        &mut self,
+        project_tracks: &mut ProjectTracksState,
+        bus_id: TrackId,
+        engine: &mut impl EngineHandle,
+        action: &mut ArrangementAction,
+    ) {
+        engine.send(EngineCommand::RemoveBus(bus_id));
+        let parent = project_tracks
+            .buses
+            .iter()
+            .find(|bus| bus.id == bus_id)
+            .and_then(|bus| bus.output);
+        project_tracks.buses.retain(|bus| bus.id != bus_id);
+        Arc::make_mut(&mut self.timeline).remove(bus_id);
+        for track in &mut project_tracks.tracks {
+            track.sends.retain(|(id, _)| *id != bus_id);
+            track.pre_fader_sends.retain(|id| *id != bus_id);
+        }
+        for channel in project_tracks
+            .tracks
+            .iter_mut()
+            .chain(project_tracks.buses.iter_mut())
+        {
+            if channel.output == Some(bus_id) {
+                channel.output = parent;
+            }
+        }
+        for bus in &mut project_tracks.buses {
+            bus.sends.retain(|(id, _)| *id != bus_id);
+            bus.pre_fader_sends.retain(|id| *id != bus_id);
+        }
+        for channel in project_tracks
+            .tracks
+            .iter_mut()
+            .chain(project_tracks.buses.iter_mut())
+        {
+            crate::domains::modulation::drop_send_links(engine, channel, bus_id);
+        }
+        for content in Arc::make_mut(&mut self.timeline).by_track.values_mut() {
+            content.automation.retain(|lane| {
+                lane.target != foniq_core::automation::AutomationTarget::Send { bus_id }
+            });
+        }
+        // The sends to it are gone too, with their controllers.
+        project_tracks.midi_mappings.retain(|mapping| {
+            mapping.track_id != bus_id
+                && mapping.target
+                    != foniq_core::automation::AutomationTarget::Send { bus_id }
+        });
+        self.selected_channels.retain(|id| *id != bus_id);
+        if self.selected_track == Some(bus_id) {
+            self.selected_track = project_tracks.tracks.first().map(|track| track.id);
+        }
+        action.close_track_guis = Some(bus_id);
+        action.remove_track_from_sections = Some(bus_id);
+        action.status = Some("Removed bus".to_string());
+    }
+
+    /// Removes the groups of `held` left with nothing in them, and so the
+    /// ones holding only such groups, after a track was removed or moved out.
+    fn remove_emptied_groups(
+        &mut self,
+        project_tracks: &mut ProjectTracksState,
+        held: &[TrackId],
+        engine: &mut impl EngineHandle,
+        action: &mut ArrangementAction,
+    ) {
+        while let Some(group) = project_tracks.empty_group_among(held) {
+            let (guis, sections) = (action.close_track_guis, action.remove_track_from_sections);
+            self.remove_bus(project_tracks, group, engine, action);
+            // One slot each: what the track removal asked for stays.
+            action.close_track_guis = guis.or(action.close_track_guis);
+            action.remove_track_from_sections =
+                sections.or(action.remove_track_from_sections);
+            action.status = Some("Removed the empty group".to_string());
+        }
+    }
+
     /// Adds a track at the bottom of the list and selects it, or says why not.
     fn add_track(
         &mut self,
@@ -104,10 +184,9 @@ impl ArrangementState {
             return None;
         };
         if midi {
-            project_tracks
-                .find_mut(id)
-                .expect("new Project Track")
-                .has_instrument = false;
+            if let Some(track) = project_tracks.find_mut(id) {
+                track.has_instrument = false;
+            }
         }
         Arc::make_mut(&mut self.timeline).ensure(id);
         self.selected_track = Some(id);
@@ -120,6 +199,37 @@ impl ArrangementState {
     /// Arrange owns Project Track controls and resolves its local timeline
     /// before forwarding editor messages to the shared boundary.
     pub fn update(
+        &mut self,
+        project_tracks: &mut ProjectTracksState,
+        msg: ArrangementMsg,
+        engine: &mut impl EngineHandle,
+        ctx: ArrangementCtx,
+    ) -> ArrangementAction {
+        // A group left without a channel removes itself.
+        let may_empty_a_group = matches!(
+            msg,
+            ArrangementMsg::RemoveTrack(_)
+                | ArrangementMsg::ConfirmRemoveTrack(_)
+                | ArrangementMsg::GroupSelectedTracks
+                | ArrangementMsg::AddSelectionToGroup(_)
+                | ArrangementMsg::RemoveSelectionFromGroup
+                | ArrangementMsg::MoveSelectionTo(_)
+        );
+        // Only a group this edit empties goes: one a project already held
+        // empty stays, as the user left it.
+        let held: Vec<TrackId> = if may_empty_a_group {
+            project_tracks.groups_with_members()
+        } else {
+            Vec::new()
+        };
+        let mut action = self.update_channels(project_tracks, msg, engine, ctx);
+        if may_empty_a_group {
+            self.remove_emptied_groups(project_tracks, &held, engine, &mut action);
+        }
+        action
+    }
+
+    fn update_channels(
         &mut self,
         project_tracks: &mut ProjectTracksState,
         msg: ArrangementMsg,
@@ -227,12 +337,6 @@ impl ArrangementState {
                     track.name = new_name;
                 }
             }
-            ArrangementMsg::MoveTrackUp(track_id) => {
-                project_tracks.move_track(track_id, true, engine)
-            }
-            ArrangementMsg::MoveTrackDown(track_id) => {
-                project_tracks.move_track(track_id, false, engine)
-            }
             ArrangementMsg::MoveSelectedTrackUp => {
                 if let Some(track_id) = self.selected_track {
                     project_tracks.move_track(track_id, true, engine);
@@ -285,7 +389,9 @@ impl ArrangementState {
                     .find(track_id)
                     .map_or(0.0, |track| milliseconds - track.track_delay_ms);
                 for id in self.channel_group(track_id) {
-                    if let Some(track) = project_tracks.find_mut(id) {
+                    // Only tracks have a Track Delay: a return or the Master
+                    // selected along would sound late with nothing to show it.
+                    if let Some(track) = project_tracks.tracks.iter_mut().find(|t| t.id == id) {
                         track.track_delay_ms = if id == track_id {
                             milliseconds
                         } else {
@@ -439,15 +545,6 @@ impl ArrangementState {
                 gather(project_tracks, engine);
                 action.status = Some(format!("Moved {} channel(s) out", moves.len()));
             }
-            ArrangementMsg::MoveSelectionToTopLevel => {
-                let moving = movable(project_tracks, &self.selected_channels);
-                for id in moving {
-                    if let Some(channel) = project_tracks.sender_mut(id) {
-                        channel.output = None;
-                    }
-                }
-                gather(project_tracks, engine);
-            }
             ArrangementMsg::MoveSelectionTo(place) => {
                 let moving = movable(project_tracks, &self.selected_channels);
                 move_channels(project_tracks, &moving, place, engine);
@@ -484,49 +581,7 @@ impl ArrangementState {
                 action.status = Some(format!("Added {name}"));
             }
             ArrangementMsg::RemoveBus(bus_id) => {
-                engine.send(EngineCommand::RemoveBus(bus_id));
-                let parent = project_tracks
-                    .buses
-                    .iter()
-                    .find(|bus| bus.id == bus_id)
-                    .and_then(|bus| bus.output);
-                project_tracks.buses.retain(|bus| bus.id != bus_id);
-                Arc::make_mut(&mut self.timeline).remove(bus_id);
-                for track in &mut project_tracks.tracks {
-                    track.sends.retain(|(id, _)| *id != bus_id);
-                    track.pre_fader_sends.retain(|id| *id != bus_id);
-                }
-                for channel in project_tracks
-                    .tracks
-                    .iter_mut()
-                    .chain(project_tracks.buses.iter_mut())
-                {
-                    if channel.output == Some(bus_id) {
-                        channel.output = parent;
-                    }
-                }
-                for bus in &mut project_tracks.buses {
-                    bus.sends.retain(|(id, _)| *id != bus_id);
-                    bus.pre_fader_sends.retain(|id| *id != bus_id);
-                }
-                for content in Arc::make_mut(&mut self.timeline).by_track.values_mut() {
-                    content.automation.retain(|lane| {
-                        lane.target != foniq_core::automation::AutomationTarget::Send { bus_id }
-                    });
-                }
-                // The sends to it are gone too, with their controllers.
-                project_tracks.midi_mappings.retain(|mapping| {
-                    mapping.track_id != bus_id
-                        && mapping.target
-                            != foniq_core::automation::AutomationTarget::Send { bus_id }
-                });
-                self.selected_channels.retain(|id| *id != bus_id);
-                if self.selected_track == Some(bus_id) {
-                    self.selected_track = project_tracks.tracks.first().map(|track| track.id);
-                }
-                action.close_track_guis = Some(bus_id);
-                action.remove_track_from_sections = Some(bus_id);
-                action.status = Some("Removed bus".to_string());
+                self.remove_bus(project_tracks, bus_id, engine, &mut action);
             }
             ArrangementMsg::ToggleSendPreFader { track_id, bus_id } => {
                 let Some(pre_fader) = project_tracks
@@ -597,17 +652,8 @@ impl ArrangementState {
                     });
                 }
             }
-            ArrangementMsg::EngineTrackMeter {
-                track_id,
-                peak_l,
-                peak_r,
-            } => {
-                if let Some(track) = project_tracks.find_mut(track_id) {
-                    track.peak_l = peak_l.max(track.peak_l * 0.85);
-                    track.peak_r = peak_r.max(track.peak_r * 0.85);
-                }
-            }
-            _ => unreachable!("editor messages are delegated before Arrange track handling"),
+            // Editor messages are delegated before Arrange track handling.
+            _ => {}
         }
         action
     }

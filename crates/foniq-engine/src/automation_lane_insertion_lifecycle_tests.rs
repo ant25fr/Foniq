@@ -1,3 +1,4 @@
+#![allow(clippy::unreachable)]
 //! Lane point, outer-storage and mailbox owners are destroyed only on the non-audio owner thread.
 
 use super::*;

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use foniq_core::id::{ClipId, TrackId};
 use foniq_core::perform::{ClipLaunchMode, MusicalBoundary};
-use foniq_project::{ClipLaunchOverrides, PerformLayout};
+use foniq_project::ClipLaunchOverrides;
 
 use crate::state::{
     ArrangementSelection, ArrangementTimeline, TimelineEditorState, UiClip, UiNoteClip,
@@ -300,7 +300,6 @@ pub enum ClipMsg {
         track_id: TrackId,
         row: u32,
     },
-    Select(ClipId),
     SelectSlot {
         track_id: TrackId,
         row: u32,
@@ -419,14 +418,14 @@ impl ClipMsg {
     }
 }
 
-/// What a drop says when its Clip slot filled, or the layout changed, while
+/// What a drop says when its Clip slot filled, while
 /// its media was prepared.
 pub const LAUNCHER_SLOT_GONE: &str = "Clip slot is no longer available";
 
 impl PerformState {
     /// Whether a new Clip may go in `track_id`'s slot in `row`.
     pub fn launcher_slot_is_free(&self, track_id: TrackId, row: u32) -> bool {
-        self.layout == PerformLayout::Clips && self.clips.at(track_id, row).is_none()
+        self.clips.at(track_id, row).is_none()
     }
 
     pub fn toggle_clip_request(&self, id: ClipId) -> Option<ClipLaunchRequest> {
@@ -450,15 +449,9 @@ impl PerformState {
     }
 
     pub fn selected_timeline_location(&self) -> Option<foniq_project::TimelineLocation> {
-        match self.layout {
-            PerformLayout::Sections => self
-                .selected_section
-                .map(foniq_project::TimelineLocation::Section),
-            PerformLayout::Clips => self
-                .clip_editor
-                .selected
-                .map(foniq_project::TimelineLocation::LauncherClip),
-        }
+        self.clip_editor
+            .selected
+            .map(foniq_project::TimelineLocation::LauncherClip)
     }
 
     pub fn has_selected_timeline(&self) -> bool {
@@ -466,17 +459,11 @@ impl PerformState {
     }
 
     pub fn timeline_editor(&self) -> &TimelineEditorState {
-        match self.layout {
-            PerformLayout::Sections => self.section_editor.editor(),
-            PerformLayout::Clips => &self.clip_editor.editor,
-        }
+        &self.clip_editor.editor
     }
 
     pub fn timeline_editor_mut(&mut self) -> &mut TimelineEditorState {
-        match self.layout {
-            PerformLayout::Sections => self.section_editor.editor_mut(),
-            PerformLayout::Clips => &mut self.clip_editor.editor,
-        }
+        &mut self.clip_editor.editor
     }
 
     pub fn select_launcher_clip(&mut self, id: ClipId) -> Option<TrackId> {
@@ -553,7 +540,7 @@ impl PerformState {
     }
 
     pub(super) fn update_clips(&mut self, msg: ClipMsg, ctx: PerformCtx<'_>) -> PerformAction {
-        if self.layout != PerformLayout::Clips || !ctx.workspace_visible {
+        if !ctx.workspace_visible {
             return PerformAction::default();
         }
         let mut selected = None;
@@ -607,7 +594,6 @@ impl PerformState {
                     self.select_launcher_clip(id);
                 }
             }
-            ClipMsg::Select(id) => selected = self.select_launcher_clip(id),
             ClipMsg::BeginDrag(id) => self.clip_editor.dragging = Some(id),
             ClipMsg::EndDrag => self.clip_editor.dragging = None,
             ClipMsg::Drop {
@@ -884,7 +870,7 @@ impl LauncherClip {
             Some(SlotPart::Audio(clip)) => {
                 // A stretch still made for another tempo lasts as long as the
                 // one being made will.
-                let rate = super::sections::stale_stretch_rate(clip, samples_per_beat);
+                let rate = super::playback::stale_stretch_rate(clip, samples_per_beat);
                 let period = clip.timeline().launch_period();
                 (
                     ((period as f64 / rate).round() as u64).max(1),
@@ -915,7 +901,7 @@ impl LauncherClip {
             looping,
             launch_mode: Default::default(),
             start_position: 0,
-            source: Box::new(super::sections::prepare_track_source(
+            source: Box::new(super::playback::prepare_track_source(
                 self.timeline.get(self.track_id),
                 Some(samples_per_beat),
             )),

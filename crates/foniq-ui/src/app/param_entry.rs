@@ -2,7 +2,9 @@
 
 use crate::domains::device_params::DeviceParams;
 use crate::domains::devices::DevicesMsg;
-use crate::domains::param_entry::{param_format, update, EntryAction, EntryMsg};
+use crate::domains::param_entry::{
+    param_format, update, wheel_format, EntryAction, EntryMsg, ParamFormat,
+};
 use crate::widgets::device_controls::entry_id;
 use iced::widget::text_input;
 
@@ -22,15 +24,20 @@ impl App {
             .zip(self.param_entry.as_ref())
             .and_then(|(device, entry)| device.params.get(entry.index).copied());
         let host_rate = self.state.transport.sample_rate;
-        let parse = |entry: &crate::domains::param_entry::ValueEntry| {
-            let device = device?;
-            let descriptor = device.descriptors.get(entry.index)?;
-            param_format(device.kind, entry.index, descriptor, Some(host_rate)).parse(
-                &entry.text,
-                descriptor.min,
-                descriptor.max,
-            )
-        };
+        let parse =
+            |entry: &crate::domains::param_entry::ValueEntry| {
+                let device = device?;
+                let descriptor = device.descriptors.get(entry.index)?;
+                let value = param_format(device.kind, entry.index, descriptor, Some(host_rate))
+                    .parse(&entry.text, descriptor.min, descriptor.max)?;
+                // A whole parameter takes the whole number nearest the typed one.
+                Some(
+                    match wheel_format(device.kind, entry.index, descriptor, Some(host_rate)) {
+                        ParamFormat::Stepped(1.0) => value.round(),
+                        _ => value,
+                    },
+                )
+            };
         match update(&mut self.param_entry, message, parse, current) {
             EntryAction::SetParameter {
                 track_id,
@@ -95,6 +102,31 @@ mod tests {
 
     fn param(app: &App, track_id: TrackId, index: usize) -> f32 {
         app.state.find_track(track_id).unwrap().effects[0].params[index]
+    }
+
+    #[test]
+    fn a_typed_fraction_on_a_whole_parameter_takes_the_nearest_whole_number() {
+        let (mut app, id, _) = app_with(EffectType::Gain);
+        let kind = foniq_core::midi::InstrumentKind::SubtractiveSynth;
+        Arc::make_mut(&mut app.state.project_tracks).tracks[0].kind =
+            foniq_core::midi::TrackKind::Midi;
+        let _ = app.update(Message::set_track_instrument(id, kind));
+        let octave = foniq_instruments::descriptors_for(kind)
+            .iter()
+            .position(|descriptor| descriptor.name == "Octave")
+            .unwrap();
+        let _ = app.update(Message::ParamEntry(EntryMsg::Begin {
+            track_id: id,
+            slot: DeviceSlot::Instrument,
+            index: octave,
+            text: String::new(),
+        }));
+        let _ = app.update(Message::ParamEntry(EntryMsg::Edit("1.7".into())));
+        let _ = app.update(Message::ParamEntry(EntryMsg::Submit));
+        assert_eq!(
+            app.state.find_track(id).unwrap().instrument_params[octave],
+            2.0
+        );
     }
 
     #[test]

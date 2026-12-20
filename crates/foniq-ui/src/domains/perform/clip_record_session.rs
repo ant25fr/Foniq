@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::domains::{perform::loop_record::LoopRecordInput, EngineHandle};
-use foniq_core::perform::NoteRepeatRate;
 use foniq_engine::commands::EngineCommand;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,45 +108,17 @@ impl ClipRecordState {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn repeated_note(
-        &mut self,
-        track_id: TrackId,
-        pitch: u8,
-        velocity: u8,
-        rate: NoteRepeatRate,
-        at: u64,
-        canonical_at: u64,
-    ) {
-        self.advance_pass(at);
-        let Some(session) = self
-            .session
-            .as_ref()
-            .filter(|s| !s.audio && s.working.track_id == track_id)
-        else {
-            return;
-        };
-        self.notes.repeated_note(
-            Some(session.working.id),
-            track_id,
-            pitch,
-            velocity,
-            rate,
-            at,
-            Some(session.local_position(canonical_at)),
-        );
-    }
-
     pub fn preview(&mut self, now: u64, bar_beats: f64) -> Option<LauncherClip> {
         self.advance_pass(now);
         let session = self
             .session
             .as_ref()
-            .filter(|s| !s.audio && s.start.is_some() && s.stop.is_none())?;
+            .filter(|s| !s.audio && s.stop.is_none())?;
+        let start = session.start?;
         let spb = session.samples_per_beat();
         let local = session.local_position(now);
         let beats = session.length_samples.map_or_else(
-            || free_recording_beats(now.saturating_sub(session.start.unwrap()), spb, bar_beats),
+            || free_recording_beats(now.saturating_sub(start), spb, bar_beats),
             |length| length as f64 / spb,
         );
         let notes = self.notes.note_counts();
@@ -308,7 +279,6 @@ mod tests {
     #[test]
     fn domain_owns_record_settings_and_start_stop_actions() {
         let mut state = PerformState {
-            layout: foniq_project::PerformLayout::Clips,
             ..Default::default()
         };
         let mut engine = RecordingEngine::default();
@@ -361,7 +331,6 @@ mod tests {
     #[test]
     fn the_record_toggle_records_into_the_selected_cell_and_finishes_its_take() {
         let mut state = PerformState {
-            layout: foniq_project::PerformLayout::Clips,
             ..Default::default()
         };
         let mut engine = RecordingEngine::default();

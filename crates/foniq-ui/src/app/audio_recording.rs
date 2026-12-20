@@ -198,11 +198,7 @@ impl App {
             self.state.status_text = "Audio Track Recording is available in Arrange".into();
             return Task::none();
         }
-        if self.state.perform.playing_section.is_some()
-            || self.state.perform.queued_section.is_some()
-            || self.state.perform.section_record.is_active()
-            || self.state.perform.capture.is_active()
-        {
+        if self.state.perform.capture.is_active() {
             self.state.status_text = "Stop Perform playback before Audio Track Recording".into();
             return Task::none();
         }
@@ -569,13 +565,13 @@ impl App {
     pub(super) fn sync_audio_input_runtime(&mut self) -> Result<(), String> {
         self.sync_audio_input_target();
         let target = self.active_audio_input_target();
-        if target.is_none() {
+        let Some(target) = target else {
             self._input_stream = None;
             return Ok(());
-        }
+        };
         let route = self
             .state
-            .find_track(target.expect("checked target"))
+            .find_track(target)
             .map(|track| track.audio_input_route);
         if route.is_some_and(|route| route.resample_source().is_some()) {
             self._input_stream = None;

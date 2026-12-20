@@ -35,9 +35,13 @@ impl<'a> Vst3NoteOutput<'a> {
         let frame = u32::try_from(event.sampleOffset).unwrap_or(0);
         // SAFETY: the type tag selects the union field the plugin wrote.
         let note = if event.r#type == kNoteOnEvent as u16 {
+            // SAFETY: the type tag was checked just above and selects the union field the
+            // plugin wrote.
             let on = unsafe { event.__field0.noteOn };
             output_note::note_on(frame, self.frames, on.pitch.into(), on.velocity.into())
         } else if event.r#type == kNoteOffEvent as u16 {
+            // SAFETY: the type tag was checked just above and selects the union field the
+            // plugin wrote.
             let off = unsafe { event.__field0.noteOff };
             output_note::note_off(frame, self.frames, off.pitch.into())
         } else {
@@ -48,6 +52,8 @@ impl<'a> Vst3NoteOutput<'a> {
 }
 
 unsafe extern "system" fn count(this: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: `this` is the `Vst3NoteOutput` this vtable was built for, alive for the whole
+    // process call.
     let list = unsafe { &*this.cast::<Vst3NoteOutput<'_>>() };
     list.output.notes().len() as i32
 }
@@ -57,12 +63,16 @@ unsafe extern "system" fn get(
     index: i32,
     event: *mut VstEvent,
 ) -> i32 {
+    // SAFETY: `this` is the `Vst3NoteOutput` this vtable was built for, alive for the whole
+    // process call.
     let list = unsafe { &*this.cast::<Vst3NoteOutput<'_>>() };
     let note = usize::try_from(index)
         .ok()
         .and_then(|index| list.output.notes().get(index));
     match note {
         Some(note) if !event.is_null() => {
+            // SAFETY: `event` was checked non-null by the match guard and is the plugin's
+            // out-pointer for this call.
             unsafe { *event = vst_event(note) };
             0
         }
@@ -72,6 +82,8 @@ unsafe extern "system" fn get(
 
 /// Events other than notes (CC, sysex) are accepted and unused.
 unsafe extern "system" fn add(this: *mut std::ffi::c_void, event: *mut VstEvent) -> i32 {
+    // SAFETY: `this` is the `Vst3NoteOutput` this vtable was built for, and `event` was checked
+    // non-null just before.
     let added = !event.is_null() && unsafe { (*this.cast::<Vst3NoteOutput<'_>>()).add(&*event) };
     if added {
         0
@@ -90,6 +102,7 @@ static NOTE_OUTPUT_VTBL: EventListVtbl = EventListVtbl {
 };
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use super::*;
     use foniq_core::note_output::BlockNote;

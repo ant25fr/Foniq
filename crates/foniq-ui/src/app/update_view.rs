@@ -2,7 +2,6 @@
 //! side effects.
 
 use crate::domains::browser::BrowserMsg;
-use crate::domains::perform::PerformEditorFocus;
 use crate::domains::timeline_editor::TimelineEditorAdapter;
 use crate::domains::track_heights::{TrackHeightCtx, TrackHeightMsg};
 use crate::domains::view::{GridTarget, ViewCtx, ViewMsg};
@@ -49,30 +48,6 @@ impl App {
         } else {
             ViewMsg::ClipEditorZoomBack(clip_id)
         })
-    }
-
-    fn route_section_timeline_navigation(&mut self, msg: &ViewMsg) -> bool {
-        if self.state.view.workspace != Workspace::Perform
-            || self.state.perform.editor_focus != PerformEditorFocus::TimelineEditor
-        {
-            return false;
-        }
-        let Some(total_beats) = self
-            .state
-            .perform
-            .selected_section
-            .and_then(|id| self.state.perform.sections.by_id(id))
-            .map(|section| section.length_beats)
-        else {
-            return false;
-        };
-        let viewport_width = self.section_timeline_viewport_width();
-        let viewport = self.state.perform.section_editor.viewport_mut();
-        if let ViewMsg::ZoomToFit = msg {
-            viewport.frame(0.0, total_beats, viewport_width);
-            return true;
-        }
-        msg.navigate(viewport, total_beats, viewport_width)
     }
 
     /// `cursor_y` is the pointer's window y, which a pointer move reports
@@ -242,30 +217,7 @@ impl App {
                 }
             }
         }
-        let perform_surface_resize = match &msg {
-            ViewMsg::CursorMoved(x, _) if self.state.view.perform_surface_resize_active => Some(
-                ViewMsg::ResizePerformSurface(self.perform_surface_drag_width(*x)),
-            ),
-            ViewMsg::MouseReleased if self.state.view.perform_surface_resize_active => {
-                Some(ViewMsg::EndPerformSurfaceResize)
-            }
-            _ => None,
-        };
-        if let Some(resize_msg) = perform_surface_resize {
-            let ctx = self.view_ctx();
-            let action = self.state.view.update(
-                resize_msg,
-                self.state.arrangement.resolve_timeline().editor,
-                ctx,
-            );
-            if action.persist_settings {
-                self.persist_ui_settings();
-            }
-        }
         let msg = self.clip_editor_zoom(&msg).unwrap_or(msg);
-        if self.route_section_timeline_navigation(&msg) {
-            return Task::none();
-        }
         // Zoom to selection frames the Arrange view, which Perform hides.
         if self.state.view.workspace == Workspace::Perform
             && matches!(msg, ViewMsg::ZoomToSelection | ViewMsg::ZoomBack)
@@ -273,17 +225,13 @@ impl App {
             return Task::none();
         }
         let ctx = self.view_ctx();
-        let editor = if self.state.view.workspace == Workspace::Perform
-            && (self.state.perform.has_selected_timeline()
-                || self.state.perform.layout == foniq_project::PerformLayout::Clips)
-        {
+        let editor = if self.state.view.workspace == Workspace::Perform {
             self.state.perform.timeline_editor()
         } else {
             self.state.arrangement.resolve_timeline().editor
         };
         // A rename starts with the name selected, ready to be typed over.
-        let launcher = self.state.view.workspace == Workspace::Perform
-            && self.state.perform.layout == foniq_project::PerformLayout::Clips;
+        let launcher = self.state.view.workspace == Workspace::Perform;
         let focus_name = match msg {
             ViewMsg::StartEditingClipName(..) if launcher => {
                 Some(super::views_clip_launcher::LAUNCHER_NAME_INPUT_ID)
@@ -316,67 +264,5 @@ impl App {
         } else {
             task
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domains::perform::Section;
-    use crate::timeline_geometry::FRAME_MARGIN_PIXELS;
-
-    /// An app showing one Section's timeline in Perform, with the timeline
-    /// focused.
-    fn app_in_a_section() -> App {
-        let mut app = super::super::test_support::app();
-        app.state.view.workspace = Workspace::Perform;
-        let section = Section::new(0);
-        app.state.perform.selected_section = Some(section.id);
-        std::sync::Arc::make_mut(&mut app.state.perform.sections).insert(section);
-        app.state.perform.editor_focus = PerformEditorFocus::TimelineEditor;
-        app
-    }
-
-    #[test]
-    fn section_fit_frames_the_section_inside_the_lane_margin() {
-        let mut app = app_in_a_section();
-        let section_beats = app
-            .state
-            .perform
-            .selected_section
-            .and_then(|id| app.state.perform.sections.by_id(id))
-            .map(|section| section.length_beats)
-            .unwrap();
-
-        let _ = app.update(Message::View(ViewMsg::ZoomToFit));
-
-        let width = app.section_timeline_viewport_width();
-        let end_x = app
-            .state
-            .perform
-            .section_editor
-            .viewport()
-            .geometry()
-            .beat_to_x(section_beats);
-        assert!(
-            end_x <= width - 2.0 * FRAME_MARGIN_PIXELS + 0.01,
-            "the section ends at {end_x} of {width}"
-        );
-        assert!(end_x > width - 4.0 * FRAME_MARGIN_PIXELS, "ends at {end_x}");
-    }
-
-    #[test]
-    fn z_and_x_in_a_section_leave_the_hidden_arrange_view_alone() {
-        let mut app = app_in_a_section();
-        let editor = app.state.perform.section_editor.editor_mut();
-        editor.time_selection_active = true;
-        editor.selection_start_beats = 4.0;
-        editor.selection_end_beats = 8.0;
-        let arrange = app.state.view.viewport;
-
-        let _ = app.update(Message::View(ViewMsg::ZoomToSelection));
-        assert_eq!(app.state.view.viewport, arrange);
-        let _ = app.update(Message::View(ViewMsg::ZoomBack));
-        assert_eq!(app.state.view.viewport, arrange);
     }
 }

@@ -24,7 +24,7 @@ pub(super) async fn prepare_drum_rack_audio_async(
                         // written into the slices.
                         let level = clip.fades.gain_at(clip_frame, clip.duration)
                             * clip.gain_envelope.gain_at(clip_frame, clip.duration);
-                        clip.audio.sample_linear(channel, source_frame) * level
+                        clip.audio.sample_sinc(channel, source_frame) * level
                     })
                     .collect::<Vec<_>>()
             })

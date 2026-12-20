@@ -165,3 +165,49 @@ fn a_clip_of_absurd_length_neither_hangs_nor_floods_the_lane() {
     lane.repeat_clips();
     assert!(lane.points.len() <= 200_000);
 }
+
+#[test]
+fn a_change_to_a_repeat_is_made_on_the_first_pass_and_erasing_stays_erased() {
+    let mut lane = AutomationLane::new(crate::automation::AutomationTarget::TrackGain);
+    for (beat, value) in [(0.0, 0.2), (1.0, 0.8), (2.0, 0.4)] {
+        lane.insert_point(AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+        });
+    }
+    assert!(lane.make_clip(0.0, 2.0));
+    assert!(lane.resize_clip(0, 6.0));
+    let repeat = lane.points.iter().position(|p| p.beat == 3.0).unwrap();
+    let source = lane.source_point(repeat).unwrap();
+    assert_eq!(lane.points[source].beat, 1.0);
+    assert_eq!(lane.first_pass_beat(5.5), 1.5);
+    assert_eq!(lane.first_pass_beat(7.0), 7.0, "past the clip");
+
+    assert!(lane.erase(2.5, 3.5) > 0);
+    lane.repeat_clips();
+    assert!(lane.clips.is_empty());
+    assert!(!lane.points.iter().any(|p| (2.5..=3.5).contains(&p.beat)));
+}
+
+#[test]
+fn a_beat_that_is_not_a_number_neither_panics_nor_breaks_the_order() {
+    let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
+    for beat in [0.0, 4.0] {
+        lane.insert_point(AutomationPoint {
+            beat,
+            value: 0.5,
+            curve: 0.0,
+        });
+    }
+    lane.insert_point(AutomationPoint {
+        beat: f64::NAN,
+        value: 0.9,
+        curve: 0.0,
+    });
+    assert_eq!(lane.points.len(), 2);
+    assert_eq!(lane.value_at(f64::NAN), None);
+    assert!(!lane.make_clip(0.0, f64::INFINITY));
+    assert!(!lane.make_clip(0.0, f64::NAN));
+    assert!(lane.clips.is_empty());
+}

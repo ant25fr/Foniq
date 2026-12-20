@@ -105,16 +105,19 @@ impl App {
 
         let new_track = {
             let project = Arc::make_mut(&mut self.state.project_tracks);
-            let id = project
-                .add_numbered_track(
-                    "MIDI",
-                    TrackKind::Midi,
-                    &mut crate::domains::DiscardingEngine,
-                )
-                .expect("capacity was checked");
-            let track = project.find_mut(id).expect("new Project Track");
-            track.name = format!("{name} {}", label(reading));
-            track.has_instrument = false;
+            // Room for the track was checked above.
+            let Some(id) = project.add_numbered_track(
+                "MIDI",
+                TrackKind::Midi,
+                &mut crate::domains::DiscardingEngine,
+            ) else {
+                self.state.status_text = crate::domains::arrangement::PROJECT_TRACKS_FULL.into();
+                return;
+            };
+            if let Some(track) = project.find_mut(id) {
+                track.name = format!("{name} {}", label(reading));
+                track.has_instrument = false;
+            }
             id
         };
         self.state.arrange_content_mut(new_track);
@@ -151,6 +154,7 @@ impl App {
         let count = written.len();
         let id = ClipId::new();
         let made = UiNoteClip {
+            controllers: Default::default(),
             muted: false,
             id,
             name: format!("{name} {}", label(reading)),

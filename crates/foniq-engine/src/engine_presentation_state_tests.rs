@@ -66,13 +66,11 @@ fn overflowing_capture_delivers_accepted_start_then_stop_cause_and_discovering_o
         fixture.engine.scheduled_presentation.capacity()
     );
     let offsets: Arc<[(TrackId, u32)]> = vec![(fixture.tracks[0], 17)].into();
-    let discovering = EngineEvent::SectionCaptureSource {
-        section_id: SectionId::new(),
-        effective_at_samples: 123,
-        section_position_samples: 45,
-        refreshed: false,
-        offsets: Arc::clone(&offsets),
-    };
+    let discovering =
+        EngineEvent::PerformanceCaptureStarted(crate::events::PerformanceCaptureStartedEvent {
+            effective_at_samples: 123,
+            offsets: Arc::clone(&offsets),
+        });
     assert_eq!(
         crate::retirement::tests::allocations(|| {
             let mut retirement_allowance = fixture
@@ -304,13 +302,11 @@ fn play_with_full_ui_ring_retains_capture_terminals_and_owner_but_cancels_inline
     }
     assert!(!fixture.engine.presentation_state.is_faulted());
     let offsets: Arc<[(TrackId, u32)]> = vec![(fixture.tracks[0], 17)].into();
-    let discovering = EngineEvent::SectionCaptureSource {
-        section_id: SectionId::new(),
-        effective_at_samples: 123,
-        section_position_samples: 45,
-        refreshed: false,
-        offsets: Arc::clone(&offsets),
-    };
+    let discovering =
+        EngineEvent::PerformanceCaptureStarted(crate::events::PerformanceCaptureStartedEvent {
+            effective_at_samples: 123,
+            offsets: Arc::clone(&offsets),
+        });
     assert_eq!(
         crate::retirement::tests::allocations(|| {
             let mut retirement_allowance = fixture
@@ -627,13 +623,11 @@ fn partial_terminal_publication_preserves_each_full_boundary_and_exact_overflow_
             };
         }
         let offsets: Arc<[(TrackId, u32)]> = vec![(fixture.tracks[0], 17)].into();
-        let discovering = EngineEvent::SectionCaptureSource {
-            section_id: SectionId::new(),
-            effective_at_samples: 123,
-            section_position_samples: 45,
-            refreshed: false,
-            offsets: Arc::clone(&offsets),
-        };
+        let discovering =
+            EngineEvent::PerformanceCaptureStarted(crate::events::PerformanceCaptureStartedEvent {
+                effective_at_samples: 123,
+                offsets: Arc::clone(&offsets),
+            });
         assert_eq!(
             crate::retirement::tests::allocations(|| {
                 let mut retirement_allowance = fixture

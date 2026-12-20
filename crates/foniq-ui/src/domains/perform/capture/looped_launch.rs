@@ -62,6 +62,20 @@ pub(super) fn looped_note_clip(
             .total_cmp(&right.start_beat)
             .then(left.pitch.cmp(&right.pitch))
     });
+    let mut controllers: Vec<_> = sounding
+        .iter()
+        .flat_map(|clip| {
+            let local_start = (-clip.position_beats).max(0.0);
+            let local_end = clip.duration_beats.min(pass_beats - clip.position_beats);
+            crate::domains::arrangement::visible_controllers(clip, local_start, local_end)
+                .into_iter()
+                .map(move |mut event| {
+                    event.beat += clip.position_beats + local_start;
+                    event
+                })
+        })
+        .collect();
+    controllers.sort_by(|left, right| left.beat.total_cmp(&right.beat));
     let name = match sounding.as_slice() {
         [only] => captured_clip_name(source, &only.name),
         _ => captured_clip_name(source, &source.name),
@@ -70,6 +84,7 @@ pub(super) fn looped_note_clip(
     let position_beats = on_tick(launch.played.destination_start_beats());
     let end_beats = on_tick(launch.played.destination_end_beats());
     Some(UiNoteClip {
+        controllers,
         muted: false,
         id: ClipId::new(),
         name,

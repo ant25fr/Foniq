@@ -5,10 +5,11 @@ use std::path::Path;
 use foniq_engine::render::BounceMode;
 
 /// The demos laid out in Arrange.
-const ARRANGED: [&str; 11] = [
+const ARRANGED: [&str; 12] = [
     "demo.foniq",
     "demo-dnb.foniq",
     "demo-liquid.foniq",
+    "demo-halcyon.foniq",
     "demo-jumpup.foniq",
     "demo-anthem.foniq",
     "demo-meridian.foniq",
@@ -103,11 +104,6 @@ async fn assert_a_playable_set(file: &str, tempo: f64, buses: usize) {
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let mut app = super::test_support::app();
     app.rebuild_from_loaded_project(loaded);
-
-    assert_eq!(
-        app.state.perform.layout,
-        foniq_project::PerformLayout::Clips
-    );
     let clips = &app.state.perform.clips;
     for track in &app.state.project_tracks.tracks {
         assert!(

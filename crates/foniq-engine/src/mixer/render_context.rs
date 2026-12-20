@@ -5,7 +5,6 @@ use foniq_core::time::TempoMap;
 
 pub(crate) struct InstrumentRenderContext<'a> {
     pub pos: u64,
-    pub repeat_pos: u64,
     pub frames: usize,
     /// Timeline positions the block covers: `frames` unless the tempo is
     /// automated.
@@ -20,12 +19,9 @@ pub(crate) struct InstrumentRenderContext<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct InstrumentRenderBlock {
     pub pos: u64,
-    pub repeat_pos: u64,
     pub frames: usize,
     pub positions: usize,
     pub channels: usize,
     pub samples_per_beat: f64,
-    pub bpm: f64,
-    pub sample_rate: u32,
     pub swing: SwingAmount,
 }

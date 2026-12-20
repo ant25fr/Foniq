@@ -11,6 +11,7 @@ use foniq_engine::engine::{AudioEngine, AudioProcessBlock};
 
 use crate::stream_config::StreamOpenError;
 
+use super::output_dither::{dither_bits, OutputDither};
 use super::{AudioStreamError, AudioStreamEvent, StreamEventReporter};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -352,6 +353,9 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let mut scratch = vec![0.0; callback.scratch_frames as usize * callback.channels];
+    // Whole-number devices get the mix rounded with a little noise, which
+    // keeps quiet passages and fades free of rounding distortion.
+    let mut dither = dither_bits(T::FORMAT).map(OutputDither::new);
     let health = callback.health.clone();
     callback.reporter = Some(event_reporter.clone());
     device.build_output_stream(
@@ -364,6 +368,9 @@ where
                 return;
             };
             callback.process(&mut *scratch);
+            if let Some(dither) = dither.as_mut() {
+                dither.apply(scratch);
+            }
             for (output, sample) in data.iter_mut().zip(scratch.iter()) {
                 *output = T::from_sample(*sample);
             }

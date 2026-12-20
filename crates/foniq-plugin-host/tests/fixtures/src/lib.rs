@@ -1,3 +1,4 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
 pub const CLAP_ID: &str = "foniq.fixture.routing";
 mod clap;
 mod timing;

@@ -159,16 +159,17 @@ fn remove_bus_clears_sends_and_their_automation_lanes() {
 fn reorder_sends_full_order_and_respects_bounds() {
     let mut a = arrangement_with_tracks(2);
     let first = a.tracks[0].id;
+    a.selected_track = Some(first);
     let mut engine = RecordingEngine::default();
     // Top track cannot move further up: no command.
     a.update(
-        ArrangementMsg::MoveTrackUp(first),
+        ArrangementMsg::MoveSelectedTrackUp,
         &mut engine,
         ArrangementCtx::default(),
     );
     assert!(engine.0.is_empty());
     a.update(
-        ArrangementMsg::MoveTrackDown(first),
+        ArrangementMsg::MoveSelectedTrackDown,
         &mut engine,
         ArrangementCtx::default(),
     );
@@ -333,24 +334,6 @@ fn bus_solo_toggles_state_and_sends_the_engine_command() {
         engine.0.as_slice(),
         [EngineCommand::SetTrackSolo(id, true)] if *id == bus_id
     ));
-}
-
-#[test]
-fn meter_decays_instead_of_snapping() {
-    let mut a = arrangement_with_tracks(1);
-    let id = a.tracks[0].id;
-    a.tracks[0].peak_l = 1.0;
-    let mut engine = RecordingEngine::default();
-    a.update(
-        ArrangementMsg::EngineTrackMeter {
-            track_id: id,
-            peak_l: 0.0,
-            peak_r: 0.0,
-        },
-        &mut engine,
-        ArrangementCtx::default(),
-    );
-    assert!((a.tracks[0].peak_l - 0.85).abs() < 1e-6);
 }
 
 #[test]

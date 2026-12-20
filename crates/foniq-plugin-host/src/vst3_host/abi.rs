@@ -41,6 +41,8 @@ pub(super) unsafe extern "system" fn static_com_query_interface(
     if obj.is_null() {
         return vst3::Steinberg::kInvalidArgument;
     }
+    // SAFETY: `obj` was checked non-null just above and is the plugin's out-pointer for this
+    // call.
     unsafe { *obj = this };
     0
 }
@@ -67,6 +69,8 @@ unsafe extern "system" fn pc_add_data(
     // Hand back a discard-queue: DPF asserts on a null return and
     // then writes its output points into whatever it gets.
     if !index.is_null() {
+        // SAFETY: `index` was checked non-null just above and is the plugin's out-pointer for
+        // this call.
         unsafe { *index = 0 };
     }
     &PARAM_QUEUE_STUB as *const ParamQueueStub as *mut std::ffi::c_void
@@ -112,6 +116,8 @@ unsafe extern "system" fn pq_add_point(
     index: *mut i32,
 ) -> i32 {
     if !index.is_null() {
+        // SAFETY: `index` was checked non-null just above and is the plugin's out-pointer for
+        // this call.
         unsafe { *index = 0 };
     }
     0
@@ -131,6 +137,8 @@ pub(super) static PARAM_QUEUE_VTBL: ParamQueueVtbl = ParamQueueVtbl {
 pub(super) struct ParamQueueStub {
     pub(super) vtbl: *const ParamQueueVtbl,
 }
+// SAFETY: the stub is an immutable static holding a pointer to another immutable static vtable,
+// so sharing it between threads is harmless.
 unsafe impl Sync for ParamQueueStub {}
 pub(super) static PARAM_QUEUE_STUB: ParamQueueStub = ParamQueueStub {
     vtbl: &PARAM_QUEUE_VTBL,
@@ -149,6 +157,8 @@ pub(super) static PARAM_CHANGES_VTBL: ParamChangesVtbl = ParamChangesVtbl {
 pub(super) struct ParamChangesStub {
     pub(super) vtbl: *const ParamChangesVtbl,
 }
+// SAFETY: the stub is an immutable static holding a pointer to another immutable static vtable,
+// so sharing it between threads is harmless.
 unsafe impl Sync for ParamChangesStub {}
 pub(super) static PARAM_CHANGES_STUB: ParamChangesStub = ParamChangesStub {
     vtbl: &PARAM_CHANGES_VTBL,
@@ -170,6 +180,8 @@ pub(super) struct LiveParamQueue {
 }
 
 unsafe extern "system" fn lpq_parameter_id(this: *mut std::ffi::c_void) -> u32 {
+    // SAFETY: `this` is one of the host-owned `Live*` objects this vtable was built for; it
+    // outlives every call the plugin makes on it.
     unsafe { (*(this as *const LiveParamQueue)).id }
 }
 unsafe extern "system" fn lpq_point_count(_this: *mut std::ffi::c_void) -> i32 {
@@ -184,6 +196,8 @@ unsafe extern "system" fn lpq_get_point(
     if index != 0 {
         return 1; // kResultFalse
     }
+    // SAFETY: `this` is the host-owned object this vtable was built for, and every out-pointer
+    // is checked non-null before it is written.
     unsafe {
         if !offset.is_null() {
             *offset = 0;
@@ -213,16 +227,22 @@ pub(super) struct LiveParamChanges {
 }
 
 unsafe extern "system" fn lpc_count(this: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: `this` is one of the host-owned `Live*` objects this vtable was built for; it
+    // outlives every call the plugin makes on it.
     unsafe { (*(this as *const LiveParamChanges)).len as i32 }
 }
 unsafe extern "system" fn lpc_get_data(
     this: *mut std::ffi::c_void,
     index: i32,
 ) -> *mut std::ffi::c_void {
+    // SAFETY: `this` is one of the host-owned `Live*` objects this vtable was built for; it
+    // outlives every call the plugin makes on it.
     let changes = unsafe { &*(this as *const LiveParamChanges) };
     if index < 0 || index as usize >= changes.len {
         return std::ptr::null_mut();
     }
+    // SAFETY: `index` was bounds-checked against the queue count just above, so the queue
+    // pointer stays inside the host-owned array.
     unsafe { changes.queues.add(index as usize) as *mut std::ffi::c_void }
 }
 
@@ -254,6 +274,8 @@ pub(super) fn query_vst3_params(
     let mut values = Vec::new();
     let mut ids = Vec::new();
 
+    // SAFETY: `controller` is the live IEditController of the instance being scanned, and the
+    // vtable slots read here are the IEditController ones by the VST3 ABI.
     unsafe {
         let vtbl = *(controller as *const *const *const std::ffi::c_void);
         let get_count: GetCountFn = std::mem::transmute(*vtbl.add(8));
@@ -383,6 +405,8 @@ pub(super) fn vst_event(event: &BlockNote) -> VstEvent {
 }
 
 unsafe extern "system" fn event_list_count(this: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: `this` is one of the host-owned `Live*` objects this vtable was built for; it
+    // outlives every call the plugin makes on it.
     unsafe { (*(this as *const LiveEventList<'_>)).event_count() as i32 }
 }
 
@@ -394,10 +418,13 @@ unsafe extern "system" fn event_list_get(
     if index < 0 || event.is_null() {
         return 1;
     }
+    // SAFETY: `this` is one of the host-owned `Live*` objects this vtable was built for; it
+    // outlives every call the plugin makes on it.
     let Some(value) = (unsafe { &*(this as *const LiveEventList<'_>) }).event(index as usize)
     else {
         return 1;
     };
+    // SAFETY: `event` was checked non-null above and is the plugin's out-pointer for this call.
     unsafe { *event = value };
     0
 }
@@ -473,6 +500,7 @@ pub(super) unsafe fn vtbl(obj: *mut std::ffi::c_void) -> *const *const std::ffi:
 }
 
 #[cfg(test)]
+#[allow(clippy::undocumented_unsafe_blocks)]
 mod tests {
     use vst3::Steinberg::Vst::Event_::EventTypes_::{kNoteOffEvent, kNoteOnEvent};
 

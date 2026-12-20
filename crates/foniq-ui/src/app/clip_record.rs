@@ -142,10 +142,6 @@ impl App {
         }
         self.state.perform.select_launcher_clip(id);
         self.state.arrangement.selected_track = Some(track_id);
-        self.state.perform.sync_instrument_target_from_selection(
-            Some(track_id),
-            &self.state.project_tracks.tracks,
-        );
         self.state.perform.clip_editor.running = true;
         if audio {
             self.state.perform.clip_record.pending_audio_arm = Some(prepared);
@@ -224,13 +220,9 @@ impl App {
                     return;
                 }
                 self.refresh_clip_record(at);
-                let session = self
-                    .state
-                    .perform
-                    .clip_record
-                    .session
-                    .as_mut()
-                    .expect("record target");
+                let Some(session) = self.state.perform.clip_record.session.as_mut() else {
+                    return;
+                };
                 session.stop = Some(at);
                 if session.audio {
                     self.state.audio_recording.request_stop();

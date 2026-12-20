@@ -7,6 +7,7 @@ use iced::{Color, Element, Length, Theme};
 use crate::icons;
 use crate::message::Message;
 use crate::state::SettingsTab;
+use crate::i18n::tr;
 use crate::theme as th;
 
 use super::views_settings_rows::{action, group, hint, setting_row, slider_control, switch};
@@ -22,71 +23,61 @@ const NAV_ROW_H: f32 = 30.0;
 /// A Settings section as the sidebar lists it.
 struct Section {
     tab: SettingsTab,
-    label: &'static str,
+    /// The key of its name in `locales/`; the hint's is this one and `-hint`.
+    key: &'static str,
     icon: char,
-    hint: &'static str,
 }
 
 const SECTIONS: [Section; 10] = [
     Section {
         tab: SettingsTab::Audio,
-        label: "Audio",
+        key: "settings-tab-audio",
         icon: icons::VOLUME_2,
-        hint: "Audio hardware for this computer, never saved with a project.",
     },
     Section {
         tab: SettingsTab::Midi,
-        label: "MIDI",
+        key: "settings-tab-midi",
         icon: icons::MUSIC,
-        hint: "Keyboards and controllers, and what they move.",
     },
     Section {
         tab: SettingsTab::Project,
-        label: "Project",
+        key: "settings-tab-project",
         icon: icons::FILE,
-        hint: "How projects save and how monitored tracks are timed.",
     },
     Section {
         tab: SettingsTab::Plugins,
-        label: "Plugins",
+        key: "settings-tab-plugins",
         icon: icons::PLUG,
-        hint: "Where FONIQ looks for VST3 and CLAP plugins.",
     },
     Section {
         tab: SettingsTab::Warping,
-        label: "Warping",
+        key: "settings-tab-warping",
         icon: icons::AUDIO_LINES,
-        hint: "How dropped samples follow the project tempo.",
     },
     Section {
         tab: SettingsTab::Stems,
-        label: "Stems",
+        key: "settings-tab-stems",
         icon: icons::LAYERS,
-        hint: "How Separate Stems splits a clip, and the model it may use.",
     },
     Section {
         tab: SettingsTab::Perform,
-        label: "Perform",
+        key: "settings-tab-perform",
         icon: icons::LAYOUT_GRID,
-        hint: "The computer keys that play Perform pads, and how hard they play.",
     },
     Section {
         tab: SettingsTab::Appearance,
-        label: "Appearance",
+        key: "settings-tab-appearance",
         icon: icons::PALETTE,
-        hint: "How FONIQ looks. Changes apply at once and are saved for you, not in the project.",
     },
     Section {
         tab: SettingsTab::Shortcuts,
-        label: "Shortcuts",
+        key: "settings-tab-shortcuts",
         icon: icons::ARROW_RIGHT_LEFT,
-        hint: "Rebind the keyboard and mouse shortcuts.",
     },
     Section {
         tab: SettingsTab::Updates,
-        label: "Updates",
+        key: "settings-tab-updates",
         icon: icons::ROTATE_CW,
-        hint: "Whether FONIQ looks for a newer release, and what it found.",
     },
 ];
 
@@ -99,7 +90,7 @@ impl App {
         let active = self.state.settings_tab;
 
         let mut nav = column![
-            container(text("Settings").size(13).font(bold()).color(th::text())).padding(
+            container(text(tr("settings-title")).size(13).font(bold()).color(th::text())).padding(
                 iced::Padding {
                     top: 0.0,
                     right: 8.0,
@@ -120,7 +111,7 @@ impl App {
                             } else {
                                 th::text_dim()
                             }),
-                            text(section.label)
+                            text(tr(section.key))
                                 .size(12)
                                 .font(if selected { semibold() } else { medium() })
                                 .color(th::text())
@@ -166,8 +157,8 @@ impl App {
         });
         let header = row![
             column![
-                text(section.label).size(18).font(bold()).color(th::text()),
-                hint(section.hint),
+                text(tr(section.key)).size(18).font(bold()).color(th::text()),
+                hint(tr(&format!("{}-hint", section.key))),
             ]
             .spacing(4)
             .width(Length::Fill),

@@ -15,12 +15,12 @@ pub(crate) const fn vst3_tuid(b: [u8; 16]) -> [u8; 16] {
 }
 
 pub mod bridge;
-pub mod buffer;
 pub mod clap_host;
 pub mod format;
 pub mod gui;
 pub mod info;
 pub mod instance;
+mod life;
 mod output_note;
 pub mod paths;
 mod process_context;
@@ -40,6 +40,7 @@ pub use clap_host::host_impl::{poll_clap_events, set_clap_main_thread};
 pub use format::{PluginCategory, PluginFormat, PluginId};
 pub use gui::{PluginGuiHandle, PluginGuiKey};
 pub use info::PluginInfo;
+pub use life::PluginLife;
 pub use instance::PluginInstance;
 pub use scanner::{scan_plugins, scan_plugins_sandboxed, ScanReport};
 pub use settings::PluginSettings;

@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon/foniq.ico");
 

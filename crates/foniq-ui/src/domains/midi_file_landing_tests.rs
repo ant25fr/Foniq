@@ -3,11 +3,10 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::domains::perform::{LauncherClip, Section, LAUNCHER_SLOT_GONE};
+use crate::domains::perform::{LauncherClip, LAUNCHER_SLOT_GONE};
 use crate::state::ProjectTrack;
 use foniq_core::id::ClipId;
 use foniq_core::midi::TrackKind;
-use foniq_project::PerformLayout;
 
 struct Project {
     tracks: ProjectTracksState,
@@ -98,46 +97,12 @@ fn an_import_at_the_playhead_keeps_only_a_selected_midi_track() {
 }
 
 #[test]
-fn a_section_target_must_still_exist() {
-    let mut project = Project::new();
-    let section = Section::new(0);
-    let section_id = section.id;
-    Arc::make_mut(&mut project.perform.sections).insert(section);
-    let target = |section_id| BrowserImportTarget::SectionClipAt {
-        section_id,
-        track_id: project.midi,
-        position_samples: 2_000,
-        batch: None,
-        order: 0,
-    };
-
-    assert_eq!(
-        project.resolve(target(section_id)),
-        Ok(MidiLanding::Section {
-            section_id,
-            onto: Some(project.midi),
-            beat: 2.0,
-        })
-    );
-    assert_eq!(
-        project.resolve(target(SectionId::new())),
-        Err(MIDI_FILE_TARGETS.into())
-    );
-}
-
-#[test]
 fn a_clip_slot_must_be_free_in_a_clips_project() {
     let mut project = Project::new();
     let slot = BrowserImportTarget::LauncherClipAt {
         track_id: project.midi,
         row: 1,
     };
-    assert_eq!(
-        project.resolve(slot.clone()),
-        Err(LAUNCHER_SLOT_GONE.into())
-    );
-
-    project.perform.layout = PerformLayout::Clips;
     assert_eq!(
         project.resolve(slot.clone()),
         Ok(MidiLanding::Slot {

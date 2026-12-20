@@ -88,7 +88,6 @@ async fn a_file_dropped_before_the_pointer_reports_a_target_lands_on_the_next_on
     let directory = tempfile::tempdir().unwrap();
     let path = drum_phrase(directory.path());
     let (mut app, track_id) = app_with_midi_track();
-    app.state.perform.layout = foniq_project::PerformLayout::Clips;
     let _ = app.update(browser(BrowserMsg::DesktopFileHovered(path.clone())));
     let _ = app.update(browser(BrowserMsg::DesktopFileDropped(path)));
 

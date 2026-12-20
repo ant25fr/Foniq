@@ -203,6 +203,7 @@ impl App {
                 track.sample_name = None;
                 track.sample_source = None;
                 track.sample_audio = None;
+                track.sample_zones.clear();
                 track.instrument_params.clear();
                 track.drum_rack_pads = (0..foniq_core::track::DRUM_RACK_PAD_COUNT)
                     .map(|_| crate::state::UiDrumPad::default())

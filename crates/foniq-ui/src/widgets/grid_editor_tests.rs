@@ -17,6 +17,7 @@ fn canvas_of(patch: &GridPatch) -> GridCanvas<'_> {
             iced::keyboard::Modifiers::empty(),
         ),
         seen: None,
+        selected: None,
     }
 }
 
@@ -307,4 +308,82 @@ fn a_sampler_asks_for_its_file_and_its_start_is_dragged_on_its_screen() {
     assert_eq!(marker_share(&module, -100.0), 0.0);
     assert!(canvas.press(&mut state, area.center()).is_some());
     assert!(canvas.moved(&mut state, area.position()).is_some());
+}
+
+#[test]
+fn a_cable_dropped_on_a_knob_modulates_it_and_its_dot_sets_the_depth() {
+    let mut patch = GridPatch::default();
+    let lfo = patch.add(ModuleKind::Lfo, 20.0, 20.0).unwrap();
+    let filter = patch.add(ModuleKind::Filter, 250.0, 20.0).unwrap();
+    let knob = param_rect(patch.module(filter).unwrap(), 1).center();
+    let from = output_port(patch.module(lfo).unwrap(), 0);
+    let mut state = GridState::default();
+    let canvas = canvas_of(&patch);
+    assert!(canvas.press(&mut state, from).is_none());
+    assert!(matches!(
+        canvas.release(&mut state, Some(knob)),
+        Some(Message::UndoGesture { edit, .. }) if matches!(
+            *edit,
+            Message::Grid(GridMsg::Edit(_, GridEdit::Modulate { from, to, param: 1, .. }))
+                if from == lfo && to == filter
+        )
+    ));
+
+    assert!(patch.modulate(lfo, 0, filter, 1));
+    let dot = depth_point(patch.module(filter).unwrap(), 1);
+    assert_eq!(hit(&patch, dot), Some(Hit::Depth(filter, 1)));
+    assert_eq!(hit(&patch, knob), Some(Hit::Param(filter, 1)));
+    let canvas = canvas_of(&patch);
+    let mut state = GridState::default();
+    assert!(canvas.press(&mut state, dot).is_none());
+    assert!(canvas
+        .moved(&mut state, Point::new(dot.x, dot.y - 40.0))
+        .is_some());
+}
+
+#[test]
+fn a_cable_is_picked_between_its_ports_and_not_beside_it() {
+    let patch = GridPatch::instrument();
+    let cable = patch.cables[0];
+    let from = patch.module(cable.from).unwrap();
+    let to = patch.module(cable.to).unwrap();
+    let start = output_port(from, usize::from(cable.output));
+    let end = input_port(to, usize::from(cable.input));
+    // The cable's middle, clear of every module, unless a module covers it.
+    let middle = Point::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0);
+    if hit_module_free(&patch, middle) {
+        assert_eq!(
+            wire_at(&patch, middle),
+            Some(Wire::Cable {
+                to: cable.to,
+                input: cable.input
+            })
+        );
+    }
+    assert_eq!(wire_at(&patch, Point::new(-900.0, -900.0)), None);
+}
+
+fn hit_module_free(patch: &GridPatch, at: Point) -> bool {
+    patch.modules.iter().all(|m| !module_rect(m).contains(at))
+}
+
+#[test]
+fn a_selected_cable_is_taken_out_by_its_removal_edit() {
+    let patch = GridPatch::instrument();
+    let cable = patch.cables[0];
+    let wire = Wire::Cable {
+        to: cable.to,
+        input: cable.input,
+    };
+    assert!(wire.exists_in(&patch));
+    let mut next = patch.clone();
+    assert!(next.disconnect(cable.to, cable.input));
+    assert!(!wire.exists_in(&next));
+    assert_eq!(
+        wire.removal(),
+        GridEdit::Disconnect {
+            to: cable.to,
+            input: cable.input
+        }
+    );
 }

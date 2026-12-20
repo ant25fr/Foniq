@@ -108,9 +108,8 @@ impl RackEffect {
         for index in 0..MACROS {
             rack.apply_macro(index, false);
         }
-        for (index, chain) in rack.chains.iter_mut().enumerate() {
-            chain.gain = target_gain(&rack.params, index);
-        }
+        // The inner devices start at what the macros gave them.
+        rack.settle();
         rack
     }
 
@@ -275,6 +274,15 @@ impl AudioEffect for RackEffect {
         }
     }
 
+    fn settle(&mut self) {
+        for (index, chain) in self.chains.iter_mut().enumerate() {
+            for (device, _) in &mut chain.devices {
+                device.settle();
+            }
+            chain.gain = target_gain(&self.params, index);
+        }
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         // A rack without chains is empty hardware: the signal passes.
         if self.chains.is_empty() || channels == 0 {
@@ -313,13 +321,14 @@ impl AudioEffect for RackEffect {
     }
 
     fn reset(&mut self) {
-        for chain in &mut self.chains {
+        for (index, chain) in self.chains.iter_mut().enumerate() {
             for (device, _) in &mut chain.devices {
                 device.reset();
             }
             if let Some(delay) = &mut chain.delay {
                 delay.clear();
             }
+            chain.gain = target_gain(&self.params, index);
         }
         self.passed.fill(0.0);
         self.passed_at = 0;

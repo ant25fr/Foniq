@@ -60,6 +60,8 @@ impl EngineCommand {
             Self::SetClipWarpMarkers { .. } | Self::SetClipGainEnvelope { .. } => 1,
             Self::ReorderTracks(_) => 1,
             Self::LoadSamplerSample { .. }
+            | Self::AddSamplerZone { .. }
+            | Self::RemoveSamplerZone { .. }
             | Self::LoadDrumRackPadSample { .. }
             | Self::ClearDrumRackPad { .. }
             | Self::SetDrumRackPadState { .. } => 1,

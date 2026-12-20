@@ -1,0 +1,138 @@
+{
+  "format_version": 1,
+  "project": {
+    "bpm": 126.0,
+    "buses": [
+      {
+        "audio_input_route": {
+          "channel": 0,
+          "mode": "mono"
+        },
+        "color_index": 0,
+        "effects": [],
+        "gain": 1.0,
+        "id": 6,
+        "input_monitoring": "off",
+        "instrument": null,
+        "kind": "Audio",
+        "mute": false,
+        "name": "Return A",
+        "pan": 0.5,
+        "solo": false
+      }
+    ],
+    "clips": [],
+    "groove_profile": "mpc_2000xl_v1",
+    "master": {
+      "audio_input_route": {
+        "channel": 0,
+        "mode": "mono"
+      },
+      "color_index": 0,
+      "effects": [],
+      "gain": 1.0,
+      "id": 5,
+      "input_monitoring": "off",
+      "instrument": null,
+      "kind": "Audio",
+      "mute": false,
+      "name": "Master",
+      "pan": 0.5,
+      "solo": false
+    },
+    "name": "Project Format V1 proof",
+    "note_clips": [
+      {
+        "duration_beats": 4.0,
+        "groove_grid": "off",
+        "id": 4,
+        "loop_enabled": true,
+        "loop_end_beats": 4.0,
+        "loop_start_beats": 0.0,
+        "name": "Proof pattern",
+        "notes": [
+          {
+            "duration_beats": 0.25,
+            "pitch": 36,
+            "start_beat": 0.0,
+            "velocity": 112
+          },
+          {
+            "duration_beats": 0.125,
+            "pitch": 42,
+            "start_beat": 0.5,
+            "velocity": 96
+          }
+        ],
+        "position_beats": 0.0,
+        "track_id": 1
+      }
+    ],
+    "perform_layout": "sections",
+    "reduced_latency_monitoring": false,
+    "sample_rate": 48000,
+    "swing": 0.5,
+    "tracks": [
+      {
+        "audio_input_route": {
+          "channel": 0,
+          "mode": "mono"
+        },
+        "automation": [
+          {
+            "id": 3,
+            "points": [
+              {
+                "beat": 0.0,
+                "value": 0.25
+              },
+              {
+                "beat": 16.0,
+                "curve": 0.3499999940395355,
+                "value": 0.8999999761581421
+              }
+            ],
+            "target": "TrackGain"
+          }
+        ],
+        "color_index": 0,
+        "effects": [
+          {
+            "bypass": false,
+            "effect_type": "Gain",
+            "id": 2,
+            "params": [
+              1.0
+            ],
+            "plugin": {
+              "format": "clap",
+              "name": "Opaque Proof Plugin",
+              "path": "/plugins/proof.clap",
+              "state_b64": "AAECA/7/UGx1Z2luU3RhdGU=",
+              "uid": "org.foniq.proof-plugin"
+            }
+          }
+        ],
+        "gain": 1.0,
+        "id": 1,
+        "input_monitoring": "off",
+        "instrument": null,
+        "kind": "Audio",
+        "mute": false,
+        "name": "Proof instrument",
+        "native_instrument": {
+          "kind": "subtractive_synth",
+          "params": [
+            0.05000000074505806,
+            0.20000000298023224,
+            0.800000011920929,
+            0.4000000059604645
+          ]
+        },
+        "pan": 0.5,
+        "solo": false
+      }
+    ]
+  },
+  "project_media": []
+}

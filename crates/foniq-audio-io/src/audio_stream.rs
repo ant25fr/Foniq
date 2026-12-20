@@ -22,6 +22,7 @@ use foniq_engine::engine::AudioEngine;
 
 mod callback;
 mod handover;
+mod output_dither;
 #[cfg(test)]
 use crate::stream_config::buffer_size_supported;
 use callback::{
@@ -330,14 +331,18 @@ impl AudioOutputStream {
         &mut self,
         requests: &[OutputStreamConfig],
     ) -> Result<usize, AudioStreamError> {
-        assert!(
-            !requests.is_empty(),
-            "at least one output request is required"
-        );
+        let no_request = || {
+            AudioStreamError::StreamOpen(StreamOpenError::Unsupported(
+                "at least one output request is required".into(),
+            ))
+        };
+        let Some(first_request) = requests.first() else {
+            return Err(no_request());
+        };
         self.event_reporter.report(AudioStreamEvent::Rebuilding);
         let mut previous_stream_running = self.active.is_some();
         let previous_config = self.active.as_ref().map(|active| active.config.clone());
-        let requested_backend = requests[0].backend;
+        let requested_backend = first_request.backend;
         // Most native hosts allow a replacement stream to be prepared while
         // the old one remains live. ASIO drivers commonly own one exclusive
         // buffer set, so attempting to load the same driver twice fails. Drop
@@ -360,7 +365,9 @@ impl AudioOutputStream {
             }
         }
 
-        let mut error = last_error.expect("a non-empty request list always produces a result");
+        let Some(mut error) = last_error else {
+            return Err(no_request());
+        };
         if exclusive_stream_released {
             let mut rollback_stream_running = false;
             match previous_config.as_ref() {

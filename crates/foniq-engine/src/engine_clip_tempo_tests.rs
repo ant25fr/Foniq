@@ -264,11 +264,10 @@ fn a_count_in_in_seven_eight_accents_each_bar_of_seven_eighths() {
     engine.perform_meter.signature = TimeSignature::new(7, 8).unwrap();
     // A bar of 7/8 at 60 BPM is 3.5 quarter beats: 3,500 samples.
     assert_eq!(engine.perform_bar_samples(), 3_500);
-    let timing = super::section_record::CountInClickTiming {
+    let timing = super::clip_record::CountInClickTiming {
         start: 0,
         boundary: 7_000,
-        beat_samples: engine
-            .section_length_samples(TimeSignature::new(7, 8).unwrap().beat_length()),
+        beat_samples: engine.beats_to_samples(TimeSignature::new(7, 8).unwrap().beat_length()),
         beats_per_bar: 7,
     };
     assert_eq!(timing.beat_samples, 500);
@@ -444,8 +443,14 @@ fn a_stretch_for_another_tempo_reads_faster_and_ends_on_its_beat() {
     let source = PreparedPlaybackSource::new(vec![clip], vec![], vec![]);
     let mut output = vec![0.0; 120];
     source.render_audio(&mut output, 0, 120, 1, None);
-    assert_eq!(output[..4], [0.0, 2.0, 4.0, 6.0]);
-    assert_eq!(output[99], 198.0);
+    // Read twice as fast, the source is low-passed on the way: a ramp comes
+    // out as itself to within rounding.
+    for (sample, expected) in output[..4].iter().zip([0.0, 2.0, 4.0, 6.0]) {
+        assert!((sample - expected).abs() < 1e-3, "{:?}", &output[..4]);
+    }
+    // The filter reaches past the last source frame, where there is silence:
+    // the very end rings a little.
+    assert!((output[99] - 198.0).abs() < 20.0, "{}", output[99]);
     assert!(output[100..].iter().all(|sample| *sample == 0.0));
 
     // Slower, it reads between frames.
@@ -455,7 +460,9 @@ fn a_stretch_for_another_tempo_reads_faster_and_ends_on_its_beat() {
     let source = PreparedPlaybackSource::new(vec![clip], vec![], vec![]);
     let mut output = vec![0.0; 4];
     source.render_audio(&mut output, 0, 4, 1, None);
-    assert_eq!(output, [0.0, 0.5, 1.0, 1.5]);
+    for (sample, expected) in output.iter().zip([0.0, 0.5, 1.0, 1.5]) {
+        assert!((sample - expected).abs() < 1e-4, "{output:?}");
+    }
 }
 
 #[test]

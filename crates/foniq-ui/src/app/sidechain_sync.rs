@@ -8,7 +8,6 @@ use std::sync::Arc;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct TimingInputs {
     sample_rate: u32,
-    instrument: Option<foniq_core::id::TrackId>,
     midi_target: Option<foniq_core::id::TrackId>,
     armed: Option<foniq_core::id::TrackId>,
     monitored: Option<foniq_core::id::TrackId>,
@@ -27,14 +26,6 @@ impl RoutingInputs {
         let reduced = state.project_tracks.reduced_latency_monitoring;
         TimingInputs {
             sample_rate: state.transport.sample_rate,
-            instrument: reduced
-                .then(|| {
-                    state.perform.live_instrument_target(
-                        state.view.workspace == crate::state::Workspace::Perform,
-                        &state.project_tracks.tracks,
-                    )
-                })
-                .flatten(),
             midi_target: (reduced && midi_open)
                 .then(|| super::midi_input::configured_target(state))
                 .flatten(),

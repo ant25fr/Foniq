@@ -51,6 +51,7 @@ pub fn clip(
         })
         .collect();
     NoteClipInfo {
+        controllers: Default::default(),
         muted: false,
         start_marker_beats: None,
         id: ClipId::new(),
@@ -138,6 +139,7 @@ pub fn channel(name: &str, color_index: u8, gain: f32) -> TrackInfo {
     channel
 }
 
+#[allow(dead_code)]
 pub fn drum_machine(name: &str, color: u8, gain: f32, edits: &[(usize, f32)]) -> TrackInfo {
     let mut track = midi_track(name, InstrumentKind::AnalogDrums, color, gain);
     let device = foniq_instruments::create_instrument(InstrumentKind::AnalogDrums, 48_000.0);

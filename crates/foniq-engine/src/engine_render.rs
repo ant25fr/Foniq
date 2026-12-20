@@ -1,4 +1,4 @@
-//! Arrange, Section, and stopped-instrument rendering paths.
+//! Arrange, Clip and stopped-instrument rendering paths.
 
 use super::*;
 
@@ -72,10 +72,6 @@ impl AudioEngine {
             return;
         }
 
-        if self.process_section_record_count_in(output, frames, channels) {
-            return;
-        }
-
         if self.clip_performance {
             self.process_clip_multitrack(
                 output,
@@ -84,17 +80,6 @@ impl AudioEngine {
                 live_input,
                 track_output_capture,
             );
-            return;
-        }
-        if self.active_section.is_some() {
-            if frames > 0 {
-                self.start_section_record_if_due(
-                    self.performance_position
-                        .saturating_add(frames as u64)
-                        .saturating_sub(1),
-                );
-            }
-            self.process_section_multitrack(output, frames, channels);
             return;
         }
 
@@ -126,20 +111,12 @@ impl AudioEngine {
                     },
                     first_capture.as_mut(),
                 );
-                // The transport jumps directly from loop_end to loop_start.
-                // Apply work owned by that exact musical boundary before the
-                // clock wraps so it cannot remain pending forever.
-                self.apply_track_mutes_due(loop_end);
                 self.arrange_loop_pass = self.arrange_loop_pass.wrapping_add(1);
                 // Kill anything sounding across the boundary, then
                 // continue sample-accurately from the loop start.
                 for track in &mut self.tracks {
                     track.flush_notes();
                 }
-                // Held repeats cannot keep deadlines from the later source clock
-                // after Arrange returns to an earlier loop position.
-                let anchor = self.playing_note_repeat_anchor();
-                self.reanchor_note_repeats(anchor, loop_start);
                 if rest > 0 {
                     self.render_multitrack_segment(
                         &mut output[first * channels..],
@@ -176,7 +153,7 @@ impl AudioEngine {
         &mut self,
         output: &mut [f32],
         block: MultitrackRenderBlock<'_>,
-        mut track_output_capture: Option<&mut TrackOutputCapture<'_>>,
+        track_output_capture: Option<&mut TrackOutputCapture<'_>>,
     ) {
         let MultitrackRenderBlock {
             pos,
@@ -186,43 +163,24 @@ impl AudioEngine {
             loop_region,
             live_input,
         } = block;
-        let mut rendered_frames = 0usize;
-        while rendered_frames < frames {
-            let segment_start = repeat_pos.saturating_add(rendered_frames as u64);
-            self.apply_track_mutes_due(segment_start);
-            let segment_end = repeat_pos.saturating_add(frames as u64);
-            let next_boundary = self
-                .next_track_mute_boundary()
-                .filter(|boundary| *boundary > segment_start && *boundary < segment_end);
-            let segment_frames = next_boundary
-                .map(|boundary| (boundary - segment_start) as usize)
-                .unwrap_or(frames - rendered_frames);
-            let start = rendered_frames * channels;
-            let end = (rendered_frames + segment_frames) * channels;
-            let mut segment_capture = track_output_capture.as_deref_mut().map(|capture| {
-                let samples = capture.samples.get_mut(start..end).unwrap_or(&mut []);
-                TrackOutputCapture {
-                    source_track_raw: capture.source_track_raw,
-                    samples,
-                }
-            });
-            self.render_routing_graph(
-                &mut output[start..end],
-                MultitrackRenderBlock {
-                    pos: pos.saturating_add(rendered_frames as u64),
-                    repeat_pos: segment_start,
-                    frames: segment_frames,
-                    channels,
-                    loop_region,
-                    live_input: live_input
-                        .map(|input| input.slice(rendered_frames, segment_frames, channels)),
-                },
-                segment_capture.as_mut(),
-                false,
-                true,
-            );
-            rendered_frames += segment_frames;
+        // An empty callback renders nothing, so it publishes no meter either.
+        if frames == 0 {
+            return;
         }
+        self.render_routing_graph(
+            output,
+            MultitrackRenderBlock {
+                pos,
+                repeat_pos,
+                frames,
+                channels,
+                loop_region,
+                live_input,
+            },
+            track_output_capture,
+            false,
+            true,
+        );
     }
 
     /// Stopped transport still delivers live notes, queued plugin events and effect tails.

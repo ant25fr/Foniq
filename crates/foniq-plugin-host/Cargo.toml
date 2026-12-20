@@ -17,6 +17,9 @@ path = "src/bin/foniq-plugin-bridge.rs"
 name = "foniq-host-scan"
 path = "src/bin/foniq-plugin-scan.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 foniq-core = { workspace = true }
 foniq-dsp = { workspace = true }
@@ -54,4 +57,4 @@ test-fixtures = []
 
 [dev-dependencies]
 foniq-routing-fixture = { path = "tests/fixtures" }
-foniq-engine = { workspace = true }
+foniq-engine = { workspace = true, features = ["test-support"] }

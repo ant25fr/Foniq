@@ -6,7 +6,6 @@ use std::sync::Arc;
 use foniq_core::id::TrackId;
 
 use crate::domains::arrangement::{ArrangementCtx, ArrangementMsg};
-use crate::domains::piano_roll::PianoRollMsg;
 use crate::domains::DiscardingEngine;
 use crate::state::{ArrangementSelection, TimelineEditorState};
 
@@ -38,6 +37,13 @@ impl App {
         frozen
     }
 
+    /// Whether `track_id`'s devices are held by its freeze, saying so. Perform
+    /// plays the devices themselves, so they stay editable there.
+    pub(super) fn refuse_frozen_devices(&mut self, track_id: TrackId) -> bool {
+        self.state.view.workspace != crate::state::Workspace::Perform
+            && self.refuse_frozen_track(track_id)
+    }
+
     /// Whether `message` would change a frozen track's Arrange clips; checked
     /// before it runs, so a refused edit leaves no undo step.
     pub(super) fn refuse_frozen_edit(&mut self, message: &Message) -> bool {
@@ -61,14 +67,27 @@ impl App {
             return false;
         }
         let changed = match message {
+            // Devices changed by messages of their own.
+            Message::SamplerSampleDecoded(track_id, ..)
+            | Message::DrumRackPadSampleDecoded(track_id, ..)
+            | Message::AddPluginToTrack(track_id, _)
+            | Message::Arrangement(ArrangementMsg::SetMidiEffects(track_id, _))
+                if self.is_frozen(*track_id) =>
+            {
+                Some(*track_id)
+            }
             Message::Arrangement(msg)
                 if msg.is_timeline_editor_message() || msg.is_clipboard_message() =>
             {
                 self.frozen_track_changed_by(msg)
             }
-            Message::PianoRoll(PianoRollMsg::AddNoteClipToTrack(track_id))
-                if self.is_frozen(*track_id) =>
-            {
+            Message::PianoRoll(msg) => msg
+                .edited_track(&self.state.piano_roll)
+                .filter(|track_id| self.is_frozen(*track_id)),
+            Message::Devices(msg) => msg
+                .edited_track()
+                .filter(|track_id| self.is_frozen(*track_id)),
+            Message::ApplyDevicePreset(track_id, ..) if self.is_frozen(*track_id) => {
                 Some(*track_id)
             }
             Message::Rack(msg)
@@ -87,6 +106,16 @@ impl App {
                     && self.is_frozen(msg.track_id()) =>
             {
                 Some(msg.track_id())
+            }
+            // Edits of one Clip that are computed off the timeline editor.
+            Message::QuantizeAudioClip { track_id, .. }
+            | Message::QuantizeAudioClipAt { track_id, .. }
+            | Message::WarpClipToProject { track_id, .. }
+            | Message::EditPitchNote { track_id, .. }
+            | Message::SeparateStems { track_id, .. }
+                if self.is_frozen(*track_id) =>
+            {
+                Some(*track_id)
             }
             _ => None,
         };
@@ -186,6 +215,70 @@ mod tests {
     use crate::state::Workspace;
 
     #[test]
+    fn a_frozen_track_refuses_note_edits_from_the_piano_roll() {
+        use crate::domains::piano_roll::PianoRollMsg;
+        let mut app = super::super::test_support::app();
+        app.state.view.workspace = Workspace::Arrange;
+        let _ = app.update(Message::Arrangement(ArrangementMsg::AddInstrumentTrack));
+        let track_id = app.state.project_tracks.tracks[0].id;
+        let _ = app.update(Message::PianoRoll(PianoRollMsg::AddNoteClipToTrack(
+            track_id,
+        )));
+        let clip_id = app.state.arrange_content(track_id).unwrap().note_clips[0].id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .find_mut(track_id)
+            .unwrap()
+            .frozen_clip = Some(foniq_core::id::ClipId::new());
+
+        let _ = app.update(Message::PianoRoll(PianoRollMsg::AddNote {
+            track_id,
+            clip_id,
+            pitch: 60,
+            start_beat: 0.0,
+            duration_beats: 1.0,
+        }));
+        let notes = &app.state.arrange_content(track_id).unwrap().note_clips[0].notes;
+        assert!(notes.is_empty());
+        assert!(app.state.status_text.contains("frozen"));
+    }
+
+    #[test]
+    fn a_frozen_track_refuses_the_edits_computed_off_the_timeline() {
+        let mut app = super::super::test_support::app();
+        app.state.view.workspace = Workspace::Arrange;
+        let _ = app.update(Message::Arrangement(ArrangementMsg::AddTrack));
+        let track_id = app.state.project_tracks.tracks[0].id;
+        Arc::make_mut(&mut app.state.project_tracks)
+            .find_mut(track_id)
+            .unwrap()
+            .frozen_clip = Some(foniq_core::id::ClipId::new());
+        let clip_id = foniq_core::id::ClipId::new();
+        let location = foniq_project::TimelineLocation::Arrange;
+
+        for message in [
+            Message::Devices(crate::domains::devices::DevicesMsg::AddEffect(
+                track_id,
+                foniq_core::effect::EffectType::Gain,
+            )),
+            Message::QuantizeAudioClip { track_id, clip_id },
+            Message::WarpClipToProject {
+                location,
+                track_id,
+                clip_id,
+            },
+            Message::SeparateStems { track_id, clip_id },
+        ] {
+            app.state.status_text.clear();
+            let _ = app.update(message);
+            assert!(app.state.status_text.contains("frozen"));
+        }
+        let effects = &app.state.find_track(track_id).unwrap().effects;
+        assert!(effects
+            .iter()
+            .all(|effect| effect.effect_type != foniq_core::effect::EffectType::Gain));
+    }
+
+    #[test]
     fn a_frozen_track_refuses_clip_edits_and_keeps_its_selection_empty() {
         let mut app = super::super::test_support::app();
         let track = crate::state::ProjectTrack::new(TrackId::new(), "Keys".into(), 0);
@@ -202,9 +295,11 @@ mod tests {
             .unwrap()
             .frozen_clip = Some(clip);
 
-        let _ = app.update(Message::Arrangement(ArrangementMsg::RemoveClip(
-            track_id, clip,
-        )));
+        let _ = app.update(Message::Arrangement(ArrangementMsg::DeleteClipsInRegion {
+            start_beats: 0.0,
+            end_beats: 64.0,
+            track_id: Some(track_id),
+        }));
         assert_eq!(app.state.arrange_content(track_id).unwrap().clips.len(), 1);
         assert!(app.state.status_text.contains("frozen"));
         assert!(!app.state.project.history.can_undo());

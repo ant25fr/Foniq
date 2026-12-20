@@ -174,7 +174,8 @@ pub fn band_response_db(params: &[f32], band: usize, hz: f32) -> f32 {
     let mut filter = Biquad::default();
     configure(
         &mut filter,
-        value(params, band, field::KIND) as usize,
+        // Rounded as the effect rounds it, so the plot draws what is heard.
+        value(params, band, field::KIND).round() as usize,
         value(params, band, field::FREQUENCY),
         value(params, band, field::Q),
         value(params, band, field::GAIN),
@@ -200,6 +201,9 @@ fn value_output(params: &[f32]) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Samples between two moves of a dynamic band's gain.
+const GAIN_STEP: usize = 16;
+
 #[derive(Clone, Copy, Default)]
 struct BandState {
     filters: [Biquad; 2],
@@ -208,6 +212,9 @@ struct BandState {
     envelope: f32,
     /// The gain the filters are set to now.
     gain_db: f32,
+    /// Samples since a dynamic band's gain last followed its level, counted
+    /// across blocks so their size changes nothing.
+    since_update: usize,
 }
 
 pub struct ParametricEqEffect {
@@ -349,7 +356,7 @@ impl ParametricEqEffect {
         let frames = buffer.len() / channels;
         let mut done = 0;
         while done < frames {
-            let block = (frames - done).min(16);
+            let block = (frames - done).min(GAIN_STEP - state.since_update);
             let mut peak = 0.0_f32;
             for frame in done..done + block {
                 let base = frame * channels;
@@ -396,7 +403,8 @@ impl ParametricEqEffect {
                 }
             }
             done += block;
-            if dynamic {
+            state.since_update = (state.since_update + block) % GAIN_STEP;
+            if dynamic && state.since_update == 0 {
                 // The gain follows the level, every few samples.
                 let level_db = 20.0 * state.envelope.max(1e-6).log10();
                 let amount = ((level_db - threshold) / 12.0).clamp(0.0, 1.0);
@@ -486,6 +494,14 @@ impl AudioEffect for ParametricEqEffect {
         self.params.get(index).copied().unwrap_or(0.0)
     }
 
+    /// A dynamic band opens at its own gain, not flat.
+    fn settle(&mut self) {
+        for (band, state) in self.bands.iter_mut().enumerate() {
+            state.gain_db = self.params[band_param(band, field::GAIN)];
+        }
+        self.dirty = [true; BANDS];
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
         if channels == 0 {
             return;
@@ -515,11 +531,14 @@ impl AudioEffect for ParametricEqEffect {
     }
 
     fn reset(&mut self) {
-        for state in &mut self.bands {
+        for (band, state) in self.bands.iter_mut().enumerate() {
             for filter in state.filters.iter_mut().chain(state.detectors.iter_mut()) {
                 filter.clear();
             }
             state.envelope = 0.0;
+            state.since_update = 0;
+            // A dynamic band starts over from its own gain.
+            state.gain_db = self.params[band_param(band, field::GAIN)];
         }
         if let Some(spectral) = self.spectral.as_mut() {
             spectral.reset();
@@ -753,5 +772,39 @@ mod tests {
         assert_eq!(band_param(BANDS - 1, field::RELEASE), SPECTRAL_BASE - 1);
         assert_eq!(params().len(), COUNT);
         assert_eq!(params()[spectral_param(5)].name, "B6 Spectral");
+    }
+
+    #[test]
+    fn a_dynamic_band_sounds_the_same_at_any_block_size_and_after_a_reset() {
+        let build = || {
+            let mut eq = ParametricEqEffect::new(RATE);
+            for (field, value) in [
+                (field::ENABLED, 1.0),
+                (field::MODE, 1.0),
+                (field::GAIN, 6.0),
+                (field::THRESHOLD, -30.0),
+                (field::RANGE, -12.0),
+                (field::FREQUENCY, 500.0),
+            ] {
+                eq.set_param(band_param(0, field), value);
+            }
+            eq.settle();
+            eq
+        };
+        let input = tone(500.0, 0.5, 4_000);
+        let run = |eq: &mut ParametricEqEffect, block: usize| {
+            let mut out = input.clone();
+            for part in out.chunks_mut(2 * block) {
+                eq.process(part, 2);
+            }
+            out
+        };
+        let whole = run(&mut build(), 512);
+        assert_eq!(whole, run(&mut build(), 1));
+        assert_eq!(whole, run(&mut build(), 37));
+        let mut used = build();
+        run(&mut used, 512);
+        used.reset();
+        assert_eq!(whole, run(&mut used, 512));
     }
 }
