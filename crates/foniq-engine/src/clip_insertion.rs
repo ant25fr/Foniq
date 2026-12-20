@@ -143,6 +143,9 @@ impl PreparedClipInsertion {
     }
 
     pub fn with_capacity(capacity: usize) -> Box<Self> {
+        // The interpolation table is built here, on the sending thread, so the
+        // first block that reads the clip never builds it on the audio thread.
+        foniq_core::sinc::prepare();
         Self::prepare(ClipInsertionKind::Audio, capacity, None)
     }
 
