@@ -18,8 +18,10 @@ const PARTS: [&str; 4] = [
 const LIST_MARKER: &str = "// Handled by the parts before this one";
 
 fn variants() -> BTreeSet<String> {
-    let start = MESSAGE.find("pub enum Message").expect("Message enum");
-    let body = &MESSAGE[start..];
+    // A Windows checkout may turn the source's line feeds into CRLF.
+    let message = MESSAGE.replace("\r\n", "\n");
+    let start = message.find("pub enum Message").expect("Message enum");
+    let body = &message[start..];
     let end = body.find("\n}\n").expect("end of Message enum");
     body[..end]
         .lines()
