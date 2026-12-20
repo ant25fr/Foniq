@@ -56,7 +56,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "1.3.0"
+version = "1.3.1"
 edition = "2021"
 # ort (the stem separator) needs 1.92; as_chunks, used in foniq-dsp, 1.88.
 rust-version = "1.92"
