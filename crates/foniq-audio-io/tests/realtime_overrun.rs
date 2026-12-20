@@ -6,6 +6,7 @@
 fn an_overrun_signal_is_caught_instead_of_killing_foniq() {
     foniq_audio_io::realtime::guard_current_thread();
     assert!(!foniq_audio_io::realtime::take_overrun());
+    // SAFETY: `raise` takes a valid signal number; the handler installed above catches SIGXCPU.
     unsafe { libc::raise(libc::SIGXCPU) };
     assert!(foniq_audio_io::realtime::take_overrun());
     assert!(!foniq_audio_io::realtime::take_overrun(), "reported once");

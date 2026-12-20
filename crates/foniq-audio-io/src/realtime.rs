@@ -19,6 +19,9 @@ mod linux {
     static INSTALL: Once = Once::new();
 
     pub fn guard_current_thread() {
+        // SAFETY: `sigaction` is plain-old-data, so the zeroed value is valid; the
+        // handler is `extern "C"` and only does an atomic store, which is
+        // async-signal-safe; `sigaction` gets valid pointers and runs once.
         INSTALL.call_once(|| unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             action.sa_sigaction = on_overrun as extern "C" fn(libc::c_int) as usize;
