@@ -361,6 +361,12 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 ## 3. Limites connues
 
+### Engine : valeurs non finies (20/12/2026)
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Un gain, un pan ou un réglage d'instrument NaN ou infini envoyé à l'engine (`SetTrackGain`, `SetTrackPan`, `SetInstrumentParam`, tempo…) ressort en échantillons NaN, sans panique. L'interface et le chargement de projet les bornent avant l'envoi, donc rien n'y mène aujourd'hui ; l'engine ne se défend pas lui-même. Un NaN dans un effet à rétroaction resterait dans son état. Reproduit par `FONIQ_FUZZ_STRICT=1 cargo test -p foniq-engine --test command_fuzz --release non_finite` | `foniq-engine/tests/command_fuzz.rs` | Limite connue (20/12/2026), à borner dans l'engine |
+
 ### The Grid (11/12/2026)
 
 | Effet | Piste | Statut |
