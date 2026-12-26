@@ -175,6 +175,13 @@ pub fn decode_audio_cursor(
 /// cannot ask for more.
 const LONGEST_REPLACED_FRAME: u64 = 65_536;
 
+/// The most a file is stretched to reach the project's rate (a file of 750 Hz
+/// to 48 kHz), and the most frames a channel has after it (an hour at 96 kHz).
+/// The loudest sample kept from a file: 80 dB over full scale.
+const LOUDEST_SAMPLE: f32 = 1.0e4;
+const MOST_RATE_STRETCH: f64 = 64.0;
+const MOST_RESAMPLED_FRAMES: f64 = 345_600_000.0;
+
 /// What was said of the frames that could not be decoded.
 #[derive(Default)]
 struct SkippedFrames {
@@ -358,7 +365,15 @@ fn decode_unguarded(
         for frame in 0..frames {
             for ch in 0..ch_count {
                 if ch < channel_data.len() {
-                    channel_data[ch].push(samples[frame * ch_count + ch]);
+                    // A float file may hold a NaN, an infinity or a value
+                    // that overflows the first filter it meets: any of them
+                    // would turn the whole mix to noise.
+                    let sample = samples[frame * ch_count + ch];
+                    channel_data[ch].push(if sample.is_finite() {
+                        sample.clamp(-LOUDEST_SAMPLE, LOUDEST_SAMPLE)
+                    } else {
+                        0.0
+                    });
                 }
             }
         }
@@ -423,6 +438,14 @@ pub fn resample_audio(
     }
 
     let ratio = target_sample_rate as f64 / audio.sample_rate as f64;
+    // A file that says it is a few hertz fast would be stretched by tens of
+    // thousands: gigabytes and minutes of work for noise.
+    if ratio > MOST_RATE_STRETCH || audio.num_frames() as f64 * ratio > MOST_RESAMPLED_FRAMES {
+        return Err(FileIoError::InvalidAudioMetadata(format!(
+            "a sample rate of {} Hz cannot be brought to {target_sample_rate} Hz",
+            audio.sample_rate
+        )));
+    }
 
     let params = SincInterpolationParameters {
         sinc_len: 256,

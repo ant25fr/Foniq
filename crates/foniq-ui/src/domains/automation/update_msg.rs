@@ -540,11 +540,25 @@ impl AutomationState {
                     self.pencil.insert(lane_id);
                 }
             }
-            AutomationMsg::PencilDraw {
-                track_id,
-                lane_id,
-                points,
-            } => {
+            AutomationMsg::SetDrawShape { lane_id, shape } => {
+                self.draw_shape = shape;
+                self.pencil.insert(lane_id);
+            }
+            message @ (AutomationMsg::PencilDraw { .. } | AutomationMsg::ShapeDraw { .. }) => {
+                let replaces = matches!(message, AutomationMsg::ShapeDraw { .. });
+                let (AutomationMsg::PencilDraw {
+                    track_id,
+                    lane_id,
+                    points,
+                }
+                | AutomationMsg::ShapeDraw {
+                    track_id,
+                    lane_id,
+                    points,
+                }) = message
+                else {
+                    return;
+                };
                 let Some(lane) = timeline
                     .get_mut(track_id)
                     .and_then(|content| content.automation.iter_mut().find(|l| l.id == lane_id))
@@ -553,6 +567,12 @@ impl AutomationState {
                 };
                 if points.is_empty() {
                     return;
+                }
+                if replaces {
+                    let first = points.first().map_or(0.0, |point| point.0.max(0.0));
+                    let last = points.last().map_or(0.0, |point| point.0);
+                    lane.points
+                        .retain(|point| point.beat < first || point.beat > last);
                 }
                 let stepped = lane.target.is_stepped();
                 let mut last_beat = None;

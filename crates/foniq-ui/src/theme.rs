@@ -925,6 +925,28 @@ pub fn darken(color: Color, factor: f32) -> Color {
 
 /// Apply alpha to a color. Kept within 0 to 1: the software renderer panics
 /// on a color outside it.
+/// The colour of a note struck at `velocity`, in the piano roll and the step
+/// sequencer: blue when soft, through green and amber, to red when loud.
+pub fn velocity_color(velocity: u8) -> Color {
+    // Evenly spaced stops from soft to loud.
+    const STOPS: [(f32, f32, f32); 5] = [
+        (0.25, 0.45, 0.95),
+        (0.10, 0.72, 0.78),
+        (0.30, 0.76, 0.32),
+        (0.95, 0.70, 0.10),
+        (0.93, 0.27, 0.22),
+    ];
+    let along = f32::from(velocity.clamp(1, 127) - 1) / 126.0 * (STOPS.len() - 1) as f32;
+    let index = (along as usize).min(STOPS.len() - 2);
+    let t = along - index as f32;
+    let (a, b) = (STOPS[index], STOPS[index + 1]);
+    Color::from_rgb(
+        a.0 + (b.0 - a.0) * t,
+        a.1 + (b.1 - a.1) * t,
+        a.2 + (b.2 - a.2) * t,
+    )
+}
+
 pub fn with_alpha(color: Color, alpha: f32) -> Color {
     Color {
         a: alpha.clamp(0.0, 1.0),
@@ -953,3 +975,20 @@ pub fn foniq_theme() -> Theme {
 #[cfg(test)]
 #[path = "theme_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod velocity_color_tests {
+    use super::velocity_color;
+
+    #[test]
+    fn soft_is_blue_loud_is_red_and_each_step_differs() {
+        let (soft, loud) = (velocity_color(1), velocity_color(127));
+        assert!(soft.b > soft.r && loud.r > loud.b);
+        for velocity in 1..127 {
+            assert_ne!(velocity_color(velocity), velocity_color(velocity + 1));
+        }
+        // Out of range values stay at the ends.
+        assert_eq!(velocity_color(0), soft);
+        assert_eq!(velocity_color(255), loud);
+    }
+}

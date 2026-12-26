@@ -19,6 +19,7 @@ use crate::widgets::device_controls::{
 use crate::widgets::eq_display::EqDisplayWidget;
 use crate::widgets::hint::with_hint;
 use crate::widgets::level_meter;
+use crate::widgets::parametric_eq_device::band_color;
 
 const PAD: f32 = 10.0;
 const GRAPH_SHORT_MIN_W: f32 = 180.0;
@@ -176,8 +177,23 @@ impl<'a> EqView<'a> {
         }
     }
 
+    /// The colour of a band, as the Parametric EQ paints its own.
+    fn tint(&self, band: usize) -> Color {
+        if self.effect.bypass {
+            th::text_muted()
+        } else {
+            band_color(band)
+        }
+    }
+
     fn param(&self, index: usize) -> Param<'a> {
-        Param::new(self.track_id, self.effect, index, self.accent(), self.entry)
+        let band = (0..BAND_NAMES.len()).find(|&band| {
+            [param::FREQUENCY, param::GAIN, param::SHAPE]
+                .iter()
+                .any(|of| of[band] == index)
+        });
+        let color = band.map_or_else(|| self.accent(), |band| self.tint(band));
+        Param::new(self.track_id, self.effect, index, color, self.entry)
     }
 
     fn value(&self, index: usize) -> f32 {
@@ -284,7 +300,7 @@ impl<'a> EqView<'a> {
     }
 
     fn band_header(&self, band: usize, with_name: bool) -> Element<'a, Message> {
-        let accent = self.accent();
+        let accent = self.tint(band);
         let enabled = self.value(param::ENABLE[band]) >= 0.5;
         let auditioned = auditioned_band(&self.effect.params) == Some(band);
         let mut header = row![].spacing(4).align_y(Alignment::Center);
@@ -327,7 +343,7 @@ impl<'a> EqView<'a> {
             move |bell| {
                 Message::set_effect_param(track_id, effect_id, index, if bell { 1.0 } else { 0.0 })
             },
-            self.accent(),
+            self.tint(band),
         )
     }
 
@@ -339,7 +355,7 @@ impl<'a> EqView<'a> {
             text("Bell").size(LABEL_SIZE).into(),
             bell,
             self.set(index, if bell { 0.0 } else { 1.0 }),
-            self.accent(),
+            self.tint(band),
         )
     }
 
@@ -350,7 +366,7 @@ impl<'a> EqView<'a> {
             &[(0, "LF"), (1, "LMF"), (2, "HMF"), (3, "HF")],
             band,
             move |band| Message::Eq(EqMsg::SelectBand(effect_id, band)),
-            self.accent(),
+            self.tint(band),
         );
         let third: Element<'a, Message> = if has_q(band) {
             self.param(param::SHAPE[band]).label("Q").line_item()
@@ -405,7 +421,7 @@ impl<'a> EqView<'a> {
                 &[(0, "LF"), (1, "LMF"), (2, "HMF"), (3, "HF")],
                 band,
                 move |band| Message::Eq(EqMsg::SelectBand(effect_id, band)),
-                self.accent(),
+                self.tint(band),
             ),
             self.value_knob(param::FREQUENCY[band], "Freq"),
             self.value_knob(param::GAIN[band], "Gain"),

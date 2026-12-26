@@ -1,13 +1,21 @@
 //! Native Sampler cards on the visible device chain.
 
+use std::sync::Arc;
+
+use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::id::TrackId;
+use foniq_instruments::sampler_detect::SampleAnalysis;
+use foniq_instruments::sampler_slices::{ManualCuts, SliceMap};
+use foniq_instruments::sampler_zones::SampleZoneSpec;
 use iced::widget::{mouse_area, Space};
-use iced::{Color, Element};
+use iced::{Color, Element, Task};
 
 use crate::domains::browser::BrowserMsg;
 use crate::domains::device_params::DeviceParams;
 use crate::message::Message;
 use crate::state::UiTrack;
+use crate::widgets::device_chrome::Action;
+use crate::widgets::sampler_device::SamplerView;
 
 use super::*;
 
@@ -23,31 +31,28 @@ impl App {
         let Some(device) = DeviceParams::instrument(track) else {
             return Space::new(0, 0).into();
         };
-        let panel = self
-            .instrument_panels
-            .get(&track_id)
-            .cloned()
-            .unwrap_or_default();
         let body = iced::widget::responsive(move |size| {
-            crate::widgets::sampler_device::SamplerView {
-                track_id,
-                device,
-                load: Message::LoadSamplerSample(track_id),
-                multisample: Some((
-                    Message::LoadSamplerMultisample(track_id),
-                    Message::ClearSamplerZones(track_id),
-                    track.sample_zones.len(),
-                )),
-                audio: track.sample_audio.as_ref(),
-                sample_name: track.sample_name.clone(),
-                accent,
-                panel: panel.clone(),
-                entry: self.param_entry.as_ref(),
-            }
-            .view(size)
+            self.sampler_view(track_id, track, device, accent)
+                .view(size)
         });
-        let card =
-            self.native_instrument_frame("Sampler", track, accent, width, device, body.into());
+        let open = self.sampler_scope == Some(track_id);
+        let scope = Action {
+            lit: open.then_some(accent),
+            ..Action::new(
+                crate::icons::MAXIMIZE,
+                "Show the waveform over the arrangement",
+                Message::ToggleSamplerScope(track_id),
+            )
+        };
+        let card = self.native_instrument_frame_with(
+            "Sampler",
+            track,
+            accent,
+            width,
+            device,
+            body.into(),
+            Some(scope),
+        );
         use crate::widgets::drop_highlight::{drop_highlight, CARD_ZONE_INSET, CARD_ZONE_RADIUS};
         let card = drop_highlight(
             card,
@@ -67,6 +72,171 @@ impl App {
             .on_release(Message::DropSampleOnSampler { track_id })
             .into()
     }
+}
+
+impl App {
+    /// The Sampler of `track`, as its card and its scope draw it.
+    pub(super) fn sampler_view<'a>(
+        &'a self,
+        track_id: TrackId,
+        track: &'a UiTrack,
+        device: DeviceParams<'a>,
+        accent: Color,
+    ) -> SamplerView<'a> {
+        let slices = self.state.sampler_slices.get(&track_id);
+        SamplerView {
+            track_id,
+            device,
+            load: Message::LoadSamplerSample(track_id),
+            multisample: Some((
+                Message::LoadSamplerMultisample(track_id),
+                Message::ClearSamplerZones(track_id),
+                track.sample_zones.len(),
+            )),
+            audio: track.sample_audio.as_ref(),
+            slices: slices.and_then(|slices| slices.map.as_ref()),
+            analysis: slices.map(|slices| &slices.analysis),
+            zones: &track.sample_zones,
+            placed_cuts: track.sample_cuts.as_deref(),
+            playheads: if self.device_meters.channel == Some(track_id) {
+                self.device_meters.playheads
+            } else {
+                Default::default()
+            },
+            bpm: self.state.transport.bpm,
+            sample_name: track.sample_name.clone(),
+            accent,
+            panel: self
+                .instrument_panels
+                .get(&track_id)
+                .cloned()
+                .unwrap_or_default(),
+            entry: self.param_entry.as_ref(),
+        }
+    }
+
+    /// Has each Sampler track's sample analysed, off the UI thread, and hands
+    /// the engine what was found. `Some` when an analysis was started.
+    pub(in crate::app) fn sync_sampler_slices(&mut self) -> Option<Task<Message>> {
+        let mut analyses = Vec::new();
+        let mut ready = Vec::new();
+        for track in &self.state.project_tracks.tracks {
+            if track.instrument_kind != Some(foniq_core::midi::InstrumentKind::Sampler) {
+                continue;
+            }
+            let Some(audio) = &track.sample_audio else {
+                continue;
+            };
+            let known = self.state.sampler_slices.get(&track.id);
+            match known.filter(|known| known.audio.as_ptr() == Arc::as_ptr(audio)) {
+                Some(known) => {
+                    if let (Some(map), false) = (known.map, known.sent) {
+                        ready.push((track.id, map));
+                    }
+                }
+                None => analyses.push((track.id, Arc::clone(audio))),
+            }
+        }
+        for (track_id, map) in ready {
+            if let Some(known) = self.state.sampler_slices.get_mut(&track_id) {
+                known.sent = true;
+            }
+            self.send_command(EngineCommand::SetSamplerSlices {
+                track_id,
+                slices: map,
+            });
+            // Loading the sample dropped them; a sample just picked has none.
+            let placed = self
+                .state
+                .find_track_mut(track_id)
+                .and_then(|track| track.sample_cuts.as_deref().map(ManualCuts::new));
+            self.send_command(EngineCommand::SetSamplerCuts {
+                track_id,
+                cuts: placed,
+            });
+        }
+        if analyses.is_empty() {
+            return None;
+        }
+        let tasks = analyses.into_iter().map(|(track_id, audio)| {
+            self.state.sampler_slices.insert(
+                track_id,
+                crate::state::SamplerSlices {
+                    audio: Arc::downgrade(&audio),
+                    map: None,
+                    analysis: Default::default(),
+                    sent: false,
+                },
+            );
+            Task::perform(analyse(audio), move |(audio, found)| {
+                Message::SamplerSlicesReady(track_id, audio, Box::new(found))
+            })
+        });
+        Some(Task::batch(tasks.collect::<Vec<_>>()))
+    }
+
+    /// Cuts the sample where the player placed the cuts.
+    pub(in crate::app) fn set_sampler_cuts(&mut self, track_id: TrackId, cuts: Option<Vec<f32>>) {
+        let placed = cuts.as_deref().map(ManualCuts::new);
+        let Some(track) = self.state.find_track_mut(track_id) else {
+            return;
+        };
+        track.sample_cuts = placed.map(|cuts| cuts.points().to_vec());
+        self.send_command(EngineCommand::SetSamplerCuts {
+            track_id,
+            cuts: placed,
+        });
+    }
+
+    /// Puts a multisample zone on new keys and velocities.
+    pub(in crate::app) fn set_sampler_zone(
+        &mut self,
+        track_id: TrackId,
+        index: usize,
+        spec: SampleZoneSpec,
+    ) {
+        let spec = spec.clamped();
+        let Some(zone) = self
+            .state
+            .find_track_mut(track_id)
+            .and_then(|track| track.sample_zones.get_mut(index))
+        else {
+            return;
+        };
+        zone.spec = spec;
+        self.send_command(EngineCommand::SetSamplerZoneSpec {
+            track_id,
+            index,
+            spec,
+        });
+    }
+
+    /// Keeps a finished analysis if its sample is still the track's.
+    pub(in crate::app) fn apply_sampler_slices(
+        &mut self,
+        track_id: TrackId,
+        audio: &Arc<DecodedAudio>,
+        (map, analysis): (SliceMap, SampleAnalysis),
+    ) {
+        if let Some(known) = self.state.sampler_slices.get_mut(&track_id) {
+            if known.audio.as_ptr() == Arc::as_ptr(audio) {
+                known.map = Some(map);
+                known.analysis = analysis;
+                known.sent = false;
+            }
+        }
+    }
+}
+
+async fn analyse(audio: Arc<DecodedAudio>) -> (Arc<DecodedAudio>, (SliceMap, SampleAnalysis)) {
+    let analysed = Arc::clone(&audio);
+    // A failed analysis leaves the sample in one slice.
+    let found = tokio::task::spawn_blocking(move || {
+        (SliceMap::analyse(&analysed), SampleAnalysis::of(&analysed))
+    })
+    .await
+    .unwrap_or_default();
+    (audio, found)
 }
 
 #[cfg(test)]
@@ -95,6 +265,96 @@ mod tests {
         app.state.view.detail_panel_tab = DetailPanelTab::Devices;
         app.state.project.history = Default::default();
         (app, id)
+    }
+
+    #[test]
+    fn a_loaded_sample_is_analysed_once_and_sent_again_after_a_reload() {
+        let (mut app, id) = sampler_app();
+        let audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.0; 4_096]],
+            sample_rate: 48_000,
+        });
+        assert!(app.sync_sampler_slices().is_none(), "no sample yet");
+        app.state.find_track_mut(id).unwrap().sample_audio = Some(Arc::clone(&audio));
+        assert!(app.sync_sampler_slices().is_some(), "the analysis starts");
+        assert!(app.sync_sampler_slices().is_none(), "and only once");
+
+        let map = foniq_instruments::sampler_slices::SliceMap::analyse(&audio);
+        let _ = app.update(Message::SamplerSlicesReady(
+            id,
+            Arc::clone(&audio),
+            Box::new((map, Default::default())),
+        ));
+        assert!(app.state.sampler_slices[&id].sent);
+
+        app.send_command(EngineCommand::LoadSamplerSample {
+            track_id: id,
+            sample: Arc::clone(&audio),
+            sample_name: "a".into(),
+        });
+        assert!(!app.state.sampler_slices[&id].sent);
+        assert!(app.sync_sampler_slices().is_none(), "no second analysis");
+        assert!(app.state.sampler_slices[&id].sent);
+    }
+
+    #[test]
+    fn a_zone_moved_is_kept_and_undone_in_one_step() {
+        let (mut app, id) = sampler_app();
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        app.state.project.history = Default::default();
+        let before = app.state.find_track(id).unwrap().sample_zones[0].spec;
+        let gesture = crate::state::UndoGestureId::new();
+        for key_high in [70, 80] {
+            let spec = foniq_instruments::sampler_zones::SampleZoneSpec { key_high, ..before };
+            let message = Message::SetSamplerZone {
+                track_id: id,
+                index: 0,
+                spec,
+            };
+            let _ = app.update(message.in_undo_gesture(gesture));
+        }
+        let spec = |app: &App| app.state.find_track(id).unwrap().sample_zones[0].spec;
+        assert_eq!(spec(&app).key_high, 80);
+
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        assert_eq!(spec(&app), before);
+    }
+
+    #[test]
+    fn cuts_placed_by_hand_are_saved_with_the_project_and_undone() {
+        let (mut app, id) = sampler_app();
+        app.state.project.history = Default::default();
+        let placed = |app: &App| app.state.find_track(id).unwrap().sample_cuts.clone();
+        let _ = app.update(Message::SetSamplerCuts {
+            track_id: id,
+            cuts: Some(vec![0.6, 0.2, f32::NAN]),
+        });
+        assert_eq!(placed(&app), Some(vec![0.2, 0.6]));
+
+        let saved = app.project_for_save();
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(json.contains("\"cuts\""), "{json}");
+
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        assert_eq!(placed(&app), None);
+    }
+
+    #[test]
+    fn the_waveform_goes_over_the_arrangement_one_scope_at_a_time() {
+        let (mut app, id) = sampler_app();
+        app.state.view.detail_panel_tab = crate::state::DetailPanelTab::Devices;
+        app.state.active_timeline_editor_mut().selected_track = Some(id);
+        assert!(app.view_scope().is_none());
+        let _ = app.update(Message::ToggleSamplerScope(id));
+        assert!(app.view_scope().is_some());
+        let _ = app.update(Message::ToggleScope(foniq_core::id::EffectId::new()));
+        assert_eq!(app.sampler_scope, None);
+        let _ = app.update(Message::ToggleSamplerScope(id));
+        assert_eq!(app.scope, None);
+        app.state.active_timeline_editor_mut().selected_track = None;
+        assert!(app.view_scope().is_none(), "no card, no way back");
+        let _ = app.update(Message::ToggleSamplerScope(id));
+        assert_eq!(app.sampler_scope, None);
     }
 
     fn loaded(track_id: TrackId, count: u8) -> crate::message::LoadedMultisample {

@@ -114,6 +114,15 @@ impl App {
                 self.on_sampler_zones_loaded(track_id, result)
             }
             Message::ClearSamplerZones(track_id) => self.clear_sampler_zones(track_id),
+            Message::SamplerSlicesReady(track_id, audio, found) => {
+                self.apply_sampler_slices(track_id, &audio, *found)
+            }
+            Message::SetSamplerCuts { track_id, cuts } => self.set_sampler_cuts(track_id, cuts),
+            Message::SetSamplerZone {
+                track_id,
+                index,
+                spec,
+            } => self.set_sampler_zone(track_id, index, spec),
             Message::SamplerSampleDecoded(track_id, audio, name, source) => {
                 self.apply_sampler_sample_loaded(track_id, audio, name, source);
             }
@@ -227,6 +236,8 @@ impl App {
             | Message::GainControl(..)
             | Message::Eq(..)
             | Message::ToggleScope(..)
+            | Message::ToggleSamplerScope(..)
+            | Message::Wavetables(..)
             | Message::Compressor(..)
             | Message::Filter(..)
             | Message::Gate(..)

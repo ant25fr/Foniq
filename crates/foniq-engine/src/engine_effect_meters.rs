@@ -54,6 +54,13 @@ impl AudioEngine {
         let Some(channel) = channel else {
             return;
         };
+        if let Some(heads) = channel.instrument.as_ref().and_then(|i| i.playheads()) {
+            let _ = self.event_tx.push(EngineEvent::SamplerPlayheads {
+                track_id,
+                generation: self.effect_meter.generation,
+                heads,
+            });
+        }
         for slot in &mut channel.effects {
             if !slot.effect.supports_level_meter() {
                 continue;

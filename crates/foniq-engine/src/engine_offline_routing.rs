@@ -14,7 +14,19 @@ pub(crate) struct OfflineRoutingSetup {
 
 impl AudioEngine {
     pub(crate) fn for_offline_routing(setup: OfflineRoutingSetup) -> Self {
-        let (mut engine, _commands, _events) = Self::new();
+        Self::for_live_routing(setup).0
+    }
+
+    /// An engine holding `setup`'s channels and routing, with the rings that
+    /// command it and report from it: what a project becomes to play live.
+    pub(crate) fn for_live_routing(
+        setup: OfflineRoutingSetup,
+    ) -> (
+        Self,
+        rtrb::Producer<crate::commands::EngineCommand>,
+        rtrb::Consumer<crate::events::EngineEvent>,
+    ) {
+        let (mut engine, commands, events) = Self::new();
         engine.sample_rate = setup.sample_rate;
         engine.transport.set_bpm(setup.bpm);
         engine.project_swing = setup.swing;
@@ -31,7 +43,7 @@ impl AudioEngine {
         }
         engine.routing = setup.routing;
         engine.project_routing_published = true;
-        engine
+        (engine, commands, events)
     }
 
     /// Render `output` from timeline `position`. `slice` gives the positions

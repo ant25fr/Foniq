@@ -15,15 +15,15 @@ pub(in crate::app) async fn save_project_async(
     project: Project,
 ) -> Result<ProjectSaveResult, String> {
     tokio::task::spawn_blocking(move || {
-        let is_v1_destination = foniq_project::is_container_path(&path);
+        let is_v1_destination = foniq_project_file::is_container_path(&path);
         if is_v1_destination {
             let v1_source = source_path.as_deref().filter(|source| {
-                foniq_project::project_format_v1::detect_project_format(source).is_ok_and(
-                    |format| format == foniq_project::project_format_v1::ProjectFileFormat::V1,
+                foniq_project_file::project_format_v1::detect_project_format(source).is_ok_and(
+                    |format| format == foniq_project_file::project_format_v1::ProjectFileFormat::V1,
                 )
             });
             let saved =
-                foniq_project::project_format_v1::save_project_v1(&path, v1_source, project)
+                foniq_project_file::project_format_v1::save_project_v1(&path, v1_source, project)
                     .map_err(|error| error.to_string())?;
             Ok(ProjectSaveResult {
                 path,
@@ -38,12 +38,12 @@ pub(in crate::app) async fn save_project_async(
                 .validate_legacy_save()
                 .map_err(|error| error.to_string())?;
             let mut project = project;
-            foniq_project::project_format_v1::preserve_generated_media_for_legacy(
+            foniq_project_file::project_format_v1::preserve_generated_media_for_legacy(
                 &path,
                 &mut project,
             )
             .map_err(|error| error.to_string())?;
-            foniq_project::project_format_v1::strip_staged_sources(&mut project);
+            foniq_project_file::project_format_v1::strip_staged_sources(&mut project);
             project
                 .save_to_file(&path)
                 .map_err(|error| error.to_string())?;
@@ -141,32 +141,15 @@ fn classify_load_error(
     }
 }
 
-fn classify_project_format_load_error(
-    error: foniq_project::project_format_v1::ProjectFormatError,
-) -> crate::message::ProjectLoadError {
-    let io_error = match &error {
-        foniq_project::project_format_v1::ProjectFormatError::Io(io_error) => Some(io_error),
-        _ => None,
-    };
-    classify_load_error(io_error, error.to_string())
-}
-
-fn classify_legacy_project_load_error(
-    error: foniq_project::ProjectError,
-) -> crate::message::ProjectLoadError {
-    let io_error = match &error {
-        foniq_project::ProjectError::Io(io_error) => Some(io_error),
-        _ => None,
-    };
-    classify_load_error(io_error, error.to_string())
-}
-
 pub(in crate::app) async fn load_project_async(
     path: PathBuf,
     sample_rate: u32,
 ) -> Result<ProjectLoadResult, crate::message::ProjectLoadError> {
-    let (project, container_path) = read_project_async(path.clone(), sample_rate).await?;
-    Ok(hydrate_project_async(path, project, container_path, sample_rate).await)
+    let (project, container_path, notes) =
+        read_project_with_notes_async(path.clone(), sample_rate).await?;
+    let mut loaded = hydrate_project_async(path, project, container_path, sample_rate).await;
+    loaded.warnings.extend(notes);
+    Ok(loaded)
 }
 
 /// The project written in `path`, with the container holding its media, before
@@ -175,35 +158,26 @@ pub(in crate::app) async fn read_project_async(
     path: PathBuf,
     sample_rate: u32,
 ) -> Result<(Project, Option<PathBuf>), crate::message::ProjectLoadError> {
+    let (project, container, _) = read_project_with_notes_async(path, sample_rate).await?;
+    Ok((project, container))
+}
+
+/// [`read_project_async`], with what the file held that did not come across
+/// (an Ableton Live Set's audio Clips, for one).
+pub(in crate::app) async fn read_project_with_notes_async(
+    path: PathBuf,
+    sample_rate: u32,
+) -> Result<(Project, Option<PathBuf>, Vec<String>), crate::message::ProjectLoadError> {
     let load_path = path;
     let read = tokio::task::spawn_blocking(move || {
-        if foniq_project::dawproject::is_dawproject(&load_path) {
-            let archive = load_path.clone();
-            let imported =
-                foniq_project::dawproject::import(&load_path, sample_rate, |name, bytes| {
-                    foniq_project::dawproject::stage_imported_audio(&archive, name, bytes)
-                })
-                .map_err(|e| crate::message::ProjectLoadError::other(e.to_string()))?;
-            return Ok((imported.project, None));
-        }
-        match foniq_project::project_format_v1::detect_project_format(&load_path)
-            .map_err(classify_project_format_load_error)?
-        {
-            foniq_project::project_format_v1::ProjectFileFormat::V1 => {
-                let container =
-                    foniq_project::project_format_v1::ProjectContainer::open(&load_path)
-                        .map_err(classify_project_format_load_error)?;
-                let document = container
-                    .load_document()
-                    .map_err(classify_project_format_load_error)?;
-                Ok((document.project, Some(load_path)))
-            }
-            foniq_project::project_format_v1::ProjectFileFormat::LegacyJson => {
-                Project::load_from_file(&load_path)
-                    .map(|project| (project, None))
-                    .map_err(classify_legacy_project_load_error)
-            }
-        }
+        let opened = foniq_session::open_project(&load_path, sample_rate).map_err(|error| {
+            let io_error = match &error {
+                foniq_session::OpenError::Io(io_error) => Some(io_error),
+                foniq_session::OpenError::Invalid(_) => None,
+            };
+            classify_load_error(io_error, error.to_string())
+        })?;
+        Ok::<_, crate::message::ProjectLoadError>((opened.project, opened.container, opened.notes))
     })
     .await
     .map_err(|err| crate::message::ProjectLoadError::other(format!("load task failed: {err}")))??;
@@ -270,6 +244,28 @@ pub(in crate::app) async fn hydrate_project_async(
     for track in &project.tracks {
         if let Some(native) = &track.native_instrument {
             match native {
+                InstrumentStateInfo::HybridSynth {
+                    table: Some(source),
+                    ..
+                } => {
+                    // A wavetable is read by cycles of samples, not by time:
+                    // converting its rate would cut the cycles elsewhere.
+                    match decode_saved_source(container_path.as_ref(), source, &track.name)
+                        .await
+                        .and_then(|audio| {
+                            foniq_instruments::hybrid::table_audio(&audio)
+                                .ok_or_else(|| "it holds no wavetable".into())
+                        }) {
+                        Ok(audio) => sampler_samples.push(LoadedSamplerData {
+                            track_id: track.id,
+                            source: source.clone(),
+                            audio: Arc::new(audio),
+                            name: source.display_name(),
+                        }),
+                        Err(err) => warnings
+                            .push(format!("Skipped wavetable on '{}' ({})", track.name, err)),
+                    }
+                }
                 InstrumentStateInfo::Sampler { source, zones, .. } => {
                     if let Some(source) = source {
                         match hydrate_saved_source(
@@ -386,7 +382,17 @@ pub(in crate::app) async fn hydrate_saved_source(
     label: &str,
     sample_rate: u32,
 ) -> Result<foniq_core::audio_buffer::DecodedAudio, String> {
-    let audio = match source {
+    let audio = decode_saved_source(container_path, source, label).await?;
+    super::at_engine_rate(audio, sample_rate).await
+}
+
+/// The saved media at its file's own rate.
+async fn decode_saved_source(
+    container_path: Option<&PathBuf>,
+    source: &MediaSourceRef,
+    label: &str,
+) -> Result<foniq_core::audio_buffer::DecodedAudio, String> {
+    match source {
         MediaSourceRef::LocalFile { path }
         | MediaSourceRef::StagedProjectMedia {
             staging_path: path, ..
@@ -404,7 +410,7 @@ pub(in crate::app) async fn hydrate_saved_source(
                 .map(|value| value.to_string_lossy().into_owned());
             tokio::task::spawn_blocking(move || {
                 let container =
-                    foniq_project::project_format_v1::ProjectContainer::open(container_path)
+                    foniq_project_file::project_format_v1::ProjectContainer::open(container_path)
                         .map_err(|error| error.to_string())?;
                 let bytes = container
                     .read_media(&id)
@@ -421,8 +427,7 @@ pub(in crate::app) async fn hydrate_saved_source(
         MediaSourceRef::DropboxFile { display_path, .. } => Err(format!(
             "Skipped '{label}' ('{display_path}' lives on a remote cloud connection that is no longer available)"
         )),
-    }?;
-    super::at_engine_rate(audio, sample_rate).await
+    }
 }
 
 pub(in crate::app) async fn decode_blocking(

@@ -311,7 +311,21 @@ impl AudioStreamHealth {
     }
 }
 
+/// The analysis of one Sampler track's sample.
+pub struct SamplerSlices {
+    /// The sample analysed, held weakly so it can still be dropped.
+    pub audio: std::sync::Weak<foniq_core::audio_buffer::DecodedAudio>,
+    /// `None` while the analysis runs.
+    pub map: Option<foniq_instruments::sampler_slices::SliceMap>,
+    /// The note and tempo the sample seems to have.
+    pub analysis: foniq_instruments::sampler_detect::SampleAnalysis,
+    /// Whether the engine's copy of the sample has this map.
+    pub sent: bool,
+}
+
 pub struct AppState {
+    /// Where each Sampler track's sample has its attacks.
+    pub sampler_slices: std::collections::HashMap<TrackId, SamplerSlices>,
     // Transport domain slice (playback, tempo, arrangement loop).
     pub transport: TransportState,
 
@@ -444,6 +458,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
+            sampler_slices: Default::default(),
             transport: TransportState {
                 bpm: DEFAULT_BPM,
                 bpm_text: format!("{DEFAULT_BPM:.0}"),

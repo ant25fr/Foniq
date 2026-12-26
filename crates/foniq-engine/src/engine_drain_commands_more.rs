@@ -419,6 +419,17 @@ impl AudioEngine {
                 sample,
                 sample_name,
             } => self.command_load_sampler_sample(track_id, sample, sample_name, allowance),
+            EngineCommand::SetSamplerSlices { track_id, slices } => {
+                self.command_set_sampler_slices(track_id, &slices)
+            }
+            EngineCommand::SetSamplerCuts { track_id, cuts } => {
+                self.command_set_sampler_cuts(track_id, cuts)
+            }
+            EngineCommand::SetSamplerZoneSpec {
+                track_id,
+                index,
+                spec,
+            } => self.command_set_sampler_zone_spec(track_id, index, spec),
             EngineCommand::AddSamplerZone {
                 track_id,
                 sample,
@@ -776,6 +787,9 @@ impl AudioEngine {
             | EngineCommand::EditNote { .. }
             | EngineCommand::SetInstrumentParam { .. }
             | EngineCommand::LoadSamplerSample { .. }
+            | EngineCommand::SetSamplerSlices { .. }
+            | EngineCommand::SetSamplerZoneSpec { .. }
+            | EngineCommand::SetSamplerCuts { .. }
             | EngineCommand::AddSamplerZone { .. }
             | EngineCommand::RemoveSamplerZone { .. }
             | EngineCommand::LoadDrumRackPadSample { .. }

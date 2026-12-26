@@ -153,3 +153,57 @@ pub(super) fn quantize_note_clip(
     }
     action.status = Some(format!("Quantized {count} note(s) to {}", grid.label()));
 }
+
+/// A seed that differs from one ask to the next.
+fn fresh_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |elapsed| elapsed.as_nanos() as u64)
+}
+
+/// Replace the Clip's notes with a made-up part, over its loop when it has
+/// one (so the loop plays the part) and over its whole length otherwise.
+pub(super) fn generate_note_clip(
+    tracks: &mut TimelineContent,
+    (track_id, clip_id): (TrackId, ClipId),
+    (kind, seed): (foniq_core::melody_generator::GeneratorKind, Option<u64>),
+    project_key: Option<Scale>,
+    engine: &mut impl EngineHandle,
+    action: &mut PianoRollAction,
+) {
+    use foniq_core::melody_generator::{generate, scale_for, GeneratorSettings};
+    let Some(clip) = find_note_clip_mut(tracks, track_id, clip_id) else {
+        return;
+    };
+    let looped = clip.loop_enabled && clip.loop_end_beats > clip.loop_start_beats;
+    let (offset, length) = if looped {
+        (
+            clip.loop_start_beats,
+            clip.loop_end_beats - clip.loop_start_beats,
+        )
+    } else {
+        (0.0, clip.duration_beats)
+    };
+    let scale = scale_for(clip.scale, project_key);
+    let mut notes = generate(&GeneratorSettings {
+        kind,
+        scale,
+        length_beats: length,
+        density: 0.55,
+        seed: seed.unwrap_or_else(fresh_seed),
+    });
+    for note in &mut notes {
+        note.start_beat += offset;
+    }
+    let count = notes.len();
+    clip.notes = notes;
+    clip.selected_notes.clear();
+    engine.send(EngineCommand::RemoveNoteClip(track_id, clip_id));
+    engine.send(clip.add_command(track_id));
+    action.status = Some(format!(
+        "Generated a {} of {count} note(s) in {} {:?}",
+        kind.label(),
+        foniq_core::scale::ROOT_NAMES[usize::from(scale.root % 12)],
+        scale.kind,
+    ));
+}

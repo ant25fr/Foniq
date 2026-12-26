@@ -1,6 +1,6 @@
 name: Nightly fuzz
 
-# Long passes of the four fuzz suites. The short passes run in `cargo test`
+# Long passes of the seven fuzz suites. The short passes run in `cargo test`
 # on every change (a few seconds each); here the same tests draw far more
 # seeds, and every night a different range of them, so a rare panic is
 # found in days rather than never. A failure prints its seed: replay it with
@@ -23,6 +23,15 @@ on:
       message_seeds:
         description: 'Random interface messages, per start (three starts)'
         default: '300'
+      audio_seeds:
+        description: 'Damaged audio files'
+        default: '30000'
+      midi_seeds:
+        description: 'Damaged MIDI files'
+        default: '300000'
+      user_file_seeds:
+        description: 'Damaged preferences, shortcuts, themes, racks, Grid patches, kits, plugin lists, dropped MIDI files and update packages'
+        default: '30000'
 
 env:
   CARGO_TERM_COLOR: always
@@ -43,18 +52,40 @@ jobs:
             minutes: 60
             seeds: ${{ inputs.engine_seeds || '10000' }}
             run: cargo test -p foniq-engine --test command_fuzz --release
-          # A project file damaged by bytes, by values and by its archive:
+          # A project file, or a file of another program (.dawproject, .als, .mid,
+          # .flp), damaged by bytes, by values and by its archive:
           # an error, never a panic.
           - name: Damaged project files
             minutes: 30
             seeds: ${{ inputs.project_seeds || '20000' }}
-            run: cargo test -p foniq-project --test damaged_files --release
+            run: cargo test -p foniq-project-file -p foniq-dawproject -p foniq-als -p foniq-midi-project -p foniq-flp --test damaged_files --release && cargo test -p foniq-session --test damaged_commands --release
           # A real demo with fields set far out of range, opened, drawn,
           # played by a live engine and rendered offline.
           - name: Damaged real projects
             minutes: 90
             seeds: ${{ inputs.ui_seeds || '300' }}
             run: cargo test -p foniq-ui --lib damaged_project_fuzz
+          # Audio files (WAV, AIFF, FLAC, MP3, Ogg, M4A) cut, flipped and given
+          # absurd headers: decoded or refused, no sample that is no number,
+          # no rate change that swells or does not end.
+          - name: Damaged audio files
+            minutes: 30
+            seeds: ${{ inputs.audio_seeds || '30000' }}
+            run: cargo test -p foniq-audio-io --test damaged_audio --release
+          # Standard MIDI Files damaged the same way: read into sound notes, or refused.
+          - name: Damaged MIDI files
+            minutes: 20
+            seeds: ${{ inputs.midi_seeds || '300000' }}
+            run: cargo test -p foniq-core --test damaged_midi --release
+          # The small files a producer edits by hand and shares: preferences, a
+          # theme, a rack, a Grid patch, a drum kit, the plugin list, a MIDI
+          # file dropped on the timeline, the shortcuts, an update package and its
+          # sums. Read into something that saves and reads back, or refused; a
+          # refused update leaves the install as it was.
+          - name: Damaged user files
+            minutes: 30
+            seeds: ${{ inputs.user_file_seeds || '30000' }}
+            run: cargo test -p foniq-ui --lib user_files_fuzz --release
           # Random edit messages sent to a live app, with NaN and absurd
           # numbers: nothing panics, the saved project loads back, and every
           # step that left an undo step is undone and redone to the same project.

@@ -199,7 +199,6 @@ impl App {
                 | InstrumentStateInfo::PluckedString { params }
                 | InstrumentStateInfo::AnalogDrums { params }
                 | InstrumentStateInfo::Mallets { params }
-                | InstrumentStateInfo::HybridSynth { params }
                 | InstrumentStateInfo::GranularSynth { params } => {
                     let params = restored_instrument_params(params, track_info.instrument);
                     track.instrument_params = params.clone();
@@ -217,11 +216,32 @@ impl App {
                     self.send_grid_instrument(track_info.id, &patch, params);
                     track.grid = Some(patch);
                 }
-                InstrumentStateInfo::Sampler { params, source, .. } => {
+                InstrumentStateInfo::HybridSynth { params, table } => {
+                    let params = restored_instrument_params(params, track_info.instrument);
+                    track.instrument_params = params.clone();
+                    // Kept even if the file is missing, so saving keeps it.
+                    track.sample_source = table.clone();
+                    track.sample_name = table.as_ref().map(MediaSourceRef::display_name);
+                    for (idx, value) in params.iter().copied().enumerate() {
+                        self.send_command(EngineCommand::SetInstrumentParam {
+                            track_id: track_info.id,
+                            param_index: idx,
+                            value,
+                        });
+                    }
+                }
+                InstrumentStateInfo::Sampler {
+                    params,
+                    source,
+                    cuts,
+                    ..
+                } => {
                     let params = restored_instrument_params(params, track_info.instrument);
                     track.instrument_params = params.clone();
                     track.sample_source = source.clone();
                     track.sample_name = source.as_ref().map(MediaSourceRef::display_name);
+                    // Sent once the sample is loaded, with its slices.
+                    track.sample_cuts = cuts.clone();
                     for (idx, value) in params.iter().copied().enumerate() {
                         self.send_command(EngineCommand::SetInstrumentParam {
                             track_id: track_info.id,
@@ -628,7 +648,10 @@ impl App {
         // An imported DAWproject is a new unsaved FONIQ project, not a file
         // Save could write back to; so is a demonstration, which is to stay
         // as it was shipped.
-        let imported = foniq_project::dawproject::is_dawproject(path);
+        let imported = foniq_dawproject::is_dawproject(path)
+            || foniq_als::is_als(path)
+            || foniq_midi_project::is_midi(path)
+            || foniq_flp::is_flp(path);
         let demonstration = project.demonstration;
         self.state.project.current_path = (!imported && !demonstration).then(|| path.to_path_buf());
         self.state.project.dirty = imported;

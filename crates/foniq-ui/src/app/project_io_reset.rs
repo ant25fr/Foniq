@@ -110,6 +110,7 @@ impl App {
         self.state.project.file_menu_open = false;
         self.state.project.recent_projects_open = false;
         self.state.project.unresolved_clips.clear();
+        self.state.project.unresolved_zones.clear();
         self.state.view.editing_track_name = None;
         self.state.view.editing_clip_name = None;
         self.state.view.editing_take_lane = None;

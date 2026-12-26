@@ -23,6 +23,7 @@ fn widget(clips: Vec<AutomationClip>) -> AutomationLaneWidget {
         stepped: false,
         height: LANE_HEIGHT,
         pencil: false,
+        shape: Default::default(),
         clips,
         clip_title: "Volume".into(),
     };

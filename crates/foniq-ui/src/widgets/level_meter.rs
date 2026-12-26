@@ -104,7 +104,7 @@ const WITNESS_H: f32 = 4.0;
 
 /// Whether the witness of a meter reading `peak` at `now` is lit, noting in
 /// `clipped_at` when the signal last reached full scale.
-fn witness(clipped_at: &Cell<Option<Instant>>, peak: f32, now: Instant) -> bool {
+pub(crate) fn witness(clipped_at: &Cell<Option<Instant>>, peak: f32, now: Instant) -> bool {
     if peak >= 1.0 {
         clipped_at.set(Some(now));
     }

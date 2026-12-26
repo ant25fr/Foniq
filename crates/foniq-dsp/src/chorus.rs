@@ -104,6 +104,9 @@ pub struct ChorusEffect {
     params: [f32; param::COUNT],
     lines: Vec<DelayLine>,
     lfo: [f32; 2],
+    /// Delay, sweep, feedback and mix as they glide to their knobs, or
+    /// `None` before the first block, which takes the knobs as they are.
+    glided: Option<[f32; 4]>,
     sample_rate: f32,
     quiet: Quiet,
 }
@@ -121,6 +124,7 @@ impl ChorusEffect {
             params: std::array::from_fn(|index| CHORUS_PARAMS[index].default),
             lines: vec![DelayLine::new(capacity), DelayLine::new(capacity)],
             lfo: [0.0, 0.9],
+            glided: None,
             sample_rate,
         }
     }
@@ -173,6 +177,10 @@ impl AudioEffect for ChorusEffect {
         let feedback = self.params[param::FEEDBACK];
         let mix = self.params[param::MIX];
         let inc = std::f32::consts::TAU * rate / self.sample_rate;
+        let targets = [base, sweep, feedback, mix];
+        let mut glided = self.glided.unwrap_or(targets);
+        // A knob turned in one step would jump the read head and crackle.
+        let step = 1.0 - (-1.0 / (0.02 * self.sample_rate)).exp();
         let heard_nothing = Quiet::silence(buffer);
         if self
             .quiet
@@ -187,11 +195,17 @@ impl AudioEffect for ChorusEffect {
                     }
                 }
             }
+            // Nothing sounds, so nothing needs to glide.
+            self.glided = Some(targets);
             return;
         }
         let lines = &mut self.lines;
         let lfo = &mut self.lfo;
         for frame in buffer.chunks_exact_mut(channels) {
+            for (value, target) in glided.iter_mut().zip(targets) {
+                *value += (target - *value) * step;
+            }
+            let [base, sweep, feedback, mix] = glided;
             // Channels past the second stay dry: they have no delay line.
             for (ch, sample) in frame.iter_mut().enumerate().take(2) {
                 let line = &mut lines[ch];
@@ -211,6 +225,7 @@ impl AudioEffect for ChorusEffect {
                 }
             }
         }
+        self.glided = Some(glided);
         self.quiet.note(heard_nothing, buffer, channels);
     }
 
@@ -220,12 +235,31 @@ impl AudioEffect for ChorusEffect {
             line.clear();
         }
         self.lfo = [0.0, 0.9];
+        self.glided = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_knob_glides_instead_of_crackling() {
+        let mut fx = ChorusEffect::new(48_000.0);
+        fx.set_param(param::MIX, 0.0);
+        fx.set_param(param::FEEDBACK, 0.0);
+        let mut block = vec![0.5_f32; 4_800];
+        fx.process(&mut block, 2);
+        fx.set_param(param::MIX, 1.0);
+        fx.set_param(param::DELAY, 1.0e9);
+        let mut after = vec![0.5_f32; 4_800];
+        fx.process(&mut after, 2);
+        let mut last = block[block.len() - 2];
+        for &sample in after.iter().step_by(2) {
+            assert!((sample - last).abs() < 0.02, "{last} then {sample}");
+            last = sample;
+        }
+    }
 
     #[test]
     fn mix_zero_is_identity() {

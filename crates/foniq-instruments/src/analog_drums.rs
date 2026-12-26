@@ -21,7 +21,39 @@ pub mod param {
     pub const KICK_CLICK: usize = 11;
     pub const SNARE_TONE: usize = 12;
     pub const HAT_TONE: usize = 13;
-    pub const COUNT: usize = 14;
+    pub const KICK_LEVEL: usize = 14;
+    pub const SNARE_LEVEL: usize = 15;
+    pub const CLAP_LEVEL: usize = 16;
+    pub const HAT_LEVEL: usize = 17;
+    pub const TOM_LEVEL: usize = 18;
+    pub const CYMBAL_LEVEL: usize = 19;
+    pub const CLAP_TONE: usize = 20;
+    pub const CLAP_SPREAD: usize = 21;
+    pub const OPEN_HAT: usize = 22;
+    pub const TOM_TUNE: usize = 23;
+    pub const TOM_SWEEP: usize = 24;
+    pub const CYMBAL_TONE: usize = 25;
+    pub const KICK_ATTACK: usize = 26;
+    pub const KICK_SUSTAIN: usize = 27;
+    pub const KICK_RELEASE: usize = 28;
+    pub const SNARE_ATTACK: usize = 29;
+    pub const SNARE_SUSTAIN: usize = 30;
+    pub const SNARE_RELEASE: usize = 31;
+    pub const CLAP_ATTACK: usize = 32;
+    pub const CLAP_SUSTAIN: usize = 33;
+    pub const CLAP_RELEASE: usize = 34;
+    pub const HAT_ATTACK: usize = 35;
+    pub const HAT_SUSTAIN: usize = 36;
+    pub const HAT_RELEASE: usize = 37;
+    pub const TOM_ATTACK: usize = 38;
+    pub const TOM_SUSTAIN: usize = 39;
+    pub const TOM_RELEASE: usize = 40;
+    pub const CYMBAL_ATTACK: usize = 41;
+    pub const CYMBAL_SUSTAIN: usize = 42;
+    pub const CYMBAL_RELEASE: usize = 43;
+    /// Added after the others: saved kits keep their places.
+    pub const CLAP_DECAY: usize = 44;
+    pub const COUNT: usize = 45;
 }
 
 const fn knob(
@@ -55,7 +87,55 @@ pub static ANALOG_DRUMS_PARAMS: &[ParamDescriptor] = &[
     knob("Kick Click", 0.0, 1.0, 0.0, ""),
     knob("Snare Tone", 120.0, 300.0, 185.0, "Hz"),
     knob("Hat Tone", 3_000.0, 12_000.0, 7_500.0, "Hz"),
+    knob("Kick Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Snare Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Clap Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Hat Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Tom Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Cym Level", -36.0, 6.0, 0.0, "dB"),
+    knob("Clap Tone", 500.0, 3_000.0, 1_100.0, "Hz"),
+    knob("Clap Spread", 0.005, 0.03, 0.011, "s"),
+    knob("Open Length", 2.0, 16.0, 8.0, "x"),
+    knob("Tom Tune", -12.0, 12.0, 0.0, "st"),
+    knob("Tom Sweep", 0.0, 1.0, 0.6, ""),
+    knob("Cym Tone", -12.0, 12.0, 0.0, "st"),
+    knob("Kick Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Kick Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Kick Release", 0.005, 3.0, 0.1, "s"),
+    knob("Snare Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Snare Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Snare Release", 0.005, 3.0, 0.1, "s"),
+    knob("Clap Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Clap Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Clap Release", 0.005, 3.0, 0.1, "s"),
+    knob("Hat Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Hat Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Hat Release", 0.005, 3.0, 0.1, "s"),
+    knob("Tom Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Tom Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Tom Release", 0.005, 3.0, 0.1, "s"),
+    knob("Cym Attack", 0.0, 0.5, 0.0, "s"),
+    knob("Cym Sustain", 0.0, 1.0, 0.0, ""),
+    knob("Cym Release", 0.005, 3.0, 0.1, "s"),
+    knob("Clap Decay", 0.056, 1.12, 0.252, "s"),
 ];
+
+/// The clap once rang 1.4 times as long as the snare's decay.
+const OLD_CLAP_TIMES: f32 = 1.4;
+
+/// Gives a kit saved before the clap had its own decay the one it was heard
+/// with. A complete or empty kit is left as it is.
+pub fn upgrade_params(saved: &mut Vec<f32>) {
+    if saved.len() <= param::SNARE_DECAY || saved.len() > param::CLAP_DECAY {
+        return;
+    }
+    let clap = saved[param::SNARE_DECAY] * OLD_CLAP_TIMES;
+    let missing = ANALOG_DRUMS_PARAMS[saved.len()..param::CLAP_DECAY]
+        .iter()
+        .map(|d| d.default);
+    saved.extend(missing);
+    saved.push(clap);
+}
 
 /// One drum of the kit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,14 +205,31 @@ impl Drum {
         }
     }
 
+    /// The control that sets how loud the drum is in the kit.
+    pub fn level_param(self) -> usize {
+        match self {
+            Drum::Kick => param::KICK_LEVEL,
+            Drum::Snare => param::SNARE_LEVEL,
+            Drum::Clap => param::CLAP_LEVEL,
+            Drum::ClosedHat | Drum::OpenHat => param::HAT_LEVEL,
+            Drum::LowTom | Drum::HighTom => param::TOM_LEVEL,
+            Drum::Cymbal => param::CYMBAL_LEVEL,
+        }
+    }
+
+    /// The first of the drum's Attack, Sustain and Release controls.
+    fn envelope_param(self) -> usize {
+        param::KICK_ATTACK + 3 * (self.level_param() - param::KICK_LEVEL)
+    }
+
     /// Seconds the drum takes to fall by 60 dB with these parameters.
     pub fn decay_seconds(self, params: &[f32; param::COUNT]) -> f32 {
         match self {
             Drum::Kick => params[param::KICK_DECAY],
             Drum::Snare => params[param::SNARE_DECAY],
-            Drum::Clap => params[param::SNARE_DECAY] * 1.4,
+            Drum::Clap => params[param::CLAP_DECAY],
             Drum::ClosedHat => params[param::HAT_DECAY],
-            Drum::OpenHat => params[param::HAT_DECAY] * 8.0,
+            Drum::OpenHat => params[param::HAT_DECAY] * params[param::OPEN_HAT],
             Drum::LowTom | Drum::HighTom => params[param::TOM_DECAY],
             Drum::Cymbal => params[param::CYMBAL_DECAY],
         }
@@ -147,7 +244,11 @@ const SILENCE: f32 = 1e-4;
 const DECLICK_SECONDS: f32 = 0.002;
 /// Time a closed hat takes to choke the open one.
 const CHOKE_SECONDS: f32 = 0.008;
-const CLAP_BURST_SECONDS: f32 = 0.011;
+/// The shortest a hit takes to come in: a quicker rise cracks, above all on
+/// the drums made of noise.
+const SHORTEST_ATTACK_SECONDS: f32 = 0.0015;
+/// Time a drum struck again takes to let the previous hit go.
+const HANDOVER_SECONDS: f32 = 0.008;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Voice {
@@ -156,6 +257,22 @@ struct Voice {
     age: u32,
     envelope: f32,
     choked: bool,
+    /// The key is up: a sustained drum is fading out.
+    released: bool,
+    /// What the release, or a choke of a sustained drum, has left.
+    fade: f32,
+    /// The attack as it was when struck: moving it must not jump the level of
+    /// a sounding drum.
+    attack: f32,
+    /// The sustain level as it was when struck, for the same reason.
+    sustain: f32,
+    /// Samples since a newer hit took the drum's place; 0 while it has it.
+    leaving: u32,
+    /// The level the drum was heard at when this hit took over; the attack
+    /// rises from there, so that a drum struck again never drops.
+    from: f32,
+    /// The level now, for the next hit to start from.
+    level: f32,
     phase: f32,
     metal: [f32; METAL_HZ.len()],
     low: f32,
@@ -236,10 +353,11 @@ impl Voice {
             }
             Drum::Clap => {
                 let noise = self.white();
-                let (_, band, _) = self.filter(noise, 1_100.0 * tune, 0.7, rate);
+                let (_, band, _) = self.filter(noise, params[param::CLAP_TONE] * tune, 0.7, rate);
                 // Three quick slaps ahead of the tail.
-                let burst = if seconds < CLAP_BURST_SECONDS * 3.0 {
-                    1.0 - (seconds / CLAP_BURST_SECONDS).fract() * 0.85
+                let spread = params[param::CLAP_SPREAD];
+                let burst = if seconds < spread * 3.0 {
+                    1.0 - (seconds / spread).fract() * 0.85
                 } else {
                     1.0
                 };
@@ -252,13 +370,15 @@ impl Voice {
             }
             Drum::LowTom | Drum::HighTom => {
                 let base = if drum == Drum::LowTom { 95.0 } else { 160.0 };
-                let sweep = 0.6 * (-seconds / 0.05).exp();
+                let base = base * 2f32.powf(params[param::TOM_TUNE] / 12.0);
+                let sweep = params[param::TOM_SWEEP] * (-seconds / 0.05).exp();
                 self.tone(base * tune * (1.0 + sweep), rate) * 0.85
             }
             Drum::Cymbal => {
                 let metal = self.metal(tune * 1.35, rate) + self.white() * 0.25;
                 // The cymbal sits two thirds of the hats' brightness.
-                let bright = params[param::HAT_TONE] * 2.0 / 3.0;
+                let bright = params[param::HAT_TONE] * 2.0 / 3.0
+                    * 2f32.powf(params[param::CYMBAL_TONE] / 12.0);
                 let (_, _, high) = self.filter(metal, bright * tune, 1.1, rate);
                 high * 0.6
             }
@@ -268,27 +388,66 @@ impl Voice {
         } else {
             drum.decay_seconds(params)
         };
-        let output = raw * self.envelope * self.velocity;
+        // 0 dB is a gain of exactly one, so an older kit sounds as it did.
+        let level = 10f32.powf(params[drum.level_param()] / 20.0);
+        let first = drum.envelope_param();
+        let release = params[first + 2];
+        if self.age == 0 {
+            self.attack = params[first];
+            self.sustain = params[first + 1];
+        }
+        let sustain = self.sustain;
+        // Only a set attack holds the decay back; the fade-in alone leaves the
+        // drum's fall where it was.
+        let rising = seconds < self.attack;
+        let along = (seconds / self.attack.max(SHORTEST_ATTACK_SECONDS)).min(1.0);
+        let ease = |x: f32| 0.5 - 0.5 * (std::f32::consts::PI * x).cos();
+        let rise = ease(along);
+        // The decay falls towards the sustain level, which is zero unless set.
+        let body = sustain + (1.0 - sustain) * self.envelope;
+        let target = body * self.velocity * level;
+        self.level = (self.from + (target - self.from) * rise) * self.fade;
+        let mut output = raw * self.level;
+        // A hit that has been replaced fades out along a smooth curve.
+        let handover = HANDOVER_SECONDS * rate;
+        // Over the same time the new hit's own sound comes in, the two
+        // crossing whatever their waves are doing.
+        if self.from > 0.0 {
+            output *= ease((self.age as f32 / handover).min(1.0));
+        }
+        if self.leaving > 0 {
+            output *= 1.0 - ease((self.leaving as f32 / handover).min(1.0));
+            self.leaving = self.leaving.saturating_add(1);
+        }
         // 60 dB over the decay time.
-        self.envelope *= (-6.908 / (seconds_to_silence * rate)).exp();
+        if !rising {
+            self.envelope *= (-6.908 / (seconds_to_silence * rate)).exp();
+        }
+        if sustain > 0.0 && (self.released || self.choked) {
+            let over = if self.choked { CHOKE_SECONDS } else { release };
+            self.fade *= (-6.908 / (over * rate)).exp();
+        }
         self.age = self.age.saturating_add(1);
-        if self.envelope < SILENCE {
+        // Left to shrink under a held sustain, it would turn subnormal.
+        if self.envelope < 1e-9 {
+            self.envelope = 0.0;
+        }
+        if (sustain + (1.0 - sustain) * self.envelope) * self.fade < SILENCE
+            || self.leaving as f32 > handover
+        {
             self.active = false;
         }
         self.last = output;
         output + tail
     }
 
-    fn trigger(&mut self, velocity: u8, seed: u32) {
-        let tail = if self.active {
-            self.last + self.tail
-        } else {
-            self.tail
-        };
+    /// Starts a hit, on top of the fading end `tail` of one that was dropped.
+    fn trigger(&mut self, velocity: u8, seed: u32, tail: f32) {
         *self = Voice {
             active: true,
             velocity: f32::from(velocity) / 127.0,
             envelope: 1.0,
+            fade: 1.0,
             noise: seed,
             tail,
             ..Voice::default()
@@ -314,6 +473,8 @@ pub fn drive(sample: f32, amount: f32) -> f32 {
 pub struct AnalogDrums {
     params: [f32; param::COUNT],
     voices: [Voice; Drum::ALL.len()],
+    /// The previous hit of each drum, fading out under the new one.
+    leaving: [Voice; Drum::ALL.len()],
     gain: f32,
     sample_rate: f32,
     /// The pitch wheel and vibrato, which tune the whole kit.
@@ -332,6 +493,7 @@ impl AnalogDrums {
         Self {
             params,
             voices: [Voice::default(); Drum::ALL.len()],
+            leaving: [Voice::default(); Drum::ALL.len()],
             gain: 10f32.powf(params[param::VOLUME_DB] / 20.0),
             sample_rate,
             bend: PitchBend::new(sample_rate),
@@ -361,7 +523,9 @@ impl crate::Instrument for AnalogDrums {
         }
         self.params[index] = value.clamp(descriptor.min, descriptor.max);
         // A silent kit has nothing to glide: the next hit starts there.
-        if index == param::VOLUME_DB && !self.voices.iter().any(Voice::sounding) {
+        if index == param::VOLUME_DB
+            && !self.voices.iter().chain(&self.leaving).any(Voice::sounding)
+        {
             self.gain = 10f32.powf(self.params[index] / 20.0);
         }
         true
@@ -383,11 +547,34 @@ impl crate::Instrument for AnalogDrums {
         }
         // The same hit always draws the same noise, so renders repeat.
         let seed = 0x9E37_79B9_u32.wrapping_mul(drum as u32 + 1) | 1;
-        self.voices[drum as usize].trigger(velocity, seed);
+        let voice = &mut self.voices[drum as usize];
+        let mut tail = voice.tail;
+        if voice.active {
+            // A third hit within the handover drops the oldest, whose last
+            // sample is carried down to zero.
+            let leaving = &mut self.leaving[drum as usize];
+            if leaving.active {
+                tail += leaving.last;
+            }
+            *leaving = Voice {
+                leaving: 1,
+                // Its own declick tail passes to the new hit.
+                tail: 0.0,
+                ..*voice
+            };
+        }
+        let from = if voice.active { voice.level } else { 0.0 };
+        voice.trigger(velocity, seed, tail);
+        voice.from = from;
     }
 
-    /// Drums ring for their own decay, however short the note.
-    fn note_off(&mut self, _pitch: u8) {}
+    /// Drums ring for their own decay, however short the note; only one with
+    /// a sustain level holds while the key is down.
+    fn note_off(&mut self, pitch: u8) {
+        if let Some(drum) = Drum::from_note(pitch) {
+            self.voices[drum as usize].released = true;
+        }
+    }
 
     fn set_pitch_bend(&mut self, semitones: f32) {
         self.bend.set(semitones);
@@ -399,7 +586,7 @@ impl crate::Instrument for AnalogDrums {
 
     fn render(&mut self, buffer: &mut [f32], channels: usize) {
         let target = 10f32.powf(self.params[param::VOLUME_DB] / 20.0);
-        if !self.voices.iter().any(Voice::sounding) {
+        if !self.voices.iter().chain(&self.leaving).any(Voice::sounding) {
             self.gain = target;
             // A silent kit takes the wheel at once, ready for the next hit.
             self.bend.snap();
@@ -416,9 +603,11 @@ impl crate::Instrument for AnalogDrums {
                 2f32.powf(semitones / 12.0)
             };
             let mut mix = 0.0;
-            for (drum, voice) in Drum::ALL.into_iter().zip(&mut self.voices) {
-                if voice.sounding() {
-                    mix += voice.next(drum, &self.params, self.sample_rate, bend);
+            for voices in [&mut self.voices, &mut self.leaving] {
+                for (drum, voice) in Drum::ALL.into_iter().zip(voices) {
+                    if voice.sounding() {
+                        mix += voice.next(drum, &self.params, self.sample_rate, bend);
+                    }
                 }
             }
             let sample = drive(mix, amount) * self.gain;
@@ -430,6 +619,7 @@ impl crate::Instrument for AnalogDrums {
 
     fn reset(&mut self) {
         self.voices = [Voice::default(); Drum::ALL.len()];
+        self.leaving = self.voices;
         self.gain = 10f32.powf(self.params[param::VOLUME_DB] / 20.0);
     }
 }
@@ -525,6 +715,165 @@ mod tests {
     }
 
     #[test]
+    fn each_added_control_changes_its_own_drum_only() {
+        let render = |drum: Drum, set: Option<(usize, f32)>| {
+            let mut drums = AnalogDrums::new(48_000.0);
+            if let Some((index, value)) = set {
+                drums.set_param(index, value);
+            }
+            hit(&mut drums, drum.note(), 24_000)
+        };
+        for (index, value, changed) in [
+            (param::KICK_LEVEL, -12.0, Drum::Kick),
+            (param::SNARE_LEVEL, -12.0, Drum::Snare),
+            (param::CLAP_LEVEL, -12.0, Drum::Clap),
+            (param::HAT_LEVEL, -12.0, Drum::ClosedHat),
+            (param::TOM_LEVEL, -12.0, Drum::LowTom),
+            (param::CYMBAL_LEVEL, -12.0, Drum::Cymbal),
+            (param::CLAP_TONE, 2_500.0, Drum::Clap),
+            (param::CLAP_SPREAD, 0.025, Drum::Clap),
+            (param::OPEN_HAT, 2.0, Drum::OpenHat),
+            (param::TOM_TUNE, 7.0, Drum::HighTom),
+            (param::TOM_SWEEP, 0.0, Drum::LowTom),
+            (param::CYMBAL_TONE, -12.0, Drum::Cymbal),
+        ] {
+            assert_ne!(
+                render(changed, None),
+                render(changed, Some((index, value))),
+                "{index}"
+            );
+            assert_eq!(
+                render(Drum::Kick, None) == render(Drum::Kick, Some((index, value))),
+                changed != Drum::Kick,
+                "{index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sustain_holds_until_the_key_lifts_and_an_attack_fades_in() {
+        for drum in Drum::ALL {
+            let first = drum.envelope_param();
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_param(first + 1, 0.8);
+            drums.set_param(first + 2, 0.02);
+            hit(&mut drums, drum.note(), 48_000 * 5);
+            let mut held = vec![0.0; 4_800];
+            drums.render(&mut held, 1);
+            assert!(peak(&held) > 0.01, "{}", drum.name());
+            drums.note_off(drum.note());
+            let mut after = vec![0.0; 9_600];
+            drums.render(&mut after, 1);
+            assert_eq!(peak(&after[4_800..]), 0.0, "{}", drum.name());
+
+            let mut slow = AnalogDrums::new(48_000.0);
+            slow.set_param(first, 0.2);
+            let start = hit(&mut slow, drum.note(), 480);
+            let mut quick = AnalogDrums::new(48_000.0);
+            assert!(
+                peak(&start) < 0.2 * peak(&hit(&mut quick, drum.note(), 480)),
+                "{}",
+                drum.name()
+            );
+        }
+    }
+
+    #[test]
+    fn a_closed_hat_chokes_a_sustained_open_one() {
+        let mut drums = AnalogDrums::new(48_000.0);
+        drums.set_param(param::HAT_SUSTAIN, 1.0);
+        hit(&mut drums, 46, 4_800);
+        hit(&mut drums, 42, 4_800);
+        drums.note_off(42);
+        let mut buffer = vec![0.0; 9_600];
+        drums.render(&mut buffer, 1);
+        assert!(peak(&buffer[4_800..]) < 0.01);
+    }
+
+    /// A hit starts from silence, whatever the attack says, and moving the
+    /// attack under a sounding drum does not jump.
+    #[test]
+    fn a_short_attack_does_not_crack() {
+        for drum in Drum::ALL {
+            let first = drum.envelope_param();
+            for attack in [0.0, 0.000_2, 0.001] {
+                let mut drums = AnalogDrums::new(48_000.0);
+                drums.set_param(first, attack);
+                let start = hit(&mut drums, drum.note(), 8);
+                assert!(peak(&start) < 0.02, "{} {attack} {start:?}", drum.name());
+            }
+            let mut drums = AnalogDrums::new(48_000.0);
+            let mut still = AnalogDrums::new(48_000.0);
+            hit(&mut drums, drum.note(), 960);
+            hit(&mut still, drum.note(), 960);
+            drums.set_param(first, 0.5);
+            let mut moved = vec![0.0; 480];
+            let mut kept = vec![0.0; 480];
+            drums.render(&mut moved, 1);
+            still.render(&mut kept, 1);
+            assert_eq!(moved, kept, "{}", drum.name());
+        }
+    }
+
+    /// Striking a drum that still sounds loud must not cut its wave short.
+    /// The kick is a low sine, on which any corner is heard as a click.
+    #[test]
+    fn striking_a_sustained_drum_again_does_not_crack() {
+        let bend = |samples: &[f32]| {
+            samples
+                .windows(3)
+                .fold(0.0f32, |m, w| m.max((w[2] - 2.0 * w[1] + w[0]).abs()))
+        };
+        // Held, then releasing, then struck again at every part of its wave.
+        for offset in [0, 100, 250, 400, 600, 800] {
+            let mut drums = AnalogDrums::new(48_000.0);
+            drums.set_param(param::KICK_SWEEP, 0.0);
+            drums.set_param(param::KICK_ATTACK, 0.17);
+            drums.set_param(param::KICK_ATTACK + 1, 0.8);
+            drums.set_param(param::KICK_ATTACK + 2, 1.52);
+            drums.set_param(param::KICK_DECAY, 0.643);
+            hit(&mut drums, 36, 48_000 + offset);
+            drums.note_off(36);
+            let mut around = vec![0.0; 960];
+            drums.render(&mut around, 1);
+            around.extend(hit(&mut drums, 36, 960));
+            assert!(bend(&around) < 5e-4, "{offset}: {}", bend(&around));
+        }
+    }
+
+    /// Nor may it drop the level: a hole refilled by a slow attack is heard
+    /// as a crack. Every drum, held or releasing, at both ends of Attack.
+    #[test]
+    fn striking_a_sustained_drum_again_leaves_no_hole() {
+        let rms = |s: &[f32]| (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+        for drum in Drum::ALL {
+            for (attack, released) in [(0.0, false), (0.17, false), (0.17, true), (0.5, false)] {
+                let first = drum.envelope_param();
+                let mut drums = AnalogDrums::new(48_000.0);
+                drums.set_param(first, attack);
+                drums.set_param(first + 1, 0.8);
+                drums.set_param(first + 2, 1.52);
+                hit(&mut drums, drum.note(), 48_000);
+                if released {
+                    drums.note_off(drum.note());
+                }
+                let mut before = vec![0.0; 2_400];
+                drums.render(&mut before, 1);
+                let after = hit(&mut drums, drum.note(), 4_800);
+                for (n, window) in after.chunks(1_200).enumerate() {
+                    assert!(
+                        rms(window) > 0.5 * rms(&before),
+                        "{} {attack} {released} window {n}: {} {}",
+                        drum.name(),
+                        rms(window),
+                        rms(&before)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_drum_sounds_on_its_note_and_ends() {
         for drum in Drum::ALL {
             assert_eq!(Drum::from_note(drum.note()), Some(drum));
@@ -535,6 +884,41 @@ mod tests {
             assert!((0.03..1.5).contains(&loudest), "{} {loudest}", drum.name());
             assert_eq!(peak(&output[48_000 * 5..]), 0.0, "{}", drum.name());
         }
+    }
+
+    /// The clap used to ring by the snare's decay: turning one turned both.
+    #[test]
+    fn the_clap_and_the_snare_have_their_own_envelopes() {
+        for (index, other) in [
+            (param::CLAP_DECAY, Drum::Snare),
+            (param::CLAP_ATTACK, Drum::Snare),
+            (param::SNARE_DECAY, Drum::Clap),
+            (param::SNARE_ATTACK, Drum::Clap),
+        ] {
+            let mut still = AnalogDrums::new(48_000.0);
+            let mut turned = AnalogDrums::new(48_000.0);
+            turned.set_param(index, 0.5);
+            assert_eq!(
+                hit(&mut still, other.note(), 9_600),
+                hit(&mut turned, other.note(), 9_600),
+                "{index}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_older_kit_keeps_its_clap_length() {
+        let mut saved: Vec<f32> = ANALOG_DRUMS_PARAMS[..26]
+            .iter()
+            .map(|d| d.default)
+            .collect();
+        saved[param::SNARE_DECAY] = 0.5;
+        upgrade_params(&mut saved);
+        assert_eq!(saved.len(), param::COUNT);
+        assert!((saved[param::CLAP_DECAY] - 0.7).abs() < 1e-6);
+        let kept = saved.clone();
+        upgrade_params(&mut saved);
+        assert_eq!(saved, kept);
     }
 
     #[test]

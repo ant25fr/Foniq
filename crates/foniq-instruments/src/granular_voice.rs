@@ -164,6 +164,18 @@ impl Voice {
         self.pitch
     }
 
+    /// Where each sounding grain reads, as a share of the source, with how
+    /// loud its window and the envelope leave it. Called on the audio
+    /// thread: nothing is allocated.
+    pub fn heads(&self, c: &Controls, mut head: impl FnMut(f32, f32)) {
+        let level = self.amp.level();
+        for grain in self.grains.iter().filter(|grain| grain.active()) {
+            let at = (grain.position / LENGTH as f64).rem_euclid(1.0);
+            let x = grain.age as f32 / grain.length as f32;
+            head(at as f32, level * c.window_at(x));
+        }
+    }
+
     pub fn start(&mut self, pitch: u8, velocity: u8, age: u64) {
         let retrigger = !self.active();
         self.pitch = pitch;

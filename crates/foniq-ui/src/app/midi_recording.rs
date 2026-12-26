@@ -85,6 +85,7 @@ impl App {
                 }
             }
             if let Some((track, pitch, velocity)) = key {
+                self.show_played_drum(track, pitch, velocity);
                 self.place_played_key(track, pitch, velocity, received);
             }
         }
@@ -94,7 +95,24 @@ impl App {
     pub(super) fn take_keys_played_directly(&mut self, notes: &[LiveNote], received: Instant) {
         for note in notes {
             let velocity = (note.velocity > 0).then_some(note.velocity);
+            self.show_played_drum(note.track_id, note.pitch, velocity);
             self.place_played_key(note.track_id, note.pitch, velocity, received);
+        }
+    }
+
+    /// Has an Analog Drums card show the drum just struck.
+    fn show_played_drum(&mut self, track: TrackId, pitch: u8, velocity: Option<u8>) {
+        use foniq_instruments::analog_drums::Drum;
+        let Some(drum) = velocity.and_then(|_| Drum::from_note(pitch)) else {
+            return;
+        };
+        let is_drums = self.state.find_track(track).is_some_and(|track| {
+            track.instrument_kind == Some(foniq_core::midi::InstrumentKind::AnalogDrums)
+        });
+        if is_drums {
+            self.instrument_panels.entry(track).or_default().update(
+                crate::domains::instrument_card::InstrumentCardMsg::ShowDrum(track, drum as usize),
+            );
         }
     }
 

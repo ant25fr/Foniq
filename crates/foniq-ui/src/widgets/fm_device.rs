@@ -23,6 +23,7 @@ use crate::widgets::instrument_bands::{
     BandCard, Group, PlotKind, Tier, BAND_PAD, HEADER_H, STRIP_H,
 };
 pub use crate::widgets::instrument_bands::{Form, COMPACT_W, FULL_W, MAX_W, MEDIUM_W};
+use crate::widgets::section_hue as hue;
 use crate::widgets::synth_display::LfoPlot;
 
 /// The overview needs two rows of knobs beside the operator's envelope.
@@ -77,6 +78,19 @@ const MACROS: [usize; 4] = [
     param::MOTION,
     param::VOLUME_DB,
 ];
+
+fn section_hue(index: usize) -> Option<u8> {
+    Some(match index {
+        param::ALGORITHM => hue::SOURCE,
+        param::LFO_SHAPE | param::LFO_DEST | param::LFO_RATE | param::MOTION => hue::MOTION,
+        index if MACROS.contains(&index) => hue::SECOND,
+        index if index < param::ALGORITHM => match index % op::COUNT {
+            op::ATTACK | op::DECAY | op::SUSTAIN | op::RELEASE => hue::AMP,
+            _ => hue::SOURCE,
+        },
+        _ => return None,
+    })
+}
 
 pub struct FmView<'a> {
     pub track_id: TrackId,
@@ -353,12 +367,24 @@ impl<'a> BandCard<'a> for FmView<'a> {
         self.accent
     }
 
+    fn title_hue(&self, title: &str) -> Option<u8> {
+        Some(match title {
+            "Algorithm" | "Operators" => hue::SOURCE,
+            "Sound" => hue::SECOND,
+            "LFO" => hue::MOTION,
+            "Voice" => return None,
+            title if title.ends_with("Envelope") => hue::AMP,
+            _ => hue::SOURCE,
+        })
+    }
+
     fn line_part(&self) -> usize {
         self.panel.line_part
     }
 
     fn param(&self, index: usize) -> Param<'a> {
-        let param = Param::new(self.track_id, self.device, index, self.accent, self.entry);
+        let color = section_hue(index).map_or(self.accent, th::track_color);
+        let param = Param::new(self.track_id, self.device, index, color, self.entry);
         let label = match index {
             param::ALGORITHM => "Algorithm",
             param::LFO_RATE => "Rate",
@@ -381,7 +407,18 @@ impl<'a> BandCard<'a> for FmView<'a> {
     }
 
     fn plot(&self, plot: Plot) -> Element<'a, Message> {
-        let accent = self.accent;
+        let accent = th::track_color(match plot {
+            Plot::Algorithm | Plot::Operators => hue::SOURCE,
+            Plot::Envelope(_) => hue::AMP,
+            Plot::Scope => hue::SECOND,
+            Plot::Lfo => hue::MOTION,
+        });
+        // A bypassed card stays grey.
+        let accent = if self.device.bypass {
+            self.accent
+        } else {
+            accent
+        };
         match plot {
             Plot::Algorithm => canvas(AlgorithmPlot {
                 track_id: self.track_id,

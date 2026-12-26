@@ -40,6 +40,8 @@ pub struct StepGrid {
     /// The clip content the steps cover.
     pub span: Range<f64>,
     pub step: f64,
+    /// Quarter-note beats in a bar, for the bar lines.
+    pub bar_beats: f64,
     pub page: usize,
     pub lane: StepLane,
     pub row: Option<u8>,
@@ -80,6 +82,14 @@ struct Layout {
     grid_height: f32,
     lane_top: f32,
     lane_height: f32,
+}
+
+/// What a step's left edge starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Bar,
+    Beat,
+    Step,
 }
 
 /// `name` cut to the column: canvas text is not clipped, and a sample's name
@@ -126,6 +136,22 @@ impl StepGrid {
             grid_height,
             lane_top: grid_height + LANE_GAP,
             lane_height,
+        }
+    }
+
+    /// What the left edge of `step` starts.
+    fn mark(&self, step: usize) -> Mark {
+        let at = self.step_start(step);
+        let on = |length: f64| {
+            let turns = at / length;
+            length > 0.0 && (turns - turns.round()).abs() < 1e-6
+        };
+        if on(self.bar_beats) {
+            Mark::Bar
+        } else if on(1.0) {
+            Mark::Beat
+        } else {
+            Mark::Step
         }
     }
 
@@ -305,12 +331,11 @@ impl canvas::Program<Message> for StepGrid {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let layout = self.layout(bounds.size());
         let steps = self.page_steps();
-        let per_beat = (1.0 / self.step).round().max(1.0) as usize;
         let playing = (self.playhead >= self.span.start && self.playhead < self.span.end)
             .then(|| ((self.playhead - self.span.start) / self.step) as usize);
         // Every other beat is shaded, so the steps count at a glance.
         let ground = |step: usize| {
-            if (step / per_beat).is_multiple_of(2) {
+            if (self.step_start(step) + 1e-6).floor().rem_euclid(2.0) < 1.0 {
                 theme::bg_elevated()
             } else {
                 theme::bg_surface()
@@ -345,9 +370,8 @@ impl canvas::Program<Message> for StepGrid {
                 let size = Size::new((layout.cell - gap).max(0.0), (layout.row - 1.0).max(0.0));
                 frame.fill_rectangle(at, size, ground(step));
                 if let Some(note) = self.note_at(*pitch, step).map(|index| self.notes[index]) {
-                    // A quieter note is drawn fainter.
-                    let strength = 0.45 + 0.55 * f32::from(note.velocity) / 127.0;
-                    frame.fill_rectangle(at, size, theme::with_alpha(self.color, strength));
+                    // The colour tells how hard the note is struck.
+                    frame.fill_rectangle(at, size, theme::velocity_color(note.velocity));
                 }
             }
         }
@@ -372,7 +396,44 @@ impl canvas::Program<Message> for StepGrid {
                 frame.fill_rectangle(
                     Point::new(x_of(step), layout.lane_top + layout.lane_height - height),
                     Size::new((layout.cell - gap).max(0.0), height),
-                    self.color,
+                    if self.lane == StepLane::Velocity {
+                        theme::velocity_color(note.velocity)
+                    } else {
+                        self.color
+                    },
+                );
+            }
+        }
+
+        // Lines over the cells: rows, then beats, then bars, each stronger.
+        let ink = |alpha: f32| Color {
+            a: alpha,
+            ..theme::text()
+        };
+        for row in 0..=layout.shown_rows {
+            frame.fill_rectangle(
+                Point::new(0.0, (row as f32 * layout.row - 1.0).max(0.0)),
+                Size::new(x_of(steps.end).min(bounds.width), 1.0),
+                ink(0.14),
+            );
+        }
+        let lane_end = layout.lane_top + layout.lane_height;
+        for step in steps.start..=steps.end {
+            let (width, alpha) = match self.mark(step) {
+                Mark::Bar => (2.0, 0.65),
+                Mark::Beat => (1.0, 0.35),
+                Mark::Step => continue,
+            };
+            let x = (x_of(step) - width).max(LABEL_WIDTH - width);
+            frame.fill_rectangle(Point::new(x, 0.0), Size::new(width, lane_end), ink(alpha));
+            // The bar's number, at the top of the lane under the grid.
+            if self.mark(step) == Mark::Bar && step < steps.end {
+                let bar = (self.step_start(step) / self.bar_beats).round() as i64 + 1;
+                Self::label(
+                    &mut frame,
+                    &bar.to_string(),
+                    Point::new(x_of(step) + 3.0, layout.lane_top + 7.0),
+                    theme::text_dim(),
                 );
             }
         }
@@ -502,6 +563,7 @@ mod tests {
             notes,
             span: 0.0..32.0,
             step: 0.25,
+            bar_beats: 4.0,
             page: 9,
             lane: StepLane::Velocity,
             row: Some(36),
@@ -578,5 +640,17 @@ mod tests {
         let grid = grid(Vec::new());
         assert!(grid.set_step(36, 0, false, UndoGestureId::new()).is_none());
         assert!(grid.set_step(36, 0, true, UndoGestureId::new()).is_some());
+    }
+
+    #[test]
+    fn bar_and_beat_lines_fall_where_the_bars_and_beats_start() {
+        let mut grid = grid(Vec::new());
+        grid.span = 0.0..8.0;
+        grid.step = 0.25;
+
+        assert_eq!(grid.mark(0), Mark::Bar);
+        assert_eq!(grid.mark(1), Mark::Step);
+        assert_eq!(grid.mark(4), Mark::Beat);
+        assert_eq!(grid.mark(16), Mark::Bar);
     }
 }

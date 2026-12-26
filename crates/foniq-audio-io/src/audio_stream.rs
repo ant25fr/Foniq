@@ -523,6 +523,17 @@ impl AudioOutputStream {
     /// Chooses how many periods of the buffer size an ALSA output holds, for
     /// the streams built from now on: reconfigure to apply it. Other hosts
     /// keep their own count.
+    /// Puts `engine` in the place of the one the stream runs and gives that
+    /// one back, to be dropped off the audio thread. The block the callback
+    /// would have rendered during the swap is silent: the swap takes the lock
+    /// for a moment and the callback never waits for it.
+    pub fn replace_engine(&self, engine: AudioEngine) -> Option<AudioEngine> {
+        self.engine_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .replace(engine)
+    }
+
     pub fn set_output_periods(&mut self, periods: u32) {
         self.periods = periods.clamp(1, MAX_OUTPUT_PERIODS);
     }

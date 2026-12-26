@@ -78,10 +78,31 @@ pub(super) fn channel(
                 | InstrumentStateInfo::PluckedString { params }
                 | InstrumentStateInfo::AnalogDrums { params }
                 | InstrumentStateInfo::Mallets { params }
-                | InstrumentStateInfo::HybridSynth { params }
                 | InstrumentStateInfo::GranularSynth { params } => {
+                    let mut params = params.clone();
+                    if instrument.instrument_kind() == foniq_core::midi::InstrumentKind::AnalogDrums
+                    {
+                        foniq_instruments::analog_drums::upgrade_params(&mut params);
+                    }
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
+                    }
+                }
+                InstrumentStateInfo::HybridSynth { params, .. } => {
+                    for (index, value) in params.iter().enumerate() {
+                        instrument.set_param(index, *value);
+                    }
+                    let media = req.sampler_audio.get(&info.id);
+                    if let Some((audio, name)) = media.and_then(|media| media.main.as_ref()) {
+                        // The live engine holds the table; a file needs one made.
+                        let table = if foniq_instruments::hybrid::is_table_audio(audio) {
+                            Some(Arc::clone(audio))
+                        } else {
+                            foniq_instruments::hybrid::table_audio(audio).map(Arc::new)
+                        };
+                        if let Some(table) = table {
+                            drop(instrument.load_sample(table, name.clone()));
+                        }
                     }
                 }
                 // The patch makes a different instrument from the default.
@@ -89,13 +110,25 @@ pub(super) fn channel(
                     instrument =
                         foniq_instruments::create_grid(patch, req.sample_rate as f32, params);
                 }
-                InstrumentStateInfo::Sampler { params, zones, .. } => {
+                InstrumentStateInfo::Sampler {
+                    params,
+                    zones,
+                    cuts,
+                    ..
+                } => {
                     for (index, value) in params.iter().enumerate() {
                         instrument.set_param(index, *value);
                     }
                     if let Some(media) = req.sampler_audio.get(&info.id) {
                         if let Some((audio, name)) = &media.main {
                             drop(instrument.load_sample(Arc::clone(audio), name.clone()));
+                            instrument.set_sample_slices(
+                                &foniq_instruments::sampler_slices::SliceMap::analyse(audio),
+                            );
+                            let placed = cuts
+                                .as_deref()
+                                .map(foniq_instruments::sampler_slices::ManualCuts::new);
+                            instrument.set_sample_cuts(placed.as_ref());
                         }
                         for (zone, loaded) in zones.iter().zip(&media.zones) {
                             if let Some((audio, name)) = loaded {

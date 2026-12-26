@@ -201,7 +201,7 @@ impl App {
                 let Some(mut path) = path else {
                     return Task::none();
                 };
-                if !foniq_project::dawproject::is_dawproject(&path) {
+                if !foniq_dawproject::is_dawproject(&path) {
                     path = foniq_core::saved_file::with_file_extension(path, "dawproject", &[]);
                 }
                 let project = self.project_for_save();
@@ -210,14 +210,14 @@ impl App {
                     .project
                     .current_path
                     .clone()
-                    .filter(|p| foniq_project::is_container_path(p));
+                    .filter(|p| foniq_project_file::is_container_path(p));
                 self.state.status_text = format!("Exporting {}...", path.display());
                 let processed = self.processed_arrange_clips();
                 return Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
                             let media = super::daw_export::export_media(&processed);
-                            foniq_project::dawproject::export_with(
+                            foniq_dawproject::export_with(
                                 &project,
                                 container.as_deref(),
                                 &path,

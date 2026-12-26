@@ -204,6 +204,10 @@ pub trait BandCard<'a> {
 
     fn track_id(&self) -> TrackId;
     fn accent(&self) -> Color;
+    /// The swatch of a group's heading; `None` leaves it plain.
+    fn title_hue(&self, _title: &str) -> Option<u8> {
+        None
+    }
     fn param(&self, index: usize) -> Param<'a>;
     /// The plot, filling what it is given.
     fn plot(&self, plot: Self::Plot) -> Element<'a, Message>;
@@ -392,9 +396,12 @@ pub trait BandCard<'a> {
             .note
             .clone()
             .filter(|_| self.header_width(&group) <= width);
-        let mut header = row![heading(group.title)]
-            .spacing(8)
-            .align_y(Alignment::Center);
+        let title = heading(group.title);
+        let title = match self.title_hue(group.title) {
+            Some(hue) => title.color(crate::theme::track_color(hue)),
+            None => title,
+        };
+        let mut header = row![title].spacing(8).align_y(Alignment::Center);
         if let Some(switch) = group.switch {
             header = header.push(switch);
         }

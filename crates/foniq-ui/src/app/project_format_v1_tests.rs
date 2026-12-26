@@ -153,7 +153,8 @@ async fn supported_format_matrix_catalogs_auditions_imports_and_reopens() {
             },
             ..Project::default()
         };
-        foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+        foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project)
+            .unwrap();
         std::fs::remove_file(source_path).unwrap();
 
         let reopened = load_project_async(project_path, sample_rate).await.unwrap();
@@ -236,7 +237,7 @@ async fn warp_arrangement_import_reopens_from_project_media_without_local_source
     let project_path = directory.path().join("warp-import.foniq");
     let raw = one_second_audio();
     foniq_audio_io::file_io::write_wav_file(&source_path, &raw).unwrap();
-    let source = foniq_project::project_format_v1::stage_local_file(&source_path).unwrap();
+    let source = foniq_project_file::project_format_v1::stage_local_file(&source_path).unwrap();
     let treatment = crate::state::AuditionImportInput {
         mode: crate::state::AuditionMode::Warp,
         source_bpm: Some(120.0),
@@ -295,7 +296,7 @@ async fn warp_arrangement_import_reopens_from_project_media_without_local_source
         },
         ..Project::default()
     };
-    foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+    foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
     std::fs::remove_file(source_path).unwrap();
 
     let loaded = load_project_async(project_path, foniq_core::constants::DEFAULT_SAMPLE_RATE)
@@ -315,7 +316,7 @@ async fn warp_sampler_import_bakes_heard_audio_into_project_media() {
     let project_path = directory.path().join("warp-device.foniq");
     let raw = one_second_audio();
     foniq_audio_io::file_io::write_wav_file(&source_path, &raw).unwrap();
-    let source = foniq_project::project_format_v1::stage_local_file(&source_path).unwrap();
+    let source = foniq_project_file::project_format_v1::stage_local_file(&source_path).unwrap();
     let mut track = TrackInfo::new("Sampler");
     track.kind = TrackKind::Midi;
     track.instrument = Some(InstrumentKind::Sampler);
@@ -337,13 +338,14 @@ async fn warp_sampler_import_bakes_heard_audio_into_project_media() {
         zones: Vec::new(),
         params: Vec::new(),
         source: Some(staged),
+        cuts: None,
     });
     let project = Project {
         reduced_latency_monitoring: false,
         tracks: vec![track],
         ..Project::default()
     };
-    foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+    foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
     std::fs::remove_file(source_path).unwrap();
 
     let loaded = load_project_async(project_path, foniq_core::constants::DEFAULT_SAMPLE_RATE)
@@ -416,7 +418,7 @@ async fn v1_reopen_decodes_embedded_audio_after_source_removal() {
         },
         ..Project::default()
     };
-    foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+    foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
     std::fs::remove_file(source_path).unwrap();
 
     let loaded = load_project_async(project_path, foniq_core::constants::DEFAULT_SAMPLE_RATE)
@@ -511,7 +513,8 @@ async fn shortened_section_audio_and_automation_survive_reopen() {
         ..Project::default()
     };
     let saved =
-        foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+        foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project)
+            .unwrap();
     assert_eq!(saved.observation.media_rows_written, 1);
     std::fs::remove_file(source_path).unwrap();
 
@@ -620,7 +623,7 @@ async fn unavailable_media_clip_is_kept_for_relink_on_reopen() {
         },
         ..Project::default()
     };
-    foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+    foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
 
     // Without a Dropbox connection the clip cannot hydrate, but its
     // source reference must survive for relink instead of being
@@ -685,7 +688,7 @@ async fn sourceless_audio_clip_survives_reopen_and_re_save() {
         },
         ..Project::default()
     };
-    foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+    foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
 
     let loaded = load_project_async(
         project_path.clone(),

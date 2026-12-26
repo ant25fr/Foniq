@@ -326,6 +326,8 @@ impl App {
             self.view_file_menu_overlay()
         } else if self.state.view.edit_menu_open {
             self.view_edit_menu_overlay()
+        } else if self.wavetable_library.is_some() {
+            self.view_wavetable_library()
         } else if self.state.view.quick_add.is_some() {
             self.view_quick_add_overlay()
         } else if self.state.view.context_menu.is_some() {
@@ -348,6 +350,7 @@ impl App {
             || self.state.welcome.open
             || self.state.welcome.naming.is_some()
             || self.state.view.quick_add.is_some()
+            || self.wavetable_library.is_some()
             // The wheel scrolls or zooms nothing behind a menu either.
             || self.state.view.context_menu.is_some()
             || self.state.devices.context_menu.is_some();

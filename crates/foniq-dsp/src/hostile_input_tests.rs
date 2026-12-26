@@ -235,3 +235,77 @@ fn sidechain_inputs_of_any_shape_are_survived() {
         }
     });
 }
+
+/// Small deterministic generator: a seed replays exactly.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n.max(1)
+    }
+
+    /// A value in, at the edges of or far outside `min..max`.
+    fn value(&mut self, min: f32, max: f32) -> f32 {
+        match self.below(10) {
+            0 => min,
+            1 => max,
+            2 => min - 1.0e6,
+            3 => max + 1.0e6,
+            4 => f32::NAN,
+            5 => f32::INFINITY,
+            _ => min + (max - min) * (self.below(1_001) as f32 / 1_000.0),
+        }
+    }
+}
+
+/// `FONIQ_FUZZ_SEEDS=20000` runs a longer pass.
+fn seeds() -> u64 {
+    std::env::var("FONIQ_FUZZ_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(100, |count: u64| count / 10)
+}
+
+#[test]
+fn seeded_settings_of_every_effect_stay_finite() {
+    for_each_effect(|kind| {
+        let rate = 44_100.0;
+        let mut fx = create_effect(kind, rate);
+        let descriptors = fx.param_descriptors();
+        for seed in 1..=seeds() {
+            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            if rng.below(16) == 0 {
+                fx = create_effect(kind, rate);
+            }
+            for _ in 0..8 {
+                let index = rng.below(descriptors.len() as u64 + 1) as usize;
+                let (min, max) = descriptors
+                    .get(index)
+                    .map_or((0.0, 1.0), |d| (d.min, d.max));
+                let value = rng.value(min, max);
+                match rng.below(5) {
+                    0 | 1 => {
+                        fx.set_param(index, value);
+                    }
+                    2 => {
+                        fx.set_automated_param(index, value);
+                    }
+                    3 if rng.below(8) == 0 => fx.reset(),
+                    _ => {
+                        let frames = [1, 7, 64, 256][rng.below(4) as usize];
+                        let channels = 1 + rng.below(2) as usize;
+                        let mut buffer = signal(frames, channels, rate);
+                        fx.process(&mut buffer, channels);
+                        assert!(
+                            buffer.iter().all(|s| s.is_finite()),
+                            "non-finite output, seed {seed}"
+                        );
+                    }
+                }
+            }
+        }
+    });
+}

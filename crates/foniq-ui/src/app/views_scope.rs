@@ -1,12 +1,15 @@
 //! A device's scope sent over the arrangement: its plot alone, as big as the
 //! workspace, to set the device on while its card keeps the controls and the
-//! meters, as in Bitwig. The Parametric EQ, the Multiband Dynamics and the
-//! Duck have one.
+//! meters, as in Bitwig. The Parametric EQ, the Multiband Dynamics, the Duck
+//! and the Sampler have one.
 
 use foniq_core::effect::EffectType;
+use foniq_core::id::TrackId;
+use foniq_core::midi::InstrumentKind;
 use iced::widget::{container, opaque, responsive};
 use iced::Element;
 
+use crate::domains::device_params::DeviceParams;
 use crate::domains::eq::is_native_parametric_eq;
 use crate::domains::multiband_dynamics::is_native_multiband_dynamics;
 use crate::message::Message;
@@ -25,6 +28,9 @@ impl App {
     /// the scope back, and the analyser follows the rack: elsewhere the scope
     /// would cover the workspace with no way out and a still spectrum.
     pub(super) fn view_scope(&self) -> Option<Element<'_, Message>> {
+        if let Some(track_id) = self.sampler_scope {
+            return self.view_sampler_scope(track_id);
+        }
         let id = self.scope?;
         let project = &self.state.project_tracks;
         let (track, effect) = project
@@ -48,6 +54,29 @@ impl App {
         // No button here: the one on the card in the rack takes the scope back,
         // and nothing covers a point at the plot's corner.
         // Opaque, so the arrangement under it takes no press or scroll.
+        Some(opaque(shell_card(plot)))
+    }
+
+    /// A Sampler's waveform, or its zones while the card shows them, under
+    /// the same conditions as an effect's scope.
+    fn view_sampler_scope(&self, track_id: TrackId) -> Option<Element<'_, Message>> {
+        let track = self.state.find_track(track_id)?;
+        if self.state.view.detail_panel_tab != DetailPanelTab::Devices
+            || self.state.active_timeline_editor().selected_track != Some(track_id)
+            || track.instrument_kind != Some(InstrumentKind::Sampler)
+        {
+            return None;
+        }
+        let device = DeviceParams::instrument(track)?;
+        let accent = th::track_color(track.color_index);
+        let plot = responsive(move |size| {
+            let height = (size.height - PAD * 2.0).max(0.0);
+            padded(
+                self.sampler_view(track_id, track, device, accent)
+                    .scope(height),
+            )
+        });
+        let plot: Element<'_, Message> = plot.into();
         Some(opaque(shell_card(plot)))
     }
 

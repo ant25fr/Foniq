@@ -235,7 +235,7 @@ cargo run -p foniq-plugin-host --example vst3_probe -- /chemin/plugin.vst3
 Écrire un projet vide :
 
 ```bash
-cargo run -p foniq-project --example empty_project -- /tmp/vide.foniq
+cargo run -p foniq-project-file --example empty_project -- /tmp/vide.foniq
 ```
 
 Galeries de cartes d'appareils, pour les captures d'écran (`eq_device`,

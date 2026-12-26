@@ -20,6 +20,9 @@ pub enum InstrumentCardMsg {
     ShowLinePart(TrackId, usize),
     /// Shows a narrow Drum Rack's selected pad instead of its pads, or back.
     ShowPadSampler(TrackId, bool),
+    /// Shows the controls of the Analog Drums voice at this place in
+    /// `Drum::ALL`, the one just played.
+    ShowDrum(TrackId, usize),
     /// A pad's name as typed so far.
     EditPadName(TrackId, usize, String),
     /// Names the pad as typed.
@@ -34,6 +37,7 @@ impl InstrumentCardMsg {
             | Self::ShowOscillator(id, _)
             | Self::ShowLinePart(id, _)
             | Self::ShowPadSampler(id, _)
+            | Self::ShowDrum(id, _)
             | Self::EditPadName(id, ..)
             | Self::CommitPadName(id) => *id,
         }
@@ -47,6 +51,8 @@ pub struct InstrumentPanel {
     pub oscillator: usize,
     pub line_part: usize,
     pub pad_sampler: bool,
+    /// The Analog Drums voice last played.
+    pub drum: usize,
     /// The pad being named and its name so far.
     pub pad_name: Option<(usize, String)>,
     /// The kit a Drum Rack last loaded or saved.
@@ -58,6 +64,12 @@ impl InstrumentPanel {
     pub fn update(&mut self, message: InstrumentCardMsg) -> Option<(usize, String)> {
         match message {
             InstrumentCardMsg::ShowPage(_, page) => self.page = page,
+            InstrumentCardMsg::ShowDrum(_, drum) => {
+                if let Some(played) = foniq_instruments::analog_drums::Drum::ALL.get(drum) {
+                    self.drum = drum;
+                    self.page = crate::widgets::analog_drums_display::section_of(*played);
+                }
+            }
             InstrumentCardMsg::ShowSecondEnvelope(_, second) => self.second_envelope = second,
             InstrumentCardMsg::ShowOscillator(_, oscillator) => self.oscillator = oscillator,
             InstrumentCardMsg::ShowLinePart(_, part) => self.line_part = part,

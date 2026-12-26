@@ -488,6 +488,18 @@ pub(super) const IMAGER_KEYS: [(usize, &str, bool); 7] = {
     ]
 };
 
+pub(super) const KEY_MATCH_KEYS: [(usize, &str, bool); 6] = {
+    use foniq_dsp::key_match::param::*;
+    [
+        (MODE, "mode", true),
+        (KEY, "key", true),
+        (SCALE, "scale", true),
+        (SPEED, "speed", false),
+        (AMOUNT, "amount", false),
+        (MIX, "mix", false),
+    ]
+};
+
 pub(super) const KEY_FINDER_KEYS: [(usize, &str, bool); 5] = {
     use foniq_dsp::key_finder::param::*;
     [
@@ -516,7 +528,7 @@ pub(super) const DUCK_KEYS: [(usize, &str, bool); 11] = {
     ]
 };
 
-pub(super) const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 14] = {
+pub(super) const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 45] = {
     use foniq_instruments::analog_drums::param::*;
     [
         (TUNE, "tune", false),
@@ -533,6 +545,37 @@ pub(super) const ANALOG_DRUMS_KEYS: [(usize, &str, bool); 14] = {
         (KICK_CLICK, "kick_click", false),
         (SNARE_TONE, "snare_tone", false),
         (HAT_TONE, "hat_tone", false),
+        (KICK_LEVEL, "kick_level", false),
+        (SNARE_LEVEL, "snare_level", false),
+        (CLAP_LEVEL, "clap_level", false),
+        (HAT_LEVEL, "hat_level", false),
+        (TOM_LEVEL, "tom_level", false),
+        (CYMBAL_LEVEL, "cymbal_level", false),
+        (CLAP_TONE, "clap_tone", false),
+        (CLAP_SPREAD, "clap_spread", false),
+        (OPEN_HAT, "open_hat", false),
+        (TOM_TUNE, "tom_tune", false),
+        (TOM_SWEEP, "tom_sweep", false),
+        (CYMBAL_TONE, "cymbal_tone", false),
+        (KICK_ATTACK, "kick_attack", false),
+        (KICK_SUSTAIN, "kick_sustain", false),
+        (KICK_RELEASE, "kick_release", false),
+        (SNARE_ATTACK, "snare_attack", false),
+        (SNARE_SUSTAIN, "snare_sustain", false),
+        (SNARE_RELEASE, "snare_release", false),
+        (CLAP_ATTACK, "clap_attack", false),
+        (CLAP_SUSTAIN, "clap_sustain", false),
+        (CLAP_RELEASE, "clap_release", false),
+        (HAT_ATTACK, "hat_attack", false),
+        (HAT_SUSTAIN, "hat_sustain", false),
+        (HAT_RELEASE, "hat_release", false),
+        (TOM_ATTACK, "tom_attack", false),
+        (TOM_SUSTAIN, "tom_sustain", false),
+        (TOM_RELEASE, "tom_release", false),
+        (CYMBAL_ATTACK, "cymbal_attack", false),
+        (CYMBAL_SUSTAIN, "cymbal_sustain", false),
+        (CYMBAL_RELEASE, "cymbal_release", false),
+        (CLAP_DECAY, "clap_decay", false),
     ]
 };
 
@@ -554,7 +597,7 @@ pub(super) const MALLETS_KEYS: [(usize, &str, bool); 12] = {
     ]
 };
 
-pub(super) const HYBRID_KEYS: [(usize, &str, bool); 27] = {
+pub(super) const HYBRID_KEYS: [(usize, &str, bool); 28] = {
     use foniq_instruments::hybrid::param::*;
     [
         (OSCILLATOR, "oscillator", true),
@@ -584,6 +627,7 @@ pub(super) const HYBRID_KEYS: [(usize, &str, bool); 27] = {
         (VOICE_MODE, "voice_mode", true),
         (VELOCITY, "velocity", false),
         (VOLUME_DB, "volume", false),
+        (TABLE, "table", true),
     ]
 };
 
@@ -767,10 +811,11 @@ pub(super) const SYNTH_KEYS: [&str; foniq_instruments::synth::param::COUNT] = [
 
 /// How a Sampler plays its sample. The root, trim and loop points belong
 /// to the sample itself, so a preset leaves them where they are.
-pub(super) const SAMPLER_KEYS: [(usize, &str); 29] = {
+pub(super) const SAMPLER_KEYS: [(usize, &str); 41] = {
     use foniq_instruments::sampler::param::*;
     [
         (ATTACK, "attack"),
+        (HOLD, "hold"),
         (DECAY, "decay"),
         (SUSTAIN, "sustain"),
         (RELEASE, "release"),
@@ -799,6 +844,17 @@ pub(super) const SAMPLER_KEYS: [(usize, &str); 29] = {
         (LFO_TARGET, "lfo_target"),
         (LFO_RATE, "lfo_rate"),
         (LFO_AMOUNT, "lfo_amount"),
+        (SLICE_MODE, "slice_mode"),
+        (SLICE_COUNT, "slice_count"),
+        (SLICE_SENSITIVITY, "slice_sensitivity"),
+        (STRETCH, "stretch"),
+        (SPEED, "speed"),
+        (GRAIN, "grain"),
+        (FREEZE, "freeze"),
+        (POSITION, "position"),
+        (MOTION, "motion"),
+        (DENSITY, "density"),
+        (SNAP, "snap"),
     ]
 };
 

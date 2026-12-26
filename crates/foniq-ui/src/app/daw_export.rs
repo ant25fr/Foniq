@@ -3,7 +3,7 @@
 
 use foniq_audio_io::file_io::{decode_audio_cursor, encode_wav_as};
 use foniq_core::wav_depth::WavBitDepth;
-use foniq_project::dawproject::{ExportMedia, MediaFormat};
+use foniq_dawproject::{ExportMedia, MediaFormat};
 
 use crate::played_audio::{differs_from_its_source, heard_audio};
 use crate::state::UiClip;

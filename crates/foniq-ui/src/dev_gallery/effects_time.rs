@@ -1,6 +1,7 @@
 //! Galleries of the delay, saturation and modulation effect cards.
 
 use super::*;
+use iced::widget::column;
 
 /// Native Delay at each width tier and section height it adapts to, on the
 /// Dotted Bounce preset as in the concept, with an output level standing in

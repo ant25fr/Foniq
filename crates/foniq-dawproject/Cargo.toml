@@ -1,0 +1,22 @@
+[package]
+name = "foniq-dawproject"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "DAWproject (.dawproject) import and export for Foniq projects."
+
+[lints]
+workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-project = { workspace = true }
+foniq-project-file = { workspace = true }
+foniq-xml = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

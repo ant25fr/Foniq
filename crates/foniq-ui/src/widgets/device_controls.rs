@@ -184,6 +184,8 @@ pub struct Param<'a> {
     target: Option<KnobTarget>,
     label: Option<&'a str>,
     host_rate: Option<u32>,
+    drag: bool,
+    whole: bool,
 }
 
 impl<'a> Param<'a> {
@@ -203,7 +205,21 @@ impl<'a> Param<'a> {
             target: None,
             label: None,
             host_rate: None,
+            drag: false,
+            whole: false,
         }
+    }
+
+    /// Lets the value itself be dragged up and down, besides being typed.
+    pub fn draggable(mut self) -> Self {
+        self.drag = true;
+        self
+    }
+
+    /// `draggable`, in steps of one.
+    pub fn draggable_whole(mut self) -> Self {
+        self.whole = true;
+        self.draggable()
     }
 
     /// The sample rate the device runs at, for values that read as a
@@ -346,6 +362,25 @@ impl<'a> Param<'a> {
             index: self.index,
             text: format.edit_text(self.value()),
         });
+        if self.drag {
+            let value = crate::widgets::drag_value::DragValue {
+                track_id: self.track_id,
+                slot: self.device.slot,
+                index: self.index,
+                value: self.value(),
+                min: descriptor.min,
+                max: descriptor.max,
+                whole: self.whole,
+                label: format.format(self.value()),
+                size: VALUE_SIZE,
+                accent,
+                click: begin,
+            };
+            return canvas(value)
+                .width(self.value_width().max(36.0))
+                .height(VALUE_SIZE + 6.0)
+                .into();
+        }
         button(
             text(format.format(self.value()))
                 .size(VALUE_SIZE)

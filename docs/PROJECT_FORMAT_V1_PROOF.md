@@ -19,7 +19,7 @@ The existing JSON production save/load path remains unchanged.
 Run:
 
 ```sh
-cargo run --release -p foniq-project --bin project-format-v1-proof -- /tmp/foniq-card-01-measurement
+cargo run --release -p foniq-project-file --bin project-format-v1-proof -- /tmp/foniq-card-01-measurement
 ```
 
 The deterministic fixture contains:

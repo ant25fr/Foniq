@@ -220,6 +220,7 @@ async fn get(client: &reqwest::Client, url: &str) -> Result<reqwest::Response, S
 /// Fetches the newest release's package for this install, checks it, and
 /// puts it in place.
 pub async fn download_and_install() -> Result<Installed, String> {
+    foniq_core::offline::ensure_online("update download")?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let kind = install_kind(&exe, std::env::var_os("APPIMAGE").map(PathBuf::from));
     if let InstallKind::Elsewhere(reason) = kind {

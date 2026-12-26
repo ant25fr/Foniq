@@ -297,7 +297,7 @@ pub fn template_file(name: &str) -> Result<PathBuf, &'static str> {
     if device || name.len() > 120 {
         return Err("The system keeps that name for itself, or it is too long");
     }
-    Ok(templates_dir().join(format!("{name}.{}", foniq_project::PROJECT_EXTENSION)))
+    Ok(templates_dir().join(format!("{name}.{}", foniq_project_file::PROJECT_EXTENSION)))
 }
 
 /// A template saved by the user.
@@ -363,7 +363,7 @@ pub fn list_templates(folder: &Path) -> Vec<UserTemplate> {
         .filter(|path| {
             path.is_file()
                 && path.extension().is_some_and(|extension| {
-                    extension.eq_ignore_ascii_case(foniq_project::PROJECT_EXTENSION)
+                    extension.eq_ignore_ascii_case(foniq_project_file::PROJECT_EXTENSION)
                 })
         })
         .filter_map(|path| {

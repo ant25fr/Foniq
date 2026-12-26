@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use foniq_project::project_format_v1::{
+use foniq_project_file::project_format_v1::{
     abort_mid_save, hex_sha256, representative_document, ProjectContainer, Provenance, StagedMedia,
 };
 

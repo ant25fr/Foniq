@@ -55,6 +55,8 @@ pub struct ProjectTrack {
     /// The zones of a multisample Sampler, in the order the engine holds
     /// them.
     pub sample_zones: Vec<UiSampleZone>,
+    /// Slice cuts placed by hand; `None` while the slice controls place them.
+    pub sample_cuts: Option<Vec<f32>>,
     pub instrument_params: Vec<f32>,
     /// The patch of a Grid instrument.
     pub grid: Option<foniq_core::grid::GridPatch>,
@@ -119,6 +121,7 @@ impl ProjectTrack {
             sample_source: None,
             sample_audio: None,
             sample_zones: Vec::new(),
+            sample_cuts: None,
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),
             selected_drum_pad: 0,
@@ -168,6 +171,7 @@ impl ProjectTrack {
             sample_source: None,
             sample_audio: None,
             sample_zones: Vec::new(),
+            sample_cuts: None,
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),
             selected_drum_pad: 0,

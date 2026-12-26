@@ -202,6 +202,7 @@ impl App {
                 track.instrument_kind = None;
                 track.sample_name = None;
                 track.sample_source = None;
+                track.sample_cuts = None;
                 track.sample_audio = None;
                 track.sample_zones.clear();
                 track.instrument_params.clear();

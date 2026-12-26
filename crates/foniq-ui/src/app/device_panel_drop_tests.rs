@@ -264,3 +264,74 @@ async fn the_implied_sampler_and_its_sample_survive_save_and_reopen() {
         .fold(0.0f32, f32::max);
     assert!(worst < 1e-6, "reopened sample differs by {worst}");
 }
+
+/// Saves `app` in `directory` and opens the file in a fresh app.
+async fn save_and_reopen(app: &App, directory: &Path) -> App {
+    let project_path = directory.join("reopened.foniq");
+    save_project_async(project_path.clone(), None, app.project_for_save())
+        .await
+        .unwrap();
+    let loaded = load_project_async(project_path, app.state.transport.sample_rate)
+        .await
+        .unwrap();
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut reopened = test_support::app();
+    reopened.rebuild_from_loaded_project(loaded);
+    reopened
+}
+
+#[tokio::test]
+async fn a_sampler_s_knobs_and_hand_placed_cuts_survive_save_and_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut app, track_id) = app_with_midi_track();
+    drop_on_panel(&mut app, track_id, kick(directory.path())).await;
+    let _ = app.update(Message::SetSamplerCuts {
+        track_id,
+        cuts: Some(vec![0.25, 0.7]),
+    });
+    let volume = foniq_instruments::sampler::param::VOLUME;
+    let _ = app.update(Message::Devices(
+        crate::domains::devices::DevicesMsg::SetInstrumentParam(track_id, volume, 0.5),
+    ));
+    let before = app.state.find_track(track_id).unwrap();
+    let params = before.instrument_params.clone();
+    assert_eq!(params[volume], 0.5);
+
+    let reopened = save_and_reopen(&app, directory.path()).await;
+    let track = reopened.state.find_track(track_id).unwrap();
+    assert_eq!(track.sample_cuts, Some(vec![0.25, 0.7]));
+    assert_eq!(track.instrument_params, params);
+    assert!(track.sample_audio.is_some());
+}
+
+#[tokio::test]
+async fn a_hybrid_s_imported_wavetable_survives_save_and_reopen() {
+    use crate::app::wavetable_library::WavetableMsg;
+    use foniq_instruments::hybrid::param;
+    let directory = tempfile::tempdir().unwrap();
+    let (mut app, track_id) = app_with_midi_track();
+    let _ = app.update(Message::Devices(
+        crate::domains::devices::DevicesMsg::SetTrackInstrument(
+            track_id,
+            foniq_core::midi::InstrumentKind::HybridSynth,
+        ),
+    ));
+    let _ = app.update(Message::Wavetables(WavetableMsg::Open(track_id)));
+    let file = kick(directory.path());
+    let audio = std::sync::Arc::new(DecodedAudio {
+        channels: vec![vec![0.5; 2_048]],
+        sample_rate: 48_000,
+    });
+    let _ = app.update(Message::Wavetables(WavetableMsg::Loaded(
+        track_id,
+        file,
+        Ok(audio),
+    )));
+    let table = app.state.find_track(track_id).unwrap().instrument_params[param::TABLE];
+
+    let reopened = save_and_reopen(&app, directory.path()).await;
+    let track = reopened.state.find_track(track_id).unwrap();
+    assert_eq!(track.instrument_params[param::TABLE], table);
+    assert_eq!(track.sample_name.as_deref(), Some("kick.wav"));
+    assert!(track.sample_audio.is_some(), "the table's sound is loaded");
+}

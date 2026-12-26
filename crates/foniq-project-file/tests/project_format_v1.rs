@@ -11,12 +11,12 @@ use foniq_core::track::{
     ClipFades, ClipGainDb, ClipInfo, ClipTranspose, DrumPadState, InstrumentStateInfo,
     MediaSourceRef, TrackInfo,
 };
-use foniq_project::project_format_v1::{
+use foniq_project::{Project, SectionInfo, SectionLaunchQuantization, TimelineInfo};
+use foniq_project_file::project_format_v1::{
     detect_project_format, hex_sha256, representative_document, save_project_v1, stage_local_file,
     stage_remote_file, strip_staged_sources, sweep_staging_root, ProjectContainer,
     ProjectFileFormat, ProjectFormatError, Provenance, StagedMedia, APPLICATION_ID, FORMAT_VERSION,
 };
-use foniq_project::{Project, SectionInfo, SectionLaunchQuantization, TimelineInfo};
 
 fn stage(path: PathBuf, id: &str, seed: u8) -> (StagedMedia, Vec<u8>) {
     let bytes: Vec<u8> = (0..2 * 1024 * 1024)

@@ -28,6 +28,7 @@ fn a_wavetable_synth_s_state_survives_a_save() {
 fn a_hybrid_synth_s_state_survives_a_save() {
     let state = InstrumentStateInfo::HybridSynth {
         params: vec![1.0, 0.45, 0.8, -1.0],
+        table: None,
     };
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(json["kind"], "hybrid_synth");
@@ -514,6 +515,7 @@ fn a_sampler_state_without_zones_loads_and_zones_survive_a_round_trip() {
             velocity_low: 1,
             velocity_high: 127,
         }],
+        cuts: None,
     };
     let text = serde_json::to_string(&with).unwrap();
     assert_eq!(

@@ -62,18 +62,26 @@ fn stage_rendered_audio(
 ) -> Result<MediaSourceRef, String> {
     let staged = match source {
         MediaSourceRef::StagedRemoteProjectMedia { provenance, .. } => {
-            foniq_project::project_format_v1::stage_remote_content(file_name, bytes, *provenance)
+            foniq_project_file::project_format_v1::stage_remote_content(
+                file_name,
+                bytes,
+                *provenance,
+            )
         }
         MediaSourceRef::ProjectMedia {
             provenance: Some(provenance),
             ..
         } if matches!(provenance.as_ref(), MediaProvenance::Remote { .. }) => {
-            foniq_project::project_format_v1::stage_remote_content(file_name, bytes, *provenance)
+            foniq_project_file::project_format_v1::stage_remote_content(
+                file_name,
+                bytes,
+                *provenance,
+            )
         }
         MediaSourceRef::LocalFile { path }
         | MediaSourceRef::StagedProjectMedia {
             source_path: path, ..
-        } => foniq_project::project_format_v1::stage_local_content(&path, file_name, bytes),
+        } => foniq_project_file::project_format_v1::stage_local_content(&path, file_name, bytes),
         MediaSourceRef::ProjectMedia { provenance, .. } => {
             let source_path = provenance
                 .and_then(|provenance| match *provenance {
@@ -81,7 +89,11 @@ fn stage_rendered_audio(
                     MediaProvenance::Remote { .. } => None,
                 })
                 .unwrap_or_else(|| std::path::PathBuf::from("Project Media"));
-            foniq_project::project_format_v1::stage_local_content(&source_path, file_name, bytes)
+            foniq_project_file::project_format_v1::stage_local_content(
+                &source_path,
+                file_name,
+                bytes,
+            )
         }
         MediaSourceRef::DropboxFile { .. } => {
             return Err("Slice to Drum Rack needs materialized Project Media".into());
@@ -235,7 +247,8 @@ mod tests {
             tracks: vec![track],
             ..foniq_project::Project::default()
         };
-        foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+        foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project)
+            .unwrap();
 
         let reopened = crate::app::tasks::load_project_async(project_path, 48_000)
             .await

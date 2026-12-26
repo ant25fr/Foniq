@@ -89,6 +89,7 @@ fn a_project_holds_audio_through_a_clip_or_a_sampled_device() {
         source: Some(MediaSourceRef::LocalFile {
             path: PathBuf::from("keys.wav"),
         }),
+        cuts: None,
     });
     project.tracks.push(sampler);
     assert!(project.holds_audio());

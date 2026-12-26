@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "The project as data: tracks, clips, sections. No file format, no engine."
 
 [lints]
 workspace = true
@@ -12,8 +13,4 @@ workspace = true
 foniq-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-rusqlite = { version = "0.32", features = ["bundled"] }
-sha2 = "0.10"
 tempfile = "3"
-zip = { version = "2", default-features = false, features = ["deflate"] }
-quick-xml = "0.38"

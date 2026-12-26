@@ -73,6 +73,7 @@ fn sampler_echo_fixture() -> (BounceRequest, Vec<Command>) {
         zones: Vec::new(),
         params: Vec::new(),
         source: None,
+        cuts: None,
     });
     commands.push(Command::add_track(tid));
     commands.push(Command::set_built_in_instrument(

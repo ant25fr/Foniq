@@ -186,3 +186,40 @@ fn leaving_the_window_lets_go_of_step_input_keys() {
 
     assert!(app.state.piano_roll.step_keys.is_empty());
 }
+
+#[test]
+fn the_keyboard_plays_in_every_workspace() {
+    let (mut app, _) = app_with_midi_track();
+    let _ = app.update(Message::ToggleComputerKeyboard);
+    let now = Instant::now();
+    for workspace in [Workspace::Perform, Workspace::Mix, Workspace::Arrange] {
+        app.state.view.workspace = workspace;
+        assert!(app.play_computer_keyboard(&key(Code::KeyA, true), now));
+        assert!(app.play_computer_keyboard(&key(Code::KeyA, false), now));
+    }
+    // Off, the Perform keys launch Clips as before.
+    let _ = app.update(Message::ToggleComputerKeyboard);
+    app.state.view.workspace = Workspace::Perform;
+    assert!(!app.play_computer_keyboard(&key(Code::KeyA, true), now));
+}
+
+#[test]
+fn a_key_held_across_a_change_of_view_is_not_struck_again() {
+    let (mut app, _) = app_with_midi_track();
+    let now = Instant::now();
+    app.toggle_computer_keyboard();
+    assert!(app.play_computer_keyboard(&key(Code::KeyA, true), now));
+    let _ = app.update(Message::View(ViewMsg::SwitchWorkspace(
+        crate::state::Workspace::Perform,
+    )));
+    // The system's repeat of the key still down.
+    assert!(matches!(
+        app.state.computer_keyboard.press(Code::KeyA),
+        Some(crate::domains::computer_keyboard::Pressed::Taken)
+    ));
+    assert!(app.play_computer_keyboard(&key(Code::KeyA, false), now));
+    assert!(matches!(
+        app.state.computer_keyboard.press(Code::KeyA),
+        Some(crate::domains::computer_keyboard::Pressed::Play(_))
+    ));
+}

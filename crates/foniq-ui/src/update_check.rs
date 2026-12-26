@@ -206,6 +206,7 @@ struct LatestRelease {
 /// Callers cannot distinguish the failures because none of them should
 /// change what the user sees.
 pub async fn fetch_latest_tag() -> Option<String> {
+    foniq_core::offline::ensure_online("release check").ok()?;
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()
@@ -231,6 +232,9 @@ pub async fn fetch_latest_tag() -> Option<String> {
 /// handler, so it runs on a blocking thread: the UI thread must never
 /// wait on a browser launch.
 pub async fn open_releases_page() {
+    if foniq_core::offline::ensure_online("releases page").is_err() {
+        return;
+    }
     let _ = tokio::task::spawn_blocking(|| {
         let _ = open::that(RELEASES_PAGE_URL);
     })
@@ -390,5 +394,24 @@ mod tests {
         assert!(state.notice().is_some(), "no answer says nothing");
         state.record_result(Some("v0.0.1".into()), 3);
         assert_eq!(state.notice(), None);
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    #[test]
+    fn offline_the_release_check_and_the_update_make_no_request() {
+        foniq_core::offline::set_offline(true);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime");
+        let started = std::time::Instant::now();
+        let tag = runtime.block_on(super::fetch_latest_tag());
+        let installed = runtime.block_on(crate::update_install::download_and_install());
+        foniq_core::offline::set_offline(false);
+        assert_eq!(tag, None);
+        assert!(installed.is_err_and(|why| why.contains("offline")));
+        // No DNS, no connection: it answers at once, not after a timeout.
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

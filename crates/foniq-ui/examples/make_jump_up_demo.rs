@@ -953,7 +953,7 @@ fn main() {
     if live.exists() {
         std::fs::remove_file(live).expect("replace the earlier demo");
     }
-    foniq_project::project_format_v1::save_project_v1(live, None, live_set())
+    foniq_project_file::project_format_v1::save_project_v1(live, None, live_set())
         .expect("save demo project");
     println!("wrote {}", live.display());
 }

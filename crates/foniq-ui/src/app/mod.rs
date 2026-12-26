@@ -77,6 +77,11 @@ struct App {
     card_panels: device_panels::DevicePanels<crate::domains::device_card::CardPanelState>,
     /// The device whose scope is sent over the arrangement, if any.
     scope: Option<foniq_core::id::EffectId>,
+    /// The track whose Sampler waveform is over the arrangement; never set
+    /// along with `scope`.
+    sampler_scope: Option<foniq_core::id::TrackId>,
+    /// The open wavetable library.
+    wavetable_library: Option<wavetable_library::WavetableLibrary>,
     multiband_panels:
         device_panels::DevicePanels<crate::domains::multiband_dynamics::MultibandPanelState>,
     instrument_panels: std::collections::HashMap<
@@ -370,6 +375,7 @@ mod views_takes;
 mod views_transient_analysis;
 mod views_transport;
 mod views_welcome;
+pub(crate) mod wavetable_library;
 mod welcome;
 mod window_policy;
 
@@ -391,6 +397,8 @@ mod desktop_pointer_windows_tests;
 mod desktop_pointer_x11;
 mod drop_target_probe;
 
+#[cfg(test)]
+mod agent_reopen_tests;
 #[cfg(test)]
 mod arrange_fixes_tests;
 #[cfg(test)]
@@ -466,13 +474,13 @@ mod instrument_media_ui_flow_tests;
 #[cfg(test)]
 mod damaged_project_fuzz_tests;
 #[cfg(test)]
-mod message_fuzz_tests;
-#[cfg(test)]
 mod hostile_project_tests;
 #[cfg(test)]
 mod instrument_placement_tests;
 #[cfg(test)]
 mod loop_region_persistence_tests;
+#[cfg(test)]
+mod message_fuzz_tests;
 #[cfg(test)]
 mod project_format_v1_tests;
 #[cfg(test)]
@@ -483,6 +491,8 @@ mod sample_rate_reopen_tests;
 mod save_round_trip_tests;
 #[cfg(test)]
 mod track_height_tests;
+#[cfg(test)]
+mod user_files_fuzz_tests;
 
 impl Drop for App {
     fn drop(&mut self) {
@@ -513,6 +523,12 @@ impl App {
     }
 
     fn send_command(&mut self, cmd: EngineCommand) {
+        // A sample loaded anew starts without its slices.
+        if let EngineCommand::LoadSamplerSample { track_id, .. } = &cmd {
+            if let Some(slices) = self.state.sampler_slices.get_mut(track_id) {
+                slices.sent = false;
+            }
+        }
         crate::domains::EngineHandle::send(&mut self.cmd_tx, cmd);
     }
 

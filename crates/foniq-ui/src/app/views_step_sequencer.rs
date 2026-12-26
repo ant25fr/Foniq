@@ -91,6 +91,11 @@ impl App {
             notes: clip.notes.clone(),
             span: span.clone(),
             step,
+            bar_beats: self
+                .state
+                .transport
+                .meter
+                .bar_length_at(clip.position_beats),
             page: state.page,
             lane: state.lane,
             row: row_shown,

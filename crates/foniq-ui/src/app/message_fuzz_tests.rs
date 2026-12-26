@@ -621,6 +621,89 @@ mod regressions {
         sound(&app).expect("the app is still sound");
     }
 
+    /// The fuzz duplicated a clip past the last beat a project keeps: it moved
+    /// back when the project was opened again.
+    #[test]
+    fn a_note_clip_goes_no_further_than_a_project_keeps_it() {
+        let (mut app, id) = app_with_a_track();
+        drop(
+            app.update(Message::Arrangement(ArrangementMsg::CreateNoteClipAt {
+                track_id: id,
+                position_beats: 12_000.0,
+            })),
+        );
+        for _ in 0..1_100 {
+            drop(app.update(Message::Arrangement(ArrangementMsg::DuplicateSelectedClip)));
+        }
+        let furthest = app
+            .state
+            .arrangement
+            .timeline
+            .by_track
+            .values()
+            .flat_map(|content| content.note_clips.iter())
+            .map(|clip| clip.position_beats)
+            .fold(0.0_f64, f64::max);
+        assert!(
+            furthest <= foniq_core::midi::NOTE_CONTENT_END_BEATS,
+            "{furthest}"
+        );
+    }
+
+    /// The fuzz did it again: a copy laid over a very long clip left the rest
+    /// of that clip starting past the limit.
+    #[test]
+    fn what_is_left_of_an_overwritten_clip_starts_within_the_limit() {
+        let (mut app, id) = app_with_a_track();
+        let end = foniq_core::midi::NOTE_CONTENT_END_BEATS;
+        drop(
+            app.update(Message::Arrangement(ArrangementMsg::CreateNoteClipAt {
+                track_id: id,
+                position_beats: end - 2.0,
+            })),
+        );
+        // Made long: it ends far past the limit.
+        let long = app
+            .state
+            .arrangement
+            .timeline
+            .by_track
+            .values()
+            .flat_map(|content| content.note_clips.iter())
+            .map(|clip| clip.id)
+            .next()
+            .expect("the long clip");
+        drop(
+            app.update(Message::Arrangement(ArrangementMsg::ResizeSelectedClips {
+                anchor: crate::state::ArrangementSelection::NoteClip {
+                    track_id: id,
+                    clip_id: long,
+                },
+                new_duration_beats: 100.0,
+            })),
+        );
+        // Copies of a short clip before it reach over its start.
+        drop(
+            app.update(Message::Arrangement(ArrangementMsg::CreateNoteClipAt {
+                track_id: id,
+                position_beats: end - 10.0,
+            })),
+        );
+        for _ in 0..3 {
+            drop(app.update(Message::Arrangement(ArrangementMsg::DuplicateSelectedClip)));
+        }
+        let furthest = app
+            .state
+            .arrangement
+            .timeline
+            .by_track
+            .values()
+            .flat_map(|content| content.note_clips.iter())
+            .map(|clip| clip.position_beats)
+            .fold(0.0_f64, f64::max);
+        assert!(furthest <= end, "{furthest}");
+    }
+
     #[test]
     fn a_note_at_no_beat_makes_no_note_and_the_project_still_loads() {
         let (mut app, id) = app_with_a_track();

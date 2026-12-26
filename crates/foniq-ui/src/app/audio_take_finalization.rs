@@ -245,7 +245,8 @@ mod tests {
             },
             ..Default::default()
         };
-        foniq_project::project_format_v1::save_project_v1(&project_path, None, project).unwrap();
+        foniq_project_file::project_format_v1::save_project_v1(&project_path, None, project)
+            .unwrap();
 
         let reopened = load_project_async(project_path, 48_000).await.unwrap();
         assert_eq!(reopened.project.arrange.clips[0].position, 12_345);

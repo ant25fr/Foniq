@@ -18,7 +18,7 @@ on:
       - 'crates/foniq-ui/src/domains/browser_desktop_drop.rs'
       - 'crates/foniq-ui/src/domains/desktop_pointer*.rs'
       - 'crates/foniq-ui/Cargo.toml'
-      - 'crates/foniq-project/examples/empty_project.rs'
+      - 'crates/foniq-project-file/examples/empty_project.rs'
       - 'scripts/desktop-drop/**'
       - '.github/workflows/desktop-drop.yml'
 
@@ -71,7 +71,7 @@ jobs:
           fi
           rm -rf "$settings"
           python scripts/desktop-drop/fixtures.py "$RUNNER_TEMP/drop" "$settings" "$INTERFACE_SCALE"
-          cargo run --release --locked -p foniq-project --example empty_project -- "$RUNNER_TEMP/drop/project.foniq"
+          cargo run --release --locked -p foniq-project-file --example empty_project -- "$RUNNER_TEMP/drop/project.foniq"
 
       - name: Drag into FONIQ (Windows)
         if: runner.os == 'Windows'

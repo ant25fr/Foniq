@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::meter::{MeterMap, TimeSignature};
 use crate::midi::{MidiNote, NOTE_CONTENT_END_BEATS};
 use crate::midi_expression::{ControllerEvent, MidiExpression};
 
@@ -419,6 +420,76 @@ impl MidiFile {
             tracks,
             length_beats: beats(end_tick).max(last_note_end),
         })
+    }
+
+    /// The tempo a file opens at: its first Set Tempo, in beats per minute.
+    /// `None` when it sets none, or one that makes no sense.
+    pub fn read_tempo(bytes: &[u8]) -> Option<f64> {
+        let smf = std::panic::catch_unwind(|| midly::Smf::parse(bytes))
+            .ok()?
+            .ok()?;
+        let microseconds = smf
+            .tracks
+            .iter()
+            .flatten()
+            .find_map(|event| match event.kind {
+                midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(tempo)) => {
+                    Some(tempo.as_int())
+                }
+                _ => None,
+            })?;
+        let bpm = 60_000_000.0 / f64::from(microseconds.max(1));
+        (20.0..=999.0).contains(&bpm).then_some(bpm)
+    }
+
+    /// The time signatures of a file, on the bars they fall on. A change
+    /// inside a bar moves to the nearest bar line; signatures Foniq cannot
+    /// count are skipped, and 4/4 holds until the first one.
+    pub fn read_signatures(bytes: &[u8]) -> MeterMap {
+        let mut map = MeterMap::default();
+        let Some(smf) = std::panic::catch_unwind(|| midly::Smf::parse(bytes))
+            .ok()
+            .and_then(Result::ok)
+        else {
+            return map;
+        };
+        let midly::Timing::Metrical(ticks) = smf.header.timing else {
+            return map;
+        };
+        let ticks_per_beat = f64::from(ticks.as_int().max(1));
+        let mut changes = Vec::new();
+        for events in &smf.tracks {
+            let mut tick = 0u64;
+            for event in events {
+                tick = tick.saturating_add(u64::from(event.delta.as_int()));
+                if let midly::TrackEventKind::Meta(midly::MetaMessage::TimeSignature(
+                    numerator,
+                    power,
+                    ..,
+                )) = event.kind
+                {
+                    let signature = 1u8
+                        .checked_shl(u32::from(power))
+                        .and_then(|denominator| TimeSignature::new(numerator, denominator));
+                    if let Some(signature) = signature {
+                        let beat = (tick as f64 / ticks_per_beat).min(NOTE_CONTENT_END_BEATS);
+                        changes.push((beat, signature));
+                    }
+                }
+            }
+        }
+        // Stable: of two on one tick, the later in the file wins.
+        changes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The bar and beat of the last change placed, and its bar length.
+        let (mut bar, mut start, mut length) = (0u32, 0.0, TimeSignature::FOUR_FOUR.bar_length());
+        for (beat, signature) in changes {
+            let bars = ((beat - start) / length).round().max(0.0);
+            bar = bar.saturating_add(bars as u32);
+            start += bars * length;
+            length = signature.bar_length();
+            map.set_change(bar, signature);
+        }
+        map
     }
 
     /// Every track's notes as one sorted list, for a single Clip.

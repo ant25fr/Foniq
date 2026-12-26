@@ -324,3 +324,27 @@ fn modulation_and_the_wheel_move_the_pitch() {
     // Two semitones above 220 Hz.
     assert!((found - 246.9).abs() < 5.0, "{found}");
 }
+
+#[test]
+fn a_held_note_shows_its_grains_and_silence_shows_none() {
+    use crate::Instrument;
+    let mut synth = GranularSynth::new(48_000.0);
+    let heads = |synth: &GranularSynth| synth.playheads().unwrap().get().to_vec();
+    assert!(heads(&synth).is_empty());
+    for pitch in [48, 60, 67] {
+        synth.note_on(pitch, 100);
+    }
+    let mut buffer = vec![0.0; 19_200];
+    synth.render(&mut buffer, 2);
+    let first = heads(&synth);
+    assert!(!first.is_empty() && first.len() <= crate::sampler_slices::MAX_PLAYHEADS);
+    assert!(first
+        .iter()
+        .all(|&(at, level)| (0.0..=1.0).contains(&at) && (0.0..=1.0).contains(&level)));
+    assert!(first.iter().any(|&(_, level)| level > 0.0));
+    let mut buffer = vec![0.0; 960];
+    synth.render(&mut buffer, 2);
+    assert_ne!(first, heads(&synth), "the grains move");
+    synth.reset();
+    assert!(heads(&synth).is_empty());
+}

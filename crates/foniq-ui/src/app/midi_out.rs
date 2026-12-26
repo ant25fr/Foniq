@@ -1,6 +1,7 @@
 //! MIDI to hardware: the output ports, the clock, the transport messages and
 //! the time code Foniq sends, and the port and channel each track plays on.
 
+use crate::i18n::{tr, tr_args};
 use std::time::Duration;
 
 use foniq_audio_io::midi_output::{list_midi_output_ports, MidiOutputHost, OutputReport};
@@ -118,8 +119,8 @@ pub(crate) struct SlotChoice(pub Option<u8>);
 impl std::fmt::Display for SlotChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
-            None => f.write_str("No output"),
-            Some(slot) => write!(f, "Output {}", slot + 1),
+            None => f.write_str(&tr("midiout-no-output")),
+            Some(slot) => f.write_str(&tr_args("midiout-output", |a| a.set("number", slot + 1))),
         }
     }
 }
@@ -231,37 +232,29 @@ impl App {
         use iced::widget::{column, row, text, Space};
         let settings = &self.midi_out.settings;
         let mut rows: Vec<Element<'_, Message>> = vec![setting_row(
-            "MIDI outputs",
-            Some(
-                hint(
-                    "Eight outputs, each sent to a port of your choice: hardware synths, \
-                     a drum machine, a DAW in sync. A track plays on one of them from \
-                     its row below.",
-                )
-                .into(),
-            ),
+            tr("midiout-title"),
+            Some(hint(tr("midiout-title-hint")).into()),
             action(
-                "Rescan ports",
+                tr("midi-rescan"),
                 Some(Message::MidiOut(MidiOutMsg::Rescan)),
                 false,
             ),
         )];
         let mut names: Vec<String> = self.midi_out.present.clone();
-        names.insert(0, "None".into());
+        let none = tr("midiout-none");
+        names.insert(0, none.clone());
         for slot in 0..MIDI_OUT_SLOTS {
-            let chosen = settings
-                .port(slot)
-                .cloned()
-                .unwrap_or_else(|| "None".into());
+            let chosen = settings.port(slot).cloned().unwrap_or_else(|| none.clone());
             let synced = settings.sync_slots & (1 << slot) != 0;
             // A port that is saved but unplugged stays in the list.
+            let none = none.clone();
             let mut options = names.clone();
             if !options.contains(&chosen) {
                 options.push(chosen.clone());
             }
             rows.push(
                 row![
-                    text(format!("Output {}", slot + 1))
+                    text(tr_args("midiout-output", |a| a.set("number", slot + 1)))
                         .size(11.5)
                         .color(th::text()),
                     Space::with_width(Length::Fill),
@@ -270,7 +263,7 @@ impl App {
                         Some(chosen),
                         move |name| Message::MidiOut(MidiOutMsg::SetPort(
                             slot,
-                            (name != "None").then_some(name)
+                            (name != none).then_some(name)
                         )),
                         240.0
                     ),
@@ -287,35 +280,23 @@ impl App {
             );
         }
         rows.push(setting_row(
-            "MIDI clock",
-            Some(
-                hint(
-                    "24 pulses per beat while the song plays, to the outputs marked \
-                     Sync. Follows the tempo, tempo automation included.",
-                )
-                .into(),
-            ),
+            tr("midiout-clock"),
+            Some(hint(tr("midiout-clock-hint")).into()),
             switch(
                 settings.sync.clock,
                 Message::MidiOut(MidiOutMsg::SetClock(!settings.sync.clock)),
             ),
         ));
         rows.push(setting_row(
-            "Start, Stop and Song Position",
-            Some(
-                hint(
-                    "Starts and stops the gear that follows, and places it when you \
-                     move the playhead.",
-                )
-                .into(),
-            ),
+            tr("midiout-transport"),
+            Some(hint(tr("midiout-transport-hint")).into()),
             switch(
                 settings.sync.transport,
                 Message::MidiOut(MidiOutMsg::SetTransport(!settings.sync.transport)),
             ),
         ));
         let rates: Vec<Element<'_, Message>> = std::iter::once(action(
-            "Off",
+            tr("midiout-off"),
             Some(Message::MidiOut(MidiOutMsg::SetTimeCode(None))),
             settings.sync.mtc.is_none(),
         ))
@@ -328,17 +309,16 @@ impl App {
         }))
         .collect();
         rows.push(setting_row(
-            "MIDI time code",
+            tr("midiout-mtc"),
             Some(
                 column![
-                    hint(
-                        "Quarter-frame time code from the start of the song, for gear \
-                         and video that chase it."
-                    ),
-                    hint(format!(
-                        "Offset {:+.3} s: the time code reads this much past the start.",
-                        settings.sync.mtc_offset_seconds
-                    )),
+                    hint(tr("midiout-mtc-hint")),
+                    hint(tr_args("midiout-mtc-offset", |a| {
+                        a.set(
+                            "seconds",
+                            format!("{:+.3}", settings.sync.mtc_offset_seconds),
+                        )
+                    })),
                 ]
                 .spacing(2)
                 .into(),
@@ -372,13 +352,11 @@ impl App {
             .spacing(6),
         ));
         rows.push(setting_row(
-            "Output delay",
+            tr("midiout-delay"),
             Some(
-                hint(format!(
-                    "{} ms. MIDI leaves with the block that holds it; delay it to \
-                     match audio that takes a buffer to reach the speakers.",
-                    settings.delay_ms
-                ))
+                hint(tr_args("midiout-delay-hint", |a| {
+                    a.set("ms", settings.delay_ms.to_string())
+                }))
                 .into(),
             ),
             row![

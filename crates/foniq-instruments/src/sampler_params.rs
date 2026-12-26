@@ -42,7 +42,33 @@ pub mod param {
     pub const LFO_RATE: usize = 32;
     pub const LFO_AMOUNT: usize = 33;
     pub const PAN: usize = 34;
-    pub const COUNT: usize = 35;
+    /// How long the amp envelope stays at its peak.
+    pub const HOLD: usize = 35;
+    /// The sample's gain in decibels, above and below the volume.
+    pub const GAIN: usize = 36;
+    /// Off, at the attacks, or into equal parts.
+    pub const SLICE_MODE: usize = 37;
+    /// How many equal parts.
+    pub const SLICE_COUNT: usize = 38;
+    /// How quiet an attack still cuts.
+    pub const SLICE_SENSITIVITY: usize = 39;
+    /// Whether the speed is set apart from the pitch.
+    pub const STRETCH: usize = 40;
+    /// How fast a stretched sample plays through, whatever its pitch.
+    pub const SPEED: usize = 41;
+    /// The length of the grains a stretched sample is built from.
+    pub const GRAIN: usize = 42;
+    /// Holds the play head still while grains keep sounding.
+    pub const FREEZE: usize = 43;
+    /// Where in the part played a frozen play head stands.
+    pub const POSITION: usize = 44;
+    /// How far new grains stray from the play head.
+    pub const MOTION: usize = 45;
+    /// How many grains overlap.
+    pub const DENSITY: usize = 46;
+    /// Whether cuts move to the nearest zero crossing.
+    pub const SNAP: usize = 47;
+    pub const COUNT: usize = 48;
 }
 
 /// The sampler's filter choices: off, then the synth's four types.
@@ -106,6 +132,19 @@ pub static SAMPLER_PARAMS: &[ParamDescriptor] = &[
     descriptor("LFO Rate", 0.05, 20.0, 1.2, "Hz"),
     descriptor("LFO Amount", 0.0, 1.0, 0.0, ""),
     descriptor("Pan", -1.0, 1.0, 0.0, ""),
+    descriptor("Hold", 0.0, 2.0, 0.0, "s"),
+    descriptor("Gain", -24.0, 24.0, 0.0, "dB"),
+    descriptor("Slice", 0.0, 2.0, 0.0, ""),
+    descriptor("Slices", 2.0, 64.0, 8.0, ""),
+    descriptor("Sensitivity", 0.0, 1.0, 0.5, ""),
+    descriptor("Stretch", 0.0, 1.0, 0.0, ""),
+    descriptor("Speed", 0.25, 4.0, 1.0, ""),
+    descriptor("Grain", 10.0, 200.0, 60.0, "ms"),
+    descriptor("Freeze", 0.0, 1.0, 0.0, ""),
+    descriptor("Position", 0.0, 1.0, 0.0, ""),
+    descriptor("Motion", 0.0, 1.0, 0.0, ""),
+    descriptor("Density", 2.0, 8.0, 2.0, ""),
+    descriptor("Zero-X", 0.0, 1.0, 0.0, ""),
 ];
 
 /// Choices, switches, notes and velocities, stored as whole numbers.
@@ -123,5 +162,11 @@ pub fn is_whole(index: usize) -> bool {
             | param::FILTER_TYPE
             | param::LFO_SHAPE
             | param::LFO_TARGET
+            | param::SLICE_MODE
+            | param::SLICE_COUNT
+            | param::STRETCH
+            | param::FREEZE
+            | param::DENSITY
+            | param::SNAP
     )
 }

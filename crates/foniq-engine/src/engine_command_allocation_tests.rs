@@ -130,6 +130,9 @@ fn coverage(command: &EngineCommand) -> Coverage {
         | C::EditNote { .. }
         | C::SetInstrumentParam { .. }
         | C::LoadSamplerSample { .. }
+        | C::SetSamplerSlices { .. }
+        | C::SetSamplerZoneSpec { .. }
+        | C::SetSamplerCuts { .. }
         | C::AddSamplerZone { .. }
         | C::RemoveSamplerZone { .. }
         | C::LoadDrumRackPadSample { .. }

@@ -1,6 +1,7 @@
 //! Galleries of the built-in instrument cards.
 
 use super::*;
+use iced::widget::column;
 
 /// Native Subtractive Synth at each width tier, tab and height it adapts
 /// to, on the Soft Analog sound from the concept.
@@ -398,6 +399,8 @@ impl SamplerGallery {
             (param::LOOP_END, 0.68),
             (param::CROSSFADE, 12.0),
             (param::VOLUME, 0.7),
+            (param::HOLD, 0.15),
+            (param::SLICE_MODE, 2.0),
             (param::ATTACK, 0.012),
             (param::DECAY, 0.18),
             (param::SUSTAIN, 0.5),
@@ -437,6 +440,12 @@ impl SamplerGallery {
                 device,
                 load: Message::LoadSamplerSample(track_id),
                 multisample: None,
+                slices: None,
+                analysis: None,
+                zones: &[],
+                placed_cuts: None,
+                playheads: Default::default(),
+                bpm: 120.0,
                 audio: track.sample_audio.as_ref(),
                 sample_name: track.sample_name.clone(),
                 accent,
@@ -465,6 +474,12 @@ impl SamplerGallery {
         };
         container(
             column![
+                self.scene(
+                    "Console",
+                    1_300.0,
+                    (1_316.0, 290.0),
+                    page(SamplerPage::Sample, false)
+                ),
                 self.scene(
                     "Full, tall",
                     full,

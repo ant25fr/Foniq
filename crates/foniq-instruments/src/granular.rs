@@ -17,6 +17,7 @@ pub use crate::granular_source::{source, Source, LENGTH, OVERVIEW};
 pub use crate::granular_voice::{filter_type, window, SCAN_RATE, SPRAY_RANGE};
 use crate::granular_voice::{Controls, Voice, WINDOW_POINTS};
 use crate::pitch_bend::PitchBend;
+use crate::sampler_slices::{Playheads, MAX_PLAYHEADS};
 
 /// The most voices a note can take.
 pub const MAX_VOICES: usize = 8;
@@ -370,6 +371,24 @@ impl GranularSynth {
 }
 
 impl crate::Instrument for GranularSynth {
+    /// The grains sounding now; the ones past the display's room are left
+    /// out, shared between the voices.
+    fn playheads(&self) -> Option<Playheads> {
+        let mut heads = Playheads::default();
+        let sounding = self.voices.iter().filter(|voice| voice.active()).count();
+        let each = MAX_PLAYHEADS / sounding.max(1);
+        for voice in self.voices.iter().filter(|voice| voice.active()) {
+            let mut room = each;
+            voice.heads(&self.controls, |at, level| {
+                if room > 0 {
+                    room -= 1;
+                    heads.push(at, level);
+                }
+            });
+        }
+        Some(heads)
+    }
+
     fn activation_sample_rate(&self) -> Option<u32> {
         Some(self.sample_rate as u32)
     }

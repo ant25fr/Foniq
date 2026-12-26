@@ -108,6 +108,8 @@ impl<'a> PluckedView<'a> {
                                 },
                                 accent,
                                 shape: Default::default(),
+                                peak_param: None,
+                                decay_times: 1.0,
                             })
                             .width(Length::Fill)
                             .height(Length::Fill),

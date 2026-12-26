@@ -141,6 +141,18 @@ impl App {
             .state
             .browser
             .import_input_for_source(&source, self.state.transport.bpm);
+        // The preview stops as the file lands on a lane or a slot, as it
+        // would otherwise go on playing over the clip it became.
+        if matches!(
+            target,
+            BrowserImportTarget::ArrangementClip(_)
+                | BrowserImportTarget::ArrangementClipAt { .. }
+                | BrowserImportTarget::ArrangementNewTrackAt { .. }
+                | BrowserImportTarget::LauncherClipAt { .. }
+                | BrowserImportTarget::LauncherNewTrackAt { .. }
+        ) {
+            self.stop_browser_audition();
+        }
         match source {
             MediaSourceRef::LocalFile { path } => {
                 let name = path
@@ -869,6 +881,34 @@ impl App {
             return self.dispatch_drop_for_target(source, target);
         }
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod audition_stop_tests {
+    use super::*;
+
+    #[test]
+    fn a_sample_dropped_on_a_lane_or_a_slot_ends_its_preview() {
+        for target in [
+            BrowserImportTarget::ArrangementNewTrackAt {
+                position_samples: 0,
+                group: None,
+            },
+            BrowserImportTarget::LauncherNewTrackAt { row: 0 },
+        ] {
+            let mut app = super::super::test_support::app();
+            app.state.browser.audition_playing = true;
+
+            let _ = app.dispatch_drop_for_target(
+                MediaSourceRef::LocalFile {
+                    path: "kick.wav".into(),
+                },
+                target,
+            );
+
+            assert!(!app.state.browser.audition_playing);
+        }
     }
 }
 

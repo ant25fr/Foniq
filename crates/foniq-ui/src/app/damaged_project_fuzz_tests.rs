@@ -11,7 +11,7 @@ use std::path::Path;
 
 use foniq_engine::commands::EngineCommand;
 use foniq_engine::engine::{AudioEngine, AudioProcessBlock};
-use foniq_project::project_format_v1::{ProjectContainer, ProjectDocumentV1};
+use foniq_project_file::project_format_v1::{ProjectContainer, ProjectDocumentV1};
 use serde_json::Value;
 
 use super::hostile_project_tests::draw;
@@ -42,15 +42,15 @@ fn seed_range(count: u64) -> std::ops::RangeInclusive<u64> {
     first..=first.saturating_add(count.saturating_sub(1))
 }
 
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
     }
 }
@@ -111,7 +111,7 @@ fn extreme(rng: &mut Rng, original: &Value) -> Value {
 }
 
 /// Sets one numeric field of the document far out of range.
-fn damage(value: &mut Value, rng: &mut Rng) {
+pub(super) fn damage(value: &mut Value, rng: &mut Rng) {
     let mut numbers = Vec::new();
     collect(value, &mut Vec::new(), &mut numbers);
     let Some(path) = numbers.get(rng.below(numbers.len())) else {

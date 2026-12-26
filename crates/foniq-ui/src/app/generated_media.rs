@@ -43,7 +43,7 @@ pub(super) fn stage_generated_audio(
     audio: &DecodedAudio,
 ) -> Result<StagedAudio, String> {
     let saved = saved_wav(audio)?;
-    let source = foniq_project::project_format_v1::stage_local_content(
+    let source = foniq_project_file::project_format_v1::stage_local_content(
         Path::new(origin),
         file_name,
         &saved.bytes,

@@ -463,13 +463,21 @@ impl App {
                         }
                     }
                 }
+                InstrumentKind::HybridSynth => {
+                    if let Some(audio) = &track.sample_audio {
+                        self.send_command(EngineCommand::LoadSamplerSample {
+                            track_id: track.id,
+                            sample: Arc::clone(audio),
+                            sample_name: track.sample_name.clone().unwrap_or_default(),
+                        });
+                    }
+                }
                 InstrumentKind::SubtractiveSynth
                 | InstrumentKind::WavetableSynth
                 | InstrumentKind::FmSynth
                 | InstrumentKind::PluckedString
                 | InstrumentKind::AnalogDrums
                 | InstrumentKind::Mallets
-                | InstrumentKind::HybridSynth
                 | InstrumentKind::GranularSynth
                 | InstrumentKind::Grid => {}
             }

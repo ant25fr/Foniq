@@ -611,7 +611,7 @@ pub fn scan_user_themes() -> (Vec<UserTheme>, Vec<String>) {
         }
         match std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|s| serde_json::from_str::<ThemePalette>(&s).map_err(|e| e.to_string()))
+            .and_then(|s| read_theme(&s))
         {
             Ok(palette) => themes.push(UserTheme { palette }),
             Err(e) => warnings.push(format!("{}: {e}", path.display())),
@@ -624,6 +624,17 @@ pub fn scan_user_themes() -> (Vec<UserTheme>, Vec<String>) {
             .cmp(&b.palette.name.to_lowercase())
     });
     (themes, warnings)
+}
+
+/// A theme read from the text of a `.vzt` file. A number too large for its
+/// field reads as infinity, which is saved as `null` and then reads no more:
+/// such a theme is refused, not kept.
+pub(crate) fn read_theme(text: &str) -> Result<ThemePalette, String> {
+    let palette = serde_json::from_str::<ThemePalette>(text).map_err(|e| e.to_string())?;
+    let saved = serde_json::to_vec(&palette).map_err(|e| e.to_string())?;
+    serde_json::from_slice::<ThemePalette>(&saved)
+        .map(|_| palette)
+        .map_err(|_| "a value is out of range".to_string())
 }
 
 /// The file `name`'s theme is saved in: its own when it has one, and never

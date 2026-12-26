@@ -289,6 +289,10 @@ struct Voice {
     bound_fall: f32,
     /// Left and right gains, set by the note and the Width.
     pan: [f32; 2],
+    /// The last sample heard, and what is left of a voice this one replaced.
+    last: f32,
+    tail: f32,
+    tail_fall: f32,
 }
 
 impl Default for Voice {
@@ -312,6 +316,9 @@ impl Default for Voice {
             bound: 0.0,
             bound_fall: 0.0,
             pan: [1.0, 1.0],
+            last: 0.0,
+            tail: 0.0,
+            tail_fall: 0.0,
         }
     }
 }
@@ -338,6 +345,8 @@ const SILENCE: f32 = 1e-5;
 const NOISE_SECONDS: f32 = 0.012;
 /// Levels the resonators down so a default strike peaks near -6 dBFS.
 const OUTPUT_GAIN: f32 = 0.5;
+/// Time constant that carries a stolen voice's last sample down to zero.
+const TAIL_SECONDS: f32 = 0.002;
 
 impl Voice {
     fn white(&mut self) -> f32 {
@@ -381,6 +390,16 @@ impl Voice {
     ) {
         let modes = modes(params);
         let velocity = f32::from(velocity) / 127.0;
+        // The same bar struck again goes on vibrating under the new blow;
+        // a voice taken for another note carries its last sample down.
+        let again = self.active && self.pitch == pitch;
+        let ringing = again.then_some((self.modes, self.bound));
+        let tail = if self.active && !again {
+            self.last + self.tail
+        } else {
+            self.tail
+        };
+        let (last, fall) = (self.last, (-1.0 / (TAIL_SECONDS * sample_rate)).exp());
         // A harder hit sounds harder.
         let hardness = (params[param::HARDNESS] + 0.3 * (velocity - 0.6)).clamp(0.0, 1.0);
         *self = Self {
@@ -398,6 +417,13 @@ impl Voice {
             bound: modes.iter().map(|mode| mode.level).sum::<f32>() + 1.0,
             ..Self::default()
         };
+        self.tail = tail;
+        self.tail_fall = fall;
+        if let Some((modes, bound)) = ringing {
+            self.modes = modes;
+            self.bound += bound;
+            self.last = last;
+        }
         self.retune(bend, sample_rate, &modes.map(|mode| mode.decay));
     }
 
@@ -431,7 +457,13 @@ impl Voice {
         if self.elapsed > self.contact && self.noise <= 1e-4 && self.bound < SILENCE {
             self.active = false;
         }
-        out * OUTPUT_GAIN
+        let carried = self.tail;
+        self.tail *= self.tail_fall;
+        if self.tail.abs() < SILENCE {
+            self.tail = 0.0;
+        }
+        self.last = out * OUTPUT_GAIN + carried;
+        self.last
     }
 }
 
@@ -864,5 +896,44 @@ mod tests {
         assert!(lifted < 0.1 * held, "{lifted} {held}");
         // Half way is down.
         assert!(level_after_release(0.6, None) > 0.5 * held);
+    }
+}
+
+#[cfg(test)]
+mod restrike_tests {
+    use super::*;
+
+    /// Striking a bar that still rings, or taking its voice for another note,
+    /// must not cut its wave short.
+    #[test]
+    fn a_ringing_bar_is_not_cut_by_the_next_strike() {
+        for second in [60, 67] {
+            let mut mallets = Mallets::new(48_000.0);
+            mallets.set_param(param::VOICES, 1.0);
+            mallets.set_param(param::NOISE, 0.0);
+            mallets.note_on(60, 127);
+            // Stop where the wave is high.
+            let mut before = vec![0.0; 2_400];
+            mallets.render(&mut before, 1);
+            let mut last = before[2_399];
+            let mut sample = [0.0];
+            for _ in 0..2_000 {
+                if last.abs() > 0.02 {
+                    break;
+                }
+                sample = [0.0];
+                mallets.render(&mut sample, 1);
+                last = sample[0];
+            }
+            assert!(last.abs() > 0.02, "{last} {sample:?}");
+            mallets.note_on(second, 127);
+            let mut after = [0.0];
+            mallets.render(&mut after, 1);
+            assert!(
+                (after[0] - last).abs() < 0.5 * last.abs(),
+                "{second}: {last} {}",
+                after[0]
+            );
+        }
     }
 }

@@ -83,6 +83,10 @@ impl History {
     }
 }
 
+/// The channels filtered, their histories made in advance so the audio
+/// thread never allocates; any past these stay as they came in.
+const MAX_CHANNELS: usize = 8;
+
 /// Silence after which the filter history holds nothing.
 const REST_SECONDS: f32 = 1.0;
 
@@ -106,7 +110,9 @@ impl FrequencyShifterEffect {
         Self {
             quiet: Quiet::default(),
             params: std::array::from_fn(|index| FREQUENCY_SHIFTER_PARAMS[index].default),
-            channels: vec![History::new(), History::new()],
+            channels: std::iter::repeat_with(History::new)
+                .take(MAX_CHANNELS)
+                .collect(),
             coeffs: hilbert_coeffs(),
             phase: 0.0,
             sample_rate,
@@ -176,9 +182,6 @@ impl AudioEffect for FrequencyShifterEffect {
             }
             return;
         }
-        while self.channels.len() < channels {
-            self.channels.push(History::new());
-        }
         for frame in buffer.chunks_exact_mut(channels) {
             // One carrier phase per frame, shared by every channel, so the
             // shift does not depend on the channel count.
@@ -220,6 +223,16 @@ impl AudioEffect for FrequencyShifterEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_channels_use_the_histories_made_in_advance() {
+        let mut fx = FrequencyShifterEffect::new(48_000.0);
+        let made = fx.channels.len();
+        let mut buf = vec![0.5_f32; (MAX_CHANNELS + 4) * 64];
+        fx.process(&mut buf, MAX_CHANNELS + 4);
+        assert_eq!(fx.channels.len(), made);
+        assert_eq!(buf[MAX_CHANNELS], 0.5);
+    }
 
     #[test]
     fn zero_shift_is_a_plain_delay() {

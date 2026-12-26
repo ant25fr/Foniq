@@ -367,6 +367,9 @@ pub enum InstrumentStateInfo {
     },
     HybridSynth {
         params: Vec<f32>,
+        /// The wavetable file imported onto the oscillator.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        table: Option<MediaSourceRef>,
     },
     GranularSynth {
         params: Vec<f32>,
@@ -381,6 +384,10 @@ pub enum InstrumentStateInfo {
         /// The zones of a multisample, beside the main sample.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         zones: Vec<SamplerZoneInfo>,
+        /// Slice cuts placed by hand, as shares of the sample; `None` cuts
+        /// where the slice controls say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cuts: Option<Vec<f32>>,
     },
     DrumRack {
         pads: Vec<DrumPadState>,

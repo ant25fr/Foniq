@@ -79,6 +79,9 @@ fn choice_names(effect: E, name: &str) -> Option<&'static [&'static str]> {
         (E::AutoPan | E::Tremolo, "Sync") => &auto_pan::SYNC_NAMES,
         (E::KeyFinder, "Profile") => &foniq_dsp::key_finder::PROFILE_NAMES,
         (E::KeyFinder, "Auto Tune") => SWITCH,
+        (E::KeyMatch, "Mode") => &foniq_dsp::key_match::MODE_NAMES,
+        (E::KeyMatch, "Key") => &foniq_dsp::key_finder::NOTE_NAMES,
+        (E::KeyMatch, "Scale") => &foniq_dsp::key_match::SCALE_NAMES,
         _ => return None,
     })
 }

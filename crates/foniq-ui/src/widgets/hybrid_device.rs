@@ -5,16 +5,22 @@
 //! Synth does, and share its height rules (`synth_device::arrange`).
 
 use foniq_core::id::TrackId;
-use foniq_instruments::hybrid::{envelope_mode, filter, oscillator, param, voice_mode};
-use iced::widget::{canvas, column, container, row, Space};
+use foniq_core::wavetables::TABLE_NAMES;
+use foniq_instruments::hybrid::{
+    envelope_mode, filter, oscillator, param, voice_mode, IMPORTED_TABLE,
+};
+use iced::widget::{button, canvas, column, container, row, stack, text, Space};
 use iced::{Alignment, Color, Element, Length, Size};
 
+use crate::app::wavetable_library::WavetableMsg;
 use crate::domains::device_params::DeviceParams;
 use crate::domains::instrument_card::{InstrumentCardMsg, InstrumentPanel};
 use crate::domains::param_entry::ValueEntry;
 use crate::message::Message;
+use crate::theme as th;
+use crate::widgets::control_style;
 use crate::widgets::device_controls::{
-    heading, plot_band, rule, segmented, tabs, vertical_rule, Param,
+    heading, plot_band, rule, segmented, tabs, vertical_rule, Param, LABEL_SIZE,
 };
 use crate::widgets::device_layout::KNOB_ROW_H;
 use crate::widgets::envelope_editor::{Adsr, EnvelopeEditor, Shape};
@@ -63,6 +69,40 @@ const FILTER_ADSR: Adsr = Adsr {
 };
 
 /// The modules a narrow card shows one at a time.
+/// The track palette's swatches that tell the sections apart.
+mod hue {
+    pub const OSCILLATOR: u8 = 4;
+    pub const FILTER: u8 = 2;
+    pub const FILTER_ENV: u8 = 5;
+    pub const AMP: u8 = 3;
+}
+
+fn section_hue(index: usize) -> Option<u8> {
+    match index {
+        param::OSCILLATOR | param::SHAPE | param::TIMBRE | param::SUB | param::NOISE => {
+            Some(hue::OSCILLATOR)
+        }
+        param::FILTER | param::CUTOFF | param::RESONANCE | param::CHARACTER | param::FILTER_ENV => {
+            Some(hue::FILTER)
+        }
+        param::F_ATTACK | param::F_DECAY | param::F_SUSTAIN | param::F_RELEASE => {
+            Some(hue::FILTER_ENV)
+        }
+        param::ENV_MODE | param::ATTACK | param::DECAY | param::SUSTAIN | param::RELEASE => {
+            Some(hue::AMP)
+        }
+        _ => None,
+    }
+}
+
+fn titled<'a>(name: &'a str, hue: u8) -> Element<'a, Message> {
+    text(name)
+        .size(LABEL_SIZE)
+        .color(th::track_color(hue))
+        .into()
+}
+
+/// A module of the card, one page of a narrow one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Oscillator,
@@ -96,11 +136,20 @@ pub struct HybridView<'a> {
     pub accent: Color,
     pub panel: InstrumentPanel,
     pub entry: Option<&'a ValueEntry>,
+    /// The samples and name of the imported wavetable.
+    pub imported: Option<&'a [f32]>,
+    pub table_name: Option<&'a str>,
 }
 
 impl<'a> HybridView<'a> {
     fn param(&self, index: usize) -> Param<'a> {
-        let param = Param::new(self.track_id, self.device, index, self.accent, self.entry);
+        let param = Param::new(
+            self.track_id,
+            self.device,
+            index,
+            self.color(index),
+            self.entry,
+        );
         match index {
             param::F_ATTACK => param.label("Attack"),
             param::F_DECAY => param.label("Decay"),
@@ -113,10 +162,29 @@ impl<'a> HybridView<'a> {
         }
     }
 
+    /// The color of the section a control belongs to; the voice controls
+    /// keep the track's.
+    fn color(&self, index: usize) -> Color {
+        section_hue(index).map_or(self.accent, th::track_color)
+    }
+
     fn choice(&self, index: usize, names: &'static [&'static str]) -> Element<'a, Message> {
         container(self.param(index).choices(names, 0))
             .width(CHOICE_W)
             .into()
+    }
+
+    /// What the oscillator's wavetable is called.
+    fn library_label(&self) -> String {
+        let value = |index: usize| self.device.params.get(index).copied().unwrap_or_default();
+        let choice = value(param::TABLE).round() as usize;
+        let name = match choice.checked_sub(1) {
+            _ if value(param::OSCILLATOR).round() as usize != oscillator::WAVETABLE => None,
+            _ if choice == IMPORTED_TABLE => self.table_name,
+            Some(index) => TABLE_NAMES.get(index).copied(),
+            None => None,
+        };
+        name.map_or_else(|| "Library".into(), |name| format!("{name} · Library"))
     }
 
     pub fn view(self, size: Size) -> Element<'a, Message> {
@@ -232,8 +300,13 @@ impl<'a> HybridView<'a> {
             .into()
     }
 
-    fn header(&self, name: &'a str, menu: Option<Element<'a, Message>>) -> Element<'a, Message> {
-        let mut header = row![heading(name), Space::with_width(Length::Fill)]
+    fn header(
+        &self,
+        name: &'a str,
+        hue: u8,
+        menu: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let mut header = row![titled(name, hue), Space::with_width(Length::Fill)]
             .spacing(6)
             .align_y(Alignment::Center);
         if let Some(menu) = menu {
@@ -243,20 +316,41 @@ impl<'a> HybridView<'a> {
     }
 
     fn display(&self, pad: Pad) -> Element<'a, Message> {
-        canvas(PadPlot {
+        let hue = match pad {
+            Pad::Oscillator => hue::OSCILLATOR,
+            Pad::Filter => hue::FILTER,
+        };
+        let plot = canvas(PadPlot {
             track_id: self.track_id,
             params: self.device.params,
-            accent: self.accent,
+            accent: th::track_color(hue),
             pad,
+            imported: self.imported,
         })
         .width(Length::Fill)
-        .height(Length::Fill)
+        .height(Length::Fill);
+        if pad != Pad::Oscillator {
+            return plot.into();
+        }
+        // The library's button sits on the scope, named after the table.
+        let library = button(text(self.library_label()).size(10))
+            .padding([1, 6])
+            .on_press(Message::Wavetables(WavetableMsg::Open(self.track_id)))
+            .style(control_style::style(None));
+        stack![
+            plot,
+            container(library)
+                .width(Length::Fill)
+                .align_x(Alignment::End)
+                .padding(3)
+        ]
         .into()
     }
 
     fn oscillator(&self, layout: Layout) -> Element<'a, Message> {
         let header = self.header(
             "Oscillator",
+            hue::OSCILLATOR,
             Some(self.choice(param::OSCILLATOR, &oscillator::NAMES)),
         );
         self.module(
@@ -268,7 +362,8 @@ impl<'a> HybridView<'a> {
     }
 
     fn filter(&self, layout: Layout) -> Element<'a, Message> {
-        let header = self.header("Filter", Some(self.choice(param::FILTER, &filter::NAMES)));
+        let menu = self.choice(param::FILTER, &filter::NAMES);
+        let header = self.header("Filter", hue::FILTER, Some(menu));
         self.module(layout, header, self.display(Pad::Filter), &FILTER_KNOBS)
     }
 
@@ -276,11 +371,13 @@ impl<'a> HybridView<'a> {
     /// when `switchable`.
     fn envelope(&self, layout: Layout, filter: bool, switchable: bool) -> Element<'a, Message> {
         let adsr = if filter { FILTER_ADSR } else { AMP };
+        let hue = if filter { hue::FILTER_ENV } else { hue::AMP };
+        let color = th::track_color(hue);
         let mode = (!filter).then(|| self.choice(param::ENV_MODE, &envelope_mode::NAMES));
         let header: Element<'a, Message> = if switchable {
             let track_id = self.track_id;
             let mut header = row![
-                heading("Envelope"),
+                titled("Envelope", hue),
                 Space::with_width(Length::Fill),
                 segmented(
                     &[(false, "Amp"), (true, "Filter")],
@@ -288,7 +385,7 @@ impl<'a> HybridView<'a> {
                     move |filter| Message::InstrumentCard(InstrumentCardMsg::ShowSecondEnvelope(
                         track_id, filter
                     )),
-                    self.accent,
+                    color,
                 ),
             ]
             .spacing(6)
@@ -298,7 +395,7 @@ impl<'a> HybridView<'a> {
             }
             header.into()
         } else {
-            self.header(if filter { "Filter Env" } else { "Amp Env" }, mode)
+            self.header(if filter { "Filter Env" } else { "Amp Env" }, hue, mode)
         };
         // The amplitude envelope is drawn as its mode plays it.
         let shape = if filter {
@@ -313,7 +410,7 @@ impl<'a> HybridView<'a> {
             )
         };
         let display =
-            canvas(EnvelopeEditor::of(self.track_id, self.device, adsr, self.accent).shaped(shape))
+            canvas(EnvelopeEditor::of(self.track_id, self.device, adsr, color).shaped(shape))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into();
@@ -405,6 +502,8 @@ mod tests {
                 param::FILTER,
                 param::ENV_MODE,
                 param::VOICE_MODE,
+                // Chosen in the library the scope opens.
+                param::TABLE,
             ])
             .collect();
         placed.sort_unstable();
@@ -498,6 +597,8 @@ mod tests {
                 accent: Color::from_rgb8(0x4f, 0xb3, 0xff),
                 panel,
                 entry: None,
+                imported: None,
+                table_name: None,
             }
             .view(size),
         )

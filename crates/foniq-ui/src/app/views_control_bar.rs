@@ -33,6 +33,16 @@ pub(super) const MENU_TOP: f32 = 42.0;
 pub(super) const FILE_MENU_LEFT: f32 = 100.0;
 pub(super) const EDIT_MENU_LEFT: f32 = 142.0;
 
+/// The Edit menu's left edge under its button, which a File label longer
+/// than the English one pushes along.
+pub(super) fn edit_menu_left() -> f32 {
+    let extra = crate::i18n::tr("menu-file")
+        .chars()
+        .count()
+        .saturating_sub(4);
+    EDIT_MENU_LEFT + extra as f32 * 6.0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ControlBarRows {
     One,
@@ -142,7 +152,7 @@ impl App {
         let logo = crate::widgets::foniq_logo::bar_logo();
         // Every text of the bar names a bundled face: its width must not
         // follow the machine's own font.
-        let menu = |label: &'static str, message: Message, says: &'static str| {
+        let menu = |label: String, message: Message, says: String| {
             let button = button(text(label).font(typography::PERFORM_DISPLAY).size(12))
                 .on_press(message)
                 .padding([5, 8])
@@ -162,14 +172,14 @@ impl App {
             logo,
             row![
                 menu(
-                    "File",
+                    crate::i18n::tr("menu-file"),
                     Message::Project(ProjectMsg::ToggleFileMenu),
-                    "New, open, save and export"
+                    crate::i18n::tr("menu-file-hint")
                 ),
                 menu(
-                    "Edit",
+                    crate::i18n::tr("menu-edit"),
                     Message::View(ViewMsg::ToggleEditMenu),
-                    "Undo, redo, cut, copy and paste"
+                    crate::i18n::tr("menu-edit-hint")
                 ),
             ]
             .spacing(2),

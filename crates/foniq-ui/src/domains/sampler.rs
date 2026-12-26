@@ -53,15 +53,19 @@ pub enum SamplerPage {
     Pitch,
     Filter,
     Modulation,
+    Slice,
+    Stretch,
 }
 
 impl SamplerPage {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Sample,
         Self::Zones,
         Self::Pitch,
         Self::Filter,
         Self::Modulation,
+        Self::Slice,
+        Self::Stretch,
     ];
 
     /// The page at this place in the tabs, as a panel remembers it.
@@ -80,7 +84,22 @@ impl SamplerPage {
             Self::Pitch => "Pitch",
             Self::Filter => "Filter",
             Self::Modulation => "Modulation",
+            Self::Slice => "Slice",
+            Self::Stretch => "Grains",
         }
+    }
+}
+
+/// What `param::SLICE_MODE` offers, in its order.
+pub const SLICE_NAMES: [&str; 3] = ["Off", "Transient", "Region"];
+
+/// The control that goes with a way of slicing.
+pub fn slice_control(mode: usize) -> Option<usize> {
+    use foniq_instruments::sampler_slices::slice_mode;
+    match mode {
+        slice_mode::TRANSIENT => Some(param::SLICE_SENSITIVITY),
+        slice_mode::REGION => Some(param::SLICE_COUNT),
+        _ => None,
     }
 }
 
@@ -93,6 +112,7 @@ pub fn pages(pad: bool) -> &'static [SamplerPage] {
             SamplerPage::Pitch,
             SamplerPage::Filter,
             SamplerPage::Modulation,
+            SamplerPage::Stretch,
         ]
     } else {
         &SamplerPage::ALL
@@ -102,9 +122,15 @@ pub fn pages(pad: bool) -> &'static [SamplerPage] {
 /// The values typed beside the sample's name on a wide card.
 pub fn header_controls(pad: bool) -> &'static [usize] {
     if pad {
-        &[param::TUNE, param::VOLUME, param::PAN]
+        &[param::TUNE, param::GAIN, param::VOLUME, param::PAN]
     } else {
-        &[param::ROOT_NOTE, param::TUNE, param::VOLUME, param::PAN]
+        &[
+            param::ROOT_NOTE,
+            param::TUNE,
+            param::GAIN,
+            param::VOLUME,
+            param::PAN,
+        ]
     }
 }
 

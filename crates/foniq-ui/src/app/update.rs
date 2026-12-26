@@ -149,6 +149,14 @@ impl App {
     }
 
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.update_message(message);
+        match self.sync_sampler_slices() {
+            Some(analysis) => Task::batch([task, analysis]),
+            None => task,
+        }
+    }
+
+    fn update_message(&mut self, message: Message) -> Task<Message> {
         if super::update_policy::carries_non_finite_number(&message) {
             return Task::none();
         }
@@ -176,12 +184,11 @@ impl App {
             self.state.view.help = None;
         }
         // Key releases may not come once the window or the surface is left.
-        if matches!(
-            message,
-            Message::Perform(PerformMsg::WindowUnfocused)
-                | Message::View(ViewMsg::SwitchWorkspace(_))
-        ) {
+        if matches!(message, Message::Perform(PerformMsg::WindowUnfocused)) {
             self.release_computer_keyboard();
+        }
+        if matches!(message, Message::View(ViewMsg::SwitchWorkspace(_))) {
+            self.silence_computer_keyboard();
         }
         let message = if self.state.view.workspace == crate::state::Workspace::Perform {
             use crate::domains::perform::ClipMsg;
@@ -447,6 +454,15 @@ impl App {
                     self.cue_marker_ctx(),
                 )
                 .is_some())
+                || matches!(
+                    &message,
+                    Message::SetSamplerZone { .. }
+                        | Message::SetSamplerCuts { .. }
+                        | Message::Wavetables(
+                            crate::app::wavetable_library::WavetableMsg::Choose(..)
+                                | crate::app::wavetable_library::WavetableMsg::Loaded(_, _, Ok(_))
+                        )
+                )
                 || matches!(&message, Message::SetProjectKey(key)
                 if *key != self.state.project_tracks.key)
                 || matches!(&message, Message::Devices(m) if m.marks_dirty()

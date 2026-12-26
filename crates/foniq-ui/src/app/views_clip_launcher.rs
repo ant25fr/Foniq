@@ -781,7 +781,8 @@ impl App {
             border: iced::Border::default(),
             ..Default::default()
         });
-        let slot_cell = crate::widgets::help::help(slot_cell, super::area_help::CLIP_SLOT);
+        let slot_cell =
+            crate::widgets::help::help(slot_cell, crate::i18n::tr(super::area_help::CLIP_SLOT));
         let cell: Element<'a, Message> =
             if slot.is_none() && self.state.browser.drag_lands_on(track.kind) {
                 let target = crate::state::BrowserDropTarget::ClipSlot {

@@ -345,6 +345,7 @@ impl App {
         if let Some(track) = self.state.find_track_mut(track_id) {
             track.sample_name = Some(name.clone());
             track.sample_source = Some(source.clone());
+            track.sample_cuts = None;
             track.sample_audio = Some(Arc::clone(&audio));
         }
         self.send_command(EngineCommand::LoadSamplerSample {

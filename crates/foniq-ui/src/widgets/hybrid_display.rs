@@ -6,7 +6,7 @@
 
 use foniq_core::id::TrackId;
 use foniq_instruments::hybrid::{
-    filter_response, oscillator, oscillator_preview, param, swarm_ratios, HYBRID_PARAMS,
+    filter_response, oscillator, oscillator_preview, param, swarm_ratios, table_of, HYBRID_PARAMS,
 };
 use iced::mouse;
 use iced::widget::canvas;
@@ -16,6 +16,7 @@ use crate::message::Message;
 use crate::spectrum::{freq_to_norm, norm_to_freq};
 use crate::state::UndoGestureId;
 use crate::theme as th;
+use crate::widgets::wavetable_display::{draw_stack, Stack};
 
 pub(crate) const FLOOR_DB: f32 = -48.0;
 pub(crate) const DISPLAY_RATE: f32 = 48_000.0;
@@ -134,6 +135,8 @@ pub struct PadPlot<'a> {
     pub params: &'a [f32],
     pub accent: Color,
     pub pad: Pad,
+    /// The samples of the imported wavetable.
+    pub imported: Option<&'a [f32]>,
 }
 
 #[derive(Default)]
@@ -237,6 +240,27 @@ impl PadPlot<'_> {
         });
         frame.fill(&area, th::with_alpha(self.accent, 0.14));
         curve(frame, &points, self.accent);
+    }
+
+    fn is_wavetable(&self) -> bool {
+        value(self.params, param::OSCILLATOR).round() as usize == oscillator::WAVETABLE
+    }
+
+    /// The table's frames in depth, the one Shape plays in the accent.
+    fn draw_table(&self, frame: &mut canvas::Frame, plot: Rectangle) {
+        let table = table_of(
+            value(self.params, param::TABLE),
+            value(self.params, param::TIMBRE),
+            self.imported,
+        );
+        let look = Stack {
+            accent: self.accent,
+            line: 0.8,
+            played: 2.0,
+            fewest: 8,
+        };
+        let shape = value(self.params, param::SHAPE);
+        draw_stack(frame, plot, table, shape, &|phase| phase, look);
     }
 
     fn draw_filter(&self, frame: &mut canvas::Frame, plot: Rectangle, labels: bool) -> f32 {
@@ -421,6 +445,10 @@ impl canvas::Program<Message> for PadPlot<'_> {
         );
         let (plot, labels) = area(bounds.size(), self.labels());
         let top_db = match self.pad {
+            Pad::Oscillator if self.is_wavetable() => {
+                self.draw_table(&mut frame, plot);
+                0.0
+            }
             Pad::Oscillator => {
                 self.draw_oscillator(&mut frame, plot);
                 0.0
@@ -430,15 +458,18 @@ impl canvas::Program<Message> for PadPlot<'_> {
         // The point the drag moves, and what it sets, only while it is
         // wanted: the display reads as a display otherwise.
         let active = state.drag.is_some() || cursor.is_over(bounds);
-        let dot = self.point(plot, top_db);
-        frame.fill(
-            &canvas::Path::circle(dot, if active { 4.5 } else { 3.0 }),
-            if active {
-                self.accent
-            } else {
-                th::with_alpha(self.accent, 0.7)
-            },
-        );
+        // A table seen in depth has no point on a curve to hold.
+        if !(self.pad == Pad::Oscillator && self.is_wavetable()) {
+            let dot = self.point(plot, top_db);
+            frame.fill(
+                &canvas::Path::circle(dot, if active { 4.5 } else { 3.0 }),
+                if active {
+                    self.accent
+                } else {
+                    th::with_alpha(self.accent, 0.7)
+                },
+            );
+        }
         if active {
             frame.fill_text(canvas::Text {
                 content: self.readout(),

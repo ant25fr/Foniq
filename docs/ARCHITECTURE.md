@@ -53,14 +53,62 @@ without waiting for that tick.
 | `foniq-dsp` | Effects and time-stretching |
 | `foniq-instruments` | Built-in synth, sampler, drum rack |
 | `foniq-plugin-host` | VST3 and CLAP hosting, sandboxed scanning |
-| `foniq-project` | Project file format (JSON) |
+| `foniq-project` | The project as data (`Project`, timelines, launcher): no file format, no engine |
+| `foniq-project-file` | Foniq's own file: `.foniq` container, format policy, backups |
+| `foniq-dawproject`, `foniq-als`, `foniq-flp`, `foniq-midi-project` | One importer per foreign format (`.dawproject`, `.als`, `.flp` header only, `.mid`); each reads a file into a `Project` and none touches the engine |
+| `foniq-xml` | The small XML tree shared by the DAWproject and Live Set readers |
+| `foniq-session` | Between the engine and the interface, nothing drawn: the file reader (any format), the player (offline render through the engine), the JSON project commands and their undo history. Taken out of `foniq-ui` |
+| `foniq-cli` | A binary with no window: opens a project, runs JSON commands, saves |
 | `foniq-ui` | The app: iced GUI, domain modules, services |
 
 The layers are checked by `scripts/check_layers.py` (CI job `layers`). The
 real-time engine depends only on `foniq-core`, `foniq-dsp` and
 `foniq-instruments`: never on the UI, the plugin host or the project format.
-Session logic (undo history, commands from the UI) lives in `foniq-ui`; the
-engine only receives `EngineCommand`s through the lock-free ring.
+The undo history lives in `foniq-session` (`UndoHistory<S>`, `HistoryCommand`);
+the rest of the session logic (the `Message` router, the snapshot of the
+project) is still in `foniq-ui` and moves out slice by slice, see
+"Model, session and view". The engine only receives `EngineCommand`s through
+the lock-free ring.
+
+## Model, session and view
+
+Before commands become public (`foniq-session`), each saved field of
+`foniq_project::Project` has an owner. Three rules decide:
+
+- **Model**: it changes what is heard or rendered, or what the producer made.
+  It is in the undo snapshot (`ProjectSnapshot`) and in `foniq-session`'s
+  future commands. Undo restores it.
+- **Session**: how this project is being worked on right now. It is saved with
+  the project so the next opening resumes there, but undo does not touch it and
+  an agent reads it rather than edits it.
+- **View**: how the project is drawn. Saved for the producer's comfort, not
+  undone, never a command. A second window or a headless agent has no use for
+  it.
+
+| `Project` field | Owner | Why |
+|---|---|---|
+| `name`, `bpm`, `time_signatures`, `groove_profile`, `swing`, `sample_rate`, `key` | Model | Time, feel and key of the music. `bpm`, `meter` and `swing` are in the snapshot; `key` is not today |
+| `tracks`, `master`, `buses`, `reduced_latency_monitoring` | Model | The channels, their devices and routing (`project_tracks`, in the snapshot) |
+| `arrange` (`clips`, `note_clips`, `automation`, `take_lanes`) | Model | Arrange content (`arrange_timeline`) |
+| `sections`, `launcher_clips`, `launcher_tracks`, `launcher_scenes` | Model | Clip-launcher content (`sections`, `launcher_clips`) |
+| `midi_mappings` | Model | What a controller does: it changes the result of a gesture, so it is the producer's work. Not in the snapshot today |
+| `cue_markers` | Model | Locators belong to the set in Ableton and Bitwig; a marker moved by mistake must be undone. **To check**: not in `ProjectSnapshot` today |
+| `removed_channel_eqs` | Model (migration) | Keeps a removed channel EQ removed; not user-facing |
+| `armed_midi_track` | Session | Where the keyboards play now (`midi_recording.armed`) |
+| `view` | View | The view the project was saved in |
+| `perform_layout` | View | Sections or Clips layout of Perform |
+| `folded_devices`, `pitch_view`, `track_heights` | View | A card folded, an editor tab, a lane height |
+| `demonstration` | File | Not a state: the file opens as a new project |
+
+What lives outside `Project` follows the same rules: `loop_enabled`,
+`loop_start_beats`, `loop_end_beats` are Model (in the snapshot); selection,
+zoom, scroll, open menus and the file dialog are View; the undo history, the
+dirty flag and the current path are Session.
+
+Three points are open and decided when the commands are written: `cue_markers`,
+`key` and `midi_mappings` (Model by the rule, but outside the snapshot, so a
+change to them is not undone) and `armed_midi_track` (Session, but saved in the
+project file).
 
 ## The UI: domains and one router
 
@@ -823,7 +871,7 @@ quantized launch, so the engine needs nothing new and Capture records it.
   drag in widget state and send one edit on release. The buffer is rendered off the UI thread from the original audio,
   over Warp and Transpose, and rendered again on load; the Clip's geometry is in
   frames of that buffer.
-- Projects are saved as `.foniq` containers (`foniq_project::is_container_path`);
+- Projects are saved as `.foniq` containers (`foniq_project_file::is_container_path`);
   `.fon` and `.vzp` containers and older JSON files still open.
 - An Arrange take started from stopped may be counted in
   (`PlayWithCountIn`): the engine plays while holding the transport, clicks the

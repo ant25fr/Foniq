@@ -16,11 +16,13 @@ use crate::domains::synth::{
     SynthPage, FILTER_NAMES, LFO_SHAPE_NAMES, LFO_TARGET_NAMES, VOICE_MODE_NAMES, WAVE_NAMES,
 };
 use crate::message::Message;
+use crate::theme as th;
 use crate::widgets::device_controls::{
     heading, plot_band, rule, segmented, tabs, vertical_rule, Param,
 };
 use crate::widgets::device_layout::{KNOB_ROW_H, LINE_H};
 use crate::widgets::envelope_editor::EnvelopeEditor;
+use crate::widgets::section_hue::{self as hue, titled};
 use crate::widgets::synth_display::{CutoffEdit, FilterPlot, LfoPlot, WavePlot};
 
 const PAD: f32 = 10.0;
@@ -129,6 +131,21 @@ pub fn arrange(size: Size) -> Layout {
     layout
 }
 
+fn section_hue(index: usize) -> Option<u8> {
+    Some(match index {
+        param::WAVEFORM | param::OCTAVE | param::DETUNE => hue::SOURCE,
+        param::WAVEFORM_2 | param::OCTAVE_2 | param::DETUNE_2 | param::LEVEL_2 => hue::SECOND,
+        param::FILTER_TYPE | param::CUTOFF | param::RESONANCE | param::FILTER_ENV => hue::FILTER,
+        param::FILTER_ATTACK
+        | param::FILTER_DECAY
+        | param::FILTER_SUSTAIN
+        | param::FILTER_RELEASE => hue::FILTER_ENV,
+        param::ATTACK | param::DECAY | param::SUSTAIN | param::RELEASE => hue::AMP,
+        param::LFO_SHAPE | param::LFO_TARGET | param::LFO_RATE | param::LFO_AMOUNT => hue::MOTION,
+        _ => return None,
+    })
+}
+
 pub struct SynthView<'a> {
     pub track_id: TrackId,
     pub device: DeviceParams<'a>,
@@ -139,7 +156,13 @@ pub struct SynthView<'a> {
 
 impl<'a> SynthView<'a> {
     fn param(&self, index: usize) -> Param<'a> {
-        let param = Param::new(self.track_id, self.device, index, self.accent, self.entry);
+        let param = Param::new(
+            self.track_id,
+            self.device,
+            index,
+            self.color(section_hue(index)),
+            self.entry,
+        );
         match index {
             param::CUTOFF => param.label("Cutoff"),
             param::RESONANCE => param.label("Resonance"),
@@ -155,6 +178,13 @@ impl<'a> SynthView<'a> {
             param::RELEASE | param::FILTER_RELEASE => param.label("Release"),
             _ => param,
         }
+    }
+
+    /// A section's colour; voice controls keep the track's, and a bypassed
+    /// card stays grey.
+    fn color(&self, hue: Option<u8>) -> Color {
+        hue.filter(|_| !self.device.bypass)
+            .map_or(self.accent, th::track_color)
     }
 
     fn choice(&self, index: usize, names: &'static [&'static str]) -> Element<'a, Message> {
@@ -308,8 +338,9 @@ impl<'a> SynthView<'a> {
         } else {
             ("Osc 1", param::WAVEFORM, &[param::OCTAVE, param::DETUNE])
         };
+        let hue = if second { hue::SECOND } else { hue::SOURCE };
         let header = row![
-            heading(name),
+            titled(name, hue),
             Space::with_width(Length::Fill),
             self.choice(wave, &WAVE_NAMES)
         ]
@@ -317,7 +348,7 @@ impl<'a> SynthView<'a> {
         .align_y(Alignment::Center);
         let plot = iced::widget::canvas(WavePlot {
             waveform: Waveform::from_index(self.whole(wave)),
-            accent: self.accent,
+            accent: self.color(Some(hue)),
         })
         .width(Length::Fill)
         .height(Length::Fill);
@@ -326,7 +357,7 @@ impl<'a> SynthView<'a> {
 
     fn filter(&self, layout: Layout) -> Element<'a, Message> {
         let header = row![
-            heading("Filter"),
+            titled("Filter", hue::FILTER),
             Space::with_width(Length::Fill),
             self.choice(param::FILTER_TYPE, &FILTER_NAMES)
         ]
@@ -336,7 +367,7 @@ impl<'a> SynthView<'a> {
             filter_type: Some(self.whole(param::FILTER_TYPE)),
             cutoff: self.device.value(param::CUTOFF),
             resonance: self.device.value(param::RESONANCE),
-            accent: self.accent,
+            accent: self.color(Some(hue::FILTER)),
             edit: CutoffEdit::of(self.track_id, self.device, param::CUTOFF),
         })
         .width(Length::Fill)
@@ -362,10 +393,12 @@ impl<'a> SynthView<'a> {
         } else {
             [param::ATTACK, param::DECAY, param::SUSTAIN, param::RELEASE]
         };
+        let hue = if filter { hue::FILTER_ENV } else { hue::AMP };
+        let color = self.color(Some(hue));
         let header: Element<'a, Message> = if switchable {
             let track_id = self.track_id;
             row![
-                heading("Envelope"),
+                titled("Envelope", hue),
                 Space::with_width(Length::Fill),
                 segmented(
                     &[(false, "Amp"), (true, "Filter")],
@@ -373,18 +406,21 @@ impl<'a> SynthView<'a> {
                     move |filter| Message::InstrumentCard(InstrumentCardMsg::ShowSecondEnvelope(
                         track_id, filter
                     )),
-                    self.accent,
+                    color,
                 )
             ]
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
         } else {
-            heading(if filter {
-                "Envelope (Filter)"
-            } else {
-                "Envelope (Amp)"
-            })
+            titled(
+                if filter {
+                    "Envelope (Filter)"
+                } else {
+                    "Envelope (Amp)"
+                },
+                hue,
+            )
             .into()
         };
         let plot = iced::widget::canvas(EnvelopeEditor::of(
@@ -396,7 +432,7 @@ impl<'a> SynthView<'a> {
                 sustain: indices[2],
                 release: indices[3],
             },
-            self.accent,
+            color,
         ))
         .width(Length::Fill)
         .height(Length::Fill);
@@ -405,17 +441,17 @@ impl<'a> SynthView<'a> {
 
     fn modulation(&self, layout: Layout) -> Element<'a, Message> {
         let header = row![
-            heading("LFO"),
+            titled("LFO", hue::MOTION),
             Space::with_width(Length::Fill),
             self.choice(param::LFO_SHAPE, &LFO_SHAPE_NAMES),
-            heading("to"),
+            titled("to", hue::MOTION),
             self.choice(param::LFO_TARGET, &LFO_TARGET_NAMES),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         let plot = iced::widget::canvas(LfoPlot {
             shape: self.whole(param::LFO_SHAPE),
-            accent: self.accent,
+            accent: self.color(Some(hue::MOTION)),
         })
         .width(Length::Fill)
         .height(Length::Fill);
@@ -487,7 +523,7 @@ impl<'a> SynthView<'a> {
             if index == param::LFO_RATE {
                 shared = shared.push(vertical_rule()).push(column(
                     column![
-                        heading("LFO"),
+                        titled("LFO", hue::MOTION),
                         self.choice(param::LFO_SHAPE, &LFO_SHAPE_NAMES),
                         self.choice(param::LFO_TARGET, &LFO_TARGET_NAMES),
                     ]

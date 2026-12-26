@@ -227,6 +227,8 @@ impl VelocityLaneWidget {
                     theme::solo_active()
                 } else if hovered == Some(index) {
                     theme::accent()
+                } else if self.lane == NoteLane::Velocity {
+                    theme::velocity_color(note.velocity)
                 } else {
                     self.track_color
                 };

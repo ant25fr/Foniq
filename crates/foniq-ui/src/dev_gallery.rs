@@ -82,6 +82,7 @@ fn effect(
         sidechains,
         inactive_sidechains: Vec::new(),
         external_inputs,
+        grid: None,
         rack: None,
     }
 }

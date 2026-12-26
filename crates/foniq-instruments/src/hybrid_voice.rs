@@ -3,6 +3,7 @@
 //! same however its block is cut.
 
 use crate::synth_filter::{Coefficients, Svf};
+use crate::wavetables::TableRef;
 
 /// Detuned saws in the Swarm oscillator.
 pub const SWARM: usize = 7;
@@ -503,7 +504,7 @@ impl Voice {
         }
     }
 
-    fn oscillate(&mut self, c: &Controls) -> [f32; 2] {
+    fn oscillate(&mut self, c: &Controls, table: TableRef<'_>) -> [f32; 2] {
         let dt = self.increment;
         let t = self.phase;
         let mono = match c.oscillator {
@@ -511,11 +512,8 @@ impl Voice {
             oscillator::PULSAR => Some(pulsar(t, dt, c.shape, c.timbre)),
             oscillator::SINES => Some(sines(t, dt, c.shape, c.timbre)),
             oscillator::WAVETABLE => {
-                let tables = crate::wavetables::tables();
-                let last = crate::wavetables::table::CLASSIC - 1;
-                let table = (c.timbre.clamp(0.0, 1.0) * last as f32).round() as usize;
                 let level = crate::wavetables::level_for(f64::from(dt));
-                Some(tables[table.min(last)].read(c.shape, t, level))
+                Some(table.read(c.shape, t, level))
             }
             _ => Some(classic(t, dt, c.shape, c.timbre)),
         };
@@ -635,7 +633,7 @@ impl Voice {
     }
 
     /// The voice's next sample, both sides.
-    pub fn generate(&mut self, c: &Controls) -> [f32; 2] {
+    pub fn generate(&mut self, c: &Controls, table: TableRef<'_>) -> [f32; 2] {
         if self.offset != 0.0 {
             self.offset -= self.offset * c.glide_coefficient;
             if self.offset.abs() < 1e-3 {
@@ -647,7 +645,7 @@ impl Voice {
             self.update(c, envelope);
         }
         self.count = self.count.wrapping_add(1);
-        let raw = self.oscillate(c);
+        let raw = self.oscillate(c, table);
         let [left, right] = self.filter(c, raw);
         let amp = self.amp.tick(&c.amp_times);
         let gain = amp * (1.0 - c.velocity + c.velocity * self.velocity);

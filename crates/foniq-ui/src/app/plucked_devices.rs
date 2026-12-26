@@ -29,8 +29,9 @@ impl App {
             track,
             accent,
             width,
-            move |device, _panel, entry, size| {
+            move |device, panel, entry, size| {
                 AnalogDrumsView {
+                    panel: panel.clone(),
                     track_id,
                     device,
                     accent,
@@ -83,6 +84,12 @@ impl App {
             width,
             move |device, panel, entry, size| {
                 HybridView {
+                    imported: track
+                        .sample_audio
+                        .as_ref()
+                        .and_then(|audio| audio.channels.first())
+                        .map(Vec::as_slice),
+                    table_name: track.sample_name.as_deref(),
                     track_id,
                     device,
                     accent,
@@ -110,6 +117,12 @@ impl App {
             width,
             move |device, panel, entry, size| {
                 GranularView {
+                    // Only the metered channel reports its grains.
+                    heads: if self.device_meters.channel == Some(track_id) {
+                        self.device_meters.playheads
+                    } else {
+                        Default::default()
+                    },
                     track_id,
                     device,
                     accent,

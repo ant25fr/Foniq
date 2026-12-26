@@ -17,7 +17,7 @@ use crate::theme as th;
 use crate::widgets::control_style;
 use crate::widgets::device_controls::{heading, rule, vertical_rule, Param};
 use crate::widgets::effect_knob::KnobTarget;
-use crate::widgets::level_meter::{self, LevelMeter};
+use crate::widgets::level_meter;
 
 const PAD: f32 = 10.0;
 const COLUMN_W: f32 = 104.0;
@@ -38,9 +38,107 @@ pub const MAX_W: f32 = 820.0;
 /// more width before it fits beside the meters of a short card.
 const SHORT_BESIDE_W: f32 = COMPACT_W + 1.0 + 270.0;
 
-const MAIN_MAX_H: f32 = 150.0;
+const MAIN_MAX_H: f32 = 320.0;
 const MAIN_MIN_H: f32 = 92.0;
 const ADVANCED_H: f32 = 76.0;
+
+/// The card's colours, told apart at a glance: what boosts is warm, what
+/// cuts is cool, and unity is green.
+const BOOST: Color = Color::from_rgb(1.0, 0.62, 0.22);
+const CUT: Color = Color::from_rgb(0.26, 0.66, 1.0);
+const UNITY: Color = Color::from_rgb(0.24, 0.84, 0.54);
+const LEFT: Color = Color::from_rgb(0.18, 0.8, 0.82);
+const RIGHT: Color = Color::from_rgb(0.72, 0.52, 1.0);
+
+/// The colour of a gain of `linear`, 1 leaving the level as it is.
+fn mood(linear: f32) -> Color {
+    let db = foniq_core::level::amplitude_to_db(linear.max(0.0));
+    if db > 0.05 {
+        BOOST
+    } else if db < -0.05 {
+        CUT
+    } else {
+        UNITY
+    }
+}
+
+/// A fill that runs up a dBFS scale of `height`, coloured by level.
+fn level_gradient(top: f32, height: f32, alpha: f32) -> canvas::Gradient {
+    let up = |db: f32| 1.0 - level_meter::scale_position(db);
+    canvas::gradient::Linear::new(Point::new(0.0, top + height), Point::new(0.0, top))
+        .add_stop(0.0, th::with_alpha(CUT, alpha))
+        .add_stop(up(-24.0), th::with_alpha(UNITY, alpha))
+        .add_stop(up(-9.0), th::with_alpha(th::meter_yellow(), alpha))
+        .add_stop(1.0, th::with_alpha(th::meter_red(), alpha))
+        .into()
+}
+
+fn gradient_fill(gradient: canvas::Gradient) -> canvas::Fill {
+    canvas::Fill {
+        style: canvas::Style::Gradient(gradient),
+        ..canvas::Fill::default()
+    }
+}
+
+/// The stereo meter of this card: two wide bars coloured by level.
+struct ColourMeter {
+    levels: MeterValues,
+}
+
+const METER_W: f32 = 54.0;
+const BAR_W: f32 = 13.0;
+
+impl canvas::Program<Message> for ColourMeter {
+    /// When the meter last saw full scale.
+    type State = std::cell::Cell<Option<Instant>>;
+
+    fn draw(
+        &self,
+        clipped_at: &Self::State,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let height = bounds.height.max(1.0);
+        let now = Instant::now();
+        let peaks = [self.levels.peak_l, self.levels.peak_r];
+        for (index, peak) in peaks.into_iter().enumerate() {
+            let x = index as f32 * (BAR_W + 3.0);
+            let bar = canvas::Path::rounded_rectangle(
+                Point::new(x, 0.0),
+                Size::new(BAR_W, height),
+                3.0.into(),
+            );
+            frame.fill(&bar, th::bg_dark());
+            // The whole scale shows faintly, the signal in full colour.
+            frame.fill(&bar, gradient_fill(level_gradient(0.0, height, 0.28)));
+            let reach = level_meter::meter_share(peak) * height;
+            if reach > 0.5 {
+                frame.fill(
+                    &canvas::Path::rectangle(
+                        Point::new(x, height - reach),
+                        Size::new(BAR_W, reach),
+                    ),
+                    gradient_fill(level_gradient(0.0, height, 1.0)),
+                );
+            }
+        }
+        if level_meter::witness(clipped_at, peaks[0].max(peaks[1]), now) {
+            frame.fill_rectangle(
+                Point::ORIGIN,
+                Size::new(BAR_W * 2.0 + 3.0, 4.0),
+                th::meter_red(),
+            );
+        }
+        for &db in level_meter::scale_marks(height) {
+            let y = height * level_meter::scale_position(db);
+            level_meter::draw_scale_label(&mut frame, db, Point::new(METER_W, y));
+        }
+        vec![frame.into_geometry()]
+    }
+}
 
 pub const WIDTHS: crate::widgets::device_chrome::CardWidths =
     crate::widgets::device_chrome::CardWidths {
@@ -194,7 +292,6 @@ fn main_controls<'a>(
                 canvas(LevelHistory {
                     points: &state.history,
                     now: state.last_meter_at.unwrap_or_else(Instant::now),
-                    accent,
                 })
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -244,8 +341,8 @@ fn meter_column<'a>(
     column![
         title,
         row![
-            canvas(LevelMeter { levels })
-                .width(level_meter::WIDTH)
+            canvas(ColourMeter { levels })
+                .width(METER_W)
                 .height(Length::Fill),
             readouts,
         ]
@@ -279,6 +376,12 @@ fn gain_column<'a>(
     accent: Color,
     height: f32,
 ) -> Element<'a, Message> {
+    // A bypassed card stays grey.
+    let accent = if effect.bypass {
+        accent
+    } else {
+        mood(effect.params.get(param::GAIN).copied().unwrap_or(1.0))
+    };
     let gain = Param::new(track_id, effect, param::GAIN, accent, entry)
         .knob_target(KnobTarget::GainDb(effect.id));
     let unity = small_button(
@@ -288,7 +391,7 @@ fn gain_column<'a>(
         false,
     );
     let stacked = height >= 104.0;
-    let knob_size = (height - 60.0).clamp(36.0, 84.0);
+    let knob_size = (height - 90.0).clamp(36.0, 92.0);
     let knob = canvas(gain.knob()).width(knob_size).height(knob_size);
     let controls: Element<'a, Message> = if stacked {
         column![knob, gain.value_entry(), unity]
@@ -323,14 +426,20 @@ fn advanced_controls<'a>(
     beside: bool,
 ) -> Element<'a, Message> {
     let roomy = height >= 70.0;
+    // A bypassed card stays grey.
+    let (left, right) = if effect.bypass {
+        (accent, accent)
+    } else {
+        (LEFT, RIGHT)
+    };
     let trims = row![
         trim_control(
-            Param::new(track_id, effect, param::TRIM[0], accent, entry),
+            Param::new(track_id, effect, param::TRIM[0], left, entry),
             "L trim",
             roomy
         ),
         trim_control(
-            Param::new(track_id, effect, param::TRIM[1], accent, entry),
+            Param::new(track_id, effect, param::TRIM[1], right, entry),
             "R trim",
             roomy
         ),
@@ -342,8 +451,8 @@ fn advanced_controls<'a>(
         column![
             heading("Polarity"),
             row![
-                phase_toggle(track_id, effect, param::POLARITY[0], "\u{00D8} L", accent),
-                phase_toggle(track_id, effect, param::POLARITY[1], "\u{00D8} R", accent),
+                phase_toggle(track_id, effect, param::POLARITY[0], "\u{00D8} L", left),
+                phase_toggle(track_id, effect, param::POLARITY[1], "\u{00D8} R", right),
             ]
             .spacing(4),
         ]
@@ -352,8 +461,8 @@ fn advanced_controls<'a>(
         .into()
     } else {
         row![
-            polarity_control(track_id, effect, param::POLARITY[0], "L polarity", accent),
-            polarity_control(track_id, effect, param::POLARITY[1], "R polarity", accent),
+            polarity_control(track_id, effect, param::POLARITY[0], "L polarity", left),
+            polarity_control(track_id, effect, param::POLARITY[1], "R polarity", right),
         ]
         .spacing(10)
         .into()
@@ -451,7 +560,6 @@ fn db_text(amplitude: f32) -> String {
 struct LevelHistory<'a> {
     points: &'a crate::domains::device_levels::ReadingHistory<GainHistoryPoint>,
     now: Instant,
-    accent: Color,
 }
 
 impl canvas::Program<Message> for LevelHistory<'_> {
@@ -494,6 +602,28 @@ impl canvas::Program<Message> for LevelHistory<'_> {
                     .with_width(1.0),
             );
         }
+        let seconds = crate::domains::gain::HISTORY.as_secs_f32();
+        let heard: Vec<(f32, f32)> = self
+            .points
+            .iter()
+            .filter_map(|(at, point)| {
+                let age = self.now.saturating_duration_since(*at).as_secs_f32();
+                let db = foniq_core::level::amplitude_to_db(point.rms);
+                (age <= seconds && db > level_meter::FLOOR_DB)
+                    .then(|| (left + (1.0 - age / seconds) * width, y_of(db)))
+            })
+            .collect();
+        if let (Some(first), Some(last)) = (heard.first(), heard.last()) {
+            let area = canvas::Path::new(|builder| {
+                builder.move_to(Point::new(first.0, height));
+                for &(x, y) in &heard {
+                    builder.line_to(Point::new(x, y));
+                }
+                builder.line_to(Point::new(last.0, height));
+                builder.close();
+            });
+            frame.fill(&area, gradient_fill(level_gradient(0.0, height, 0.55)));
+        }
         for peak in [true, false] {
             let path = canvas::Path::new(|builder| {
                 let mut started = false;
@@ -524,7 +654,7 @@ impl canvas::Program<Message> for LevelHistory<'_> {
             frame.stroke(
                 &path,
                 canvas::Stroke::default()
-                    .with_color(th::with_alpha(self.accent, if peak { 0.35 } else { 1.0 }))
+                    .with_color(if peak { BOOST } else { UNITY })
                     .with_width(if peak { 1.0 } else { 1.5 }),
             );
         }
@@ -535,7 +665,7 @@ impl canvas::Program<Message> for LevelHistory<'_> {
             frame.stroke(
                 &canvas::Path::line(Point::new(x, y), Point::new(x + 10.0, y)),
                 canvas::Stroke::default()
-                    .with_color(th::with_alpha(self.accent, if peak { 0.35 } else { 1.0 }))
+                    .with_color(if peak { BOOST } else { UNITY })
                     .with_width(if peak { 1.0 } else { 1.5 }),
             );
             frame.fill_text(canvas::Text {

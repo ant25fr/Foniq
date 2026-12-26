@@ -4,12 +4,17 @@
 //! filter module (Ladder, SVF, Comb, Vowel or none) with its own envelope,
 //! and an amplitude envelope that runs as an ADSR, an AD or an AR.
 
+use std::sync::Arc;
+
+use foniq_core::audio_buffer::DecodedAudio;
 use foniq_core::effect::ParamDescriptor;
 use foniq_core::midi::InstrumentKind;
 
 pub use crate::hybrid_voice::{envelope_mode, filter, oscillator};
 use crate::hybrid_voice::{Controls, EnvelopeTimes, Voice};
 use crate::pitch_bend::PitchBend;
+use crate::wavetables::{TableRef, Wavetable};
+use crate::InstrumentMediaOwners;
 
 /// The most voices a note can take.
 pub const MAX_VOICES: usize = 16;
@@ -42,7 +47,10 @@ pub mod param {
     pub const VOICE_MODE: usize = 24;
     pub const VELOCITY: usize = 25;
     pub const VOLUME_DB: usize = 26;
-    pub const COUNT: usize = 27;
+    /// The wavetable: 0 lets Timbre choose among the first ones, then each
+    /// factory table, then the one imported.
+    pub const TABLE: usize = 27;
+    pub const COUNT: usize = 28;
 }
 
 /// How notes take voices.
@@ -108,7 +116,53 @@ pub static HYBRID_PARAMS: &[ParamDescriptor] = &[
     knob("Voice Mode", 0.0, 2.0, 0.0, ""),
     knob("Velocity", 0.0, 1.0, 0.7, ""),
     knob("Volume", -60.0, 6.0, -8.0, "dB"),
+    knob("Table", 0.0, IMPORTED_TABLE as f32, 0.0, ""),
 ];
+
+/// `param::TABLE` when it names the imported wavetable.
+pub const IMPORTED_TABLE: usize = crate::wavetables::table::COUNT + 1;
+
+/// The wavetable `choice` (`param::TABLE`) and `timbre` ask for. `imported`
+/// holds the samples of the user's table; without them the first stands in.
+pub fn table_of(choice: f32, timbre: f32, imported: Option<&[f32]>) -> TableRef<'_> {
+    let tables = crate::wavetables::tables();
+    let choice = choice.round().max(0.0) as usize;
+    if choice == IMPORTED_TABLE {
+        return imported
+            .and_then(TableRef::new)
+            .unwrap_or_else(|| tables[0].view());
+    }
+    let index = match choice.checked_sub(1) {
+        Some(index) => index,
+        None => {
+            let last = crate::wavetables::table::CLASSIC - 1;
+            (timbre.clamp(0.0, 1.0) * last as f32).round() as usize
+        }
+    };
+    tables[index.min(tables.len() - 1)].view()
+}
+
+/// The samples an instrument plays `audio` from, as a wavetable file is
+/// read. `None` when it makes no table. Not for the audio thread.
+pub fn table_audio(audio: &DecodedAudio) -> Option<DecodedAudio> {
+    let table = Wavetable::from_cycles(audio.channels.first()?)?;
+    Some(DecodedAudio {
+        // The empty second channel marks a prepared table: a file of 256
+        // frames is exactly as long.
+        channels: vec![table.samples().to_vec(), Vec::new()],
+        sample_rate: audio.sample_rate,
+    })
+}
+
+/// Whether `audio` is what `table_audio` makes, rather than a file's.
+pub fn is_table_audio(audio: &DecodedAudio) -> bool {
+    matches!(audio.channels.as_slice(), [table, mark]
+        if mark.is_empty() && TableRef::new(table).is_some())
+}
+
+fn samples_of(audio: &Option<Arc<DecodedAudio>>) -> Option<&[f32]> {
+    audio.as_ref()?.channels.first().map(Vec::as_slice)
+}
 
 /// The parameters held to whole numbers.
 pub fn is_whole(index: usize) -> bool {
@@ -120,6 +174,7 @@ pub fn is_whole(index: usize) -> bool {
             | param::ENV_MODE
             | param::VOICES
             | param::VOICE_MODE
+            | param::TABLE
     )
 }
 
@@ -149,11 +204,9 @@ pub fn oscillator_preview(params: &[f32], phase: f32) -> f32 {
         oscillator::SWARM => 2.0 * phase - 1.0,
         oscillator::PULSAR => pulsar(phase, dt, shape, timbre),
         oscillator::SINES => sines(phase, dt, shape, timbre),
+        // An imported table is drawn from its own samples by the display.
         oscillator::WAVETABLE => {
-            let tables = crate::wavetables::tables();
-            let last = crate::wavetables::table::CLASSIC - 1;
-            let table = (timbre * last as f32).round() as usize;
-            tables[table.min(last)].read(shape, phase, 0)
+            table_of(value(params, param::TABLE), timbre, None).read(shape, phase, 0)
         }
         _ => classic(phase, dt, shape, timbre),
     }
@@ -261,6 +314,9 @@ pub struct HybridSynth {
     held_count: usize,
     /// The velocity of the note the single voice plays.
     mono_velocity: u8,
+    /// The imported wavetable, every level of it, and its name.
+    imported: Option<Arc<DecodedAudio>>,
+    imported_name: Option<String>,
 }
 
 impl HybridSynth {
@@ -288,6 +344,8 @@ impl HybridSynth {
             held: [0; MAX_VOICES],
             held_count: 0,
             mono_velocity: 100,
+            imported: None,
+            imported_name: None,
         };
         synth.refresh();
         synth
@@ -467,9 +525,14 @@ impl HybridSynth {
         }
         let mut controls = self.controls;
         controls.transpose += self.bend.tick();
+        let table = table_of(
+            self.params[param::TABLE],
+            controls.timbre,
+            samples_of(&self.imported),
+        );
         let mut sum = [0.0f32; 2];
         for voice in self.voices.iter_mut().filter(|voice| voice.active()) {
-            let [left, right] = voice.generate(&controls);
+            let [left, right] = voice.generate(&controls, table);
             sum[0] += left;
             sum[1] += right;
         }
@@ -544,6 +607,17 @@ impl crate::Instrument for HybridSynth {
 
     fn note_off(&mut self, pitch: u8) {
         self.note_off(pitch);
+    }
+
+    fn load_sample(&mut self, sample: Arc<DecodedAudio>, name: String) -> InstrumentMediaOwners {
+        // Only a prepared table plays; anything else goes back unused.
+        if !is_table_audio(&sample) {
+            return InstrumentMediaOwners::incoming(sample, name);
+        }
+        InstrumentMediaOwners {
+            sample: self.imported.replace(sample),
+            name: self.imported_name.replace(name),
+        }
     }
 
     fn set_modulation(&mut self, amount: f32) {

@@ -9,28 +9,20 @@ pub(super) fn render_offline_inner(
     render_with_stems(req, plugins, &[], progress, None).map(|(result, _)| result)
 }
 
-/// The mix of `req`, and the post-fader signal of each channel of `stems`
-/// over the same range, taken from the one pass.
-pub(super) fn render_with_stems(
+/// The dependencies of what `req` renders and the routing, with its delay
+/// compensation, that connects them.
+pub(super) fn prepare_routing(
     req: &BounceRequest,
-    mut plugins: Option<&mut OfflinePlugins>,
-    stems: &[TrackId],
-    mut progress: impl FnMut(u8),
-    mut stop_load: Option<&mut StopLoad>,
-) -> Result<(BounceResult, Vec<(TrackId, DecodedAudio)>), String> {
-    if req.sample_rate == 0
-        || !req.bpm.is_finite()
-        || req.bpm <= 0.0
-        || req.range_samples.1 < req.range_samples.0
-    {
-        return Err("Invalid offline sample rate, tempo or render range".into());
-    }
-    let (start, end) = req.range_samples;
-    let frames =
-        usize::try_from(end - start).map_err(|_| "Offline range exceeds addressable storage")?;
-    progress(0);
-    let dependencies = dependencies::actual_dependencies(req, plugins.as_deref());
-    if let Some(plugins) = plugins.as_deref() {
+    plugins: Option<&OfflinePlugins>,
+) -> Result<
+    (
+        dependencies::RenderDependencies,
+        Box<crate::routing::PreparedRouting>,
+    ),
+    String,
+> {
+    let dependencies = dependencies::actual_dependencies(req, plugins);
+    if let Some(plugins) = plugins {
         dependencies::validate_plugins(req, plugins, &dependencies)?;
     }
     let mut reports = Vec::new();
@@ -38,7 +30,6 @@ pub(super) fn render_with_stems(
     for channel in &dependencies.graph_channels {
         let info = dependencies::all_channels(req).find(|info| info.id == channel.id);
         let instrument_latency = plugins
-            .as_deref()
             .and_then(|plugins| plugins.instruments.get(&channel.id))
             .map_or(0, |instrument| instrument.latency_samples());
         reports.push((
@@ -52,7 +43,6 @@ pub(super) fn render_with_stems(
             controls.extend(info.automation.iter().map(|lane| (channel.id, lane.target)));
             for effect in &channel.effects {
                 let latency = plugins
-                    .as_deref()
                     .and_then(|plugins| plugins.effects.get(&effect.id))
                     .map(|effect| effect.latency_samples())
                     .unwrap_or_else(|| {
@@ -85,11 +75,21 @@ pub(super) fn render_with_stems(
         1,
     )?;
     routing.configure_automation(&controls)?;
-    let timing = crate::bounce_timing::BounceTiming::prepare(
-        (start, end),
-        routing.compensation.output_latency,
-    )
-    .map_err(str::to_owned)?;
+    Ok((dependencies, routing))
+}
+
+/// The channels of what `req` renders, prepared for an engine, and what the
+/// preparation had to leave out.
+pub(super) fn prepare_channels(
+    req: &BounceRequest,
+    dependencies: &dependencies::RenderDependencies,
+    mut plugins: Option<&mut OfflinePlugins>,
+) -> (
+    crate::mixer::ChannelList,
+    crate::mixer::ChannelList,
+    EngineTrack,
+    Vec<String>,
+) {
     let mut warnings = Vec::new();
     let mut tracks = Vec::new();
     let mut buses = Vec::new();
@@ -128,11 +128,42 @@ pub(super) fn render_with_stems(
                 req,
                 info,
                 dependencies.taps[&info.id],
-                plugins.as_deref_mut(),
+                plugins,
                 &mut warnings,
             )
         })
         .unwrap_or_else(|| EngineTrack::new(TrackId::MASTER));
+    (tracks, buses, master, warnings)
+}
+
+/// The mix of `req`, and the post-fader signal of each channel of `stems`
+/// over the same range, taken from the one pass.
+pub(super) fn render_with_stems(
+    req: &BounceRequest,
+    mut plugins: Option<&mut OfflinePlugins>,
+    stems: &[TrackId],
+    mut progress: impl FnMut(u8),
+    mut stop_load: Option<&mut StopLoad>,
+) -> Result<(BounceResult, Vec<(TrackId, DecodedAudio)>), String> {
+    if req.sample_rate == 0
+        || !req.bpm.is_finite()
+        || req.bpm <= 0.0
+        || req.range_samples.1 < req.range_samples.0
+    {
+        return Err("Invalid offline sample rate, tempo or render range".into());
+    }
+    let (start, end) = req.range_samples;
+    let frames =
+        usize::try_from(end - start).map_err(|_| "Offline range exceeds addressable storage")?;
+    progress(0);
+    let (dependencies, routing) = prepare_routing(req, plugins.as_deref())?;
+    let timing = crate::bounce_timing::BounceTiming::prepare(
+        (start, end),
+        routing.compensation.output_latency,
+    )
+    .map_err(str::to_owned)?;
+    let (tracks, buses, master, warnings) =
+        prepare_channels(req, &dependencies, plugins.as_deref_mut());
     let mut left = Vec::with_capacity(frames);
     let mut right = Vec::with_capacity(frames);
     let mut scratch = vec![0.0; BLOCK_FRAMES * CHANNELS];

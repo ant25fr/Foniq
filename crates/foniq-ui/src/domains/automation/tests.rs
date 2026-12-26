@@ -653,6 +653,45 @@ fn pencil_draw_inserts_a_whole_stroke_in_beat_order_with_one_sync() {
 }
 
 #[test]
+fn a_drawn_shape_takes_the_place_of_the_points_it_covers() {
+    let mut a = AutomationState::default();
+    let mut engine = RecordingEngine::default();
+    let (mut tracks, mut timeline, tid) = track();
+    a.update(
+        AutomationMsg::AddLane {
+            track_id: tid,
+            target: AutomationTarget::TrackGain,
+        },
+        &mut engine,
+        &mut tracks,
+        &mut timeline,
+    );
+    let lane_id = timeline.get(tid).unwrap().automation[0].id;
+    for message in [
+        AutomationMsg::PencilDraw {
+            track_id: tid,
+            lane_id,
+            points: vec![(2.0, 0.9), (3.0, 0.1), (9.0, 0.4)],
+        },
+        AutomationMsg::ShapeDraw {
+            track_id: tid,
+            lane_id,
+            points: vec![(1.0, 0.2), (4.0, 0.8)],
+        },
+    ] {
+        assert!(message.marks_dirty());
+        a.update(message, &mut engine, &mut tracks, &mut timeline);
+    }
+
+    let beats: Vec<f64> = timeline.get(tid).unwrap().automation[0]
+        .points
+        .iter()
+        .map(|point| point.beat)
+        .collect();
+    assert_eq!(beats, vec![0.0, 1.0, 4.0, 9.0]);
+}
+
+#[test]
 fn pencil_draw_clamps_stepped_lanes_to_zero_and_one() {
     let mut a = AutomationState::default();
     let mut engine = RecordingEngine::default();

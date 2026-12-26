@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use foniq_core::id::{ClipId, TrackId};
+use foniq_core::midi::NOTE_CONTENT_END_BEATS;
 use foniq_engine::commands::EngineCommand;
 
 use super::clip_trims::{audio_start_trimmed, note_start_trimmed};
@@ -81,7 +82,9 @@ pub(crate) fn lane_overwrite(
             pieces.push(kept);
         }
         let tail = clip_end - end_beats;
-        if tail >= SHORTEST_LENGTH_BEATS - BEAT_EPSILON {
+        // A rest that would start past the last beat a project keeps is
+        // dropped: it would move back over its neighbours on reopening.
+        if tail >= SHORTEST_LENGTH_BEATS - BEAT_EPSILON && end_beats <= NOTE_CONTENT_END_BEATS {
             if let Some(mut kept) = note_start_trimmed(clip, clip.duration_beats - tail) {
                 if !pieces.is_empty() {
                     kept.id = ClipId::new();

@@ -11,18 +11,12 @@ use serde::{Deserialize, Serialize};
 pub use foniq_core::perform::SectionLaunchQuantization;
 use foniq_core::perform::{GrooveProfile, SwingAmount};
 
-pub mod backup;
 mod clip_launcher;
-pub mod dawproject;
 pub mod device_preset;
-mod extension;
-pub mod format_policy;
-pub mod project_format_v1;
 mod track_height;
 pub use clip_launcher::{
     ClipLaunchOverrides, LauncherClipInfo, LauncherSceneInfo, LauncherTrackInfo, PerformLayout,
 };
-pub use extension::{is_container_path, OPENABLE_PROJECT_EXTENSIONS, PROJECT_EXTENSION};
 pub use track_height::TrackHeight;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -263,6 +257,7 @@ impl Project {
                     Some(InstrumentStateInfo::DrumRack { pads }) => {
                         pads.iter().any(|pad| pad.source.is_some())
                     }
+                    Some(InstrumentStateInfo::HybridSynth { table, .. }) => table.is_some(),
                     _ => false,
                 })
             || self
@@ -457,11 +452,6 @@ mod automation_persistence_tests {
         assert!(project.tracks[0].automation.is_empty());
     }
 }
-
-#[cfg(test)]
-mod compensation_project_tests;
-#[cfg(test)]
-mod midi_from_project_tests;
 
 #[cfg(test)]
 #[path = "tempo_modulation_project_tests.rs"]

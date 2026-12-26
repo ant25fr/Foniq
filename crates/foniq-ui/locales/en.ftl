@@ -124,3 +124,135 @@ menu-export-dawproject = Export DAWproject...
 menu-export-format = Format
 menu-export-bits = Bits
 menu-export-dither = Dither
+
+## Settings: Audio and MIDI
+audio-system-default = System Default
+audio-running = Running · { $backend } · { $device }
+audio-applying = Applying configuration…
+audio-output-error = Output error · { $cause }
+audio-driver = Driver type
+audio-driver-hint = The audio system used for input and output.
+audio-device = Audio device
+audio-asio-routing = ASIO routing
+audio-asio-routing-hint = Choose speakers and headphones in the driver's control panel. ASIO4ALL exposes it from the Windows tray while running.
+audio-output-device = Output device
+audio-input-device = Input device
+audio-devices = Devices
+audio-devices-hint = Rescan after plugging hardware in; reconnect to restart the output.
+audio-rescan = Rescan
+audio-reconnect = Reconnect
+audio-sample-rate = Sample rate
+audio-buffer-size = Buffer size
+audio-buffer-hint = { $ms } ms. Lower feels faster; higher leaves more CPU headroom.
+audio-periods = Output periods
+audio-periods-hint = The output holds { $ms } ms. 1 answers soonest with no margin; each more adds a buffer of both.
+audio-unbound = unbound
+audio-multicore = Multi-core processing
+audio-multicore-hint = Tracks that depend on no other render side by side on { $count ->
+    [one] { $count } more core
+   *[other] { $count } more cores
+} beside the audio thread; groups, returns and the master follow. Exports always use every core.
+audio-loudness = Restart loudness on play
+audio-loudness-hint = Playing from a stop starts the master's loudness, range and true peak again. Off, they run until clicked.
+audio-metronome = Metronome volume
+audio-metronome-hint = On / off: { $toggle }. Louder: { $louder }. Quieter: { $quieter }. Change them in Shortcuts.
+audio-scan-failed = Device scan failed · { $error }
+audio-missing = missing
+audio-unavailable = { $name } is unavailable
+audio-no-input = No Audio Input available
+audio-input-unknown = Input capabilities unavailable
+audio-input-channels = { $count ->
+    [one] { $count } available input channel
+   *[other] { $count } available input channels
+}
+midi-inputs = MIDI inputs
+midi-inputs-hint = External MIDI plays the armed instrument track, or else the selected one. Turn on each port you use; one plugged in later is picked up by itself once enabled.
+midi-inputs-on = { $count ->
+    [0] None on
+    [one] { $count } input on
+   *[other] { $count } inputs on
+}
+midi-rescan = Rescan ports
+midi-disconnect = Disconnect all
+midi-keyboard = Computer keyboard
+midi-keyboard-hint = Plays and records Arrange instrument tracks: A to ; are the keys, Z and X the octave, C and V the velocity. Ctrl+Alt+K switches it.
+midi-link = Ableton Link
+midi-link-hint = Share the tempo and start and stop with other Link apps on the network.
+midi-link-on = { $count ->
+    [0] On, no other app yet
+    [one] On, { $count } other app
+   *[other] On, { $count } other apps
+}
+midi-mpe = MPE controller
+midi-mpe-hint = For a controller that gives each note its own channel (Roli Seaboard, Linnstrument, Sensel Morph, Expressive E Osmose, Haken Continuum): channel 1 is the master, channels 2 to 16 carry one note each, and the bend, pressure and slide (CC 74) of a channel move that note alone. The bend range must match the controller's (48 or 24). The built-in synth follows; plugins and the recording take the master gestures.
+midi-overdub = Recording over clips
+midi-overdub-hint = Overdub: a take joins the notes of the clips it lands on, their loops written out.
+midi-replace-hint = Replace: a take takes the place of what it covers.
+midi-use-replace = Use replace
+midi-use-overdub = Use overdub
+midi-count-in-bars = { $count ->
+    [0] Off
+    [one] { $count } bar
+   *[other] { $count } bars
+}
+midi-count-in = Recording count-in
+midi-count-in-hint = Bars clicked before an audio or MIDI take starts in Arrange, with the song held. A take started while playing begins at once.
+midi-offset = Recording offset
+midi-offset-hint = { $ms } ms. Raise it if recorded notes land late: it makes up for the delay of your keyboard and its driver.
+midi-mappings = MIDI mappings
+midi-mappings-hint = Turn on learn (the Map button), move a fader or knob, then move your controller. Mappings are saved in the project.
+midi-stop-learning = Stop learning
+midi-learn = Learn
+midi-remove = Remove
+midiout-title = MIDI outputs
+midiout-title-hint = Eight outputs, each sent to a port of your choice: hardware synths, a drum machine, a DAW in sync. A track plays on one of them from its row below.
+midiout-none = None
+midiout-output = Output { $number }
+midiout-no-output = No output
+midiout-clock = MIDI clock
+midiout-clock-hint = 24 pulses per beat while the song plays, to the outputs marked Sync. Follows the tempo, tempo automation included.
+midiout-transport = Start, Stop and Song Position
+midiout-transport-hint = Starts and stops the gear that follows, and places it when you move the playhead.
+midiout-off = Off
+midiout-mtc = MIDI time code
+midiout-mtc-hint = Quarter-frame time code from the start of the song, for gear and video that chase it.
+midiout-mtc-offset = Offset { $seconds } s: the time code reads this much past the start.
+midiout-delay = Output delay
+midiout-delay-hint = { $ms } ms. MIDI leaves with the block that holds it; delay it to match audio that takes a buffer to reach the speakers.
+midi-removed-channel = (removed channel)
+
+## Edit menu and help over the working areas
+area-help-beat-ruler = Beat ruler · click to move the playhead, drag the loop brace or drag to zoom, wheel to move along
+area-help-overview = Overview of the song · drag to move the view along it
+area-help-time-ruler = Time of the song in minutes and seconds
+area-help-clip-lane = Clip lane · drag a Clip to move it, its edges to trim, its lower right corner to stretch; right-click for its menu
+area-help-group-lane = Group lane · its tracks' Clips in miniature
+area-help-take-lane = Take lane · drag across a take to use that part in the comp
+area-help-new-track-lane = Drop a sample or a MIDI file here to add a track for it
+area-help-automation-lane = Automation · double-click adds a point, drag moves it, Alt-drag bends a segment, Ctrl-drag erases · Shift-drag along the top makes a Clip: drag its bar (Ctrl copies), its end to repeat, right-click to delete
+area-help-waveform = Clip waveform · drag its start and loop markers, its Warp and transient markers; right-click for more
+area-help-piano-roll = Piano roll · double-click adds a note (in Draw mode a click adds or removes one) · drag a note to move it, its end to resize, with Ctrl to copy
+area-help-velocity-lane = Note values · drag a bar up or down to set it; the selected notes move together
+area-help-clip-slot = Clip slot · the triangle launches, the square stops the track, record, loop and delete show under the pointer · double-click for a new clip or to rename, drag to move (Ctrl copies)
+area-help-browser-preview = Preview · click or drag in the waveform to listen from there
+area-help-browser-midi = Notes of the selected MIDI file
+area-help-browser-row = Click to select, double-click to load, drag onto a track, a pad or a device
+edit-undo = Undo
+edit-redo = Redo
+edit-copy = Copy
+edit-cut = Cut
+edit-paste = Paste
+edit-duplicate = Duplicate
+edit-toggle-clip-loop = Toggle Clip Loop
+edit-split-selection = Split Selection
+edit-join-clips = Join Clips
+edit-trim-track-mutes = Trim Track Mutes
+menu-file = File
+menu-file-hint = New, open, save and export
+menu-edit = Edit
+menu-edit-hint = Undo, redo, cut, copy and paste
+
+draw-shape-free = Free
+draw-shape-line = Line
+draw-shape-sine = Sine
+draw-shape-square = Square

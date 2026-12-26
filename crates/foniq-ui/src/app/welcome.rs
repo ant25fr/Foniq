@@ -120,10 +120,10 @@ impl App {
                 let project = match (built_in, &path) {
                     (Some(project), _) => project,
                     (None, Some(path)) => {
-                        if foniq_project::dawproject::is_dawproject(path) {
+                        if foniq_dawproject::is_dawproject(path) {
                             let path = path.clone();
                             tokio::task::spawn_blocking(move || {
-                                foniq_project::dawproject::preview(&path, sample_rate)
+                                foniq_dawproject::preview(&path, sample_rate)
                             })
                             .await
                             .map_err(|error| error.to_string())?
@@ -366,9 +366,9 @@ impl App {
                 Task::perform(
                     async move {
                         // Its structure only: importing would write its audio out.
-                        if foniq_project::dawproject::is_dawproject(&path) {
+                        if foniq_dawproject::is_dawproject(&path) {
                             return tokio::task::spawn_blocking(move || {
-                                foniq_project::dawproject::preview(&path, sample_rate)
+                                foniq_dawproject::preview(&path, sample_rate)
                             })
                             .await
                             .map_err(|error| error.to_string())?

@@ -17,6 +17,20 @@ ALLOWED = {
     "foniq-dsp": {"foniq-core"},
     "foniq-instruments": {"foniq-core"},
     "foniq-project": {"foniq-core"},
+    "foniq-session": {
+        "foniq-core", "foniq-project", "foniq-project-file", "foniq-dawproject",
+        "foniq-als", "foniq-flp", "foniq-midi-project", "foniq-engine", "foniq-dsp",
+        "foniq-instruments", "foniq-audio-io",
+    },
+    # Les formats de fichiers ne connaissent ni le moteur, ni le dsp, ni l'UI :
+    # ils lisent un fichier et rendent un `Project`.
+    "foniq-xml": set(),
+    "foniq-project-file": {"foniq-core", "foniq-project"},
+    "foniq-dawproject": {"foniq-core", "foniq-project", "foniq-project-file", "foniq-xml"},
+    "foniq-als": {"foniq-core", "foniq-project", "foniq-xml"},
+    "foniq-cli": {"foniq-session"},
+    "foniq-flp": {"foniq-project"},
+    "foniq-midi-project": {"foniq-core", "foniq-project"},
     "foniq-engine": {"foniq-core", "foniq-dsp", "foniq-instruments"},
     "foniq-plugin-host": {"foniq-core", "foniq-dsp", "foniq-instruments"},
     "foniq-audio-io": {"foniq-core", "foniq-engine"},
@@ -24,8 +38,10 @@ ALLOWED = {
     "foniq-ui": {
         "foniq-audio-io", "foniq-core", "foniq-dsp", "foniq-engine",
         "foniq-instruments", "foniq-plugin-host", "foniq-project",
+        "foniq-session", "foniq-project-file", "foniq-dawproject", "foniq-als",
+        "foniq-flp", "foniq-midi-project",
     },
-    "foniq": {"foniq-plugin-host", "foniq-ui"},
+    "foniq": {"foniq-core", "foniq-plugin-host", "foniq-ui"},
     "foniq-routing-fixture": set(),
 }
 

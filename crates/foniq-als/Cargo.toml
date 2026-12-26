@@ -1,0 +1,19 @@
+[package]
+name = "foniq-als"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Opens an Ableton Live Set (.als) as a Foniq project."
+
+[lints]
+workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-project = { workspace = true }
+foniq-xml = { workspace = true }
+flate2 = "1"
+
+[dev-dependencies]
+serde_json = { workspace = true }

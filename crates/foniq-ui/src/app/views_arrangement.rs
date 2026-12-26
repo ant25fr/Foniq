@@ -207,7 +207,8 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fixed(ARRANGE_RULER_HEIGHT))
             .into();
-        let ruler_canvas = crate::widgets::help::help(ruler_canvas, super::area_help::BEAT_RULER);
+        let ruler_canvas =
+            crate::widgets::help::help(ruler_canvas, crate::i18n::tr(super::area_help::BEAT_RULER));
 
         let (tracks_label, clips_label) = arrangement_size_labels(
             self.state.project_tracks.tracks.len(),
@@ -285,7 +286,8 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fixed(OVERVIEW_HEIGHT))
             .into();
-        let minimap_canvas = crate::widgets::help::help(minimap_canvas, super::area_help::OVERVIEW);
+        let minimap_canvas =
+            crate::widgets::help::help(minimap_canvas, crate::i18n::tr(super::area_help::OVERVIEW));
         let minimap_row = row![minimap_spacer, minimap_canvas];
 
         // Collect track IDs and kinds for cross-track drag
@@ -566,7 +568,7 @@ impl App {
                 canvas(clip_canvas_widget)
                     .width(Length::Fill)
                     .height(Length::Fixed(span.lane_height)),
-                super::area_help::CLIP_LANE,
+                crate::i18n::tr(super::area_help::CLIP_LANE),
             ));
             if browser_drag_active {
                 clip_canvas_area = clip_canvas_area
@@ -813,7 +815,8 @@ impl App {
         .width(Length::Fill)
         .height(Length::Fixed(TIME_RULER_HEIGHT))
         .into();
-        let time_ruler = crate::widgets::help::help(time_ruler, super::area_help::TIME_RULER);
+        let time_ruler =
+            crate::widgets::help::help(time_ruler, crate::i18n::tr(super::area_help::TIME_RULER));
         let time_row = row![
             arrange_corner(
                 "Time".into(),

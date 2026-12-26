@@ -1,5 +1,6 @@
 use super::*;
 use foniq_core::effect::PluginDeviceInfo;
+use foniq_core::track::{ClipInfo, MediaSourceRef};
 
 async fn demo(file: &str) -> (Project, std::path::PathBuf) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -159,4 +160,59 @@ fn a_dawproject_s_audio_is_read_from_inside_its_archive() {
     let audio = read_media(&source, Some(&archive)).expect("read from the archive");
     assert_eq!(audio.channels[0].len(), 4_800);
     assert!(read_media(&source, None).is_none());
+}
+
+#[tokio::test]
+async fn a_midi_file_and_a_live_set_open_as_new_unsaved_projects() {
+    use foniq_core::midi::MidiNote;
+    use foniq_core::midi_file::{write, MidiExportTrack};
+    let folder = tempfile::tempdir().unwrap();
+
+    let notes = (0..4)
+        .map(|i| MidiNote {
+            pitch: 48 + i,
+            velocity: 100,
+            start_beat: f64::from(i),
+            duration_beats: 0.5,
+            play: Default::default(),
+        })
+        .collect();
+    let track = MidiExportTrack {
+        name: "Bass".into(),
+        notes,
+        controllers: Vec::new(),
+        drums: false,
+    };
+    let mid = folder.path().join("line.mid");
+    std::fs::write(&mid, write(&[track], 100.0).unwrap()).unwrap();
+    let loaded = super::super::load_project_async(mid, 48_000).await.unwrap();
+    assert_eq!(loaded.project.tracks.len(), 1);
+    assert_eq!(loaded.project.arrange.note_clips[0].notes.len(), 4);
+    assert!((loaded.project.bpm - 100.0).abs() < 0.01);
+
+    let als = folder.path().join("set.als");
+    std::fs::write(
+        &als,
+        r#"<Ableton><LiveSet><Tracks>
+<MidiTrack><Name><UserName Value="Keys"/></Name><DeviceChain><MainSequencer><S><ArrangerAutomation><Events>
+<MidiClip><CurrentStart Value="0"/><CurrentEnd Value="4"/></MidiClip>
+</Events></ArrangerAutomation></S></MainSequencer></DeviceChain></MidiTrack>
+<AudioTrack><Name><UserName Value="Loop"/></Name><DeviceChain><MainSequencer><S><ArrangerAutomation><Events>
+<AudioClip/></Events></ArrangerAutomation></S></MainSequencer></DeviceChain></AudioTrack>
+</Tracks></LiveSet></Ableton>"#,
+    )
+    .unwrap();
+    let loaded = super::super::load_project_async(als, 48_000).await.unwrap();
+    assert_eq!(loaded.project.tracks.len(), 2);
+    assert!(
+        loaded.warnings.iter().any(|w| w.contains("1 audio clips")),
+        "{:?}",
+        loaded.warnings
+    );
+
+    let broken = folder.path().join("broken.als");
+    std::fs::write(&broken, b"not a live set").unwrap();
+    assert!(super::super::load_project_async(broken, 48_000)
+        .await
+        .is_err());
 }

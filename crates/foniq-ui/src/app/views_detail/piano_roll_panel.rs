@@ -86,13 +86,16 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
-        let piano_canvas = crate::widgets::help::help(piano_canvas, super::area_help::PIANO_ROLL);
+        let piano_canvas =
+            crate::widgets::help::help(piano_canvas, crate::i18n::tr(super::area_help::PIANO_ROLL));
         let velocity_canvas: Element<'_, Message> = canvas(velocity_widget)
             .width(Length::Fill)
             .height(Length::Fixed(self.velocity_lane_height()))
             .into();
-        let velocity_canvas =
-            crate::widgets::help::help(velocity_canvas, super::area_help::VELOCITY_LANE);
+        let velocity_canvas = crate::widgets::help::help(
+            velocity_canvas,
+            crate::i18n::tr(super::area_help::VELOCITY_LANE),
+        );
         // The lane's top edge, which a drag makes taller or shorter.
         let resizing = self.state.piano_roll.lane_resize.is_some();
         let velocity_handle: Element<'_, Message> = iced::widget::mouse_area(

@@ -29,7 +29,7 @@ fn stage_sample(
     )
     .and_then(|audio| foniq_audio_io::file_io::into_sample_rate(audio, sample_rate))
     .map_err(|error| format!("{file}: {error}"))?;
-    let source = foniq_project::project_format_v1::stage_local_content(origin, file, bytes)
+    let source = foniq_project_file::project_format_v1::stage_local_content(origin, file, bytes)
         .map_err(|error| format!("{file}: {error}"))?;
     Ok(KitSample {
         file: file.to_string(),
@@ -49,7 +49,10 @@ fn unique_samples(kit: &DrumKit) -> Vec<String> {
     files
 }
 
-fn read_kit_folder(folder: &Path, sample_rate: u32) -> Result<(DrumKit, Vec<KitSample>), String> {
+pub(super) fn read_kit_folder(
+    folder: &Path,
+    sample_rate: u32,
+) -> Result<(DrumKit, Vec<KitSample>), String> {
     let text = std::fs::read_to_string(folder.join(KIT_FILE))
         .map_err(|error| format!("{KIT_FILE}: {error}"))?;
     let kit: DrumKit = serde_json::from_str(&text).map_err(|error| error.to_string())?;

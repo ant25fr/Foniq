@@ -19,6 +19,7 @@ fn legacy_dual_instrument_record_replays_the_native_sampler() {
         zones: Vec::new(),
         params: Vec::new(),
         source: None,
+        cuts: None,
     });
     track.plugin_instrument = Some(surge_device());
 

@@ -136,6 +136,17 @@ pub enum AutomationMsg {
         lane_id: LaneId,
         points: Vec<(f64, f32)>,
     },
+    /// What the pencil draws, chosen on the lane, whose pencil comes on.
+    SetDrawShape {
+        lane_id: LaneId,
+        shape: DrawShape,
+    },
+    /// One line or wave: it takes the place of the points it covers.
+    ShapeDraw {
+        track_id: TrackId,
+        lane_id: LaneId,
+        points: Vec<(f64, f32)>,
+    },
 }
 
 /// What can be done to a lane's automation Clips.
@@ -180,6 +191,7 @@ impl AutomationMsg {
                 | AutomationMsg::SetLaneHeight { .. }
                 | AutomationMsg::BeginLaneResize { .. }
                 | AutomationMsg::TogglePencil { .. }
+                | AutomationMsg::SetDrawShape { .. }
         )
     }
 }
@@ -220,6 +232,8 @@ pub struct AutomationState {
     pub lane_heights: HashMap<LaneId, f32>,
     /// Lanes whose pencil (freehand draw) mode is on.
     pub pencil: HashSet<LaneId>,
+    /// What the pencil draws on every lane.
+    pub draw_shape: DrawShape,
     /// The lane being resized by its header, with where the pointer and the
     /// height were when it was taken.
     resize: Option<(LaneId, f32, f32)>,
@@ -323,6 +337,8 @@ impl AutomationState {
     }
 }
 
+mod shapes;
+pub use shapes::{shape_points, DrawShape};
 mod targets;
 mod update_msg;
 pub use targets::*;

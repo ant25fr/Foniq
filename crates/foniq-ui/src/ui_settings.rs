@@ -410,7 +410,7 @@ impl UiSettings {
         Self::read(&Self::settings_path())
     }
 
-    fn read(path: &Path) -> (Self, Option<String>) {
+    pub(crate) fn read(path: &Path) -> (Self, Option<String>) {
         let contents = match std::fs::read(path) {
             Ok(contents) => contents,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -423,8 +423,10 @@ impl UiSettings {
                 )
             }
         };
-        if let Ok(settings) = serde_json::from_slice(&contents) {
-            return (settings, None);
+        if let Ok(settings) = serde_json::from_slice::<Self>(&contents) {
+            if settings.reloads() {
+                return (settings, None);
+            }
         }
         let (settings, kept) = Self::salvage(&contents);
         let outcome = if kept {
@@ -437,6 +439,15 @@ impl UiSettings {
             Err(error) => format!("{outcome}; the earlier file could not be kept: {error}"),
         };
         (settings, Some(report))
+    }
+
+    /// Whether these settings are saved as a file that reads back: a number
+    /// too large for its field reads as infinity, which is saved as `null`,
+    /// and the next start would not read it.
+    fn reloads(&self) -> bool {
+        serde_json::to_vec(self)
+            .ok()
+            .is_some_and(|saved| serde_json::from_slice::<Self>(&saved).is_ok())
     }
 
     /// The defaults, with every saved value that still reads put back, and
@@ -453,7 +464,11 @@ impl UiSettings {
         for (name, value) in saved {
             let mut candidate = merged.clone();
             candidate.insert(name, value);
-            if let Ok(read) = serde_json::from_value(serde_json::Value::Object(candidate.clone())) {
+            if let Some(read) =
+                serde_json::from_value::<Self>(serde_json::Value::Object(candidate.clone()))
+                    .ok()
+                    .filter(Self::reloads)
+            {
                 settings = read;
                 merged = candidate;
                 kept = true;

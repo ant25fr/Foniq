@@ -18,3 +18,9 @@ Thumbs.db
 
 # AI session instructions
 CLAUDE.md
+
+# Local archives and downloads, too big for the repository
+/foniq-repo.zip
+/imageio_ffmpeg-*.whl
+/third_party/AI model/
+/third_party/VST_Craft-*.zip

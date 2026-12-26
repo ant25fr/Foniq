@@ -1,0 +1,29 @@
+[package]
+name = "foniq-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The state of an open Foniq project that is not drawn: reading any project file, the undo history and the commands that drive it."
+
+[lints]
+workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-project = { workspace = true }
+foniq-project-file = { workspace = true }
+foniq-dawproject = { workspace = true }
+foniq-als = { workspace = true }
+foniq-flp = { workspace = true }
+foniq-midi-project = { workspace = true }
+foniq-engine = { workspace = true }
+foniq-dsp = { workspace = true }
+foniq-instruments = { workspace = true }
+foniq-audio-io = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rtrb = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

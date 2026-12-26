@@ -25,6 +25,7 @@ pub(super) fn first_factory_presets(effect_type: EffectType) -> Vec<DevicePreset
         EffectType::StereoWidener => stereo_widener_factory_presets(),
         EffectType::Imager => imager_factory_presets(),
         EffectType::KeyFinder => key_finder_factory_presets(),
+        EffectType::KeyMatch => key_match_factory_presets(),
         EffectType::PitchShifter => pitch_shifter_factory_presets(),
         EffectType::RingModulator => ring_modulator_factory_presets(),
         EffectType::FrequencyShifter => frequency_shifter_factory_presets(),
@@ -511,6 +512,22 @@ pub(super) fn key_finder_factory_presets() -> Vec<DevicePreset> {
     )
 }
 
+pub(super) fn key_match_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 5] = [
+        ("Init", &[]),
+        ("Hard Tune", &[("speed", 0.0)]),
+        ("Natural Voice", &[("speed", 150.0), ("amount", 0.7)]),
+        ("Loop To Key", &[("mode", 1.0)]),
+        ("Vocal Double", &[("speed", 20.0), ("mix", 0.5)]),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::KeyMatch),
+        &KEY_MATCH_KEYS,
+        foniq_dsp::key_match::KEY_MATCH_PARAMS,
+        &presets,
+    )
+}
+
 pub(super) fn transient_shaper_factory_presets() -> Vec<DevicePreset> {
     let presets: [(&str, &[(&str, f32)]); 5] = [
         ("Init", &[]),
@@ -548,6 +565,7 @@ pub(super) fn analog_drums_factory_presets() -> Vec<DevicePreset> {
                 ("tune", 2.0),
                 ("kick_decay", 0.2),
                 ("snare_decay", 0.09),
+                ("clap_decay", 0.126),
                 ("hat_decay", 0.025),
                 ("tom_decay", 0.18),
                 ("cymbal_decay", 0.6),

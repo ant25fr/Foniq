@@ -147,6 +147,9 @@ pub enum Message {
     Eq(crate::domains::eq::EqMsg),
     /// Sends a device's scope over the arrangement, or takes it back.
     ToggleScope(foniq_core::id::EffectId),
+    /// The same for a Sampler's waveform, named by its track.
+    ToggleSamplerScope(TrackId),
+    Wavetables(crate::app::wavetable_library::WavetableMsg),
     Compressor(crate::domains::compressor::CompressorMsg),
     Filter(crate::domains::filter::FilterMsg),
     Gate(crate::domains::gate::GateMsg),
@@ -302,6 +305,27 @@ pub enum Message {
     ),
     /// Sampler: drop every zone of the multisample.
     ClearSamplerZones(TrackId),
+    /// The attacks of a Sampler track's sample have been found.
+    SamplerSlicesReady(
+        TrackId,
+        std::sync::Arc<foniq_core::audio_buffer::DecodedAudio>,
+        Box<(
+            foniq_instruments::sampler_slices::SliceMap,
+            foniq_instruments::sampler_detect::SampleAnalysis,
+        )>,
+    ),
+    /// Slice cuts placed by hand on a Sampler's waveform, or `None` to go
+    /// back to where the slice controls say.
+    SetSamplerCuts {
+        track_id: TrackId,
+        cuts: Option<Vec<f32>>,
+    },
+    /// A multisample zone moved on the keys and velocities.
+    SetSamplerZone {
+        track_id: TrackId,
+        index: usize,
+        spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+    },
     /// The file picked for a Grid's Sampler module, decoded.
     GridPatchSaved(Result<usize, String>),
     GridPatchLoaded(

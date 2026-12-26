@@ -671,6 +671,7 @@ fn effect_extras(effect_type: EffectType) -> &'static [Extra] {
             "Choir Tuning",
             &[("tuning", 432.0), ("auto_tune", 0.0), ("memory", 25.0)],
         )],
+        EffectType::KeyMatch => &[("Gentle Tune", &[("speed", 250.0), ("amount", 0.5)])],
         EffectType::Rack | EffectType::ParametricEq | EffectType::Grid => &[],
     }
 }

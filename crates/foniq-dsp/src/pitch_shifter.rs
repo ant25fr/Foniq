@@ -45,7 +45,7 @@ pub static PITCH_SHIFTER_PARAMS: &[ParamDescriptor] = &[
 ];
 
 /// One channel's grain reader over the input history.
-struct Voice {
+pub(crate) struct Voice {
     buf: Vec<f32>,
     written: u64,
     /// Input position where the current grain starts; advances one `hop`
@@ -63,10 +63,15 @@ struct Voice {
 
 impl Voice {
     fn new(sample_rate: f32) -> Self {
+        Self::with_longest_grain(sample_rate, MAX_GRAIN_MS)
+    }
+
+    /// A reader whose grains last at most `longest_ms`, its lookback.
+    pub(crate) fn with_longest_grain(sample_rate: f32, longest_ms: f32) -> Self {
         // Lookback is one grain, and an up-shift reads up to one more grain
         // ahead within the crossfade.
-        let capacity = ((MAX_GRAIN_MS * 2.0 / 1000.0) + 0.05) * sample_rate;
-        let lookback = (MAX_GRAIN_MS / 1000.0 * sample_rate) as f64;
+        let capacity = ((longest_ms * 2.0 / 1000.0) + 0.05) * sample_rate;
+        let lookback = (longest_ms / 1000.0 * sample_rate) as f64;
         Self {
             buf: vec![0.0; (capacity as usize).max(4096)],
             written: 0,
@@ -98,7 +103,7 @@ impl Voice {
 
     /// One output sample from `input`; `ratio` is the playback rate and
     /// `hop` the crossfade length in output samples.
-    fn process_sample(&mut self, input: f32, ratio: f64, hop: f64) -> f32 {
+    pub(crate) fn process_sample(&mut self, input: f32, ratio: f64, hop: f64) -> f32 {
         self.write(input);
         while self.t >= hop {
             self.start += hop;
@@ -127,7 +132,7 @@ impl Voice {
         self.t -= ended * hop;
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.buf.fill(0.0);
         self.written = 0;
         self.start = -self.lookback;

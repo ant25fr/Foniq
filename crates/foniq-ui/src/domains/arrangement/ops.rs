@@ -344,7 +344,7 @@ impl TimelineEditorState {
             }
         }
         let clip_id = ClipId::new();
-        let position_beats = position_beats.max(0.0);
+        let position_beats = foniq_core::midi::finite_beats(position_beats);
         let duration_beats = ctx.meter.bar_length_at(position_beats);
         let track = Arc::make_mut(&mut self.timeline).ensure(track_id);
         track.note_clips.push(UiNoteClip {

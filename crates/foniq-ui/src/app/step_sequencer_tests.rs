@@ -315,3 +315,51 @@ fn a_kit_shows_its_pads_and_not_the_empty_ones() {
     assert!(rows.iter().all(|(_, name)| !name.starts_with("Pad ")));
     assert_eq!(rows.last().unwrap().1, "Kick");
 }
+
+#[test]
+fn a_generated_melody_fills_the_clip_in_its_scale_and_one_undo_takes_it_back() {
+    use foniq_core::melody_generator::GeneratorKind;
+    let (mut app, track, id) = app_with_clip();
+    let scale = foniq_core::scale::Scale {
+        root: 7,
+        kind: foniq_core::scale::ScaleKind::Mixolydian,
+    };
+    let _ = app.update(Message::PianoRoll(PianoRollMsg::SetScale(
+        track,
+        id,
+        Some(scale),
+    )));
+    let before = clip(&app, track).notes.clone();
+    let length = clip(&app, track).duration_beats;
+    let generate = |seed| {
+        Message::PianoRoll(PianoRollMsg::GenerateNoteClip {
+            track_id: track,
+            clip_id: id,
+            kind: GeneratorKind::Melody,
+            seed,
+        })
+    };
+
+    let _ = app.update(generate(Some(5)));
+    let first = clip(&app, track).notes.clone();
+    assert!(!first.is_empty());
+    assert!(first.iter().all(|n| scale.contains(n.pitch)));
+    assert!(first
+        .iter()
+        .all(|n| n.start_beat + n.duration_beats <= length + 1e-9));
+
+    // The same seed, the same notes; another take, other notes.
+    let _ = app.update(generate(Some(5)));
+    assert_eq!(clip(&app, track).notes, first);
+    let _ = app.update(generate(None));
+    let _ = app.update(generate(None));
+
+    // Each ask is one step in the history.
+    while app.state.project.history.can_undo() {
+        let _ = app.update(Message::Project(ProjectMsg::Undo));
+        if clip(&app, track).notes == before {
+            return;
+        }
+    }
+    assert_eq!(clip(&app, track).notes, before);
+}

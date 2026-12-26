@@ -182,7 +182,10 @@ mod prepare;
 pub use dependencies::potential_dependency_ids;
 #[path = "render_execute.rs"]
 mod execute;
+#[path = "render_live.rs"]
+mod live;
 use execute::render_offline_inner;
+pub use live::{live_project, LiveProject};
 #[cfg(test)]
 #[path = "render_tests.rs"]
 mod tests;

@@ -301,6 +301,10 @@ impl Voice {
         let y = self.ring[i0] + (self.ring[i1] - self.ring[i0]) * self.delay_frac;
         // Recirculate through the damping low-pass.
         self.loop_lp += k * (y - self.loop_lp);
+        // A long damped note would otherwise recirculate subnormal numbers.
+        if self.loop_lp.abs() < 1e-15 {
+            self.loop_lp = 0.0;
+        }
         self.ring[self.write] = self.loop_lp;
         self.write += 1;
         if self.write == len {

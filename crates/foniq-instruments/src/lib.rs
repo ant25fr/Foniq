@@ -23,9 +23,12 @@ mod prepared_pad_state;
 pub use media_owners::InstrumentMediaOwners;
 pub use prepared_pad_state::PreparedDrumPadState;
 pub mod sampler;
+pub mod sampler_detect;
 pub mod sampler_layout;
 pub mod sampler_params;
+pub mod sampler_slices;
 mod sampler_voice;
+pub mod sampler_zero;
 pub mod sampler_zones;
 pub mod synth;
 mod synth_filter;
@@ -165,6 +168,10 @@ pub trait Instrument: Send {
         InstrumentMediaOwners::incoming(sample, name)
     }
 
+    /// Where the loaded sample's attacks are, for slicing it. No-op for
+    /// instruments that do not slice.
+    fn set_sample_slices(&mut self, _slices: &sampler_slices::SliceMap) {}
+
     /// Load a sample into a drum-rack pad. No-op for non-drum-rack instruments.
     #[must_use = "return displaced or rejected media to its owner thread"]
     fn load_drum_pad_sample(
@@ -216,6 +223,19 @@ pub trait Instrument: Send {
     ) -> InstrumentMediaOwners {
         InstrumentMediaOwners::incoming(sample, name)
     }
+
+    /// Where a sampler is reading its sample now; `None` for an instrument
+    /// that reads none. Called on the audio thread: must not allocate.
+    fn playheads(&self) -> Option<sampler_slices::Playheads> {
+        None
+    }
+
+    /// Cut the sample where the player placed the cuts, or where the slice
+    /// controls say when `None`.
+    fn set_sample_cuts(&mut self, _cuts: Option<&sampler_slices::ManualCuts>) {}
+
+    /// Move the zone at `index` on the keys and velocities.
+    fn set_sample_zone_spec(&mut self, _index: usize, _spec: sampler_zones::SampleZoneSpec) {}
 
     /// Remove the zone at `index`, handing back its sample and name.
     #[must_use = "return displaced media to its owner thread"]

@@ -63,10 +63,17 @@ impl App {
     /// is out at a time; a Parametric EQ's analyser follows the one sent.
     pub(super) fn toggle_scope(&mut self, effect_id: EffectId) -> Task<Message> {
         self.scope = (self.scope != Some(effect_id)).then_some(effect_id);
+        self.sampler_scope = None;
         if self.scope.is_some() && self.state.has_effect(effect_id) {
             self.eq_devices.focus = Some(effect_id);
         }
         Task::none()
+    }
+
+    /// `toggle_scope` for a Sampler's waveform.
+    pub(super) fn toggle_sampler_scope(&mut self, track_id: TrackId) {
+        self.sampler_scope = (self.sampler_scope != Some(track_id)).then_some(track_id);
+        self.scope = None;
     }
 
     /// The device `parametric`'s analyser should listen to.

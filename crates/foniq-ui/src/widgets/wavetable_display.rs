@@ -5,7 +5,7 @@
 //! in the stack, as Warp bends it. Dragging in the plot moves Position.
 
 use foniq_instruments::wavetable::Warp;
-use foniq_instruments::wavetables::{tables, Wavetable};
+use foniq_instruments::wavetables::{tables, TableRef};
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
@@ -129,7 +129,7 @@ pub(crate) struct Stack {
 pub(crate) fn draw_stack(
     frame: &mut canvas::Frame,
     area: Rectangle,
-    table: &Wavetable,
+    table: TableRef<'_>,
     position: f32,
     bend: &dyn Fn(f32) -> f32,
     look: Stack,
@@ -258,7 +258,7 @@ impl canvas::Program<Message> for WavetablePlot {
         draw_stack(
             &mut frame,
             Rectangle::with_size(bounds.size()),
-            table,
+            table.view(),
             self.played(),
             &|phase| warp.apply(phase),
             look,

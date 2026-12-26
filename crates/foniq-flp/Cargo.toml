@@ -1,0 +1,13 @@
+[package]
+name = "foniq-flp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Reads the header and the project settings of an FL Studio project (.flp)."
+
+[lints]
+workspace = true
+
+[dependencies]
+foniq-project = { workspace = true }

@@ -14,6 +14,7 @@ use foniq_core::effect::EffectType;
 use foniq_core::midi::InstrumentKind;
 use foniq_plugin_host::{PluginCategory, PluginFormat};
 
+use crate::i18n::tr;
 use crate::icons;
 use crate::message::{MenuOverlay, Message};
 use crate::theme as th;
@@ -23,7 +24,7 @@ use super::*;
 
 impl App {
     pub(in crate::app) fn view_edit_menu_overlay(&self) -> Element<'_, Message> {
-        let item = |icon: char, label: &'static str, shortcut: &str, message: Message| {
+        let item = |icon: char, label: String, shortcut: &str, message: Message| {
             button(
                 row![
                     icons::icon(icon).size(12).color(th::text()),
@@ -65,61 +66,61 @@ impl App {
         let menu = column![
             item(
                 icons::UNDO,
-                "Undo",
+                tr("edit-undo"),
                 &undo_shortcut,
                 Message::Project(ProjectMsg::Undo),
             ),
             item(
                 icons::REDO,
-                "Redo",
+                tr("edit-redo"),
                 &redo_shortcut,
                 Message::Project(ProjectMsg::Redo),
             ),
             item(
                 icons::COPY,
-                "Copy",
+                tr("edit-copy"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::Copy),
                 Message::Arrangement(ArrangementMsg::CopySelectedClips),
             ),
             item(
                 icons::SCISSORS,
-                "Cut",
+                tr("edit-cut"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::Cut),
                 Message::Arrangement(ArrangementMsg::CutSelectedClips),
             ),
             item(
                 icons::COPY,
-                "Paste",
+                tr("edit-paste"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::Paste),
                 Message::Arrangement(ArrangementMsg::PasteClips),
             ),
             item(
                 icons::COPY,
-                "Duplicate",
+                tr("edit-duplicate"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::Duplicate),
                 Message::Arrangement(ArrangementMsg::DuplicateSelectedClip),
             ),
             item(
                 icons::REPEAT,
-                "Toggle Clip Loop",
+                tr("edit-toggle-clip-loop"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::ToggleClipLoop),
                 Message::Arrangement(ArrangementMsg::ToggleSelectedClipLoop),
             ),
             item(
                 icons::SCISSORS,
-                "Split Selection",
+                tr("edit-split-selection"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::SplitAtPlayhead),
                 Message::split_selected_at_playhead(),
             ),
             item(
                 icons::COPY,
-                "Join Clips",
+                tr("edit-join-clips"),
                 &shortcut_of(crate::shortcuts::ShortcutAction::JoinClips),
                 Message::join_selected_clips(),
             ),
             item(
                 icons::SCISSORS,
-                "Trim Track Mutes",
+                tr("edit-trim-track-mutes"),
                 "",
                 Message::Arrangement(ArrangementMsg::TrimSelectedByTrackMutes),
             ),
@@ -140,8 +141,9 @@ impl App {
         let positioned = column![
             vertical_space().height(Length::Fixed(crate::app::views_control_bar::MENU_TOP)),
             row![
-                horizontal_space()
-                    .width(Length::Fixed(crate::app::views_control_bar::EDIT_MENU_LEFT)),
+                horizontal_space().width(Length::Fixed(
+                    crate::app::views_control_bar::edit_menu_left()
+                )),
                 card
             ]
         ];

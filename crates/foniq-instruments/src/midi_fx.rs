@@ -154,6 +154,18 @@ impl<T: Instrument> Instrument for MidiFxInstrument<T> {
     fn load_sample(&mut self, sample: Arc<DecodedAudio>, name: String) -> InstrumentMediaOwners {
         self.inner.load_sample(sample, name)
     }
+    fn set_sample_zone_spec(&mut self, index: usize, spec: crate::sampler_zones::SampleZoneSpec) {
+        self.inner.set_sample_zone_spec(index, spec);
+    }
+    fn playheads(&self) -> Option<crate::sampler_slices::Playheads> {
+        self.inner.playheads()
+    }
+    fn set_sample_cuts(&mut self, cuts: Option<&crate::sampler_slices::ManualCuts>) {
+        self.inner.set_sample_cuts(cuts);
+    }
+    fn set_sample_slices(&mut self, slices: &crate::sampler_slices::SliceMap) {
+        self.inner.set_sample_slices(slices);
+    }
     fn add_sample_zone(
         &mut self,
         sample: Arc<DecodedAudio>,

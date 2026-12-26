@@ -238,3 +238,93 @@ fn samplers_survive_degenerate_samples() {
         }
     }
 }
+
+/// Small deterministic generator: a seed replays exactly.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n.max(1)
+    }
+
+    /// A value in, at the edges of or far outside `min..max`.
+    fn value(&mut self, min: f32, max: f32) -> f32 {
+        match self.below(10) {
+            0 => min,
+            1 => max,
+            2 => min - 1.0e6,
+            3 => max + 1.0e6,
+            4 => f32::NAN,
+            5 => f32::INFINITY,
+            _ => min + (max - min) * (self.below(1_001) as f32 / 1_000.0),
+        }
+    }
+}
+
+/// `FONIQ_FUZZ_SEEDS=20000` runs a longer pass.
+fn seeds() -> u64 {
+    std::env::var("FONIQ_FUZZ_SEEDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(100, |count: u64| count / 10)
+}
+
+#[test]
+fn seeded_play_of_every_instrument_stays_finite() {
+    use std::sync::Arc;
+
+    use foniq_core::audio_buffer::DecodedAudio;
+
+    for_each_instrument(|kind| {
+        let sample = Arc::new(DecodedAudio {
+            channels: vec![(0..4_800).map(|n| (n as f32 * 0.05).sin()).collect()],
+            sample_rate: 48_000,
+        });
+        let mut instrument = create_instrument(kind, 44_100.0);
+        let descriptors = instrument.param_descriptors();
+        for seed in 1..=seeds() {
+            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            // A fresh instrument now and then: state must not be needed.
+            if rng.below(16) == 0 {
+                instrument = create_instrument(kind, 44_100.0);
+            }
+            for _ in 0..12 {
+                match rng.below(10) {
+                    0..=2 => {
+                        let index = rng.below(descriptors.len() as u64 + 2) as usize;
+                        let (min, max) = descriptors
+                            .get(index)
+                            .map_or((0.0, 1.0), |d| (d.min, d.max));
+                        instrument.set_param(index, rng.value(min, max));
+                    }
+                    3 | 4 => instrument.note_on(rng.below(128) as u8, rng.below(128) as u8),
+                    5 => instrument.note_off(rng.below(128) as u8),
+                    6 => instrument.set_pitch_bend(rng.value(-48.0, 48.0)),
+                    7 => {
+                        let pad = rng.below(20) as usize;
+                        instrument.set_drum_pad_param(
+                            pad,
+                            rng.below(12) as usize,
+                            rng.value(0.0, 1.0),
+                        );
+                        if rng.below(4) == 0 {
+                            drop(instrument.load_sample(sample.clone(), "s".into()));
+                            drop(instrument.load_drum_pad_sample(pad, sample.clone(), "s".into()));
+                        }
+                    }
+                    8 if rng.below(6) == 0 => instrument.reset(),
+                    _ => {
+                        let frames = [1, 7, 64, 256][rng.below(4) as usize];
+                        let channels = 1 + rng.below(3) as usize;
+                        render_finite(instrument.as_mut(), frames, channels);
+                        let _ = instrument.playheads();
+                    }
+                }
+            }
+            render_finite(instrument.as_mut(), 64, 2);
+        }
+    });
+}

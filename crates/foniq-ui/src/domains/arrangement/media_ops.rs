@@ -117,6 +117,7 @@ impl TimelineEditorState {
                     }
                     let clips = ranges
                         .into_iter()
+                        .filter(|(start, _)| *start <= foniq_core::midi::NOTE_CONTENT_END_BEATS)
                         .map(|(start, end)| {
                             let local_start = start - clip.position_beats;
                             let local_end = end - clip.position_beats;
@@ -722,6 +723,8 @@ impl TimelineEditorState {
                 // A point rounding away from an edge would cut a clip of no length.
                 split_beat - clip.position_beats > SHORTEST_PIECE_BEATS
                     && clip.position_beats + clip.duration_beats - split_beat > SHORTEST_PIECE_BEATS
+                    // Its second half could not be kept there.
+                    && split_beat <= foniq_core::midi::NOTE_CONTENT_END_BEATS
             })
             .map(|clip| {
                 let local_split = split_beat - clip.position_beats;

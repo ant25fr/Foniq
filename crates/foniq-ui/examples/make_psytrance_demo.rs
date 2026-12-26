@@ -202,7 +202,10 @@ fn instrument(
     track.native_instrument = Some(match kind {
         InstrumentKind::SubtractiveSynth => InstrumentStateInfo::SubtractiveSynth { params },
         InstrumentKind::WavetableSynth => InstrumentStateInfo::WavetableSynth { params },
-        InstrumentKind::HybridSynth => InstrumentStateInfo::HybridSynth { params },
+        InstrumentKind::HybridSynth => InstrumentStateInfo::HybridSynth {
+            params,
+            table: None,
+        },
         other => panic!("no {other:?} in this demo"),
     });
     track

@@ -89,9 +89,9 @@ impl App {
         let picture = crate::widgets::help::help(
             picture,
             if selected_midi {
-                super::area_help::BROWSER_MIDI
+                crate::i18n::tr(super::area_help::BROWSER_MIDI)
             } else {
-                super::area_help::BROWSER_PREVIEW
+                crate::i18n::tr(super::area_help::BROWSER_PREVIEW)
             },
         );
         let waveform: Element<'_, Message> = container(picture)

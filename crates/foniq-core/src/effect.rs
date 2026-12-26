@@ -38,6 +38,7 @@ pub enum EffectType {
     Vocoder,
     /// Listens to the signal and names the key it is in; leaves it as it is.
     KeyFinder,
+    KeyMatch,
     /// A speaker cabinet and its microphone, by impulse response.
     Cabinet,
     /// A space's impulse response, played by convolution.
@@ -93,6 +94,7 @@ impl EffectType {
             EffectType::Maximizer => "Maximizer",
             EffectType::Vocoder => "Vocoder",
             EffectType::KeyFinder => "Key Finder",
+            EffectType::KeyMatch => "Key Match",
             EffectType::Cabinet => "Cabinet",
             EffectType::Convolution => "Convolution Reverb",
             EffectType::Tremolo => "Tremolo",
@@ -145,6 +147,7 @@ impl EffectType {
             EffectType::Vinyl,
             EffectType::Spyglass,
             EffectType::KeyFinder,
+            EffectType::KeyMatch,
             EffectType::Rack,
             EffectType::Grid,
         ]
@@ -413,7 +416,7 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 39);
+        assert_eq!(all.len(), 40);
     }
 
     #[test]

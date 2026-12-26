@@ -12,10 +12,10 @@
 //! Peterson and H. L. Barney, "Control Methods Used in a Study of the
 //! Vowels", JASA 24(2), 1952.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use rustfft::num_complex::Complex;
-use rustfft::FftPlanner;
+use rustfft::{Fft, FftPlanner};
 
 /// Samples in one cycle of a frame.
 pub const TABLE_SIZE: usize = 1024;
@@ -64,25 +64,133 @@ pub const TABLE_NAMES: [&str; table::COUNT] = [
     "Steps",
 ];
 
+/// The samples of a whole table: every frame at every level.
+pub const SAMPLES: usize = FRAMES * LEVELS * TABLE_SIZE;
+/// The frame a wavetable file holds one after another, as Serum writes them.
+const FILE_FRAME: usize = 2048;
+/// The most frames read from a file; the rest is left out.
+const FILE_FRAMES: usize = 256;
+/// A file no longer than this is one cycle, unless it divides into frames.
+const ONE_CYCLE: usize = 8192;
+
 /// One table: every frame at every level, one cycle each.
 pub struct Wavetable {
     samples: Vec<f32>,
 }
 
 impl Wavetable {
+    pub fn view(&self) -> TableRef<'_> {
+        TableRef {
+            samples: &self.samples,
+        }
+    }
+
+    /// Every sample, to hand to an instrument.
+    pub fn samples(&self) -> &[f32] {
+        &self.samples
+    }
+
+    #[cfg(test)]
     fn cycle(&self, frame: usize, level: usize) -> &[f32] {
-        let start = (frame * LEVELS + level) * TABLE_SIZE;
-        &self.samples[start..start + TABLE_SIZE]
+        self.view().cycle(frame, level)
     }
 
     /// A frame with every harmonic, for drawing.
     pub fn frame(&self, frame: usize) -> &[f32] {
-        self.cycle(frame.min(FRAMES - 1), 0)
+        self.view().cycle(frame.min(FRAMES - 1), 0)
     }
 
     /// The two frames `position` (0 to 1) falls between at `level`, ready
     /// to read at any phase.
     pub fn at(&self, position: f32, level: usize) -> Frames<'_> {
+        self.view().at(position, level)
+    }
+
+    /// The table at `position` through its frames (0 to 1) and `phase`
+    /// through the cycle (0 to 1), from `level`.
+    pub fn read(&self, position: f32, phase: f32, level: usize) -> f32 {
+        self.view().read(position, phase, level)
+    }
+
+    /// The table a wavetable file's samples make: frames of 2048 samples one
+    /// after another (or 1024), a short file being a single cycle. `None`
+    /// when there is nothing to hear. Allocates and takes time: not for the
+    /// audio thread.
+    pub fn from_cycles(data: &[f32]) -> Option<Self> {
+        let size = if data.len().is_multiple_of(FILE_FRAME) {
+            FILE_FRAME
+        } else if data.len().is_multiple_of(TABLE_SIZE) {
+            TABLE_SIZE
+        } else if data.len() <= ONE_CYCLE {
+            data.len()
+        } else {
+            FILE_FRAME
+        };
+        if size < 2 {
+            return None;
+        }
+        let count = (data.len() / size).min(FILE_FRAMES);
+        if count == 0 {
+            return None;
+        }
+        // One sample of the file at `frame`, safe to filter.
+        let sample = |frame: usize, at: usize| {
+            let value = data[frame * size + at % size];
+            if value.is_finite() {
+                value.clamp(-8.0, 8.0)
+            } else {
+                0.0
+            }
+        };
+        if !(0..count * size).any(|n| sample(n / size, n % size).abs() > 1e-6) {
+            return None;
+        }
+        let mut builder = Builder::new();
+        for frame in 0..FRAMES {
+            // The file's frames spread over the table's, blended between.
+            let place = frame as f32 / (FRAMES - 1) as f32 * (count - 1) as f32;
+            let first = (place as usize).min(count - 1);
+            let second = (first + 1).min(count - 1);
+            let between = place - first as f32;
+            let cycle = (0..DRAWN)
+                .map(|n| {
+                    let at = n as f32 / DRAWN as f32 * size as f32;
+                    let (index, part) = (at as usize, at.fract());
+                    let read = |frame| {
+                        let here = sample(frame, index);
+                        here + part * (sample(frame, index + 1) - here)
+                    };
+                    let a = read(first);
+                    a + between * (read(second) - a)
+                })
+                .collect();
+            let spectrum = builder.spectrum_of(cycle);
+            builder.add(frame, &spectrum);
+        }
+        Some(Self {
+            samples: builder.samples,
+        })
+    }
+}
+
+/// A table's samples, borrowed from whoever holds them.
+#[derive(Clone, Copy)]
+pub struct TableRef<'a> {
+    samples: &'a [f32],
+}
+
+impl<'a> TableRef<'a> {
+    /// `None` unless `samples` is a whole table.
+    pub fn new(samples: &'a [f32]) -> Option<Self> {
+        (samples.len() == SAMPLES).then_some(Self { samples })
+    }
+
+    fn cycle(self, frame: usize, level: usize) -> &'a [f32] {
+        let start = (frame * LEVELS + level) * TABLE_SIZE;
+        &self.samples[start..start + TABLE_SIZE]
+    }
+
+    pub fn at(self, position: f32, level: usize) -> Frames<'a> {
         let place = position.clamp(0.0, 1.0) * (FRAMES - 1) as f32;
         let first = (place as usize).min(FRAMES - 2);
         let level = level.min(LEVELS - 1);
@@ -93,9 +201,7 @@ impl Wavetable {
         }
     }
 
-    /// The table at `position` through its frames (0 to 1) and `phase`
-    /// through the cycle (0 to 1), from `level`.
-    pub fn read(&self, position: f32, phase: f32, level: usize) -> f32 {
+    pub fn read(self, position: f32, phase: f32, level: usize) -> f32 {
         self.at(position, level).read(phase.rem_euclid(1.0))
     }
 }
@@ -147,33 +253,35 @@ pub fn tables() -> &'static [Wavetable; table::COUNT] {
     TABLES.get_or_init(|| std::array::from_fn(build))
 }
 
-fn build(table: usize) -> Wavetable {
-    let mut planner = FftPlanner::<f32>::new();
-    let forward = planner.plan_fft_forward(DRAWN);
-    let inverse = planner.plan_fft_inverse(TABLE_SIZE);
-    let mut samples = vec![0.0; FRAMES * LEVELS * TABLE_SIZE];
-    for frame in 0..FRAMES {
-        let t = frame as f32 / (FRAMES - 1) as f32;
-        let spectrum = match harmonics(table, t) {
-            Some(amplitudes) => {
-                // A sine of amplitude a puts -ia N/2 in its bin and the
-                // conjugate in the mirror bin.
-                let mut spectrum = vec![Complex::new(0.0, 0.0); DRAWN];
-                for (k, amplitude) in amplitudes.iter().enumerate().skip(1) {
-                    spectrum[k] = Complex::new(0.0, -amplitude * DRAWN as f32 / 2.0);
-                    spectrum[DRAWN - k] = Complex::new(0.0, amplitude * DRAWN as f32 / 2.0);
-                }
-                spectrum
-            }
-            None => {
-                let mut spectrum: Vec<Complex<f32>> = draw(table, t)
-                    .into_iter()
-                    .map(|sample| Complex::new(sample, 0.0))
-                    .collect();
-                forward.process(&mut spectrum);
-                spectrum
-            }
-        };
+/// Takes each frame apart and rebuilds it at every level.
+struct Builder {
+    forward: Arc<dyn Fft<f32>>,
+    inverse: Arc<dyn Fft<f32>>,
+    samples: Vec<f32>,
+}
+
+impl Builder {
+    fn new() -> Self {
+        let mut planner = FftPlanner::<f32>::new();
+        Self {
+            forward: planner.plan_fft_forward(DRAWN),
+            inverse: planner.plan_fft_inverse(TABLE_SIZE),
+            samples: vec![0.0; SAMPLES],
+        }
+    }
+
+    /// The spectrum of a cycle drawn `DRAWN` samples long.
+    fn spectrum_of(&self, cycle: Vec<f32>) -> Vec<Complex<f32>> {
+        let mut spectrum: Vec<Complex<f32>> = cycle
+            .into_iter()
+            .map(|sample| Complex::new(sample, 0.0))
+            .collect();
+        self.forward.process(&mut spectrum);
+        spectrum
+    }
+
+    fn add(&mut self, frame: usize, spectrum: &[Complex<f32>]) {
+        let samples = &mut self.samples;
         let mut peak = 0.0f32;
         for level in 0..LEVELS {
             let limit = HARMONICS >> level;
@@ -182,7 +290,7 @@ fn build(table: usize) -> Wavetable {
                 cycle[harmonic] = spectrum[harmonic];
                 cycle[TABLE_SIZE - harmonic] = spectrum[DRAWN - harmonic];
             }
-            inverse.process(&mut cycle);
+            self.inverse.process(&mut cycle);
             let start = (frame * LEVELS + level) * TABLE_SIZE;
             for (sample, value) in samples[start..start + TABLE_SIZE].iter_mut().zip(&cycle) {
                 *sample = value.re / DRAWN as f32;
@@ -201,7 +309,30 @@ fn build(table: usize) -> Wavetable {
             *sample *= scale;
         }
     }
-    Wavetable { samples }
+}
+
+fn build(table: usize) -> Wavetable {
+    let mut builder = Builder::new();
+    for frame in 0..FRAMES {
+        let t = frame as f32 / (FRAMES - 1) as f32;
+        let spectrum = match harmonics(table, t) {
+            Some(amplitudes) => {
+                // A sine of amplitude a puts -ia N/2 in its bin and the
+                // conjugate in the mirror bin.
+                let mut spectrum = vec![Complex::new(0.0, 0.0); DRAWN];
+                for (k, amplitude) in amplitudes.iter().enumerate().skip(1) {
+                    spectrum[k] = Complex::new(0.0, -amplitude * DRAWN as f32 / 2.0);
+                    spectrum[DRAWN - k] = Complex::new(0.0, amplitude * DRAWN as f32 / 2.0);
+                }
+                spectrum
+            }
+            None => builder.spectrum_of(draw(table, t)),
+        };
+        builder.add(frame, &spectrum);
+    }
+    Wavetable {
+        samples: builder.samples,
+    }
 }
 
 /// The sine amplitudes, by harmonic from the fundamental at 1, of a table
@@ -489,5 +620,87 @@ mod tests {
         let u = formant.frame(FRAMES - 1);
         assert!(harmonic(a, 7) > harmonic(a, 3), "A");
         assert!(harmonic(u, 3) > harmonic(u, 7), "U");
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    #[test]
+    fn seeded_files_give_a_finite_table_or_none() {
+        let count = std::env::var("FONIQ_FUZZ_SEEDS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map_or(12, |seeds| (seeds / 100).max(12));
+        for seed in 1..=count {
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut next = move |below: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % below
+            };
+            let length = [0, 1, 7, 2_047, 2_048, 2_049, 4_096, 9_000][next(8) as usize];
+            let cycles: Vec<f32> = (0..length)
+                .map(|_| match next(40) {
+                    0 => f32::NAN,
+                    1 => f32::INFINITY,
+                    2 => f32::MAX,
+                    n => (n as f32 - 20.0) / 20.0,
+                })
+                .collect();
+            if let Some(table) = super::Wavetable::from_cycles(&cycles) {
+                assert!(table.samples().iter().all(|s| s.is_finite()), "seed {seed}");
+            }
+        }
+    }
+
+    use super::*;
+
+    fn peak(table: &Wavetable, position: f32) -> f32 {
+        (0..256)
+            .map(|n| table.read(position, n as f32 / 256.0, 0).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn a_file_of_frames_becomes_a_table_that_morphs_through_them() {
+        // A sine, then the same an octave up.
+        let data: Vec<f32> = (0..FILE_FRAME * 2)
+            .map(|n| {
+                let octave = 1.0 + (n / FILE_FRAME) as f32;
+                (std::f32::consts::TAU * octave * n as f32 / FILE_FRAME as f32).sin() * 0.5
+            })
+            .collect();
+        let table = Wavetable::from_cycles(&data).unwrap();
+        assert!((peak(&table, 0.0) - 1.0).abs() < 0.01);
+        assert!((table.read(0.0, 0.25, 0) - 1.0).abs() < 0.01);
+        assert!(table.read(1.0, 0.25, 0).abs() < 0.01);
+    }
+
+    #[test]
+    fn odd_files_make_a_table_or_none_and_never_more() {
+        for data in [
+            Vec::new(),
+            vec![0.5],
+            vec![0.0; 4_096],
+            vec![f32::NAN; 4_096],
+        ] {
+            assert!(Wavetable::from_cycles(&data).is_none());
+        }
+        for length in [2, 3, 600, 1_024, 8_191, 20_000, FILE_FRAME * 300] {
+            let data: Vec<f32> = (0..length)
+                .map(|n| {
+                    if n % 7 == 0 {
+                        f32::INFINITY
+                    } else {
+                        (n % 5) as f32 - 2.0
+                    }
+                })
+                .collect();
+            let table = Wavetable::from_cycles(&data).unwrap();
+            assert_eq!(table.samples().len(), SAMPLES);
+            assert!(table.samples().iter().all(|s| s.is_finite()));
+        }
+        assert!(TableRef::new(&[0.0; 8]).is_none());
     }
 }

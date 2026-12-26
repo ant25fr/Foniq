@@ -253,12 +253,11 @@ impl PianoRollWidget {
 
                 let is_selected = clip_data.selected_notes.contains(&idx);
 
-                // Velocity-based alpha: 0.3 + (velocity / 127) * 0.7
-                let vel_alpha = 0.3 + (note.velocity as f32 / 127.0) * 0.7;
+                let vel_color = theme::velocity_color(note.velocity);
                 let color = if is_selected {
                     selected_color
                 } else {
-                    theme::with_alpha(self.track_color, vel_alpha)
+                    vel_color
                 };
                 // A note that may not sound is drawn fainter.
                 let chance = f32::from(note.play.chance()) / 100.0;
@@ -300,7 +299,7 @@ impl PianoRollWidget {
                 let handle_color = if is_selected {
                     Color::WHITE
                 } else {
-                    theme::with_alpha(self.track_color, vel_alpha + 0.15)
+                    theme::darken(vel_color, 0.25)
                 };
                 let handle_w = RESIZE_HANDLE_PX.min(note_w * 0.5).max(2.0);
                 frame.fill_rectangle(
@@ -336,7 +335,6 @@ impl PianoRollWidget {
             // ── Draw ghost notes in looped region ──
             if looping && !clip_data.notes.is_empty() {
                 let ghost_alpha = 0.25;
-                let ghost_color = theme::with_alpha(self.track_color, ghost_alpha);
                 let ghost_border =
                     theme::with_alpha(theme::darken(self.track_color, 0.6), ghost_alpha);
 
@@ -370,7 +368,7 @@ impl PianoRollWidget {
                         frame.fill_rectangle(
                             iced::Point::new(gx, gy + 0.5),
                             iced::Size::new(gw, gh),
-                            ghost_color,
+                            theme::with_alpha(theme::velocity_color(note.velocity), ghost_alpha),
                         );
                         let gb = canvas::Path::rectangle(
                             iced::Point::new(gx, gy + 0.5),

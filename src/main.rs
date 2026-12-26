@@ -32,6 +32,7 @@ fn main() -> std::process::ExitCode {
     // Run as the plugin bridge or scanner when the app spawned itself for
     // one (no helper next to it, as after `cargo run`): before X11, the
     // console or the GUI, exactly as the helpers start.
+    foniq_core::offline::init_from_process();
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some(foniq_plugin_host::bridge::child::IN_APP_BRIDGE_FLAG) => {

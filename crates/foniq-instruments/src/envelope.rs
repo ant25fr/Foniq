@@ -1,6 +1,7 @@
 //! The instruments' ADSR: a straight attack, then decay and release that fall
 //! exponentially and reach -60 dB of their distance in exactly their time,
-//! the way analogue envelopes and most soft synths read their knobs.
+//! the way analogue envelopes and most soft synths read their knobs. An
+//! optional hold stays at the peak between the attack and the decay.
 
 /// -60 dB, where a decay or release counts as done.
 const DONE: f32 = 0.001;
@@ -12,6 +13,7 @@ enum Stage {
     #[default]
     Idle,
     Attack,
+    Hold,
     Decay,
     Sustain,
     Release,
@@ -21,6 +23,8 @@ enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Times {
     attack_step: f32,
+    /// Samples spent at the peak; zero for a plain ADSR.
+    hold_frames: u32,
     decay_falloff: f32,
     sustain: f32,
     release_falloff: f32,
@@ -30,9 +34,19 @@ impl Times {
     pub fn new(attack: f32, decay: f32, sustain: f32, release: f32, sample_rate: f32) -> Self {
         Self {
             attack_step: 1.0 / (attack * sample_rate).max(1.0),
+            hold_frames: 0,
             decay_falloff: falloff(decay, sample_rate),
             sustain: sustain.clamp(0.0, 1.0),
             release_falloff: falloff(release, sample_rate),
+        }
+    }
+
+    /// The same envelope, staying at its peak for `seconds`.
+    pub fn with_hold(self, seconds: f32, sample_rate: f32) -> Self {
+        Self {
+            // A cast saturates, and takes NaN and negatives to zero.
+            hold_frames: (seconds * sample_rate).round() as u32,
+            ..self
         }
     }
 }
@@ -41,6 +55,8 @@ impl Times {
 pub struct Envelope {
     stage: Stage,
     level: f32,
+    /// Samples spent holding since the peak.
+    held: u32,
 }
 
 /// The per-sample multiplier that brings a distance down to -60 dB in
@@ -53,6 +69,7 @@ impl Envelope {
     /// Starts again from wherever the level is, so a retrigger never clicks.
     pub fn trigger(&mut self) {
         self.stage = Stage::Attack;
+        self.held = 0;
     }
 
     pub fn release(&mut self) {
@@ -69,6 +86,11 @@ impl Envelope {
         matches!(self.stage, Stage::Release | Stage::Idle)
     }
 
+    /// The level the last tick gave.
+    pub fn level(&self) -> f32 {
+        self.level
+    }
+
     pub fn tick(&mut self, times: &Times) -> f32 {
         match self.stage {
             Stage::Idle => return 0.0,
@@ -76,6 +98,16 @@ impl Envelope {
                 self.level += times.attack_step;
                 if self.level >= 1.0 {
                     self.level = 1.0;
+                    self.stage = if times.hold_frames > 0 {
+                        Stage::Hold
+                    } else {
+                        Stage::Decay
+                    };
+                }
+            }
+            Stage::Hold => {
+                self.held = self.held.saturating_add(1);
+                if self.held >= times.hold_frames {
                     self.stage = Stage::Decay;
                 }
             }

@@ -115,8 +115,15 @@ impl App {
                             }),
                             text(tr(section.key))
                                 .size(12)
-                                .font(if selected { semibold() } else { medium() })
+                                .font(if selected {
+                                    semibold()
+                                } else {
+                                    iced::Font::DEFAULT
+                                })
                                 .color(th::text())
+                                // Falls back to another face for a letter the
+                                // default one lacks.
+                                .shaping(iced::widget::text::Shaping::Advanced)
                                 .wrapping(iced::widget::text::Wrapping::None),
                         ]
                         .spacing(10)
@@ -362,13 +369,6 @@ fn bold() -> iced::Font {
 fn semibold() -> iced::Font {
     iced::Font {
         weight: iced::font::Weight::Semibold,
-        ..iced::Font::DEFAULT
-    }
-}
-
-fn medium() -> iced::Font {
-    iced::Font {
-        weight: iced::font::Weight::Medium,
         ..iced::Font::DEFAULT
     }
 }

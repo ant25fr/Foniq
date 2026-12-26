@@ -16,6 +16,7 @@ use crate::domains::wavetable::{
     WavetablePage, DEST_NAMES, FILTER_NAMES, LFO_SHAPE_NAMES, TABLE_NAMES,
 };
 use crate::message::Message;
+use crate::theme as th;
 use crate::widgets::device_controls::{segmented, Param};
 use crate::widgets::device_layout::KNOB_ROW_H;
 use crate::widgets::envelope_editor::EnvelopeEditor;
@@ -23,6 +24,7 @@ use crate::widgets::instrument_bands::{
     BandCard, Group, PlotKind, Tier, BAND_PAD, HEADER_H, STRIP_H,
 };
 pub use crate::widgets::instrument_bands::{Form, COMPACT_W, FULL_W, MAX_W, MEDIUM_W};
+use crate::widgets::section_hue as hue;
 use crate::widgets::synth_display::{CutoffEdit, FilterPlot, LfoPlot};
 use crate::widgets::wavetable_display::WavetablePlot;
 
@@ -64,6 +66,30 @@ fn osc_knobs(osc: usize) -> Vec<usize> {
 
 fn envelope(first: usize) -> Vec<usize> {
     (first..first + 4).collect()
+}
+
+fn oscillator_hue(osc: usize) -> u8 {
+    if osc == 0 {
+        hue::SOURCE
+    } else {
+        hue::SECOND
+    }
+}
+
+fn section_hue(index: usize) -> Option<u8> {
+    Some(match index {
+        index if index < param::FILTER_TYPE => oscillator_hue(index / osc::COUNT),
+        param::FILTER_TYPE | param::CUTOFF | param::RESONANCE | param::DRIVE => hue::FILTER,
+        param::ATTACK | param::DECAY | param::SUSTAIN | param::RELEASE => hue::AMP,
+        param::ENV2_ATTACK
+        | param::ENV2_DECAY
+        | param::ENV2_SUSTAIN
+        | param::ENV2_RELEASE
+        | param::ENV2_DEST
+        | param::ENV2_AMOUNT => hue::FILTER_ENV,
+        param::LFO_SHAPE | param::LFO_DEST | param::LFO_RATE | param::LFO_AMOUNT => hue::MOTION,
+        _ => return None,
+    })
 }
 
 pub struct WavetableView<'a> {
@@ -281,12 +307,26 @@ impl<'a> BandCard<'a> for WavetableView<'a> {
         self.accent
     }
 
+    fn title_hue(&self, title: &str) -> Option<u8> {
+        Some(match title {
+            "Osc A" => hue::SOURCE,
+            "Osc B" => hue::SECOND,
+            "Wavetable" => oscillator_hue(self.shown_osc()),
+            "Filter" => hue::FILTER,
+            "Amp Envelope" => hue::AMP,
+            "Env 2" | "Env 2 Envelope" | "Env 2 Routing" => hue::FILTER_ENV,
+            "LFO 1" => hue::MOTION,
+            _ => return None,
+        })
+    }
+
     fn line_part(&self) -> usize {
         self.panel.line_part
     }
 
     fn param(&self, index: usize) -> Param<'a> {
-        let param = Param::new(self.track_id, self.device, index, self.accent, self.entry);
+        let color = section_hue(index).map_or(self.accent, th::track_color);
+        let param = Param::new(self.track_id, self.device, index, color, self.entry);
         let label = match index {
             param::ATTACK | param::ENV2_ATTACK => "Attack",
             param::DECAY | param::ENV2_DECAY => "Decay",
@@ -312,7 +352,19 @@ impl<'a> BandCard<'a> for WavetableView<'a> {
     }
 
     fn plot(&self, plot: Plot) -> Element<'a, Message> {
-        let accent = self.accent;
+        let accent = th::track_color(match plot {
+            Plot::Table(osc) => oscillator_hue(osc),
+            Plot::Filter => hue::FILTER,
+            Plot::Envelope(param::ATTACK) => hue::AMP,
+            Plot::Envelope(_) => hue::FILTER_ENV,
+            Plot::Lfo => hue::MOTION,
+        });
+        // A bypassed card stays grey.
+        let accent = if self.device.bypass {
+            self.accent
+        } else {
+            accent
+        };
         let program: Element<'a, Message> = match plot {
             Plot::Table(osc) => canvas(WavetablePlot {
                 edit: Some((

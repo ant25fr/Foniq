@@ -86,6 +86,8 @@ impl App {
             Message::GainControl(message) => return self.update_gain_control(message),
             Message::Eq(message) => return self.update_eq(message),
             Message::ToggleScope(effect_id) => return self.toggle_scope(effect_id),
+            Message::ToggleSamplerScope(track_id) => self.toggle_sampler_scope(track_id),
+            Message::Wavetables(message) => return self.update_wavetables(message),
             Message::Compressor(message) => return self.update_compressor(message),
             Message::Filter(message) => return self.update_filter(message),
             Message::Gate(message) => return self.update_gate(message),

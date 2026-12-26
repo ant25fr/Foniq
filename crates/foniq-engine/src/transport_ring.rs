@@ -103,6 +103,9 @@ impl EngineCommand {
                 | Self::RemoveTrackInstrument(_)
                 | Self::SetInstrumentParam { .. }
                 | Self::LoadSamplerSample { .. }
+                | Self::SetSamplerSlices { .. }
+                | Self::SetSamplerZoneSpec { .. }
+                | Self::SetSamplerCuts { .. }
                 | Self::AddSamplerZone { .. }
                 | Self::RemoveSamplerZone { .. }
                 | Self::LoadDrumRackPadSample { .. }

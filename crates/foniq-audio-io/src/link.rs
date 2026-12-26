@@ -84,7 +84,8 @@ impl LinkSession {
         let bpm = bpm.clamp(MIN_BPM, MAX_BPM);
         let link = AblLink::new(bpm);
         link.enable_start_stop_sync(true);
-        link.enable(true);
+        // Offline, the session is made but never enabled: no socket opens.
+        link.enable(!foniq_core::offline::is_offline());
         Self {
             link,
             state: SessionState::new(),

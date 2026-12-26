@@ -75,12 +75,19 @@ pub struct EnvelopeEditor<'a> {
     pub adsr: Adsr,
     pub accent: Color,
     pub shape: Shape,
+    /// The control of the time held at the peak, where the envelope has one.
+    /// It is drawn, and set by its knob rather than by a point.
+    pub peak_param: Option<usize>,
+    /// The decay played is this many times the control's value.
+    pub decay_times: f32,
 }
 
 /// The envelope's stages in seconds, and the sustain level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stages {
     pub attack: f32,
+    /// Time held at the peak before the decay.
+    pub peak: f32,
     pub decay: f32,
     pub sustain: f32,
     pub release: f32,
@@ -99,7 +106,7 @@ impl Stages {
     }
 
     fn total(&self) -> f32 {
-        (self.attack + self.decay + self.hold() + self.release).max(0.05)
+        (self.attack + self.peak + self.decay + self.hold() + self.release).max(0.05)
     }
 }
 
@@ -137,6 +144,24 @@ impl<'a> EnvelopeEditor<'a> {
             adsr,
             accent,
             shape: Shape::Adsr,
+            peak_param: None,
+            decay_times: 1.0,
+        }
+    }
+
+    /// The same envelope, its decay lasting `times` the control's value.
+    pub fn scaled_decay(self, times: f32) -> Self {
+        Self {
+            decay_times: times,
+            ..self
+        }
+    }
+
+    /// The same envelope with a hold at its peak, in the control `index`.
+    pub fn holding(self, index: usize) -> Self {
+        Self {
+            peak_param: Some(index),
+            ..self
         }
     }
 
@@ -176,12 +201,14 @@ impl<'a> EnvelopeEditor<'a> {
 
     pub fn stages(&self) -> Stages {
         let attack = self.value(self.adsr.attack);
-        let decay = self.value(self.adsr.decay);
+        let decay = self.value(self.adsr.decay) * self.decay_times;
         let sustain = self.value(self.adsr.sustain);
         let release = self.value(self.adsr.release);
+        let peak = self.peak_param.map_or(0.0, |index| self.value(index));
         match self.shape {
             Shape::Adsr => Stages {
                 attack,
+                peak,
                 decay,
                 sustain,
                 release,
@@ -189,6 +216,7 @@ impl<'a> EnvelopeEditor<'a> {
             },
             Shape::Ad => Stages {
                 attack,
+                peak,
                 decay,
                 sustain: 0.0,
                 release: 0.0,
@@ -196,6 +224,7 @@ impl<'a> EnvelopeEditor<'a> {
             },
             Shape::Ar => Stages {
                 attack,
+                peak,
                 decay: 0.0,
                 sustain: 1.0,
                 release,
@@ -216,7 +245,7 @@ impl<'a> EnvelopeEditor<'a> {
     fn points(stages: &Stages, total: f32, plot: Rectangle) -> [(Handle, Point); 4] {
         let x = |t: f32| plot.x + (t / total).min(1.0) * plot.width;
         let y = |level: f32| plot.y + (1.0 - level.clamp(0.0, 1.0)) * plot.height;
-        let fall = stages.attack + stages.decay;
+        let fall = stages.attack + stages.peak + stages.decay;
         let hold = fall + stages.hold();
         [
             (Handle::Peak, Point::new(x(stages.attack), y(1.0))),
@@ -260,15 +289,22 @@ impl<'a> EnvelopeEditor<'a> {
             Handle::Peak => vec![(adsr.attack, self.clamp(adsr.attack, time))],
             // AD falls to silence: its fall point only times the decay.
             Handle::Fall if self.shape == Shape::Ad => {
-                vec![(adsr.decay, self.clamp(adsr.decay, time - from.attack))]
+                let decay = time - from.attack - from.peak;
+                vec![(adsr.decay, self.clamp(adsr.decay, decay / self.decay_times))]
             }
             Handle::Fall => vec![
-                (adsr.decay, self.clamp(adsr.decay, time - from.attack)),
+                (
+                    adsr.decay,
+                    self.clamp(
+                        adsr.decay,
+                        (time - from.attack - from.peak) / self.decay_times,
+                    ),
+                ),
                 (adsr.sustain, self.clamp(adsr.sustain, level)),
             ],
             Handle::Hold => vec![(adsr.sustain, self.clamp(adsr.sustain, level))],
             Handle::End => {
-                let start = from.attack + from.decay + from.hold();
+                let start = from.attack + from.peak + from.decay + from.hold();
                 vec![(adsr.release, self.clamp(adsr.release, time - start))]
             }
         }
@@ -350,11 +386,14 @@ impl canvas::Program<Message> for EnvelopeEditor<'_> {
         let y = |level: f32| plot.y + (1.0 - level.clamp(0.0, 1.0)) * plot.height;
         let Stages {
             attack,
+            peak,
             decay,
             sustain,
             release,
             ..
         } = stages;
+        // Where the decay starts.
+        let fall_from = attack + peak;
         let hold = stages.hold();
         frame.stroke(
             &canvas::Path::line(
@@ -366,19 +405,20 @@ impl canvas::Program<Message> for EnvelopeEditor<'_> {
                 .with_width(1.0),
         );
         let steps = 24;
-        let mut points = Vec::with_capacity(2 * steps + 4);
+        let mut points = Vec::with_capacity(2 * steps + 5);
         points.push(Point::new(x(0.0), y(0.0)));
         points.push(Point::new(x(attack), y(1.0)));
+        points.push(Point::new(x(fall_from), y(1.0)));
         for i in 1..=steps {
             let t = decay * i as f32 / steps as f32;
             let level = sustain + (1.0 - sustain) * (-3.0 * t / decay.max(1e-3)).exp();
-            points.push(Point::new(x(attack + t), y(level)));
+            points.push(Point::new(x(fall_from + t), y(level)));
         }
-        points.push(Point::new(x(attack + decay + hold), y(sustain)));
+        points.push(Point::new(x(fall_from + decay + hold), y(sustain)));
         for i in 1..=steps {
             let t = release * i as f32 / steps as f32;
             let level = sustain * (-4.0 * t / release.max(1e-3)).exp();
-            points.push(Point::new(x(attack + decay + hold + t), y(level)));
+            points.push(Point::new(x(fall_from + decay + hold + t), y(level)));
         }
         let line = |close: bool| {
             canvas::Path::new(|builder| {
@@ -459,6 +499,8 @@ mod tests {
             },
             accent: Color::WHITE,
             shape: Shape::Adsr,
+            peak_param: None,
+            decay_times: 1.0,
         }
     }
 
@@ -524,6 +566,46 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn a_hold_delays_the_fall_and_the_points_still_drag_to_their_values() {
+        use foniq_instruments::sampler::{param, SAMPLER_PARAMS};
+        let mut params: Vec<f32> = SAMPLER_PARAMS.iter().map(|d| d.default).collect();
+        params[param::ATTACK] = 0.1;
+        params[param::HOLD] = 0.5;
+        params[param::DECAY] = 0.2;
+        params[param::SUSTAIN] = 0.5;
+        let editor = EnvelopeEditor {
+            track_id: TrackId::new(),
+            slot: DeviceSlot::Instrument,
+            params: &params,
+            descriptors: SAMPLER_PARAMS,
+            adsr: Adsr {
+                attack: param::ATTACK,
+                decay: param::DECAY,
+                sustain: param::SUSTAIN,
+                release: param::RELEASE,
+            },
+            accent: Color::WHITE,
+            shape: Shape::Adsr,
+            peak_param: None,
+            decay_times: 1.0,
+        }
+        .holding(param::HOLD);
+        let size = Size::new(212.0, 110.0);
+        let stages = editor.stages();
+        assert_eq!(stages.peak, 0.5);
+        let total = stages.total();
+        for (handle, point) in EnvelopeEditor::points(&stages, total, plot_rect(size)) {
+            assert_eq!(editor.handle_at(point, size), Some(handle));
+        }
+        // Each point dragged to where it already is keeps its value.
+        for (handle, point) in EnvelopeEditor::points(&stages, total, plot_rect(size)) {
+            for (index, value) in editor.dragged(handle, stages, total, point, size) {
+                assert!((value - params[index]).abs() < 1e-3, "{index}: {value}");
+            }
+        }
+    }
+
     fn hybrid_editor(params: &[f32], shape: Shape) -> EnvelopeEditor<'_> {
         use foniq_instruments::hybrid::{param, HYBRID_PARAMS};
         EnvelopeEditor {
@@ -539,6 +621,8 @@ mod tests {
             },
             accent: Color::WHITE,
             shape,
+            peak_param: None,
+            decay_times: 1.0,
         }
     }
 

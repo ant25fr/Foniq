@@ -242,3 +242,32 @@ fn overdub_leaves_a_muted_clip_s_notes_out_of_the_take() {
         .collect();
     assert_eq!(heard, [60]);
 }
+
+#[test]
+fn a_drum_struck_is_the_one_its_card_shows() {
+    use foniq_core::id::TrackId;
+    use foniq_core::midi::{InstrumentKind, TrackKind};
+
+    let mut app = super::super::test_support::app();
+    let mut track = crate::state::ProjectTrack::new(TrackId::new(), "Drums".into(), 2);
+    track.kind = TrackKind::Midi;
+    let id = track.id;
+    std::sync::Arc::make_mut(&mut app.state.project_tracks)
+        .tracks
+        .push(track);
+    let _ = app.update(crate::message::Message::Devices(
+        crate::domains::devices::DevicesMsg::SetTrackInstrument(id, InstrumentKind::AnalogDrums),
+    ));
+    let shown = |app: &super::App| {
+        let panel = app.instrument_panels.get(&id).cloned().unwrap_or_default();
+        (panel.page, panel.drum)
+    };
+    // The open hat, on the Hats tab; a release or another note changes nothing.
+    app.show_played_drum(id, 46, Some(100));
+    assert_eq!(shown(&app), (3, 4));
+    app.show_played_drum(id, 36, None);
+    app.show_played_drum(id, 60, Some(100));
+    assert_eq!(shown(&app), (3, 4));
+    app.show_played_drum(id, 36, Some(100));
+    assert_eq!(shown(&app), (0, 0));
+}

@@ -13,12 +13,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use foniq_project::format_policy::{MigrationError, REVISION_KEY, SCHEMA_REVISION};
-use foniq_project::project_format_v1::{
+use foniq_project::Project;
+use foniq_project_file::format_policy::{MigrationError, REVISION_KEY, SCHEMA_REVISION};
+use foniq_project_file::project_format_v1::{
     detect_project_format, representative_document, ProjectContainer, ProjectDocumentV1,
     ProjectFileFormat, ProjectFormatError,
 };
-use foniq_project::Project;
 use serde_json::Value;
 
 fn baseline_path() -> PathBuf {

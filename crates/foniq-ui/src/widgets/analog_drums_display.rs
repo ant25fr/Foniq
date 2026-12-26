@@ -8,6 +8,7 @@ use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 
+use crate::domains::instrument_card::InstrumentCardMsg;
 use crate::message::Message;
 use crate::theme as th;
 
@@ -19,6 +20,12 @@ const LONGEST: f32 = 6.0;
 const PAD_GAP: f32 = 4.0;
 /// Pads side by side below this width fold into two rows.
 const ONE_ROW_W: f32 = 8.0 * 52.0;
+
+/// The drum's own colour, one swatch of the track palette each: its pad, its
+/// envelope and its knobs share it.
+pub fn drum_color(drum: Drum) -> Color {
+    th::track_color(drum as u8)
+}
 
 /// A name short enough for a pad.
 fn short_name(drum: Drum) -> &'static str {
@@ -62,18 +69,19 @@ fn text(frame: &mut canvas::Frame, content: &str, at: Point, horizontal: Horizon
 pub struct DecayPlot<'a> {
     pub track_id: TrackId,
     pub params: &'a [f32],
-    pub accent: Color,
+    /// Grey, where the card is bypassed, in place of the drums' colours.
+    pub muted: Option<Color>,
 }
 
 /// The parameter that sets `drum`'s decay, and how many times longer than
 /// it the drum rings.
-pub fn decay_control(drum: Drum) -> (usize, f32) {
+pub fn decay_control(drum: Drum, params: &[f32; param::COUNT]) -> (usize, f32) {
     match drum {
         Drum::Kick => (param::KICK_DECAY, 1.0),
         Drum::Snare => (param::SNARE_DECAY, 1.0),
-        Drum::Clap => (param::SNARE_DECAY, 1.4),
+        Drum::Clap => (param::CLAP_DECAY, 1.0),
         Drum::ClosedHat => (param::HAT_DECAY, 1.0),
-        Drum::OpenHat => (param::HAT_DECAY, 8.0),
+        Drum::OpenHat => (param::HAT_DECAY, params[param::OPEN_HAT].max(1.0)),
         Drum::LowTom | Drum::HighTom => (param::TOM_DECAY, 1.0),
         Drum::Cymbal => (param::CYMBAL_DECAY, 1.0),
     }
@@ -86,11 +94,11 @@ impl DecayPlot<'_> {
     }
 
     /// The parameter and value a pointer at `x` gives `drum`.
-    pub fn set_at(drum: Drum, x: f32, width: f32) -> (usize, f32) {
+    pub fn set_at(&self, drum: Drum, x: f32, width: f32) -> (usize, f32) {
         let span = (width - LABEL_W - 8.0).max(1.0);
         let place = ((x - LABEL_W) / span).clamp(0.0, 1.0);
         let seconds = SHORTEST * (LONGEST / SHORTEST).powf(place);
-        let (index, times) = decay_control(drum);
+        let (index, times) = decay_control(drum, &values(self.params));
         let range = &ANALOG_DRUMS_PARAMS[index];
         (index, (seconds / times).clamp(range.min, range.max))
     }
@@ -136,7 +144,7 @@ impl canvas::Program<Message> for DecayPlot<'_> {
         let Some(x) = cursor.position().map(|at| at.x - bounds.x) else {
             return (canvas::event::Status::Ignored, None);
         };
-        let (index, value) = Self::set_at(drum, x, bounds.width);
+        let (index, value) = self.set_at(drum, x, bounds.width);
         (
             canvas::event::Status::Captured,
             Some(
@@ -186,10 +194,11 @@ impl canvas::Program<Message> for DecayPlot<'_> {
             let length = position(drum.decay_seconds(&params)) * width;
             let height = (line * 0.55).max(1.0);
             let held = state.held.is_some_and(|(held, _)| held == drum);
+            let color = self.muted.unwrap_or_else(|| drum_color(drum));
             frame.fill_rectangle(
                 Point::new(LABEL_W, top + (line - height) / 2.0),
                 Size::new(length.max(1.0), height),
-                th::with_alpha(self.accent, if held { 1.0 } else { 0.75 }),
+                th::with_alpha(color, if held { 1.0 } else { 0.75 }),
             );
             // The end of the bar is the point to move.
             frame.fill(
@@ -197,7 +206,7 @@ impl canvas::Program<Message> for DecayPlot<'_> {
                     Point::new(LABEL_W + length.max(1.0), top + line / 2.0),
                     (height / 2.0 + 1.0).min(4.0),
                 ),
-                self.accent,
+                color,
             );
             if labels {
                 text(
@@ -214,9 +223,21 @@ impl canvas::Program<Message> for DecayPlot<'_> {
 }
 
 /// The pads: press plays a drum, releasing lets its note go.
+/// The card's tab that holds `drum`'s controls.
+pub fn section_of(drum: Drum) -> usize {
+    match drum {
+        Drum::Kick => 0,
+        Drum::Snare => 1,
+        Drum::Clap => 2,
+        Drum::ClosedHat | Drum::OpenHat => 3,
+        Drum::LowTom | Drum::HighTom => 4,
+        Drum::Cymbal => 5,
+    }
+}
+
 pub struct DrumPads {
     pub track_id: TrackId,
-    pub accent: Color,
+    pub muted: Option<Color>,
 }
 
 impl DrumPads {
@@ -265,7 +286,14 @@ impl canvas::Program<Message> for DrumPads {
                 *held = Some(drum.note());
                 (
                     canvas::event::Status::Captured,
-                    Some(Message::audition_note(self.track_id, drum.note(), true)),
+                    // Playing a pad also shows its controls.
+                    Some(Message::Batch(vec![
+                        Message::InstrumentCard(InstrumentCardMsg::ShowDrum(
+                            self.track_id,
+                            drum as usize,
+                        )),
+                        Message::audition_note(self.track_id, drum.note(), true),
+                    ])),
                 )
             }
             canvas::Event::Mouse(
@@ -295,10 +323,11 @@ impl canvas::Program<Message> for DrumPads {
             let pad = Self::pad(index, bounds.size());
             let down = *held == Some(drum.note());
             let over = pointer.is_some_and(|point| pad.contains(point));
+            let color = self.muted.unwrap_or_else(|| drum_color(drum));
             let fill = if down {
-                self.accent
+                color
             } else {
-                th::with_alpha(self.accent, if over { 0.3 } else { 0.14 })
+                th::with_alpha(color, if over { 0.42 } else { 0.24 })
             };
             frame.fill_rectangle(pad.position(), pad.size(), th::bg_dark());
             frame.fill_rectangle(pad.position(), pad.size(), fill);

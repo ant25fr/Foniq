@@ -10,6 +10,7 @@ use foniq_instruments::granular::param;
 use foniq_instruments::granular::{
     filter_response, source_overview, window, GRANULAR_PARAMS, SCAN_RATE, SPRAY_RANGE,
 };
+use foniq_instruments::sampler_slices::Playheads;
 use iced::mouse;
 use iced::widget::canvas;
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
@@ -85,6 +86,8 @@ pub struct PadPlot<'a> {
     pub params: &'a [f32],
     pub accent: Color,
     pub pad: Pad,
+    /// The grains sounding now, shown on the source.
+    pub heads: Playheads,
 }
 
 #[derive(Default)]
@@ -233,6 +236,27 @@ impl PadPlot<'_> {
                 ],
                 self.accent,
                 1.5,
+            );
+        }
+        // The grains sounding, each as loud as it is heard. Heights are
+        // spread so that grains cut at one place stay apart.
+        for (index, &(at, level)) in self.heads.get().iter().enumerate() {
+            let x = plot.x + at * plot.width;
+            let spread = (index as f32 * 0.618).fract() - 0.5;
+            let y = mid + spread * plot.height * 0.72;
+            let alpha = 0.25 + 0.75 * level;
+            curve_width(
+                frame,
+                &[
+                    Point::new(x, y - 3.0 - 7.0 * level),
+                    Point::new(x, y + 3.0 + 7.0 * level),
+                ],
+                th::with_alpha(th::text(), alpha * 0.5),
+                1.0,
+            );
+            frame.fill(
+                &canvas::Path::circle(Point::new(x, y), 1.5 + 2.0 * level),
+                th::with_alpha(th::text(), alpha),
             );
         }
         // The place itself.
@@ -526,6 +550,7 @@ mod tests {
                 params: &defaults,
                 accent: Color::WHITE,
                 pad,
+                heads: Playheads::default(),
             };
             let (area, _) = area(size, plot.labels());
             let point = plot.point(area, 0.0);

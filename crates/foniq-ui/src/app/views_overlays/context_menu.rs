@@ -256,6 +256,22 @@ impl App {
                         format!("Quantize ({})", self.clip_editor_grid().label()),
                         Message::PianoRoll(PianoRollMsg::QuantizeNoteClip { track_id, clip_id }),
                     ));
+                    // A new take each time it is asked for.
+                    for kind in [
+                        foniq_core::melody_generator::GeneratorKind::Melody,
+                        foniq_core::melody_generator::GeneratorKind::Bass,
+                    ] {
+                        col = col.push(menu_btn(
+                            icons::MUSIC,
+                            format!("Generate {}", kind.label()),
+                            Message::PianoRoll(PianoRollMsg::GenerateNoteClip {
+                                track_id,
+                                clip_id,
+                                kind,
+                                seed: None,
+                            }),
+                        ));
+                    }
                 } else {
                     col = col.push(menu_btn(
                         icons::CIRCLE_DOT,

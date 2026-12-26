@@ -152,6 +152,15 @@ pub enum PianoRollMsg {
         track_id: TrackId,
         clip_id: ClipId,
     },
+    /// Replace the Clip's notes with a made-up melody or bass line in its
+    /// scale (else the project's key). `seed` is the take: `None` draws a new
+    /// one each time, so asking again gives another.
+    GenerateNoteClip {
+        track_id: TrackId,
+        clip_id: ClipId,
+        kind: foniq_core::melody_generator::GeneratorKind,
+        seed: Option<u64>,
+    },
 }
 
 impl PianoRollMsg {
@@ -203,7 +212,8 @@ impl PianoRollMsg {
             | M::MoveNotesAbsolute { track_id, .. }
             | M::DuplicateNotes { track_id, .. }
             | M::DuplicateSelectedNotes { track_id, .. }
-            | M::QuantizeNoteClip { track_id, .. } => Some(*track_id),
+            | M::QuantizeNoteClip { track_id, .. }
+            | M::GenerateNoteClip { track_id, .. } => Some(*track_id),
             M::StepNoteOn { .. } | M::StepDelete => state.step.as_ref().map(|step| step.track_id),
             M::ToggleScaleSnap
             | M::SetChord(_)

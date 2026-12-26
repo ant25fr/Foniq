@@ -238,6 +238,18 @@ impl super::App {
             }
             return iced::Task::none();
         }
+        // The wavetable library takes the keyboard: Escape closes it.
+        if self.wavetable_library.is_some() {
+            return match event {
+                iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(Named::Escape),
+                    ..
+                } => self.update(Message::Wavetables(
+                    super::wavetable_library::WavetableMsg::Close,
+                )),
+                _ => iced::Task::none(),
+            };
+        }
         // While the quick-add palette is open, Escape/Enter/arrows drive it
         // and every other key goes only to its text field (the other
         // shortcuts are swallowed); Ctrl+P still toggles it closed.

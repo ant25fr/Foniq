@@ -132,13 +132,17 @@ fn out_of_range_devices(value: f32) -> foniq_project::Project {
                 zones: Vec::new(),
                 params,
                 source: None,
+                cuts: None,
             },
             InstrumentKind::WavetableSynth => InstrumentStateInfo::WavetableSynth { params },
             InstrumentKind::FmSynth => InstrumentStateInfo::FmSynth { params },
             InstrumentKind::PluckedString => InstrumentStateInfo::PluckedString { params },
             InstrumentKind::AnalogDrums => InstrumentStateInfo::AnalogDrums { params },
             InstrumentKind::Mallets => InstrumentStateInfo::Mallets { params },
-            InstrumentKind::HybridSynth => InstrumentStateInfo::HybridSynth { params },
+            InstrumentKind::HybridSynth => InstrumentStateInfo::HybridSynth {
+                params,
+                table: None,
+            },
             _ => InstrumentStateInfo::GranularSynth { params },
         });
         project.tracks.push(track);

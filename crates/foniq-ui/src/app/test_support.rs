@@ -62,6 +62,8 @@ pub(super) fn app() -> super::App {
         card_panels: Default::default(),
         multiband_panels: Default::default(),
         scope: None,
+        sampler_scope: None,
+        wavetable_library: None,
         instrument_panels: Default::default(),
         gain_devices: Default::default(),
         eq_devices: Default::default(),
@@ -152,7 +154,7 @@ pub(super) fn app_with_two_break_clips(
 ) -> (super::App, foniq_core::id::TrackId) {
     let source_path = directory.join("break.wav");
     foniq_audio_io::file_io::write_wav_file(&source_path, audio).unwrap();
-    let source = foniq_project::project_format_v1::stage_local_file(&source_path).unwrap();
+    let source = foniq_project_file::project_format_v1::stage_local_file(&source_path).unwrap();
     let decoded =
         std::sync::Arc::new(foniq_audio_io::file_io::decode_audio_file(&source_path).unwrap());
     let mut app = app();

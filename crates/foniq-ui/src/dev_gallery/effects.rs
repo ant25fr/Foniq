@@ -1,6 +1,7 @@
 //! Galleries of the gain, EQ, dynamics, filter and drive effect cards.
 
 use super::*;
+use iced::widget::column;
 
 /// Native Gain at each width tier and section height it adapts to, with
 /// meter readings and a level history standing in for live audio.

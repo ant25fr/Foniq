@@ -78,7 +78,7 @@ impl App {
                 track.name,
                 target_label_with_buses(&target, track, &tracks.buses)
             ),
-            None => "(removed channel)".into(),
+            None => crate::i18n::tr("midi-removed-channel"),
         }
     }
 

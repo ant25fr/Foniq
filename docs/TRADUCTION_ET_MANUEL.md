@@ -29,8 +29,11 @@ Fluent et le manuel Word sont validés. Socle et pilote de la traduction codés 
 - **Pour ajouter un texte** : mettre la clé dans `en.ftl` ET `fr.ftl`, appeler `tr`. Ne pas
   traduire ce qui est enregistré ou comparé (`ProjectTemplate::name()` reste le nom du projet ;
   `name_key()` donne le texte affiché).
-- **Reste** : contenu des autres pages de Settings, barre de menus Edit, aide au survol
-  (`area_help.rs`), puis transport, Arrange, Mix,
+- **Traduit (22/12/2026)** : pages Audio et MIDI (sorties MIDI comprises). Laissés tels quels : noms
+  de pilotes et de ports, cadences du time code, « Sync », noms des touches, messages de la barre
+  d'état. Non vérifié en images (largeurs en français).
+- **Traduit (26/12/2026)** : menu Édition et aide des zones.
+- **Reste** : contenu des autres pages de Settings (Plugins est en anglais), puis transport, Arrange, Mix,
   Perform, éditeurs, appareils ; largeurs fixes à vérifier en images (français plus long) ;
   espagnol et allemand.
 
@@ -101,6 +104,11 @@ Fluent et le manuel Word sont validés. Socle et pilote de la traduction codés 
   glossaire ; version française et anglaise. Texte seulement, pas de nouvelle figure ; mise en page
   non vérifiée (ni Word ni LibreOffice sous la main). Le MPE n'a pas été essayé sur un vrai
   contrôleur.
+- **Fait** (26/12/2026, soir) : formes de dessin (7.1), arrêt de la pré-écoute (2.2), Key Match (10.4 et 10.5), cartes Gain et Cabinet recapturées.
+- **Fait** (26/12/2026) : cartes d'instruments recapturées, section 10.4 (une carte par
+  effet), couleurs de vélocité, Step Sequencer, barre de contrôle, menu Fichier, pages
+  Plugins et Apparence (46 figures numérotées). Vérifié sur un rendu LibreOffice. La
+  couverture dit encore « Version 1.2 » (image).
 - **Reste** : la figure du Browser montre encore LIST / MAP ;
   refaire la capture de l'éditeur de Grid (sans la vue 3D ni les
   nouveaux modules), relecture dans Word, refaire la capture des listes d'instruments et

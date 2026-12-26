@@ -43,6 +43,7 @@ pub enum SimpleKind {
     TransientShaper,
     Imager,
     KeyFinder,
+    KeyMatch,
 }
 
 impl SimpleKind {
@@ -265,6 +266,24 @@ impl<'a> SimpleFxView<'a> {
                     },
                 )
                 .into(),
+            SimpleKind::KeyMatch => {
+                use foniq_dsp::key_match::param;
+                let value = |index: usize| {
+                    params.get(index).copied().unwrap_or(0.0).round().max(0.0) as usize
+                };
+                self.scope(
+                    "Notes of the key tuned to",
+                    crate::widgets::key_match_display::KeyNotes {
+                        edit,
+                        tonic: value(param::KEY) % 12,
+                        scale: value(param::SCALE),
+                        transposes: value(param::MODE) == 1,
+                        reading: self.key,
+                        accent,
+                    },
+                )
+                .into()
+            }
             SimpleKind::Microshift => self
                 .scope(
                     "Voices: delay and tuning",
@@ -299,6 +318,18 @@ impl<'a> SimpleFxView<'a> {
             (SimpleKind::KeyFinder, foniq_dsp::key_finder::param::AUTO_TUNE) => {
                 param.switch("Auto Tune")
             }
+            (SimpleKind::KeyMatch, foniq_dsp::key_match::param::MODE) => column![
+                heading("Mode"),
+                param.choices(&foniq_dsp::key_match::MODE_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
+            (SimpleKind::KeyMatch, foniq_dsp::key_match::param::SCALE) => column![
+                heading("Scale"),
+                param.choices(&foniq_dsp::key_match::SCALE_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
             (SimpleKind::DeEsser, foniq_dsp::de_esser::param::LISTEN) => param.switch("Listen"),
             (SimpleKind::Imager, foniq_dsp::imager::param::SOLO) => column![
                 heading("Solo"),

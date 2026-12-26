@@ -557,6 +557,18 @@ impl AudioEffect for KeyFinderEffect {
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
+        self.listen(buffer, channels);
+    }
+
+    fn reset(&mut self) {
+        self.forget();
+    }
+}
+
+impl KeyFinderEffect {
+    /// Hears `buffer` without the right to change it, for this device and
+    /// for one that follows the key of another signal.
+    pub(crate) fn listen(&mut self, buffer: &[f32], channels: usize) {
         if channels == 0 {
             return;
         }
@@ -571,10 +583,6 @@ impl AudioEffect for KeyFinderEffect {
                 self.measure();
             }
         }
-    }
-
-    fn reset(&mut self) {
-        self.forget();
     }
 }
 

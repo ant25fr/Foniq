@@ -16,6 +16,7 @@
 //! The dotted line is the parameter's current (un-automated) value;
 //! min/max labels give the scale.
 
+use crate::domains::automation::{shape_points, DrawShape};
 use std::time::{Duration, Instant};
 
 use foniq_core::automation::{shape, AutomationPoint};
@@ -69,6 +70,8 @@ pub struct AutomationLaneWidget {
     pub height: f32,
     /// Pencil mode: left-drag draws a freehand stroke of points.
     pub pencil: bool,
+    /// What a pencil drag draws.
+    pub shape: DrawShape,
     /// The lane's automation Clips.
     pub clips: Vec<AutomationClip>,
     /// The automated parameter's name, which each Clip's bar shows.
@@ -90,6 +93,8 @@ pub struct LaneInteraction {
     height_drag: Option<(f32, f32, f32)>,
     /// Points of the pencil stroke being drawn.
     pencil_drag: Option<Vec<(f64, f32)>>,
+    /// Where a line or wave drag started and where it is now.
+    shape_drag: Option<((f64, f32), (f64, f32))>,
     alt: bool,
     /// Command modifier held: Cmd on macOS, Ctrl elsewhere. Literal Ctrl
     /// would collide with the macOS right-click gesture.
@@ -114,6 +119,12 @@ impl AutomationLaneWidget {
 
     fn x_to_beat(&self, x: f32) -> f64 {
         self.geometry().x_to_beat(x).max(0.0)
+    }
+
+    /// The points of a line or wave drag: a wave turns once a grid step.
+    fn dragged_shape(&self, from: (f64, f32), to: (f64, f32)) -> Vec<(f64, f32)> {
+        let period = self.grid.effective_grid(self.pixels_per_beat()).beat_size();
+        shape_points(self.shape, from, to, period)
     }
 
     /// Cursor x to beat, snapped to the grid unless shift is held.
@@ -363,6 +374,26 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             }
         }
 
+        // The line or wave a drag would write.
+        if let Some((from, to)) = state.shape_drag {
+            let points = self.dragged_shape(from, to);
+            let mut path = canvas::path::Builder::new();
+            for (index, &(beat, value)) in points.iter().enumerate() {
+                let at = Point::new(self.beat_to_x(beat), self.value_to_y(value, h));
+                if index == 0 {
+                    path.move_to(at);
+                } else {
+                    path.line_to(at);
+                }
+            }
+            frame.stroke(
+                &path.build(),
+                canvas::Stroke::default()
+                    .with_color(th::accent())
+                    .with_width(2.0),
+            );
+        }
+
         // Pencil stroke being drawn: a freehand polyline over the lane.
         if let Some(stroke) = &state.pencil_drag {
             if stroke.len() >= 2 {
@@ -436,6 +467,16 @@ impl canvas::Program<Message> for AutomationLaneWidget {
                     lane_id: self.lane_id,
                     height: current,
                 }));
+            }
+            if let Some((from, to)) = state.shape_drag.take() {
+                let points = self.dragged_shape(from, to);
+                if !points.is_empty() {
+                    return Some(Message::Automation(AutomationMsg::ShapeDraw {
+                        track_id: self.track_id,
+                        lane_id: self.lane_id,
+                        points,
+                    }));
+                }
             }
             if let Some(stroke) = state.pencil_drag.take() {
                 if !stroke.is_empty() {
@@ -564,6 +605,15 @@ impl canvas::Program<Message> for AutomationLaneWidget {
                     return (canvas::event::Status::Captured, None);
                 }
                 // Pencil mode: a left-drag draws a freehand stroke.
+                if self.pencil && self.shape != DrawShape::Free {
+                    let from = (
+                        self.x_to_snapped_beat(pos.x, state),
+                        self.y_to_value(pos.y, h),
+                    );
+                    state.shape_drag = Some((from, from));
+                    state.double_click.clear();
+                    return (canvas::event::Status::Captured, None);
+                }
                 if self.pencil {
                     state.pencil_drag =
                         Some(vec![(self.x_to_beat(pos.x), self.y_to_value(pos.y, h))]);
@@ -617,6 +667,14 @@ impl canvas::Program<Message> for AutomationLaneWidget {
                             );
                         }
                     }
+                    return (canvas::event::Status::Captured, None);
+                }
+                if let Some((from, _)) = state.shape_drag {
+                    let to = (
+                        self.x_to_snapped_beat(pos.x, state),
+                        self.y_to_value(pos.y, h),
+                    );
+                    state.shape_drag = Some((from, to));
                     return (canvas::event::Status::Captured, None);
                 }
                 if let Some(stroke) = state.pencil_drag.as_mut() {
@@ -684,7 +742,7 @@ impl canvas::Program<Message> for AutomationLaneWidget {
         if state.curve_drag.is_some() || state.height_drag.is_some() {
             return mouse::Interaction::ResizingVertically;
         }
-        if state.erase_drag.is_some() || state.pencil_drag.is_some() {
+        if state.erase_drag.is_some() || state.pencil_drag.is_some() || state.shape_drag.is_some() {
             return mouse::Interaction::Crosshair;
         }
         if let Some(pos) = cursor.position_in(bounds) {

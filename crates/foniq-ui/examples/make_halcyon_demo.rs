@@ -248,7 +248,7 @@ fn rack_808(name: &str, color: u8, gain: f32) -> TrackInfo {
     for (index, pad_name, file, choke) in KIT_808 {
         let origin = std::path::Path::new("assets/kits/808").join(file);
         let bytes = std::fs::read(&origin).expect("read a factory 808 sample");
-        let source: MediaSourceRef = foniq_project::project_format_v1::stage_local_content(
+        let source: MediaSourceRef = foniq_project_file::project_format_v1::stage_local_content(
             &std::path::Path::new("factory-kits/808").join(file),
             file,
             &bytes,
@@ -904,7 +904,7 @@ fn main() {
     let path = std::path::Path::new("assets/demo-halcyon.foniq");
     // The kit's recordings travel in the project, so it is a container.
     let _ = std::fs::remove_file(path);
-    foniq_project::project_format_v1::save_project_v1(path, None, demo())
+    foniq_project_file::project_format_v1::save_project_v1(path, None, demo())
         .expect("save demo project");
     println!("wrote {}", path.display());
 }

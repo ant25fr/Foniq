@@ -15,16 +15,16 @@ use super::*;
 
 /// The extension of a saved patch.
 const EXTENSION: &str = "foniqgrid";
-const FORMAT_VERSION: u32 = 1;
+pub(super) const FORMAT_VERSION: u32 = 1;
 /// Far past what 64 modules write.
 const MAX_BYTES: u64 = 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
-struct PatchFile {
-    foniq_grid: u32,
+pub(super) struct PatchFile {
+    pub(super) foniq_grid: u32,
     /// A Grid FX patch hears audio and no notes, an instrument the other way.
-    effect: bool,
-    patch: GridPatch,
+    pub(super) effect: bool,
+    pub(super) patch: GridPatch,
 }
 
 /// The patch as it is written: each sample by the file it came from, which
@@ -62,7 +62,7 @@ fn write_patch(path: &Path, effect: bool, patch: &GridPatch) -> Result<usize, St
 
 /// The patch of `path`, cleaned of what a broken file could hold; its samples
 /// are not read yet.
-fn read_patch(path: &Path, effect: bool) -> Result<GridPatch, String> {
+pub(super) fn read_patch(path: &Path, effect: bool) -> Result<GridPatch, String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .map_err(|error| error.to_string())?

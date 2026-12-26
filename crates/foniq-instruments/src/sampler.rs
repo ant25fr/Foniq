@@ -12,7 +12,9 @@ use foniq_core::midi::InstrumentKind;
 
 use crate::envelope::Times;
 pub use crate::sampler_params::{filter_type, is_whole, param, SAMPLER_PARAMS};
-use crate::sampler_voice::{Frame, Region, SamplerVoice};
+use crate::sampler_slices::{slice_mode, Cuts, ManualCuts, Playheads, SliceMap};
+use crate::sampler_voice::{Frame, Region, SamplerVoice, Stretch};
+use crate::sampler_zero;
 use crate::sampler_zones::{SampleZoneSpec, Zone, MAX_ZONES};
 
 /// What a voice with nothing to play reads.
@@ -31,10 +33,18 @@ pub const PAD_NOTE: u8 = 60;
 /// A sample that stops before its loop or its own end fades out over this
 /// long, so stopping mid-sound does not click.
 const END_FADE_SECONDS: f32 = 0.002;
+/// How far a grain strays from the play head with Motion fully up.
+const MOTION_SECONDS: f32 = 0.25;
 /// How fast continuous levels follow an edit, so a moved knob does not
 /// click or zip.
 const SMOOTHING_SECONDS: f32 = 0.005;
-const SMOOTHED: [usize; 4] = [param::VOLUME, param::CUTOFF, param::LFO_AMOUNT, param::PAN];
+const SMOOTHED: [usize; 5] = [
+    param::VOLUME,
+    param::CUTOFF,
+    param::LFO_AMOUNT,
+    param::PAN,
+    param::GAIN,
+];
 
 /// The original names, which the older tests use.
 #[cfg(test)]
@@ -49,6 +59,38 @@ const P_END: usize = param::END;
 const P_LOOP: usize = param::LOOP;
 #[cfg(test)]
 const P_ONE_SHOT: usize = param::ONE_SHOT;
+
+/// The part of the sample slice `slice` plays: its own loop when `whole`
+/// loops. Borrows fields apart, as the render calls it over the voices.
+fn slice_region(cuts: &Cuts, whole: Option<Region>, slice: usize) -> Option<Region> {
+    let (start, end) = cuts.get(slice)?;
+    let whole = whole?;
+    Some(Region {
+        start,
+        end,
+        looped: whole.looped.map(|_| (start, end)),
+        reverse: whole.reverse,
+        crossfade: 0.0,
+    })
+}
+
+/// Whether the control at `index` moves where a sample is cut.
+fn shapes_the_cut(index: usize) -> bool {
+    matches!(
+        index,
+        param::START
+            | param::END
+            | param::LOOP
+            | param::LOOP_START
+            | param::LOOP_END
+            | param::REVERSE
+            | param::CROSSFADE
+            | param::SLICE_MODE
+            | param::SLICE_COUNT
+            | param::SLICE_SENSITIVITY
+            | param::SNAP
+    )
+}
 
 pub fn default_params() -> [f32; param::COUNT] {
     std::array::from_fn(|index| SAMPLER_PARAMS[index].default)
@@ -72,11 +114,18 @@ pub struct Sampler {
     lfo_phase: f64,
     filter_for: (f32, f32),
     coefficients: Coefficients,
+    /// The smoothed gain in decibels and the factor it stands for.
+    gain: (f32, f32),
     /// Worked out on each edit, not each frame, as the engine renders one
     /// frame at a time.
     region: Option<Region>,
     /// The zones of a multisample, beside the main sample.
     zones: Vec<Zone>,
+    /// The loaded sample's attacks, once analysed.
+    slice_map: SliceMap,
+    cuts: Cuts,
+    /// Cuts placed by hand, which take the place of the ones found.
+    manual_cuts: Option<ManualCuts>,
 }
 
 impl Sampler {
@@ -103,8 +152,12 @@ impl Sampler {
             lfo_phase: 0.0,
             filter_for: (f32::NAN, f32::NAN),
             coefficients: Coefficients::new(sample_rate, 1_000.0, 1.0),
+            gain: (0.0, 1.0),
             region: None,
             zones: Vec::with_capacity(MAX_ZONES),
+            slice_map: SliceMap::default(),
+            cuts: Cuts::NONE,
+            manual_cuts: None,
         };
         sampler.retime();
         sampler
@@ -118,7 +171,8 @@ impl Sampler {
             p[param::SUSTAIN],
             p[param::RELEASE],
             self.sample_rate,
-        );
+        )
+        .with_hold(p[param::HOLD], self.sample_rate);
         self.filter_times = Times::new(
             p[param::FILTER_ATTACK],
             p[param::FILTER_DECAY],
@@ -140,7 +194,15 @@ impl Sampler {
 
     fn region_of(&self, sample: &DecodedAudio) -> Option<Region> {
         let frames = sample.num_frames() as f64;
-        let at = |index: usize| f64::from(self.params[index]) * frames;
+        let snapping = self.params[param::SNAP] >= 0.5;
+        let at = |index: usize| {
+            let position = f64::from(self.params[index]) * frames;
+            if snapping {
+                sampler_zero::snap(sample, position)
+            } else {
+                position
+            }
+        };
         let (start, end) = (at(param::START), at(param::END));
         if end - start < 1.0 {
             return None;
@@ -177,6 +239,56 @@ impl Sampler {
         })
     }
 
+    fn slicing(&self) -> bool {
+        self.choice(param::SLICE_MODE) != slice_mode::OFF
+    }
+
+    fn find_cuts(&self) -> Cuts {
+        let (Some(region), Some(sample)) = (self.region, self.sample.as_ref()) else {
+            return Cuts::NONE;
+        };
+        let mode = self.choice(param::SLICE_MODE);
+        let frames = sample.num_frames() as f64;
+        let cuts = match mode {
+            slice_mode::TRANSIENT | slice_mode::REGION if self.manual_cuts.is_some() => {
+                self.manual_cuts.as_ref().map_or(Cuts::NONE, |placed| {
+                    Cuts::manual(region.start, region.end, frames, placed)
+                })
+            }
+            slice_mode::TRANSIENT => Cuts::at_attacks(
+                region.start,
+                region.end,
+                &self.slice_map,
+                self.params[param::SLICE_SENSITIVITY],
+            ),
+            slice_mode::REGION => {
+                Cuts::equal(region.start, region.end, self.choice(param::SLICE_COUNT))
+            }
+            _ => Cuts::NONE,
+        };
+        if self.params[param::SNAP] >= 0.5 {
+            cuts.snapped(sample)
+        } else {
+            cuts
+        }
+    }
+
+    /// Recomputes what plays after an edit of the controls or the sample.
+    fn refit(&mut self) {
+        self.region = self.find_region();
+        self.cuts = self.find_cuts();
+    }
+
+    /// Starts slice `slice` for `pitch`, at the sample's own speed.
+    fn start_slice(&mut self, pitch: u8, slice: usize, velocity: u8) {
+        let Some(region) = slice_region(&self.cuts, self.region, slice) else {
+            return;
+        };
+        let index = self.take_voice(pitch, 0.0, velocity, true, 0, region);
+        // `slice` is below MAX_SLICES, which fits a byte.
+        self.voices[index].slice = slice as u8 + 1;
+    }
+
     /// Starts a voice `semitones` from the root, on a free voice, else the
     /// oldest released one, else the oldest; `take_over` first reuses a
     /// voice already playing `pitch`.
@@ -188,9 +300,21 @@ impl Sampler {
                 .get(usize::from(n) - 1)
                 .and_then(|zone| zone.region),
         };
-        let Some(region) = region else {
-            return;
-        };
+        if let Some(region) = region {
+            self.take_voice(pitch, semitones, velocity, take_over, zone, region);
+        }
+    }
+
+    /// The voice `start` describes, on the part `region`; its place.
+    fn take_voice(
+        &mut self,
+        pitch: u8,
+        semitones: f32,
+        velocity: u8,
+        take_over: bool,
+        zone: u8,
+        region: Region,
+    ) -> usize {
         let p = &self.params;
         let amount = p[param::VELOCITY_AMOUNT];
         let gain = 1.0 - amount + amount * f32::from(velocity) / 127.0;
@@ -219,6 +343,7 @@ impl Sampler {
         self.voices[index].start(
             pitch, semitones, gain, self.age, from, glide, one_shot, region, zone,
         );
+        index
     }
 
     /// Plays the sample at its root on a voice of its own, as a drum pad
@@ -245,6 +370,8 @@ impl Sampler {
     /// dropped off the audio thread.
     pub fn unload(&mut self) -> InstrumentMediaOwners {
         self.region = None;
+        self.slice_map = SliceMap::default();
+        self.cuts = Cuts::NONE;
         self.reset();
         InstrumentMediaOwners {
             sample: self.sample.take(),
@@ -294,7 +421,12 @@ impl Instrument for Sampler {
             return false;
         }
         let value = match index {
-            param::LOOP | param::ONE_SHOT | param::REVERSE => f32::from(value >= 0.5),
+            param::LOOP
+            | param::ONE_SHOT
+            | param::REVERSE
+            | param::STRETCH
+            | param::FREEZE
+            | param::SNAP => f32::from(value >= 0.5),
             // The root keeps any fraction an older project stored.
             param::ROOT_NOTE => value,
             _ if is_whole(index) => value.round(),
@@ -302,12 +434,22 @@ impl Instrument for Sampler {
         }
         .clamp(descriptor.min, descriptor.max);
         self.params[index] = value;
+        // A one-shot frozen after its key went up would never end.
+        if index == param::FREEZE && value >= 0.5 {
+            for voice in &mut self.voices {
+                if voice.key_up {
+                    voice.release();
+                }
+            }
+        }
         if !SMOOTHED.contains(&index) || !self.sounding() {
             self.current[index] = value;
         }
         self.retime();
-        self.region = self.find_region();
-        self.regions_of_zones();
+        if shapes_the_cut(index) {
+            self.refit();
+            self.regions_of_zones();
+        }
         true
     }
 
@@ -318,6 +460,14 @@ impl Instrument for Sampler {
     fn note_on(&mut self, pitch: u8, velocity: u8) {
         if velocity == 0 {
             self.note_off(pitch);
+            return;
+        }
+        if self.slicing() {
+            // Slices go up the keys from the root; the zones are left out.
+            let slice = f32::from(pitch) - self.params[param::ROOT_NOTE].round();
+            if slice >= 0.0 && self.in_zone(pitch, velocity) {
+                self.start_slice(pitch, slice as usize, velocity);
+            }
             return;
         }
         // Every zone of a multisample that covers the note plays, so layers
@@ -338,9 +488,14 @@ impl Instrument for Sampler {
     }
 
     fn note_off(&mut self, pitch: u8) {
+        // A frozen voice has no end of its own, one-shot or not.
+        let frozen = self.params[param::FREEZE] >= 0.5;
         for voice in &mut self.voices {
-            if voice.active() && voice.pitch == pitch && !voice.one_shot {
-                voice.release();
+            if voice.active() && voice.pitch == pitch {
+                voice.key_up = true;
+                if !voice.one_shot || frozen {
+                    voice.release();
+                }
             }
         }
     }
@@ -388,6 +543,10 @@ impl Instrument for Sampler {
                 self.filter_for = filter_for;
                 self.coefficients = Coefficients::new(self.sample_rate, filter_for.0, filter_for.1);
             }
+            let gain_db = self.current[param::GAIN];
+            if gain_db != self.gain.0 {
+                self.gain = (gain_db, 10.0_f32.powf(gain_db / 20.0));
+            }
             let p = &self.params;
             let c = &self.current;
             let modulation = if c[param::LFO_AMOUNT] == 0.0 {
@@ -427,6 +586,18 @@ impl Instrument for Sampler {
                 } else {
                     0.0
                 },
+                stretch: (p[param::STRETCH] >= 0.5 || p[param::FREEZE] >= 0.5).then(|| Stretch {
+                    speed: if p[param::STRETCH] >= 0.5 {
+                        f64::from(p[param::SPEED])
+                    } else {
+                        1.0
+                    },
+                    frozen: (p[param::FREEZE] >= 0.5).then(|| f64::from(p[param::POSITION])),
+                    motion_seconds: p[param::MOTION] * MOTION_SECONDS,
+                    density: self.choice(param::DENSITY),
+                    // Half a grain: the two overlap by that much.
+                    half: ((p[param::GRAIN] / 2_000.0 * self.sample_rate) as u32).max(1),
+                }),
                 amp_times: self.amp_times,
                 filter_times: self.filter_times,
             };
@@ -434,6 +605,15 @@ impl Instrument for Sampler {
             for voice in &mut self.voices {
                 if voice.active() {
                     match voice.zone {
+                        0 if voice.slice > 0 => {
+                            let slice = usize::from(voice.slice) - 1;
+                            let Some(part) = slice_region(&self.cuts, self.region, slice) else {
+                                voice.stop();
+                                continue;
+                            };
+                            frame.audio = main;
+                            frame.region = part;
+                        }
                         0 => {
                             frame.audio = main;
                             frame.region = region;
@@ -463,7 +643,7 @@ impl Instrument for Sampler {
             } else {
                 1.0
             };
-            let gain = c[param::VOLUME] * tremolo;
+            let gain = c[param::VOLUME] * self.gain.1 * tremolo;
             // A balance, not equal power, so a centred sampler keeps its
             // level.
             let pan = c[param::PAN];
@@ -487,9 +667,46 @@ impl Instrument for Sampler {
             sample: self.sample.replace(sample),
             name: self.sample_name.replace(name),
         };
-        self.region = self.find_region();
+        self.slice_map = SliceMap::default();
+        self.manual_cuts = None;
+        self.refit();
         self.reset();
         retired
+    }
+
+    fn playheads(&self) -> Option<Playheads> {
+        let mut heads = Playheads::default();
+        if let (Some(sample), Some(region)) = (&self.sample, self.region) {
+            let frames = sample.num_frames().max(1) as f64;
+            for voice in self.voices.iter().filter(|v| v.active() && v.zone == 0) {
+                // A slice has bounds of its own.
+                let bounds = match usize::from(voice.slice).checked_sub(1) {
+                    Some(slice) => slice_region(&self.cuts, Some(region), slice),
+                    None => Some(region),
+                };
+                if let Some(bounds) = bounds {
+                    voice.heads(bounds, |at, level| heads.push((at / frames) as f32, level));
+                }
+            }
+        }
+        Some(heads)
+    }
+
+    fn set_sample_cuts(&mut self, cuts: Option<&ManualCuts>) {
+        self.manual_cuts = cuts.copied();
+        self.refit();
+    }
+
+    fn set_sample_slices(&mut self, slices: &SliceMap) {
+        // A map of another sample, arrived late, is left out.
+        let frames = self
+            .sample
+            .as_ref()
+            .map(|sample| sample.num_frames() as u64);
+        if frames == Some(slices.frames()) {
+            self.slice_map = *slices;
+            self.cuts = self.find_cuts();
+        }
     }
 
     fn sample_name(&self) -> Option<&str> {
@@ -530,6 +747,14 @@ impl Instrument for Sampler {
         }
     }
 
+    fn set_sample_zone_spec(&mut self, index: usize, spec: SampleZoneSpec) {
+        // Sounding voices keep their sample; the new keys count from the
+        // next note.
+        if let Some(zone) = self.zones.get_mut(index) {
+            zone.spec = spec.clamped();
+        }
+    }
+
     fn sample_zones(&self) -> Vec<(String, SampleZoneSpec)> {
         self.zones
             .iter()
@@ -559,6 +784,24 @@ mod tests {
             channels: vec![data.clone(), data],
             sample_rate,
         })
+    }
+
+    #[test]
+    fn a_note_played_again_does_not_click() {
+        let mut sampler = Sampler::new(44_100.0);
+        let _ = sampler.load_sample(make_sine_sample(44_100, 110.0, 44_100), "sine".into());
+        sampler.note_on(60, 127);
+        // Left where the sine is at its crest.
+        let mut before = vec![0.0_f32; (100 * 4 + 100) * 2];
+        sampler.render(&mut before, 2);
+        sampler.note_on(60, 127);
+        let mut after = vec![0.0_f32; 1_000];
+        sampler.render(&mut after, 2);
+        let mut last = before[before.len() - 2];
+        for &sample in after.iter().step_by(2) {
+            assert!((sample - last).abs() < 0.15, "{last} then {sample}");
+            last = sample;
+        }
     }
 
     #[test]
@@ -831,6 +1074,14 @@ mod quality_tests;
 #[cfg(test)]
 #[path = "sampler_controls_tests.rs"]
 mod controls_tests;
+
+#[cfg(test)]
+#[path = "sampler_behaviour_tests.rs"]
+mod behaviour_tests;
+
+#[cfg(test)]
+#[path = "sampler_fuzz_tests.rs"]
+mod fuzz_tests;
 
 #[cfg(test)]
 mod zone_tests {

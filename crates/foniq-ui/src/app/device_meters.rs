@@ -54,6 +54,10 @@ fn is_key_finder(effect: &UiEffect) -> bool {
     super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::KeyFinder)
 }
 
+fn is_key_match(effect: &UiEffect) -> bool {
+    super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::KeyMatch)
+}
+
 fn is_de_esser(effect: &UiEffect) -> bool {
     super::views_devices::is_native_type(effect, foniq_core::effect::EffectType::DeEsser)
 }
@@ -70,6 +74,8 @@ fn is_duck(effect: &UiEffect) -> bool {
 pub(super) struct DeviceMeters {
     pub channel: Option<TrackId>,
     pub generation: u64,
+    /// Where the shown Sampler is reading.
+    pub playheads: foniq_instruments::sampler_slices::Playheads,
 }
 
 fn is_metered(effect: &UiEffect) -> bool {
@@ -84,6 +90,7 @@ fn is_metered(effect: &UiEffect) -> bool {
         || is_vocoder(effect)
         || is_imager(effect)
         || is_key_finder(effect)
+        || is_key_match(effect)
         || is_de_esser(effect)
         || is_native_filter(effect)
         || is_native_gate(effect)
@@ -105,9 +112,17 @@ impl App {
             .then(|| self.state.active_timeline_editor().selected_track)
             .flatten()
             .filter(|track_id| {
-                self.state
-                    .find_track(*track_id)
-                    .is_some_and(|track| track.effects.iter().any(is_metered))
+                self.state.find_track(*track_id).is_some_and(|track| {
+                    // A Sampler reports where it is reading, the Granular
+                    // Synth where its grains are.
+                    matches!(
+                        track.instrument_kind,
+                        Some(
+                            foniq_core::midi::InstrumentKind::Sampler
+                                | foniq_core::midi::InstrumentKind::GranularSynth
+                        )
+                    ) || track.effects.iter().any(is_metered)
+                })
             });
         if wanted != self.device_meters.channel {
             self.device_meters.channel = wanted;
@@ -148,6 +163,7 @@ impl App {
     /// its open controls.
     pub(super) fn restart_device_metering(&mut self) {
         self.device_meters.generation = self.device_meters.generation.wrapping_add(1);
+        self.device_meters.playheads = Default::default();
         for panel in self.gain_devices.panels.values_mut() {
             panel.restart_metering();
         }
@@ -177,6 +193,7 @@ impl App {
 
     pub(super) fn reset_device_meters(&mut self) {
         self.device_meters.channel = None;
+        self.device_meters.playheads = Default::default();
         self.device_meters.generation = self.device_meters.generation.wrapping_add(1);
         self.gain_devices.panels.clear();
         self.eq_devices.panels.clear();
@@ -225,6 +242,7 @@ impl App {
             || is_vocoder(effect)
             || is_imager(effect)
             || is_key_finder(effect)
+            || is_key_match(effect)
             || is_de_esser(effect)
             || is_native_saturator(effect)
             || is_native_bitcrush(effect)

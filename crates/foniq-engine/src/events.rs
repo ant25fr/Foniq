@@ -227,6 +227,13 @@ pub enum EngineEvent {
         meter: foniq_core::effect::DynamicsMeter,
     },
 
+    /// Where the shown track's sampler is reading its sample.
+    SamplerPlayheads {
+        track_id: TrackId,
+        generation: u64,
+        heads: foniq_instruments::sampler_slices::Playheads,
+    },
+
     /// The input a shaping device has lately heard, for its plot.
     EffectScope {
         track_id: TrackId,
@@ -390,6 +397,7 @@ impl EngineEvent {
             | Self::EffectDynamics { .. }
             | Self::EffectAnalysis { .. }
             | Self::EffectScope { .. }
+            | Self::SamplerPlayheads { .. }
             | Self::EffectBandSpectra { .. }
             | Self::EffectKey { .. }
             | Self::TrackNoteActivity(_)

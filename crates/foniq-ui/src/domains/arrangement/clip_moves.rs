@@ -36,6 +36,8 @@ impl TimelineEditorState {
         clip_id: ClipId,
         new_position_beats: f64,
     ) {
+        // No further than a reopened project keeps it.
+        let new_position_beats = foniq_core::midi::finite_beats(new_position_beats);
         if let Some(track) = self.find_content_mut(track_id) {
             if let Some(clip) = track.note_clips.iter_mut().find(|c| c.id == clip_id) {
                 clip.position_beats = new_position_beats;

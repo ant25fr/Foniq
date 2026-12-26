@@ -208,6 +208,17 @@ impl App {
                         generation,
                         meter,
                     } => self.accept_device_key(track_id, effect_id, generation, meter),
+                    EngineEvent::SamplerPlayheads {
+                        track_id,
+                        generation,
+                        heads,
+                    } => {
+                        if self.device_meters.channel == Some(track_id)
+                            && self.device_meters.generation == generation
+                        {
+                            self.device_meters.playheads = heads;
+                        }
+                    }
                     EngineEvent::EffectScope {
                         track_id,
                         effect_id,

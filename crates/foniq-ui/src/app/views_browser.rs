@@ -572,8 +572,10 @@ impl App {
             .on_enter(Message::BrowserEntryHover(Some(source.clone())))
             .on_exit(Message::BrowserEntryHover(None))
             .into();
-        let entry_dragger =
-            crate::widgets::help::help(entry_dragger, super::area_help::BROWSER_ROW);
+        let entry_dragger = crate::widgets::help::help(
+            entry_dragger,
+            crate::i18n::tr(super::area_help::BROWSER_ROW),
+        );
         browser_result_row(entry_dragger, selected)
     }
 

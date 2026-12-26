@@ -137,7 +137,7 @@ pub(in crate::app) async fn decode_and_stage_local_async(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "project-media".to_string());
         let source =
-            foniq_project::project_format_v1::stage_local_content(&path, &file_name, &content)
+            foniq_project_file::project_format_v1::stage_local_content(&path, &file_name, &content)
                 .map_err(|error| error.to_string())?;
         Ok::<_, String>((audio, source))
     })
@@ -248,7 +248,7 @@ pub(in crate::app) async fn prepare_browser_import_audio_async(
         match source {
             MediaSourceRef::StagedProjectMedia { source_path, .. }
             | MediaSourceRef::LocalFile { path: source_path } => {
-                foniq_project::project_format_v1::stage_local_content(
+                foniq_project_file::project_format_v1::stage_local_content(
                     &source_path,
                     &file_name,
                     &content,
@@ -263,7 +263,7 @@ pub(in crate::app) async fn prepare_browser_import_audio_async(
                     source_id,
                     source_path,
                     revision,
-                } => foniq_project::project_format_v1::stage_remote_content(
+                } => foniq_project_file::project_format_v1::stage_remote_content(
                     &file_name,
                     &content,
                     foniq_core::track::MediaProvenance::Remote {

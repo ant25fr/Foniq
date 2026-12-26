@@ -16,7 +16,7 @@ fn one_second_at_file_rate() -> Arc<DecodedAudio> {
 fn staged(directory: &Path, audio: &DecodedAudio) -> (PathBuf, MediaSourceRef) {
     let path = directory.join("loop.wav");
     foniq_audio_io::file_io::write_wav_file(&path, audio).unwrap();
-    let source = foniq_project::project_format_v1::stage_local_file(&path).unwrap();
+    let source = foniq_project_file::project_format_v1::stage_local_file(&path).unwrap();
     (path, source)
 }
 

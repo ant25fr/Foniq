@@ -388,8 +388,22 @@ impl App {
     pub(in crate::app) fn project_for_save(&self) -> Project {
         let mut project = self.project_from_state();
         for unresolved in &self.state.project.unresolved_clips {
+            // A removed track takes its clips with it; the list keeps them
+            // for an undo of the removal.
+            let track = unresolved.info.track_id;
+            if !project.tracks.iter().any(|saved| saved.id == track) {
+                continue;
+            }
             if let Some(timeline) = project.timeline_mut(unresolved.location) {
                 timeline.clips.push(unresolved.info.clone());
+            }
+        }
+        for (id, zone) in &self.state.project.unresolved_zones {
+            let saved = project.tracks.iter_mut().find(|track| track.id == *id);
+            if let Some(foniq_core::track::InstrumentStateInfo::Sampler { zones, .. }) =
+                saved.and_then(|track| track.native_instrument.as_mut())
+            {
+                zones.push(zone.clone());
             }
         }
         project
@@ -433,6 +447,9 @@ impl App {
                     for (slot, saved) in track.sample_zones.iter_mut().zip(zones) {
                         slot.source = saved.source.clone();
                     }
+                }
+                Some(InstrumentStateInfo::HybridSynth { table, .. }) => {
+                    track.sample_source = table.clone();
                 }
                 Some(InstrumentStateInfo::DrumRack { pads }) => {
                     for (slot, saved_pad) in track.drum_rack_pads.iter_mut().zip(pads) {

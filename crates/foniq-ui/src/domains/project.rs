@@ -11,6 +11,8 @@ use foniq_core::effect::PluginDeviceInfo;
 use foniq_core::id::{EffectId, TrackId};
 use foniq_plugin_host::gui::PluginGuiKey;
 
+use foniq_session::{HistoryCommand, HistoryOutcome};
+
 use crate::state::{ProjectSnapshot, ProjectState};
 
 /// Messages the project domain handles (file menu + undo history).
@@ -69,24 +71,20 @@ impl ProjectState {
                 action.persist_ui_settings = true;
                 action.status = Some("Cleared recent projects".to_string());
             }
-            ProjectMsg::Undo => {
-                let Some(snapshot) = self.history.pop_undo() else {
-                    action.status = Some("Nothing to undo".to_string());
-                    return action;
-                };
-                self.history.push_redo(ctx.snapshot_now);
-                action.apply_snapshot = Some(snapshot);
-                action.status = Some("Undo".to_string());
-            }
-            ProjectMsg::Redo => {
-                let Some(snapshot) = self.history.pop_redo() else {
-                    action.status = Some("Nothing to redo".to_string());
-                    return action;
-                };
-                self.history.push_undo(ctx.snapshot_now);
-                action.apply_snapshot = Some(snapshot);
-                action.status = Some("Redo".to_string());
-            }
+            ProjectMsg::Undo => match self.history.run(HistoryCommand::Undo, ctx.snapshot_now) {
+                HistoryOutcome::Restored(snapshot) => {
+                    action.apply_snapshot = Some(snapshot);
+                    action.status = Some("Undo".to_string());
+                }
+                _ => action.status = Some("Nothing to undo".to_string()),
+            },
+            ProjectMsg::Redo => match self.history.run(HistoryCommand::Redo, ctx.snapshot_now) {
+                HistoryOutcome::Restored(snapshot) => {
+                    action.apply_snapshot = Some(snapshot);
+                    action.status = Some("Redo".to_string());
+                }
+                _ => action.status = Some("Nothing to redo".to_string()),
+            },
         }
         action
     }

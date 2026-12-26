@@ -102,6 +102,7 @@ impl App {
             }),
             Some(InstrumentKind::HybridSynth) => Some(InstrumentStateInfo::HybridSynth {
                 params: track.instrument_params.clone(),
+                table: track.sample_source.clone(),
             }),
             Some(InstrumentKind::GranularSynth) => Some(InstrumentStateInfo::GranularSynth {
                 params: track.instrument_params.clone(),
@@ -121,6 +122,7 @@ impl App {
                     .iter()
                     .map(crate::state::UiSampleZone::to_info)
                     .collect(),
+                cuts: track.sample_cuts.clone(),
             }),
             Some(InstrumentKind::DrumRack) => Some(InstrumentStateInfo::DrumRack {
                 pads: drum_rack_pads_for_save(&track.drum_rack_pads),

@@ -11,7 +11,7 @@ async fn clip_project_reopens_audio_midi_and_independent_arrange_content() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../foniq-audio-io/tests/fixtures/mono-44100-s16.wav");
     std::fs::copy(fixture, &source).unwrap();
-    let mut project = foniq_project::project_format_v1::representative_document().project;
+    let mut project = foniq_project_file::project_format_v1::representative_document().project;
     project.perform_layout = PerformLayout::Clips;
     let audio_track = foniq_core::track::TrackInfo::new("Hats");
     let audio_track_id = audio_track.id;
@@ -96,7 +96,8 @@ async fn clip_project_reopens_audio_midi_and_independent_arrange_content() {
         TimelineLocation::LauncherClip(audio_id)
     );
     assert!(loaded.clips[0].clip.audio.num_frames() > 0);
-    let container = foniq_project::project_format_v1::ProjectContainer::open(destination).unwrap();
+    let container =
+        foniq_project_file::project_format_v1::ProjectContainer::open(destination).unwrap();
     assert_eq!(container.load_document().unwrap().format_version, 2);
 }
 

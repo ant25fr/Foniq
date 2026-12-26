@@ -678,7 +678,7 @@ fn main() {
         if path.exists() {
             std::fs::remove_file(path).expect("replace the earlier file");
         }
-        foniq_project::project_format_v1::save_project_v1(path, None, project)
+        foniq_project_file::project_format_v1::save_project_v1(path, None, project)
             .expect("save demo project");
         println!("wrote {}", path.display());
     };

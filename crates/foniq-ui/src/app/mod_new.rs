@@ -100,6 +100,8 @@ impl App {
             card_panels: Default::default(),
             multiband_panels: Default::default(),
             scope: None,
+            sampler_scope: None,
+            wavetable_library: None,
             instrument_panels: Default::default(),
             gain_devices: Default::default(),
             eq_devices: eq_devices::EqDevices {
@@ -459,9 +461,9 @@ impl App {
         // is the cache policy that reclaims entries old enough that no
         // live session can still reference them.
         std::thread::spawn(|| {
-            foniq_project::project_format_v1::sweep_stale_staging(std::time::Duration::from_secs(
-                7 * 24 * 60 * 60,
-            ));
+            foniq_project_file::project_format_v1::sweep_stale_staging(
+                std::time::Duration::from_secs(7 * 24 * 60 * 60),
+            );
         });
 
         // `foniq <project.foniq>` opens a project straight from the

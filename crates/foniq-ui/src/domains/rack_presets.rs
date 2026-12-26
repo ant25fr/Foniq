@@ -48,6 +48,12 @@ pub fn read(path: &Path) -> Result<RackPreset, String> {
     let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let mut preset: RackPreset =
         serde_json::from_str(&text).map_err(|error| format!("Not a rack preset: {error}"))?;
+    // A number too large for its field reads as infinity, which is saved as
+    // `null` and then reads no more: such a rack is refused, not kept.
+    let saved = serde_json::to_vec(&preset).map_err(|error| error.to_string())?;
+    if serde_json::from_slice::<RackPreset>(&saved).is_err() {
+        return Err("Not a rack preset: a value is out of range".into());
+    }
     preset.rack = crate::domains::rack::fit_to_devices(preset.rack);
     // The file names the rack, whatever it says inside.
     if let Some(stem) = path.file_stem() {

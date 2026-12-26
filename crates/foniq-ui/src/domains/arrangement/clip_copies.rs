@@ -253,7 +253,7 @@ impl TimelineEditorState {
                 }
                 ClipboardClip::Note { mut clip, .. } => {
                     clip.id = ClipId::new();
-                    clip.position_beats = position_beats;
+                    clip.position_beats = foniq_core::midi::finite_beats(position_beats);
                     clip.selected_notes.clear();
                     engine.send(clip.add_command(track_id));
                     selected.insert(ArrangementSelection::NoteClip {

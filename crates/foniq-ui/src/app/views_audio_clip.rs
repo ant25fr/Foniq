@@ -128,8 +128,10 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
-        let waveform_canvas =
-            crate::widgets::help::help(waveform_canvas, super::area_help::WAVEFORM);
+        let waveform_canvas = crate::widgets::help::help(
+            waveform_canvas,
+            crate::i18n::tr(super::area_help::WAVEFORM),
+        );
 
         let label = text("WAVEFORM").size(10).color(th::text_dim());
         let clip_info = text(format!(

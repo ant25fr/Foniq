@@ -1,5 +1,7 @@
 //! Shared automation-lane presentation for Arrange and Section timelines.
 
+use crate::domains::automation::DrawShape;
+use iced::widget::pick_list;
 use iced::widget::{button, canvas, column, container, horizontal_space, row, text};
 use iced::{Element, Length, Theme};
 
@@ -102,6 +104,18 @@ impl App {
                 remove,
                 "Delete lane · removes this automation from the track",
             );
+            let lane_id = lane.id;
+            let shapes = pick_list(
+                &DrawShape::ALL[..],
+                Some(self.state.automation_ui.draw_shape),
+                move |shape| Message::Automation(AutomationMsg::SetDrawShape { lane_id, shape }),
+            )
+            .text_size(10)
+            .padding([1, 5]);
+            let shapes = crate::widgets::help::help(
+                shapes,
+                "Shape · what a pencil drag draws; a wave turns once a grid step",
+            );
             let mut header_row = row![
                 text(label.clone())
                     .shaping(crate::typography::USER_TEXT_SHAPING)
@@ -111,7 +125,8 @@ impl App {
                     } else {
                         th::text_dim()
                     }),
-                pencil_btn
+                pencil_btn,
+                shapes
             ]
             .spacing(4)
             .align_y(iced::Alignment::Center);
@@ -169,6 +184,7 @@ impl App {
                 stepped: lane.target.is_stepped(),
                 height,
                 pencil: pencil_on,
+                shape: self.state.automation_ui.draw_shape,
                 clip_title: label,
             })
             .width(body_width())
@@ -185,7 +201,10 @@ impl App {
 
             parts.push(AutomationLanePart {
                 header,
-                body: crate::widgets::help::help(body, super::area_help::AUTOMATION_LANE),
+                body: crate::widgets::help::help(
+                    body,
+                    crate::i18n::tr(super::area_help::AUTOMATION_LANE),
+                ),
                 height,
             });
         }

@@ -422,6 +422,23 @@ pub enum EngineCommand {
         sample: Arc<DecodedAudio>,
         sample_name: String,
     },
+    /// Where the Sampler's loaded sample has its attacks. Held inline: the
+    /// audio thread copies it and frees nothing.
+    SetSamplerSlices {
+        track_id: TrackId,
+        slices: foniq_instruments::sampler_slices::SliceMap,
+    },
+    /// Cut a Sampler's sample where the player placed the cuts.
+    SetSamplerCuts {
+        track_id: TrackId,
+        cuts: Option<foniq_instruments::sampler_slices::ManualCuts>,
+    },
+    /// Move a multisample Sampler's zone on the keys and velocities.
+    SetSamplerZoneSpec {
+        track_id: TrackId,
+        index: usize,
+        spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+    },
     /// Add a zone to a multisample Sampler: a sample on the keys and
     /// velocities of `spec`, tuned from its root.
     AddSamplerZone {
@@ -657,6 +674,23 @@ impl EngineCommand {
             Self::SetNoteClipStartMarker {
                 start_marker_beats, ..
             } => !start_marker_beats.is_finite(),
+            Self::SetModulator {
+                settings: Some(settings),
+                ..
+            } => [
+                settings.rate_hz,
+                settings.phase,
+                settings.smooth,
+                settings.attack_ms,
+                settings.decay_ms,
+                settings.sustain,
+                settings.release_ms,
+            ]
+            .iter()
+            .any(|value| !value.is_finite()),
+            Self::SetModulationLink {
+                value: Some(link), ..
+            } => !link.amount.is_finite(),
             _ => false,
         }
     }
@@ -883,5 +917,25 @@ mod tests {
             }
             _ => panic!("expected ReplaceClipBuffer"),
         }
+    }
+}
+
+#[cfg(test)]
+mod modulator_number_tests {
+    use super::*;
+
+    #[test]
+    fn a_modulator_with_a_number_that_is_none_is_refused() {
+        let command = |rate_hz| EngineCommand::SetModulator {
+            track_id: TrackId::new(),
+            slot: 0,
+            settings: Some(foniq_core::modulation::ModulatorSettings {
+                rate_hz,
+                ..Default::default()
+            }),
+        };
+        assert!(!command(2.0).has_non_finite_number());
+        assert!(command(f32::NAN).has_non_finite_number());
+        assert!(command(f32::INFINITY).has_non_finite_number());
     }
 }

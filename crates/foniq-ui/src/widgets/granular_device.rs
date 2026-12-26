@@ -7,6 +7,7 @@
 
 use foniq_core::id::TrackId;
 use foniq_instruments::granular::{filter_type, param, source};
+use foniq_instruments::sampler_slices::Playheads;
 use iced::widget::{canvas, column, container, row, Space};
 use iced::{Alignment, Color, Element, Length, Size};
 
@@ -14,12 +15,12 @@ use crate::domains::device_params::DeviceParams;
 use crate::domains::instrument_card::{InstrumentCardMsg, InstrumentPanel};
 use crate::domains::param_entry::ValueEntry;
 use crate::message::Message;
-use crate::widgets::device_controls::{
-    heading, plot_band, rule, segmented, tabs, vertical_rule, Param,
-};
+use crate::theme as th;
+use crate::widgets::device_controls::{plot_band, rule, segmented, tabs, vertical_rule, Param};
 use crate::widgets::device_layout::KNOB_ROW_H;
 use crate::widgets::envelope_editor::{Adsr, EnvelopeEditor};
 use crate::widgets::granular_display::{Pad, PadPlot};
+use crate::widgets::section_hue::{self as hue, titled};
 use crate::widgets::synth_device::{arrange, Layout, Tier};
 
 const PAD: f32 = 10.0;
@@ -32,6 +33,24 @@ const LINE_ITEM_W: f32 = 120.0;
 const LINE_GAP: f32 = 12.0;
 
 pub use crate::widgets::synth_device::WIDTHS;
+
+fn section_hue(index: usize) -> Option<u8> {
+    Some(match index {
+        param::SOURCE | param::POSITION | param::SPRAY | param::SCAN | param::REVERSE => {
+            hue::SOURCE
+        }
+        param::SIZE
+        | param::DENSITY
+        | param::SKEW
+        | param::WINDOW
+        | param::JITTER
+        | param::SPREAD => hue::SECOND,
+        param::FILTER_TYPE | param::CUTOFF | param::RESONANCE | param::FILTER_ENV => hue::FILTER,
+        param::F_ATTACK | param::F_DECAY | param::F_SUSTAIN | param::F_RELEASE => hue::FILTER_ENV,
+        param::ATTACK | param::DECAY | param::SUSTAIN | param::RELEASE => hue::AMP,
+        _ => return None,
+    })
+}
 
 /// The voice controls beneath the modules, at every width.
 const SHARED: [usize; 5] = [
@@ -100,11 +119,18 @@ pub struct GranularView<'a> {
     pub accent: Color,
     pub panel: InstrumentPanel,
     pub entry: Option<&'a ValueEntry>,
+    pub heads: Playheads,
 }
 
 impl<'a> GranularView<'a> {
     fn param(&self, index: usize) -> Param<'a> {
-        let param = Param::new(self.track_id, self.device, index, self.accent, self.entry);
+        let param = Param::new(
+            self.track_id,
+            self.device,
+            index,
+            self.color(section_hue(index)),
+            self.entry,
+        );
         match index {
             param::F_ATTACK => param.label("Attack"),
             param::F_DECAY => param.label("Decay"),
@@ -115,6 +141,13 @@ impl<'a> GranularView<'a> {
             param::REVERSE => param.label("Reverse"),
             _ => param,
         }
+    }
+
+    /// A section's colour; voice controls keep the track's, and a bypassed
+    /// card stays grey.
+    fn color(&self, hue: Option<u8>) -> Color {
+        hue.filter(|_| !self.device.bypass)
+            .map_or(self.accent, th::track_color)
     }
 
     fn choice(&self, index: usize, names: &'static [&'static str]) -> Element<'a, Message> {
@@ -241,8 +274,13 @@ impl<'a> GranularView<'a> {
             .into()
     }
 
-    fn header(&self, name: &'a str, menu: Option<Element<'a, Message>>) -> Element<'a, Message> {
-        let mut header = row![heading(name), Space::with_width(Length::Fill)]
+    fn header(
+        &self,
+        name: &'a str,
+        hue: u8,
+        menu: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let mut header = row![titled(name, hue), Space::with_width(Length::Fill)]
             .spacing(6)
             .align_y(Alignment::Center);
         if let Some(menu) = menu {
@@ -255,8 +293,13 @@ impl<'a> GranularView<'a> {
         canvas(PadPlot {
             track_id: self.track_id,
             params: self.device.params,
-            accent: self.accent,
+            accent: self.color(Some(match pad {
+                Pad::Source => hue::SOURCE,
+                Pad::Window => hue::SECOND,
+                Pad::Filter => hue::FILTER,
+            })),
             pad,
+            heads: self.heads,
         })
         .width(Length::Fill)
         .height(Length::Fill)
@@ -264,18 +307,23 @@ impl<'a> GranularView<'a> {
     }
 
     fn source(&self, layout: Layout) -> Element<'a, Message> {
-        let header = self.header("Source", Some(self.choice(param::SOURCE, &source::NAMES)));
+        let header = self.header(
+            "Source",
+            hue::SOURCE,
+            Some(self.choice(param::SOURCE, &source::NAMES)),
+        );
         self.module(layout, header, self.display(Pad::Source), &SOURCE_KNOBS)
     }
 
     fn grain(&self, layout: Layout) -> Element<'a, Message> {
-        let header = self.header("Grain", None);
+        let header = self.header("Grain", hue::SECOND, None);
         self.module(layout, header, self.display(Pad::Window), &GRAIN_KNOBS)
     }
 
     fn filter(&self, layout: Layout) -> Element<'a, Message> {
         let header = self.header(
             "Filter",
+            hue::FILTER,
             Some(self.choice(param::FILTER_TYPE, &filter_type::NAMES)),
         );
         self.module(layout, header, self.display(Pad::Filter), &FILTER_KNOBS)
@@ -285,10 +333,12 @@ impl<'a> GranularView<'a> {
     /// when `switchable`.
     fn envelope(&self, layout: Layout, filter: bool, switchable: bool) -> Element<'a, Message> {
         let adsr = if filter { FILTER_ADSR } else { AMP };
+        let hue = if filter { hue::FILTER_ENV } else { hue::AMP };
+        let color = self.color(Some(hue));
         let header: Element<'a, Message> = if switchable {
             let track_id = self.track_id;
             row![
-                heading("Envelope"),
+                titled("Envelope", hue),
                 Space::with_width(Length::Fill),
                 segmented(
                     &[(false, "Amp"), (true, "Filter")],
@@ -296,24 +346,19 @@ impl<'a> GranularView<'a> {
                     move |filter| Message::InstrumentCard(InstrumentCardMsg::ShowSecondEnvelope(
                         track_id, filter
                     )),
-                    self.accent,
+                    color,
                 ),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
         } else {
-            self.header(if filter { "Filter Env" } else { "Amp Env" }, None)
+            self.header(if filter { "Filter Env" } else { "Amp Env" }, hue, None)
         };
-        let display = canvas(EnvelopeEditor::of(
-            self.track_id,
-            self.device,
-            adsr,
-            self.accent,
-        ))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into();
+        let display = canvas(EnvelopeEditor::of(self.track_id, self.device, adsr, color))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
         self.module(
             layout,
             header,
@@ -472,6 +517,7 @@ mod tests {
                 accent: Color::from_rgb8(0x4f, 0xb3, 0xff),
                 panel,
                 entry: None,
+                heads: Playheads::default(),
             }
             .view(size),
         )

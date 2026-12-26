@@ -1,0 +1,19 @@
+[package]
+name = "foniq-project-file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Foniq's own project file: the .foniq container, its format policy and backups."
+
+[lints]
+workspace = true
+
+[dependencies]
+foniq-core = { workspace = true }
+foniq-project = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+tempfile = "3"

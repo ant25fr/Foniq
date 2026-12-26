@@ -66,12 +66,17 @@ pub const NOTE_CONTENT_END_BEATS: f64 = 16_384.0;
 /// A time from a project file, kept within what a note Clip can reach, so a
 /// damaged file cannot stall whatever walks the Clip.
 fn bounded_beats<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
-    let beats = f64::deserialize(deserializer)?;
-    Ok(if beats.is_finite() {
+    Ok(finite_beats(f64::deserialize(deserializer)?))
+}
+
+/// `beats` from outside data, brought within `0..=NOTE_CONTENT_END_BEATS`;
+/// a NaN or an infinity reads as 0.
+pub fn finite_beats(beats: f64) -> f64 {
+    if beats.is_finite() {
         beats.clamp(0.0, NOTE_CONTENT_END_BEATS)
     } else {
         0.0
-    })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -187,6 +187,52 @@ impl AudioEngine {
         self.retire_instrument_media(retired, allowance);
     }
 
+    pub(super) fn command_set_sampler_slices(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        slices: &foniq_instruments::sampler_slices::SliceMap,
+    ) {
+        if let Some(instrument) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.instrument.as_mut())
+        {
+            instrument.set_sample_slices(slices);
+        }
+    }
+
+    pub(super) fn command_set_sampler_cuts(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        cuts: Option<foniq_instruments::sampler_slices::ManualCuts>,
+    ) {
+        if let Some(instrument) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.instrument.as_mut())
+        {
+            instrument.set_sample_cuts(cuts.as_ref());
+        }
+    }
+
+    pub(super) fn command_set_sampler_zone_spec(
+        &mut self,
+        track_id: foniq_core::id::TrackId,
+        index: usize,
+        spec: foniq_instruments::sampler_zones::SampleZoneSpec,
+    ) {
+        if let Some(instrument) = self
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .and_then(|track| track.instrument.as_mut())
+        {
+            instrument.set_sample_zone_spec(index, spec);
+        }
+    }
+
     pub(super) fn command_add_sampler_zone(
         &mut self,
         track_id: foniq_core::id::TrackId,

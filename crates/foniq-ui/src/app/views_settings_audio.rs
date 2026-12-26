@@ -3,6 +3,7 @@
 use iced::widget::{button, column, row, text};
 use iced::{Element, Theme};
 
+use crate::i18n::{tr, tr_args};
 use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
@@ -43,20 +44,23 @@ impl App {
                 let active = settings
                     .active_output_name
                     .as_deref()
-                    .unwrap_or("System Default");
+                    .map_or_else(|| tr("audio-system-default"), str::to_string);
                 let backend = settings.active_backend.unwrap_or(settings.backend);
                 health(
                     th::success(),
                     true,
-                    format!("Running · {backend} · {active}"),
+                    tr_args("audio-running", |a| {
+                        a.set("backend", backend.to_string());
+                        a.set("device", active);
+                    }),
                 )
             }
-            AudioStreamHealth::Rebuilding => {
-                health(th::accent(), false, "Applying configuration…".into())
-            }
-            AudioStreamHealth::Error(cause) => {
-                health(th::danger(), false, format!("Output error · {cause}"))
-            }
+            AudioStreamHealth::Rebuilding => health(th::accent(), false, tr("audio-applying")),
+            AudioStreamHealth::Error(cause) => health(
+                th::danger(),
+                false,
+                tr_args("audio-output-error", |a| a.set("cause", cause.to_string())),
+            ),
         };
         let has_input = settings.selected_input().is_some();
         let input_status = health(
@@ -78,8 +82,8 @@ impl App {
         let mut hardware: Vec<Element<'_, Message>> = Vec::new();
         if foniq_audio_io::audio_host::AudioBackend::available().len() > 1 {
             hardware.push(setting_row(
-                "Driver type",
-                Some(hint("The audio system used for input and output.").into()),
+                tr("audio-driver"),
+                Some(hint(tr("audio-driver-hint")).into()),
                 pick(
                     foniq_audio_io::audio_host::AudioBackend::available(),
                     Some(settings.backend),
@@ -90,28 +94,22 @@ impl App {
         }
         if settings.backend == foniq_audio_io::audio_host::AudioBackend::Asio {
             hardware.push(setting_row(
-                "Audio device",
+                tr("audio-device"),
                 Some(column![output_status, input_status].spacing(3).into()),
                 output_picker,
             ));
             hardware.push(label_block(
-                "ASIO routing",
-                Some(
-                    hint(
-                        "Choose speakers and headphones in the driver's control panel. \
-                         ASIO4ALL exposes it from the Windows tray while running.",
-                    )
-                    .into(),
-                ),
+                tr("audio-asio-routing"),
+                Some(hint(tr("audio-asio-routing-hint")).into()),
             ));
         } else {
             hardware.push(setting_row(
-                "Output device",
+                tr("audio-output-device"),
                 Some(output_status),
                 output_picker,
             ));
             hardware.push(setting_row(
-                "Input device",
+                tr("audio-input-device"),
                 Some(input_status),
                 pick(
                     settings.input_choices(),
@@ -122,13 +120,15 @@ impl App {
             ));
         }
         hardware.push(setting_row(
-            "Devices",
-            Some(
-                hint("Rescan after plugging hardware in; reconnect to restart the output.").into(),
-            ),
+            tr("audio-devices"),
+            Some(hint(tr("audio-devices-hint")).into()),
             row![
-                action("Rescan", Some(Message::RescanAudioDevices), false),
-                action("Reconnect", Some(Message::ReconnectAudioOutput), true),
+                action(tr("audio-rescan"), Some(Message::RescanAudioDevices), false),
+                action(
+                    tr("audio-reconnect"),
+                    Some(Message::ReconnectAudioOutput),
+                    true
+                ),
             ]
             .spacing(6),
         ));
@@ -145,7 +145,7 @@ impl App {
         let buffer_latency_ms = settings.buffer_size as f64 / settings.sample_rate as f64 * 1_000.0;
         let mut engine_rows = vec![
             setting_row(
-                "Sample rate",
+                tr("audio-sample-rate"),
                 None,
                 pick(
                     settings.sample_rate_choices(),
@@ -157,11 +157,11 @@ impl App {
                 ),
             ),
             setting_row(
-                "Buffer size",
+                tr("audio-buffer-size"),
                 Some(
-                    hint(format!(
-                        "{buffer_latency_ms:.1} ms. Lower feels faster; higher leaves more CPU headroom."
-                    ))
+                    hint(tr_args("audio-buffer-hint", |a| {
+                        a.set("ms", format!("{buffer_latency_ms:.1}"))
+                    }))
                     .into(),
                 ),
                 buffers,
@@ -180,12 +180,11 @@ impl App {
             }
             let held_ms = buffer_latency_ms * f64::from(settings.output_periods);
             engine_rows.push(setting_row(
-                "Output periods",
+                tr("audio-periods"),
                 Some(
-                    hint(format!(
-                        "The output holds {held_ms:.1} ms. 1 answers soonest with no margin; \
-                         each more adds a buffer of both."
-                    ))
+                    hint(tr_args("audio-periods-hint", |a| {
+                        a.set("ms", format!("{held_ms:.1}"))
+                    }))
                     .into(),
                 ),
                 periods,
@@ -199,32 +198,17 @@ impl App {
             self.shortcuts
                 .combos_for(action)
                 .first()
-                .map_or_else(|| "unbound".to_string(), |combo| combo.label(on_macos))
+                .map_or_else(|| tr("audio-unbound"), |combo| combo.label(on_macos))
         };
         let cores = foniq_engine::engine::AudioEngine::suggested_render_threads();
         let multicore = group([setting_row(
-            "Multi-core processing",
-            Some(
-                hint(format!(
-                    "Tracks that depend on no other render side by side on {} more \
-                     core{} beside the audio thread; groups, returns and the master \
-                     follow. Exports always use every core.",
-                    cores,
-                    if cores == 1 { "" } else { "s" }
-                ))
-                .into(),
-            ),
+            tr("audio-multicore"),
+            Some(hint(tr_args("audio-multicore-hint", |a| a.set("count", cores))).into()),
             super::views_settings_rows::switch(self.state.multicore, Message::ToggleMulticore),
         )]);
         let loudness = group([setting_row(
-            "Restart loudness on play",
-            Some(
-                hint(
-                    "Playing from a stop starts the master's loudness, range and true \
-                     peak again. Off, they run until clicked.",
-                )
-                .into(),
-            ),
+            tr("audio-loudness"),
+            Some(hint(tr("audio-loudness-hint")).into()),
             super::views_settings_rows::switch(
                 self.state.loudness_restarts,
                 Message::ToggleLoudnessRestarts,
@@ -232,14 +216,13 @@ impl App {
         )]);
 
         let metronome = group([setting_row(
-            "Metronome volume",
+            tr("audio-metronome"),
             Some(
-                hint(format!(
-                    "On / off: {}. Louder: {}. Quieter: {}. Change them in Shortcuts.",
-                    combo(ShortcutAction::ToggleMetronome),
-                    combo(ShortcutAction::MetronomeLouder),
-                    combo(ShortcutAction::MetronomeQuieter),
-                ))
+                hint(tr_args("audio-metronome-hint", |a| {
+                    a.set("toggle", combo(ShortcutAction::ToggleMetronome));
+                    a.set("louder", combo(ShortcutAction::MetronomeLouder));
+                    a.set("quieter", combo(ShortcutAction::MetronomeQuieter));
+                }))
                 .into(),
             ),
             slider_control(
@@ -253,7 +236,10 @@ impl App {
 
         let mut body = column![].spacing(16);
         if let Some(error) = settings.catalog_error.as_ref() {
-            body = body.push(status(format!("Device scan failed · {error}"), true));
+            body = body.push(status(
+                tr_args("audio-scan-failed", |a| a.set("error", error.to_string())),
+                true,
+            ));
         }
         body.push(group(hardware))
             .push(engine)

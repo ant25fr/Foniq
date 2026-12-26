@@ -1,6 +1,7 @@
 //! Galleries of the Rack and Convolution cards.
 
 use super::*;
+use iced::widget::column;
 
 /// The Effect Rack with two chains and a mapped macro.
 struct RackGallery {

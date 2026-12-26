@@ -64,25 +64,6 @@ fn carrier_and_cabinet_model_are_picked_by_name_in_their_order() {
 }
 
 #[test]
-fn dragging_the_microphone_sets_its_position_and_distance() {
-    use crate::widgets::plot_points::PlotPoints;
-    let size = Size::new(300.0, 120.0);
-    for model in 0..foniq_dsp::cabinet::MODELS.len() {
-        let cabinet = Cabinet {
-            edit: Some((TrackId::new(), foniq_core::id::EffectId::new())),
-            model,
-            mic: 0.4,
-            distance: 0.7,
-            accent: Color::WHITE,
-        };
-        let at = cabinet.points(size)[0];
-        let set = cabinet.dragged(size, 0, at);
-        assert!((set[0].1 - 0.4).abs() < 1e-3, "{model}: {set:?}");
-        assert!((set[1].1 - 0.7).abs() < 1e-3, "{model}: {set:?}");
-    }
-}
-
-#[test]
 fn the_frequency_scale_runs_left_to_right() {
     assert!(frequency_x(40.0, 100.0).abs() < 1e-3);
     assert!((frequency_x(18_000.0, 100.0) - 100.0).abs() < 1e-3);

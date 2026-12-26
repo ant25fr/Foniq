@@ -15,6 +15,7 @@ use crate::spectrum::{freq_to_norm, norm_to_freq, DISPLAY_BINS, FLOOR_DB};
 use crate::state::UndoGestureId;
 use crate::theme as th;
 use crate::widgets::double_click::DoubleClick;
+use crate::widgets::parametric_eq_device::band_color;
 use foniq_core::effect::ParamDescriptor;
 use foniq_core::id::{EffectId, TrackId};
 
@@ -267,6 +268,51 @@ impl canvas::Program<Message> for EqDisplayWidget {
             );
         }
 
+        // ── Each band's own share, in its colour, as the Parametric EQ does ──
+        for (band, enable) in foniq_dsp::eq::param::ENABLE.into_iter().enumerate() {
+            if self.bypass || self.param(enable) < 0.5 {
+                continue;
+            }
+            let mut alone = self.params.clone();
+            alone.resize(alone.len().max(self.descriptors.len()), 0.0);
+            for (other, index) in foniq_dsp::eq::param::ENABLE.into_iter().enumerate() {
+                if let Some(value) = alone.get_mut(index) {
+                    *value = f32::from(u8::from(other == band));
+                }
+            }
+            let eq = foniq_dsp::eq::EqEffect::from_params(self.sample_rate, &alone);
+            let zero = self.db_to_y(0.0, h);
+            let points: Vec<Point> = (0..CURVE_POINTS)
+                .map(|i| {
+                    let pos = i as f32 / (CURVE_POINTS - 1) as f32;
+                    let db = eq.response_db(norm_to_freq(pos));
+                    Point::new(pos * w, self.db_to_y(db, h))
+                })
+                .collect();
+            let area = canvas::Path::new(|b| {
+                b.move_to(Point::new(0.0, zero));
+                for p in &points {
+                    b.line_to(*p);
+                }
+                b.line_to(Point::new(w, zero));
+                b.close();
+            });
+            let tint = band_color(band);
+            frame.fill(&area, Color { a: 0.16, ..tint });
+            let line = canvas::Path::new(|b| {
+                b.move_to(points[0]);
+                for p in &points[1..] {
+                    b.line_to(*p);
+                }
+            });
+            frame.stroke(
+                &line,
+                canvas::Stroke::default()
+                    .with_color(Color { a: 0.7, ..tint })
+                    .with_width(1.0),
+            );
+        }
+
         // ── Response curve ──
         let eq = foniq_dsp::eq::EqEffect::from_params(self.sample_rate, &self.params);
         let curve_pts: Vec<Point> = (0..CURVE_POINTS)
@@ -277,25 +323,6 @@ impl canvas::Program<Message> for EqDisplayWidget {
             })
             .collect();
 
-        if !self.bypass {
-            // Soft fill between the curve and unity.
-            let fill = canvas::Path::new(|b| {
-                b.move_to(Point::new(0.0, y0));
-                for p in &curve_pts {
-                    b.line_to(*p);
-                }
-                b.line_to(Point::new(w, y0));
-                b.close();
-            });
-            frame.fill(
-                &fill,
-                Color {
-                    a: 0.14,
-                    ..self.accent
-                },
-            );
-        }
-
         let curve = canvas::Path::new(|b| {
             b.move_to(curve_pts[0]);
             for p in &curve_pts[1..] {
@@ -305,7 +332,7 @@ impl canvas::Program<Message> for EqDisplayWidget {
         let (curve_color, curve_w) = if self.bypass {
             (th::text_muted(), 1.5)
         } else {
-            (self.accent, 2.0)
+            (th::text(), 1.8)
         };
         frame.stroke(
             &curve,
@@ -322,8 +349,8 @@ impl canvas::Program<Message> for EqDisplayWidget {
             let p = self.handle_pos(band, bounds);
             let engaged = state.drag == Some(i) || (state.drag.is_none() && state.hover == Some(i));
             let enabled = self.param(foniq_dsp::eq::param::ENABLE[i]) >= 0.5;
-            let color = if enabled {
-                self.accent
+            let color = if enabled && !self.bypass {
+                band_color(i)
             } else {
                 th::text_muted()
             };
@@ -341,7 +368,7 @@ impl canvas::Program<Message> for EqDisplayWidget {
                     crate::domains::eq::BAND_NAMES[i].to_string()
                 },
                 position: Point::new(p.x, if above { p.y - 9.0 } else { p.y + 9.0 }),
-                color: if selected { th::text() } else { th::text_dim() },
+                color: if selected { th::text() } else { color },
                 size: 9.0.into(),
                 horizontal_alignment: iced::alignment::Horizontal::Center,
                 vertical_alignment: if above {

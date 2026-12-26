@@ -755,6 +755,7 @@ impl App {
 /// `open::that` blocks while it spawns the handler, so it runs on a
 /// blocking thread: the UI thread must never wait on a browser launch.
 async fn open_url_async(url: &'static str) -> Result<(), String> {
+    foniq_core::offline::ensure_online("link")?;
     tokio::task::spawn_blocking(move || open::that(url).map_err(|error| error.to_string()))
         .await
         .map_err(|error| error.to_string())?

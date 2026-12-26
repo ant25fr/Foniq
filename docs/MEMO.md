@@ -1,5 +1,21 @@
 # Mémo du 03/12/2026
 
+## Demande : formes d'automation, Key Match, cartes Gain et Cabinet (26/12/2026)
+
+Formes de dessin : `domains/automation/shapes.rs` (Libre, Ligne, Sinus, Carré ; période = temps de la grille affichée ; référence : outil ligne de Cubase). Pré-écoute arrêtée au dépôt sur Arrange ou Perform (`app/media_import.rs`). Step Sequencer : lignes de mesure et de temps. Gain : `widgets/gain_device.rs` en couleur. Cabinet : `widgets/cabinet_picture.rs`, micro non dessiné (plus de glisser à la souris, les potards restent). Key Match : `foniq-dsp/src/key_match.rs` ; il analyse lui-même la piste branchée en sidechain (pas besoin d'un Key Finder là-bas) ; Notes (correction par période) ou Transpose (grains). 40 ms de latence.
+
+## Demande : clap, vélocité, agents, manuel, traduction (26/12/2026)
+
+`CLAP_DECAY` (param 44, `analog_drums::upgrade_params` pour les anciens projets). `theme::velocity_color` : piano roll, barre de vélocité, Step Sequencer. Menu Édition et aide des zones traduits (`area-help-*`, `edit-*`). Manuel : cartes d'appareils recapturées, section 10.4, vélocité, Step Sequencer ; captures refaites par `crates/foniq-ui/examples/make_manual_shots.rs` puis `scripts/manual_shots.py` (Xephyr ; les coordonnées de clic sont en dur). La couverture indique encore « Version 1.2 » (image). Bugs restants : `BUGS.md`, « Trouvés le 26/12/2026 ».
+
+## Demande : un Sampler proche de celui de Bitwig (22/12/2026)
+
+Première étape faite, l'interface seule : `widgets/sampler_console.rs` (carte d'au moins 960 × 200 ; courbes à partir de 300 de haut), aucun changement moteur ni format de projet. Étapes restantes proposées, dans l'ordre : (1) enveloppe AHDSR et gain en dB (**fait le 22/12/2026** : `param::HOLD` 35 et `param::GAIN` 36, ajoutés à la fin, neutres par défaut ; `Times::with_hold` ; Gain hors des presets, car propre à l'échantillon) ; (2) tranches (**fait le 22/12/2026** : `sampler_slices.rs`, params 37 à 39 ; la carte d'attaques n'est pas enregistrée dans le projet, elle se recalcule au chargement ; référence : Simpler de Live, à la note Root au lieu de C1) ; (3) time-stretch avec vitesse indépendante de la hauteur (**fait le 22/12/2026** : params 40 à 42, grains dans `sampler_voice.rs` ; signalsmith-stretch écarté, faute d'avoir vérifié qu'il ne bloque pas le thread audio) ; (4) granulaire et Freeze (**fait le 22/12/2026** : params 43 à 45, page « Grains » ; couleurs de section dans `sampler_device.rs::section_hue` ; `widgets/drag_value.rs` pour glisser une valeur) ; (5) détection de hauteur et de tempo, éditeur de zones (**fait le 22/12/2026**, avec Density et Zero-X : params 46 et 47, `sampler_detect.rs`, `sampler_zero.rs`, `widgets/zone_map.rs`). Chaque étape moteur : sans allocation sur le thread audio, champs de projet optionnels, fuzz étendu. Référence : https://www.bitwig.com/sampler/ (comportements seulement, aucune ressource reprise).
+
+## Demande : volume du Sampler, tests et fuzz (22/12/2026)
+
+Le réglage existait (`param::VOLUME`) ; la carte ne lui donnait un potard que sur les largeurs compactes. `widgets/sampler_device.rs` : `envelope_knobs` l'ajoute sous l'enveloppe d'amplitude partout, `header_values` ne le répète dans l'en-tête que si les sections sont masquées. Tests : `foniq-instruments/src/sampler_behaviour_tests.rs` et `sampler_fuzz_tests.rs` (`FONIQ_FUZZ_SEEDS`, `FONIQ_FUZZ_FIRST`). Trois limites d'import levées : solo et groupes des `.als` (un groupe n'est rejoint que s'il est listé avant, donc pas de boucle), signatures des fichiers MIDI (`MidiFile::read_signatures`).
+
 ## Demande : gigue des notes MIDI matérielles, notes-off perdues (17/12/2026)
 
 Audit du chemin MIDI -> moteur : les touches du clavier matériel passaient déjà par une file directe (`live_midi.rs`), mais le moteur les jouait toutes à l'échantillon 0 du bloc suivant (0 à 1 bloc de gigue, `Instant` d'arrivée ignoré). Maintenant : `LiveClock` (moteur, `live_midi.rs`) publie le début de chaque bloc (`process_block`, après la lecture des touches) ; le thread du pilote date chaque touche (`LiveNote::frame`, `DirectMidi::play_now`) ; le moteur la met dans `EngineTrack::live_incoming` puis `live_notes` (`RoutedNotes`, comme l'audition) et les trois rendus (lot, image par image, arrêt) la jouent à son image, soit un retard constant d'un bloc. Une touche jamais avant celle qui la précède (`floor`) ; file de piste pleine (64) ou frame 0 : jeu immédiat, comme avant. L'enregistrement suit aussi : `present_live_input` ajoute `note.frame` à la position enregistrée et au délai de présentation (les images comptent comme des positions, ce qui est inexact sous tempo automatisé, de quelques images). Notes-off perdues : `play_now` vérifie 128 places libres avant de toucher à l'état des touches ; sinon l'événement entier est laissé à l'interface, jamais abandonné.
@@ -1947,6 +1963,58 @@ techniques dans [ARCHITECTURE.md](ARCHITECTURE.md).
 - Constaté sur la machine, sans modification : PipeWire a un quantum forcé à 256,
   et `fluidsynth` accumulait aussi des erreurs sur la sortie HDMI.
 - Odin2 a été installé dans la journée : des tests jusque-là sautés s'exécutent.
+- Les formats de fichier sont une crate chacun, hors du moteur : `foniq-project`
+  (le modèle `Project`, sans format), `foniq-project-file` (`.foniq`, politique de
+  format, sauvegardes), `foniq-dawproject`, `foniq-als`, `foniq-midi-project`,
+  `foniq-flp` et `foniq-xml` (arbre XML commun). `scripts/check_layers.py` les
+  borne : aucun ne voit le moteur, le dsp ni l'interface. Les tests de fichiers
+  abîmés vivent dans chaque crate et partagent `foniq-project-file/tests/fuzz_support`.
+- `foniq-session` est complète : elle se place entre le moteur et l'interface
+  (elle voit le moteur, le dsp et audio-io ; l'interface la voit). Elle contient :
+  le **lecteur de fichiers** `open_project` (tous les formats, utilisé par
+  l'interface et la CLI), le **lecteur audio** `player::render_project` (rendu
+  hors ligne par le mixeur du moteur, sans carte son ; l'aperçu de l'interface
+  l'utilise avec une limite de 20 s), les **commandes de projet** JSON
+  (`ProjectCommand` : undo/redo, nom, tempo, pistes, instrument, effets et leurs
+  paramètres, clips de notes, notes, `generate_notes`, `save`, `save_as`, `render`),
+  et l'**historique** (`ProjectSession`, une étape d'annulation par édition ; un
+  rendu ou un enregistrement n'en est pas une). Chaque indice et chaque nombre est
+  vérifié ; une commande refusée ne change rien. `foniq-cli` les expose :
+  `foniq-cli <fichier> -c '{"command":"set_bpm","bpm":128}' --save out.foniq`
+  (ou `--stdin`, `--info`). Sortie : 0 ok, 1 commande refusée, 2 erreur d'usage ou
+  de fichier. **Limites** : les plugins tiers sont muets au rendu (dit dans la
+  réponse) ; pas de lecture en temps réel ni de transport (cela demande une carte
+  son) ; pas de commandes sur les clips audio, l'automation, les sections ni le
+  lanceur ; les commandes de fichier prennent des chemins sans restriction (la CLI
+  est un outil de l'utilisateur, pas un service).
+- **Transport temps réel** (`foniq_session::Transport`) : le moteur d'un projet
+  est fabriqué par `foniq_engine::render::live_project`, avec la même préparation
+  que le rendu hors ligne (`render_execute::prepare_routing` / `prepare_channels`),
+  donc ce qu'on entend est ce qu'on exporte. Commandes JSON : `play`, `stop`,
+  `seek{beats}`, `set_loop{start,end}`, `clear_loop`, `metronome{on}`. Deux modes :
+  carte son (`open_device`, le flux audio fait tourner le moteur ; la carte doit
+  tourner à la fréquence du transport, `Transport::default_device_rate`) ou à la
+  main (`pump(frames)`, sans carte, pour les tests). Les commandes passent par
+  l'anneau sans verrou du moteur : anneau plein = `Busy`, jamais d'attente.
+  CLI : `foniq-cli p.foniq --play 30 --from 16 --loop 16,32 [--metronome]` (`--dry`
+  sans carte). **Essayé sur une vraie carte son** : la tête de lecture avance en
+  temps réel. **Édition en direct** (`LiveSession` = `ProjectSession` + `Transport`) :
+  un réglage que porte une seule commande du moteur (gain, panoramique, mute, solo,
+  tempo, paramètre et bypass d'un effet) est entendu aussitôt, sans coupure ; toute
+  autre édition, et chaque undo/redo, refait le moteur du projet
+  (`Transport::rebuild`) et le remplace dans le flux (`AudioOutputStream::replace_engine`),
+  en gardant la tête de lecture, la boucle, le métronome et l'état lecture/arrêt.
+  Un rebuild relit les médias (durée = ouverture du projet) et une carte son entend
+  un bloc de silence au remplacement. Anneau plein → rebuild au lieu de perdre
+  l'édition. CLI : `--live` lit des commandes JSON (projet ou transport) sur l'entrée
+  standard pendant la lecture. **Essayé sur une vraie carte son** (pistes ajoutées,
+  tempo changé, undo, pendant la lecture). **Limites** : plugins tiers muets ; pas de
+  décompte, d'enregistrement ni de lanceur de clips ; les battements affichés sont
+  calculés avec le tempo courant (ils sautent quand le tempo change) ; une édition
+  qui échoue côté moteur est dite dans `detail` (« edited, but not heard »).
+- **`foniq-flp` ne lit que l'en-tête** (version, titre, tempo) ; les ids 156 et 66
+  du tempo viennent de la documentation du format, **aucun vrai fichier FL Studio
+  n'a été essayé**. L'interface ne l'offre pas encore dans Ouvrir.
 
 ## Pistes pour la suite
 
@@ -2066,3 +2134,20 @@ cargo run --bin foniq
 - 20/12/2026 (NaN et infinis bornés à la porte de l'engine) : `EngineCommand::has_non_finite_number` (commandes qui ne portent que des nombres : le refus ne libère rien sur le fil audio) est testé dans `drain_commands` juste après `pop_next_command` ; `clean_non_finite_payload` remet à neutre, sur place, les nombres des commandes à données en tas (gain d'`AddClip`, tempo de `QueueScene`, note d'`EditNote`). Les constructeurs, qui tournent sur le fil d'envoi (donc peuvent allouer), nettoient le reste : `PreparedAutomationLaneInsertion` retire les points sans temps ou valeur finis, remet les courbes à 0 et trie ; `PreparedNoteInsertion` et `PreparedNoteClipInsertion` lisent un temps non fini comme 0 ; `PreparedPlaybackSource::new` remet le gain d'un clip non fini à 0 et son `tempo_rate` à 1. Piège : refuser une commande qui porte un `Vec` ou un `Box` obligerait à le libérer sur le fil audio, donc ne jamais ajouter de telle commande à `has_non_finite_number`. Vérifié : sans le correctif, les 3 tests de `tests/non_finite_commands.rs` échouent ; avec, le fuzz strict `non_finite_numbers_never_reach_the_output` passe 3 000 graines (il exige maintenant des échantillons finis, plus seulement l'absence de panique). Engine : 804 tests de bibliothèque passent.
 - 20/12/2026 (fuzz de nuit) : `.github/workflows/nightly-fuzz.yml`, tous les jours à 02:17 UTC et à la demande (`workflow_dispatch`, trois entrées : graines de l'engine, des fichiers de projet, des démos). Trois jobs en parallèle sur `ubuntu-latest`, sans `fail-fast` et sans lien avec la fusion : engine (`command_fuzz`, release, 10 000 graines, 60 min), fichiers de projet (`damaged_files`, release, 20 000 graines, chaque test les multiplie par 2 à 10, 30 min), démos abîmées (`damaged_project_fuzz`, dev, 300 graines par démo, 90 min). Chaque nuit tire d'autres graines : `FONIQ_FUZZ_FIRST` (ajouté aux trois fichiers de test, 1 par défaut ; `seed_range`) vaut `jours depuis 1970 × 1 000 000 + 1`, donc un bloc par jour. Rejouer un échec : `FONIQ_FUZZ_FIRST=<graine> FONIQ_FUZZ_SEEDS=1 cargo test ...` (la graine est dans le message). Non testé : le workflow lui-même n'a jamais tourné sur GitHub (YAML relu, commandes essayées en local avec de petits nombres de graines). Durées estimées d'après les passes locales (engine 3 000 graines : 92 s en release) ; à ajuster après la première nuit. Les démos abîmées n'ont pas besoin d'ONNX Runtime (non récupéré dans ce workflow).
 - 20/12/2026 (fuzz de l'interface) : `foniq-ui/src/app/message_fuzz_tests.rs` envoie 150 messages d'édition au hasard (pistes, bus, clips, notes, effets, instruments, tempo, boucle) à une vraie `App` avec un moteur réel, depuis un projet vide, `demo.foniq` ou `demo-perform.foniq`. Après chaque pas : valeurs finies, projet sauvegardé qui se recharge à l'identique (nombres à 1e-9 près), sélections existantes ; un pas qui a laissé une étape d'annulation est défait puis refait (`undo` rend le projet d'avant, `redo` celui d'après). Un garde-fou exige plus de 20 de ces pas (sinon le fuzz ne prouve rien). Réglages : `FONIQ_FUZZ_SEEDS`, `FONIQ_FUZZ_FIRST`, `FONIQ_FUZZ_STEPS`, `FONIQ_FUZZ_TRACE=1`, `FONIQ_FUZZ_HOSTILE=1` (NaN, infinis, valeurs absurdes). Aucun bug d'annulation trouvé (17 000 pas défaits et refaits). Trouvés et corrigés : NaN et infinis (routeur), sélection d'une piste absente. Les messages couverts sont une centaine sur plus de 300 ; ni les menus, ni le navigateur, ni l'enregistrement, ni les plugins. Quatrième job du workflow de nuit (`Interface messages`, `FONIQ_FUZZ_HOSTILE=1`, 200 pas, 300 graines par départ ; jamais lancé sur GitHub, environ 45 min estimées d'après 520 s pour 60 graines).
+- 20/12/2026 (fuzz des fichiers audio et MIDI) : `foniq-audio-io/tests/damaged_audio.rs` abîme les six fixtures (WAV, AIFF, FLAC, MP3, Ogg, M4A) et une trentaine de fichiers écrits à la main (taux 0, 1, 8, max ; canaux 0, 2000 ; bits 0, 3, 64 ; données déclarées à 4 Go ; flottants NaN ; chaque format sous l'extension d'un autre), puis exige : décodé avec des échantillons finis, taux non nul, canaux de même longueur, moins de 50 millions d'images, changement de taux vers 48 kHz borné en temps et en taille ; ou refusé. Il passe aussi par `decode_audio_file`, `decode_audio_file_head` et `probe_seconds` sur disque, et compte les paniques de Symphonia que `contained` attrape (un crochet de panique à drapeau par thread : les autres paniques s'affichent). `foniq-core/tests/damaged_midi.rs` fait de même pour `MidiFile::read` (notes entre 0 et 127, débuts et durées finis, pas plus de notes que d'octets). Réglages : `FONIQ_FUZZ_SEEDS`, `FONIQ_FUZZ_FIRST`. Deux trouvailles corrigées (échantillons non finis, étirement de taux démesuré) ; MIDI : rien sur 300 000 fichiers. Deux jobs de plus dans le workflow de nuit (jamais lancé sur GitHub). Pas fuzzés : SoundFont, SFZ, presets, plan d'import MIDI de l'interface (`midi_file_import`).
+- 20/12/2026 (fuzz des petits fichiers d'utilisateur) : `foniq-ui/src/app/user_files_fuzz_tests.rs` abîme, par octets (coupés, retournés, répétés) et par valeurs (un nombre à 1e308, un champ d'un autre type), les préférences (`UiSettings::read`), les thèmes (`themes::read_theme`), les racks (`rack_presets::read`), les patchs Grid (`read_patch`), les kits de batterie (`read_kit_folder`) et la liste des plugins (`PluginSettings::load_from`), et exige : lu en quelque chose qui s'enregistre et se relit, ou refusé. Un second test fait lire un fichier MIDI abîmé comme le fait un dépôt, puis le planifie (`MidiFileImport::plan`) : clips de longueur finie et positive. Réutilise `Rng` et `damage` de `damaged_project_fuzz_tests.rs` (devenus `pub(super)`) ; `read_patch`, `read_kit_folder`, `PatchFile` et `UiSettings::read` ont été élargis en conséquence. Le test ne met jamais le thème global (`set_theme`) : d'autres tests dessinent avec. Trouvaille corrigée : un nombre trop grand donnait un fichier enregistré qui ne se relit pas (préférences, thème, rack). Septième job du workflow de nuit (`Damaged user files`, 30 000 graines).
+- 21/12/2026 (fuzz, suite) : `user_files_fuzz_tests.rs` couvre aussi les raccourcis des préférences (cible `shortcuts`, avec un seed qui en contient) et la mise à jour (`a_damaged_update_is_refused_and_leaves_the_install_as_it_was` : sommes/signature, puis paquet zip abîmé installé sur un dossier portable ; un refus laisse `foniq.exe`, le projet de l'utilisateur et l'absence de `.foniq-update`). 30 000 graines, rien trouvé. Build local : si le lien échoue sur des symboles `ASIO*` non résolus, `cargo clean -p asio-sys --release` puis relancer avec `CPAL_ASIO_DIR=.asio-sdk`.
+- 21/12/2026 (`foniq-session`, première tranche) : nouvelle crate `crates/foniq-session`, sans dépendance interne (`scripts/check_layers.py` à jour). Elle porte `UndoHistory<S>` (générique sur le cliché), `UndoGestureId`, `HistoryCommand` (`{"command":"undo"}` / `redo`, JSON) et `HistoryOutcome` (`Restored` / `NothingToDo` / `Busy`). `foniq-ui/src/state/snapshot.rs` n'en garde que `pub type UndoHistory = foniq_session::UndoHistory<ProjectSnapshot>` et la ré-exportation de `UndoGestureId` ; `ProjectState::update` passe par `history.run(HistoryCommand::…, snapshot_now)`. Comportement inchangé (2 671 tests de `foniq-ui` passent). Le tableau modèle / session / vue de chaque champ de `Project` est dans `docs/ARCHITECTURE.md` (« Model, session and view ») ; trois champs du modèle restent hors cliché : `cue_markers`, `key`, `midi_mappings`. Suite : sortir `ProjectSnapshot` puis un sous-ensemble de `Message`.
+- 21/12/2026 (mode hors ligne) : `--offline` ou `FONIQ_OFFLINE=1` (`foniq_core::offline`, lu au début de `main`). Hors ligne, la vérification de version, le téléchargement de la mise à jour, l'ouverture d'un lien dans le navigateur et Ableton Link (session créée, jamais activée : aucun socket) n'ouvrent aucune connexion ; la vérification répond `None`, le reste une erreur « Foniq is offline ». Vérifié par `crates/foniq-core/tests/offline_guard.rs` : un fichier source qui emploie une API réseau (`reqwest::`, `TcpStream`, `UdpSocket`, `AblLink::new`, `open::that`…) doit appeler `offline::`, et une crate ne peut prendre une dépendance réseau (`reqwest`, `ureq`, `hyper`…) que si elle est sur la liste. Ne couvre pas les bibliothèques tierces ni `third_party/` ; le test sous strace de LYNX n'a pas d'équivalent sous Windows. Ajouter une API réseau : appeler `ensure_online` et, si c'est un nouveau fichier, rien d'autre (le test le trouve).
+- 21/12/2026 (ouvrir `.als` et `.mid`, générateur) : `foniq_project::als` (gzip + XML, `quick-xml` via `dawproject::parse_xml`, devenu `pub(crate)` avec `XmlNode`) et `foniq_project::midi_project` ; `MidiFile::read_tempo` lit le premier tempo. `app/tasks/project.rs` : `read_project_with_notes_async` renvoie en plus les lignes d'avertissement (les clips audio d'un `.als` non repris), ajoutées aux `warnings` du chargement ; `project_io_rebuild.rs` ouvre ces fichiers comme un projet non enregistré (`dirty`, sans chemin). Filtres « Ableton Live Set » et « MIDI file » dans Ouvrir. Fuzz : `damaged_live_sets_import_as_errors`, `damaged_midi_files_open_as_errors_or_sound_projects`. Générateur : `foniq_core::melody_generator` (`generate`, déterministe selon la graine, tout dans la gamme, une note à la fois, finit sur la tonique) ; `PianoRollMsg::GenerateNoteClip { kind, seed }` (graine `None` = nouvelle à chaque demande), entrées « Generate melody » et « Generate bass line » sous « Quantize » du menu d'un clip MIDI (placement du menu non regardé à l'écran : lignes ajoutées en bas, les premières ne bougent pas).
+
+## Cartes d'instruments (22/12/2026)
+
+- Une section prend la même couleur sur chaque synthé :
+  `widgets/section_hue.rs` (les cartes à bandes passent par
+  `BandCard::title_hue`).
+- Une animation de lecture passe par `Instrument::playheads` (sans allocation,
+  32 têtes au plus) et `device_meters.playheads` ; le canal n'est mesuré que
+  pour le Sampler et le Granular.
+- Fuzz à graines : `hostile_input_tests.rs` des instruments et des effets,
+  `FONIQ_FUZZ_SEEDS` (un dixième des graines par type).

@@ -317,3 +317,94 @@ fn a_key_let_go_in_ad_still_ends_when_the_envelope_mode_changes() {
     render(&mut hybrid, 48_000);
     assert!(peak(&render(&mut hybrid, 4_800)) < 1e-4);
 }
+
+#[test]
+fn an_imported_table_is_played_once_chosen_and_nothing_else_is_taken() {
+    use std::sync::Arc;
+    let play = |synth: &mut HybridSynth| {
+        synth.note_on(60, 100);
+        let mut out = vec![0.0f32; 9_600];
+        synth.render(&mut out, 2);
+        synth.reset();
+        out
+    };
+    let mut synth = HybridSynth::new(48_000.0);
+    synth.set_param(param::OSCILLATOR, oscillator::WAVETABLE as f32);
+    synth.set_param(param::TABLE, IMPORTED_TABLE as f32);
+    let without = play(&mut synth);
+
+    // Not a prepared table: handed back.
+    let raw = DecodedAudio {
+        channels: vec![(0..2_048).map(|n| ((n % 64) as f32 / 32.0) - 1.0).collect()],
+        sample_rate: 48_000,
+    };
+    let back = crate::Instrument::load_sample(&mut synth, Arc::new(raw.clone()), "raw".into());
+    assert!(back.sample.is_some());
+    assert_eq!(play(&mut synth), without);
+
+    let table = Arc::new(table_audio(&raw).unwrap());
+    let back = crate::Instrument::load_sample(&mut synth, Arc::clone(&table), "mine".into());
+    assert!(back.sample.is_none());
+    let with = play(&mut synth);
+    assert_ne!(with, without);
+    assert!(with.iter().all(|s| s.is_finite() && s.abs() <= 2.0));
+    for choice in [-4.0, 0.0, 12.0, 99.0, f32::NAN] {
+        synth.set_param(param::TABLE, choice);
+        assert!(play(&mut synth).iter().all(|s| s.is_finite()));
+    }
+}
+
+#[test]
+fn seeded_edits_notes_and_tables_never_break_the_output() {
+    use std::sync::Arc;
+    let seeds = std::env::var("FONIQ_FUZZ_SEEDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(200);
+    let audio = |channels: Vec<Vec<f32>>| {
+        Arc::new(DecodedAudio {
+            channels,
+            sample_rate: 48_000,
+        })
+    };
+    let good = Arc::new(table_audio(&audio(vec![vec![1.0, -1.0, 0.5, -0.5]])).unwrap());
+    let odd = [
+        audio(Vec::new()),
+        audio(vec![vec![f32::NAN; 64]]),
+        audio(vec![vec![0.5; 16], Vec::new()]),
+    ];
+    let mut synth = HybridSynth::new(44_100.0);
+    for seed in 1..=seeds {
+        let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut next = move |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        match next(5) {
+            0 => {
+                let value = [-1e9, -1.0, 0.0, 0.5, 1.0, 4.0, 13.0, 1e9, f32::NAN];
+                synth.set_param(next(30) as usize, value[next(9) as usize]);
+            }
+            1 => synth.note_on(next(128) as u8, next(128) as u8),
+            2 => synth.note_off(next(128) as u8),
+            3 => {
+                let sample = match next(4) {
+                    0 => Arc::clone(&good),
+                    n => Arc::clone(&odd[n as usize - 1]),
+                };
+                drop(crate::Instrument::load_sample(
+                    &mut synth,
+                    sample,
+                    "t".into(),
+                ));
+            }
+            _ => {
+                let mut out = [0.0f32; 128];
+                synth.render(&mut out, 1 + next(2) as usize);
+                assert!(out.iter().all(|s| s.is_finite()), "seed {seed}");
+            }
+        }
+    }
+}

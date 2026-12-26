@@ -3,6 +3,7 @@
 use iced::widget::{button, column, row, text, Space};
 use iced::{Element, Length};
 
+use crate::i18n::{tr, tr_args};
 use crate::icons;
 use crate::message::Message;
 use crate::theme as th;
@@ -15,27 +16,19 @@ impl App {
     pub(super) fn view_settings_midi_tab(&self) -> Element<'_, Message> {
         let open = self.midi_ports.open.len();
         let mut midi: Vec<Element<'_, Message>> = vec![setting_row(
-            "MIDI inputs",
+            tr("midi-inputs"),
             Some(
                 column![
-                    hint(
-                        "External MIDI plays the armed instrument track, or else the \
-                         selected one. Turn on each port you use; one plugged in later \
-                         is picked up by itself once enabled."
-                    ),
-                    hint(match open {
-                        0 => "None on".to_string(),
-                        1 => "1 input on".to_string(),
-                        count => format!("{count} inputs on"),
-                    }),
+                    hint(tr("midi-inputs-hint")),
+                    hint(tr_args("midi-inputs-on", |a| a.set("count", open))),
                 ]
                 .spacing(2)
                 .into(),
             ),
             row![
-                action("Rescan ports", Some(Message::RescanMidiInputs), false),
+                action(tr("midi-rescan"), Some(Message::RescanMidiInputs), false),
                 action(
-                    "Disconnect all",
+                    tr("midi-disconnect"),
                     (open > 0).then_some(Message::CloseMidiInput),
                     false
                 ),
@@ -80,28 +73,19 @@ impl App {
 
         let keyboard = self.state.computer_keyboard.on;
         midi.push(setting_row(
-            "Computer keyboard",
-            Some(
-                hint(
-                    "Plays and records Arrange instrument tracks: A to ; are the keys, \
-                     Z and X the octave, C and V the velocity. Ctrl+Alt+K switches it.",
-                )
-                .into(),
-            ),
+            tr("midi-keyboard"),
+            Some(hint(tr("midi-keyboard-hint")).into()),
             switch(keyboard, Message::ToggleComputerKeyboard),
         ));
         let peers = self.link.session.as_ref().map(|session| session.peers());
         midi.push(setting_row(
-            "Ableton Link",
+            tr("midi-link"),
             Some(
                 hint(match (self.link.on, peers) {
-                    (false, _) => {
-                        "Share the tempo and start and stop with other Link apps on the network."
-                            .to_string()
+                    (false, _) => tr("midi-link-hint"),
+                    (true, count) => {
+                        tr_args("midi-link-on", |a| a.set("count", count.unwrap_or(0)))
                     }
-                    (true, Some(0) | None) => "On, no other app yet".to_string(),
-                    (true, Some(1)) => "On, 1 other app".to_string(),
-                    (true, Some(count)) => format!("On, {count} other apps"),
                 })
                 .into(),
             ),
@@ -109,18 +93,8 @@ impl App {
         ));
         let mpe = self.midi_ports.mpe().get();
         midi.push(setting_row(
-            "MPE controller",
-            Some(
-                hint(
-                    "For a controller that gives each note its own channel (Roli Seaboard, \
-                     Linnstrument, Sensel Morph, Expressive E Osmose, Haken Continuum): \
-                     channel 1 is the master, channels 2 to 16 carry one note each, and \
-                     the bend, pressure and slide (CC 74) of a channel move that note alone. \
-                     The bend range must match the controller's (48 or 24). The built-in \
-                     synth follows; plugins and the recording take the master gestures.",
-                )
-                .into(),
-            ),
+            tr("midi-mpe"),
+            Some(hint(tr("midi-mpe-hint")).into()),
             row![
                 switch(
                     mpe.enabled,
@@ -149,32 +123,27 @@ impl App {
             .spacing(6),
         ));
         midi.push(setting_row(
-            "Recording over clips",
+            tr("midi-overdub"),
             Some(
-                hint(if self.state.record_overdub {
-                    "Overdub: a take joins the notes of the clips it lands on, their \
-                     loops written out."
+                hint(tr(if self.state.record_overdub {
+                    "midi-overdub-hint"
                 } else {
-                    "Replace: a take takes the place of what it covers."
-                })
+                    "midi-replace-hint"
+                }))
                 .into(),
             ),
             action(
-                if self.state.record_overdub {
-                    "Use replace"
+                tr(if self.state.record_overdub {
+                    "midi-use-replace"
                 } else {
-                    "Use overdub"
-                },
+                    "midi-use-overdub"
+                }),
                 Some(Message::ToggleRecordOverdub),
                 false,
             ),
         ));
         let count_in = crate::ui_settings::RECORD_COUNT_INS.map(|bars| {
-            let label = match bars {
-                0 => "Off".to_string(),
-                1 => "1 bar".to_string(),
-                bars => format!("{bars} bars"),
-            };
+            let label = tr_args("midi-count-in-bars", |a| a.set("count", bars));
             action(
                 label,
                 Some(Message::SetRecordCountIn(bars)),
@@ -182,24 +151,16 @@ impl App {
             )
         });
         midi.push(setting_row(
-            "Recording count-in",
-            Some(
-                hint(
-                    "Bars clicked before an audio or MIDI take starts in Arrange, with \
-                     the song held. A take started while playing begins at once.",
-                )
-                .into(),
-            ),
+            tr("midi-count-in"),
+            Some(hint(tr("midi-count-in-hint")).into()),
             iced::widget::Row::with_children(count_in).spacing(6),
         ));
         midi.push(setting_row(
-            "Recording offset",
+            tr("midi-offset"),
             Some(
-                hint(format!(
-                    "{:+} ms. Raise it if recorded notes land late: it makes up for the \
-                     delay of your keyboard and its driver.",
-                    self.state.midi_timing_offset_ms
-                ))
+                hint(tr_args("midi-offset-hint", |a| {
+                    a.set("ms", format!("{:+}", self.state.midi_timing_offset_ms))
+                }))
                 .into(),
             ),
             row![
@@ -210,20 +171,14 @@ impl App {
         ));
 
         midi.push(setting_row(
-            "MIDI mappings",
-            Some(
-                hint(
-                    "Turn on learn (the Map button), move a fader or knob, then move \
-                     your controller. Mappings are saved in the project.",
-                )
-                .into(),
-            ),
+            tr("midi-mappings"),
+            Some(hint(tr("midi-mappings-hint")).into()),
             action(
-                if self.midi_learn.active {
-                    "Stop learning"
+                tr(if self.midi_learn.active {
+                    "midi-stop-learning"
                 } else {
-                    "Learn"
-                },
+                    "midi-learn"
+                }),
                 Some(Message::MidiMap(MidiMapMsg::ToggleLearn)),
                 false,
             ),
@@ -240,7 +195,7 @@ impl App {
                     .color(th::text()),
                     Space::with_width(Length::Fill),
                     action(
-                        "Remove",
+                        tr("midi-remove"),
                         Some(Message::MidiMap(MidiMapMsg::Remove(mapping.cc))),
                         false
                     ),

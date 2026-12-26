@@ -27,6 +27,21 @@ impl App {
         device: DeviceParams<'a>,
         body: Element<'a, Message>,
     ) -> Element<'a, Message> {
+        self.native_instrument_frame_with(name, track, accent, width, device, body, None)
+    }
+
+    /// `native_instrument_frame` with one more button in the header.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn native_instrument_frame_with<'a>(
+        &'a self,
+        name: &'a str,
+        track: &'a UiTrack,
+        accent: Color,
+        width: f32,
+        device: DeviceParams<'a>,
+        body: Element<'a, Message>,
+        extra: Option<Action>,
+    ) -> Element<'a, Message> {
         let track_id = track.id;
         let latency = crate::domains::device_latency::latency_label(
             track.instrument_latency_samples,
@@ -43,12 +58,16 @@ impl App {
             ))
             .preset(move |selector_w| {
                 self.view_device_preset_bar(track_id, device, accent, selector_w)
-            })
-            .action(Action::new(
-                crate::icons::X,
-                "Remove instrument",
-                Message::remove_track_instrument(track_id),
-            ));
+            });
+        let header = match extra {
+            Some(action) => header.action(action),
+            None => header,
+        };
+        let header = header.action(Action::new(
+            crate::icons::X,
+            "Remove instrument",
+            Message::remove_track_instrument(track_id),
+        ));
         crate::widgets::device_chrome::shell(header, body, width)
     }
 

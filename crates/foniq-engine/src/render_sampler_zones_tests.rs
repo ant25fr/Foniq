@@ -20,6 +20,7 @@ fn request(zone_media: Vec<Option<(Arc<DecodedAudio>, String)>>) -> BounceReques
         params: Vec::new(),
         source: None,
         zones: vec![zone(0, 59), zone(60, 127)],
+        cuts: None,
     });
     let tid = track.id;
     let mut sampler_audio = HashMap::new();
@@ -89,4 +90,35 @@ fn an_export_plays_the_zone_the_note_falls_in() {
     // With the high zone's file unreadable, the note falls in no zone.
     let media = vec![Some((audio_of(44_100, 0.5), "low".to_string())), None];
     assert!(loudest(&request(media)) < 1e-6);
+}
+
+#[test]
+fn an_export_cuts_a_sample_at_its_attacks_as_the_live_engine_does() {
+    use foniq_instruments::sampler::{default_params, param};
+    let mut hit = vec![0.0; 44_100];
+    for (i, sample) in hit.iter_mut().skip(8_000).take(4_000).enumerate() {
+        *sample = 0.8 * (-(i as f32) / 800.0).exp() * (i as f32 * 0.7).cos();
+    }
+    let audio = Arc::new(DecodedAudio {
+        channels: vec![hit],
+        sample_rate: 44_100,
+    });
+    let mut export = request(Vec::new());
+    let tid = export.tracks[0].id;
+    let mut params = default_params().to_vec();
+    params[param::SLICE_MODE] = 1.0;
+    // The note, 72, is then the second slice: the first attack. Without the
+    // analysis there is one slice, and the note is silent.
+    params[param::ROOT_NOTE] = 71.0;
+    export.tracks[0].native_instrument = Some(InstrumentStateInfo::Sampler {
+        params,
+        source: None,
+        zones: Vec::new(),
+        cuts: None,
+    });
+    export.sampler_audio.insert(
+        tid,
+        crate::render::SamplerMedia::of_main(audio, "hit".into()),
+    );
+    assert!(loudest(&export) > 0.2);
 }

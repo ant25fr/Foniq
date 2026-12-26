@@ -29,6 +29,9 @@ opt-level = 3
 [profile.dev.package.foniq-project]
 opt-level = 3
 
+[profile.dev.package.foniq-project-file]
+opt-level = 3
+
 # Hosted plugins are driven from the audio thread.
 [profile.dev.package.foniq-plugin-host]
 opt-level = 3
@@ -50,6 +53,14 @@ members = [
     "crates/foniq-plugin-host",
     "crates/foniq-plugin-host/tests/fixtures",
     "crates/foniq-project",
+    "crates/foniq-project-file",
+    "crates/foniq-dawproject",
+    "crates/foniq-als",
+    "crates/foniq-flp",
+    "crates/foniq-midi-project",
+    "crates/foniq-xml",
+    "crates/foniq-session",
+    "crates/foniq-cli",
     "crates/foniq-stem-worker",
     "crates/foniq-ui",
 ]
@@ -86,6 +97,13 @@ foniq-dsp = { path = "crates/foniq-dsp" }
 foniq-instruments = { path = "crates/foniq-instruments" }
 foniq-plugin-host = { path = "crates/foniq-plugin-host" }
 foniq-project = { path = "crates/foniq-project" }
+foniq-project-file = { path = "crates/foniq-project-file" }
+foniq-dawproject = { path = "crates/foniq-dawproject" }
+foniq-als = { path = "crates/foniq-als" }
+foniq-midi-project = { path = "crates/foniq-midi-project" }
+foniq-xml = { path = "crates/foniq-xml" }
+foniq-flp = { path = "crates/foniq-flp" }
+foniq-session = { path = "crates/foniq-session" }
 foniq-ui = { path = "crates/foniq-ui" }
 
 # Audio
@@ -137,6 +155,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+foniq-core = { workspace = true }
 foniq-ui = { workspace = true }
 foniq-plugin-host = { workspace = true }
 iced = { workspace = true }

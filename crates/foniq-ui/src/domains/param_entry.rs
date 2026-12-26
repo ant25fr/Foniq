@@ -453,6 +453,7 @@ fn step_of(kind: DevicePresetKind, index: usize, name: &str) -> Option<f32> {
             E::Tremolo => name == "Sync",
             E::KeyFinder => matches!(name, "Profile" | "Auto Tune"),
             E::Imager => name == "Solo",
+            E::KeyMatch => matches!(name, "Mode" | "Key" | "Scale"),
             _ => false,
         },
         _ => false,
@@ -482,6 +483,18 @@ pub fn param_format(
         (DevicePresetKind::Effect(EffectType::Imager), _) if descriptor.name == "Solo" => {
             ParamFormat::Names(&foniq_dsp::imager::SOLO_NAMES)
         }
+        (DevicePresetKind::Effect(EffectType::KeyMatch), index) => match index {
+            foniq_dsp::key_match::param::MODE => {
+                ParamFormat::Names(&foniq_dsp::key_match::MODE_NAMES)
+            }
+            foniq_dsp::key_match::param::KEY => {
+                ParamFormat::Names(&foniq_dsp::key_finder::NOTE_NAMES)
+            }
+            foniq_dsp::key_match::param::SCALE => {
+                ParamFormat::Names(&foniq_dsp::key_match::SCALE_NAMES)
+            }
+            _ => ParamFormat::for_descriptor(descriptor),
+        },
         (DevicePresetKind::Effect(EffectType::Vocoder), _) if descriptor.name == "Carrier" => {
             ParamFormat::Names(&["Noise", "Saw", "Sidechain"])
         }
@@ -498,6 +511,15 @@ pub fn param_format(
                 param::FINE => ParamFormat::Number {
                     decimals: 0,
                     unit: "ct",
+                },
+                param::SLICE_MODE => ParamFormat::Names(&crate::domains::sampler::SLICE_NAMES),
+                param::SPEED => ParamFormat::Number {
+                    decimals: 2,
+                    unit: "x",
+                },
+                param::SLICE_COUNT | param::DENSITY => ParamFormat::Number {
+                    decimals: 0,
+                    unit: "",
                 },
                 param::VELOCITY_LOW | param::VELOCITY_HIGH => ParamFormat::Number {
                     decimals: 0,

@@ -168,7 +168,7 @@ pub(super) fn new_track_lane<'a>(
     })
     .width(Length::Fill)
     .height(Length::Fixed(NEW_TRACK_ROW_HEIGHT));
-    crate::widgets::help::help(lane, super::area_help::NEW_TRACK_LANE)
+    crate::widgets::help::help(lane, crate::i18n::tr(super::area_help::NEW_TRACK_LANE))
 }
 
 /// `row` with a line along `edge` marking where a dragged header would land.
@@ -482,7 +482,7 @@ impl App {
         })
         .width(Length::Fill)
         .height(Length::Fixed(height));
-        let lane = crate::widgets::help::help(lane, super::area_help::GROUP_LANE);
+        let lane = crate::widgets::help::help(lane, crate::i18n::tr(super::area_help::GROUP_LANE));
         row![header, mouse_area(lane).on_right_press(menu)]
             .height(Length::Fixed(height))
             .into()

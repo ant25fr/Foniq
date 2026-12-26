@@ -6,7 +6,8 @@ use foniq_core::{
     id::{ClipId, TrackId},
     track::{ClipInfo, ClipTranspose, DrumPadState, MediaSourceRef},
 };
-use foniq_project::{project_format_v1::SaveObservation, Project, TimelineLocation};
+use foniq_project::{Project, TimelineLocation};
+use foniq_project_file::project_format_v1::SaveObservation;
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Debug, Clone)]

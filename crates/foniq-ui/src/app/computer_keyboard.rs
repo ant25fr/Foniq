@@ -1,4 +1,5 @@
-//! Playing and recording Arrange tracks from the computer keyboard.
+//! Playing and recording instrument tracks from the computer keyboard, in
+//! every workspace.
 
 use std::time::Instant;
 
@@ -6,7 +7,6 @@ use iced::keyboard::key::Physical;
 use iced::keyboard::{Event, Key};
 
 use crate::domains::computer_keyboard::{Pressed, COMPUTER_PORT};
-use crate::state::Workspace;
 
 use super::midi_input::configured_target;
 use super::*;
@@ -37,6 +37,12 @@ impl App {
     /// never arrive.
     pub(super) fn release_computer_keyboard(&mut self) {
         self.state.computer_keyboard.forget_held();
+        self.silence_computer_keyboard();
+    }
+
+    /// Lets go of the notes but remembers the keys still down, whose releases
+    /// will come: the system's repeats must not strike them again.
+    pub(super) fn silence_computer_keyboard(&mut self) {
         self.release_midi_port(COMPUTER_PORT, Instant::now());
         // Step input's typed keys lose their release the same way.
         for (_, pitch) in std::mem::take(&mut self.state.piano_roll.step_keys) {
@@ -72,7 +78,8 @@ impl App {
             } => {
                 let listens = self.state.computer_keyboard.on
                     && modifiers.is_empty()
-                    && self.state.view.workspace == Workspace::Arrange
+                    // A Perform key waiting for its binding takes the press.
+                    && self.state.perform.key_rebind_target.is_none()
                     && !self.step_input_is_shown();
                 if !listens {
                     return false;

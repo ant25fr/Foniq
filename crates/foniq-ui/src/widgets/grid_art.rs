@@ -227,7 +227,7 @@ fn wavetable(frame: &mut Frame, module: &Module, area: Rectangle) {
         played: 1.8,
         fewest: 9,
     };
-    draw_stack(frame, area, table, position, &|phase| phase, look);
+    draw_stack(frame, area, table.view(), position, &|phase| phase, look);
     grip(frame, area, position);
 }
 

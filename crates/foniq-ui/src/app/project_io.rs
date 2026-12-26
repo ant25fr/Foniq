@@ -68,6 +68,7 @@ impl App {
         let saved_layout = project.perform_layout;
         let mut requests = rebuild::PluginRequests::default();
         self.restore_document(&project, unresolved_clips);
+        self.state.project.unresolved_zones = zones_not_loaded(&project, &sampler_zones);
         for track_info in &project.tracks {
             self.restore_track(&project, track_info, &mut requests);
         }
@@ -103,6 +104,7 @@ fn first_remote_provenance_label(project: &Project) -> Option<String> {
                 .iter()
                 .chain(zones.iter().map(|zone| &zone.source))
                 .collect::<Vec<_>>(),
+            Some(InstrumentStateInfo::HybridSynth { table, .. }) => table.iter().collect(),
             Some(InstrumentStateInfo::DrumRack { pads }) => {
                 pads.iter().filter_map(|pad| pad.source.as_ref()).collect()
             }
@@ -158,7 +160,36 @@ fn restored_instrument_params(
     let descriptors = kind.map_or(&[][..], foniq_instruments::descriptors_for);
     let mut params = restored_effect_params(saved, descriptors);
     params.truncate(saved.len());
+    if kind == Some(foniq_core::midi::InstrumentKind::AnalogDrums) {
+        foniq_instruments::analog_drums::upgrade_params(&mut params);
+    }
     params
+}
+
+/// The saved multisample zones whose audio could not be read: kept aside so
+/// that the next save does not lose them.
+fn zones_not_loaded(
+    project: &Project,
+    loaded: &[crate::message::LoadedSamplerZone],
+) -> Vec<(foniq_core::id::TrackId, foniq_core::track::SamplerZoneInfo)> {
+    project
+        .tracks
+        .iter()
+        .filter_map(|track| match &track.native_instrument {
+            Some(foniq_core::track::InstrumentStateInfo::Sampler { zones, .. }) => {
+                Some((track.id, zones))
+            }
+            _ => None,
+        })
+        .flat_map(|(id, zones)| zones.iter().map(move |zone| (id, zone.clone())))
+        .filter(|(id, zone)| {
+            !loaded.iter().any(|read| {
+                read.track_id == *id
+                    && read.source == zone.source
+                    && read.spec == crate::state::UiSampleZone::spec_of(zone)
+            })
+        })
+        .collect()
 }
 
 fn expand_drum_rack_pads(pads: &[foniq_core::track::DrumPadState]) -> Vec<UiDrumPad> {

@@ -303,12 +303,17 @@ pub(super) fn instrument_extras(instrument: InstrumentKind) -> &'static [Extra] 
                 &[
                     ("kick_decay", 0.15),
                     ("snare_decay", 0.08),
+                    ("clap_decay", 0.112),
                     ("hat_decay", 0.02),
                 ],
             ),
             (
                 "Bright Snare",
-                &[("snare_snap", 1.0), ("snare_decay", 0.25)],
+                &[
+                    ("snare_snap", 1.0),
+                    ("snare_decay", 0.25),
+                    ("clap_decay", 0.35),
+                ],
             ),
             ("Open Hats", &[("hat_decay", 0.18), ("cymbal_decay", 2.5)]),
             ("Tuned Up", &[("tune", 5.0)]),

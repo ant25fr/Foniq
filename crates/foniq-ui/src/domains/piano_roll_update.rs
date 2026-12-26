@@ -589,6 +589,21 @@ impl PianoRollState {
             PianoRollMsg::QuantizeNoteClip { track_id, clip_id } => {
                 quantize_note_clip(tracks, track_id, clip_id, ctx.snap_grid, engine, action);
             }
+            PianoRollMsg::GenerateNoteClip {
+                track_id,
+                clip_id,
+                kind,
+                seed,
+            } => {
+                generate_note_clip(
+                    tracks,
+                    (track_id, clip_id),
+                    (kind, seed),
+                    ctx.project_key,
+                    engine,
+                    action,
+                );
+            }
             // Handled by the parts before this one.
             PianoRollMsg::ToggleNoteClipLoop(..)
             | PianoRollMsg::SetNoteClipGrooveGrid(..)

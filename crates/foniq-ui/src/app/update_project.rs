@@ -44,7 +44,7 @@ impl App {
             if !automatic {
                 let kept = path.clone();
                 let backup = tokio::task::spawn_blocking(move || {
-                    foniq_project::backup::back_up(&kept, std::time::SystemTime::now())
+                    foniq_project_file::backup::back_up(&kept, std::time::SystemTime::now())
                 });
                 if let Ok(Err(error)) = backup.await {
                     eprintln!("could not back up {}: {error}", path.display());
@@ -90,8 +90,8 @@ impl App {
             .project
             .current_path
             .as_deref()
-            .filter(|path| !foniq_project::backup::is_backup(path))
-            .and_then(foniq_project::backup::backup_folder)
+            .filter(|path| !foniq_project_file::backup::is_backup(path))
+            .and_then(foniq_project_file::backup::backup_folder)
             .filter(|folder| folder.is_dir());
         if self.state.project.current_path.is_some() && folder.is_none() {
             self.state.status_text =
@@ -101,7 +101,10 @@ impl App {
             async move {
                 let mut dialog = rfd::AsyncFileDialog::new()
                     .set_title("Open a FONIQ Backup")
-                    .add_filter("FONIQ Project", &foniq_project::OPENABLE_PROJECT_EXTENSIONS);
+                    .add_filter(
+                        "FONIQ Project",
+                        &foniq_project_file::OPENABLE_PROJECT_EXTENSIONS,
+                    );
                 if let Some(folder) = folder {
                     dialog = dialog.set_directory(folder);
                 }
@@ -119,8 +122,13 @@ impl App {
             async {
                 let handle = rfd::AsyncFileDialog::new()
                     .set_title("Open FONIQ Project")
-                    .add_filter("FONIQ Project", &foniq_project::OPENABLE_PROJECT_EXTENSIONS)
+                    .add_filter(
+                        "FONIQ Project",
+                        &foniq_project_file::OPENABLE_PROJECT_EXTENSIONS,
+                    )
                     .add_filter("DAWproject", &["dawproject"])
+                    .add_filter("Ableton Live Set", &["als"])
+                    .add_filter("MIDI file", &["mid", "midi"])
                     .pick_file()
                     .await;
                 handle.map(|file| file.path().to_path_buf())
@@ -159,7 +167,7 @@ impl App {
         // A previous version opened from the backup folder is saved under a
         // new name, so that it stays as it was.
         if let Some(path) = self.state.project.current_path.clone() {
-            if !foniq_project::backup::is_backup(&path) {
+            if !foniq_project_file::backup::is_backup(&path) {
                 return self.start_project_save(path.clone(), Some(path), project, false);
             }
         }
@@ -177,7 +185,7 @@ impl App {
         let Some(path) = self.state.project.current_path.clone() else {
             return Task::none();
         };
-        if foniq_project::backup::is_backup(&path) {
+        if foniq_project_file::backup::is_backup(&path) {
             return Task::none();
         }
         // The next tick saves it, once the Clip has its new length.
@@ -202,8 +210,11 @@ impl App {
             async {
                 let handle = rfd::AsyncFileDialog::new()
                     .set_title("Save FONIQ Project")
-                    .set_file_name(format!("Untitled.{}", foniq_project::PROJECT_EXTENSION))
-                    .add_filter("FONIQ Project", &[foniq_project::PROJECT_EXTENSION])
+                    .set_file_name(format!(
+                        "Untitled.{}",
+                        foniq_project_file::PROJECT_EXTENSION
+                    ))
+                    .add_filter("FONIQ Project", &[foniq_project_file::PROJECT_EXTENSION])
                     .save_file()
                     .await;
                 handle.map(|file| file.path().to_path_buf())
@@ -272,8 +283,8 @@ impl App {
         if let Some(path) = path {
             let path = foniq_core::saved_file::with_file_extension(
                 path,
-                foniq_project::PROJECT_EXTENSION,
-                &foniq_project::OPENABLE_PROJECT_EXTENSIONS,
+                foniq_project_file::PROJECT_EXTENSION,
+                &foniq_project_file::OPENABLE_PROJECT_EXTENSIONS,
             );
             if let Some(task) = self.refresh_remote_states_first(
                 crate::message::AfterRemoteStates::SaveTo(Some(path.clone())),

@@ -34,11 +34,14 @@ impl AudioDeviceChoice {
 
 impl fmt::Display for AudioDeviceChoice {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let label = self.name.as_deref().unwrap_or("System Default");
+        let label = self
+            .name
+            .clone()
+            .unwrap_or_else(|| crate::i18n::tr("audio-system-default"));
         if self.available {
-            formatter.write_str(label)
+            formatter.write_str(&label)
         } else {
-            write!(formatter, "{label} (missing)")
+            write!(formatter, "{label} ({})", crate::i18n::tr("audio-missing"))
         }
     }
 }
@@ -287,14 +290,15 @@ impl AudioSettingsState {
             return self
                 .preferred_input_name
                 .as_ref()
-                .map(|name| format!("{name} is unavailable"))
-                .unwrap_or_else(|| "No Audio Input available".into());
+                .map(|name| {
+                    crate::i18n::tr_args("audio-unavailable", |a| a.set("name", name.clone()))
+                })
+                .unwrap_or_else(|| crate::i18n::tr("audio-no-input"));
         }
         let channels = self.input_channel_count();
         match channels {
-            0 => "Input capabilities unavailable".into(),
-            1 => "1 available input channel".into(),
-            count => format!("{count} available input channels"),
+            0 => crate::i18n::tr("audio-input-unknown"),
+            count => crate::i18n::tr_args("audio-input-channels", |a| a.set("count", count)),
         }
     }
 

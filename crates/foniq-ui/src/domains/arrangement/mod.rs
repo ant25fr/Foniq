@@ -589,7 +589,9 @@ impl TimelineEditorState {
 
                 if let Some(track) = self.find_content(track_id) {
                     if let Some(clip) = track.note_clips.iter().find(|c| c.id == clip_id) {
-                        let new_pos = clip.position_beats + clip.duration_beats;
+                        let new_pos = foniq_core::midi::finite_beats(
+                            clip.position_beats + clip.duration_beats,
+                        );
                         new_clip_data = Some(UiNoteClip {
                             controllers: clip.controllers.clone(),
                             muted: clip.muted,

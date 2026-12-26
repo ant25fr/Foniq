@@ -1,7 +1,7 @@
 //! Cards for the Vocoder, the Cabinet, Vinyl and the Convolution Reverb: a
 //! picture of the device above its knobs. The Vocoder shows its bands as
-//! Live's does, the Cabinet a guitar amp's speaker cabinet with its
-//! microphone, Vinyl a record that turns while the song plays, and the
+//! Live's does, the Cabinet a guitar amplifier
+//! (`cabinet_picture`), Vinyl a record that turns while the song plays, and the
 //! Convolution Reverb its impulse response beside its wet EQ, as Cubase's
 //! REVerence does.
 //!
@@ -17,6 +17,7 @@ use crate::domains::device_params::DeviceParams;
 use crate::domains::param_entry::ValueEntry;
 use crate::message::Message;
 use crate::theme as th;
+use crate::widgets::cabinet_picture::Cabinet;
 use crate::widgets::device_chrome::CardWidths;
 use crate::widgets::device_controls::{heading, plot_band, rule, Param};
 use crate::widgets::device_layout::{stack, KNOB_ROW_H};
@@ -290,16 +291,10 @@ impl<'a> PictureFxView<'a> {
                     use foniq_dsp::cabinet::param::*;
                     let model = (self.value(MODEL).round() as usize)
                         .min(foniq_dsp::cabinet::MODELS.len() - 1);
-                    canvas(Cabinet {
-                        edit: self.edit(),
-                        model,
-                        mic: self.value(MIC),
-                        distance: self.value(DISTANCE),
-                        accent,
-                    })
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into()
+                    canvas(Cabinet { model, accent })
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
                 }
                 Picture::Convolution => {
                     use crate::widgets::convolution_display::{EqDisplay, ImpulseDisplay};
@@ -572,251 +567,6 @@ impl canvas::Program<Message> for VocoderBands {
                     .with_width(1.5),
             );
         }
-        crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
-        vec![frame.into_geometry()]
-    }
-}
-
-/// A guitar amp's speaker cabinet seen from the front, with the microphone
-/// before one of its speakers. The microphone is dragged: across sets Mic
-/// Position, down steps it back (Distance).
-pub struct Cabinet {
-    /// The device a drag of the microphone edits.
-    pub edit: crate::widgets::plot_points::Edit,
-    pub model: usize,
-    pub mic: f32,
-    pub distance: f32,
-    pub accent: Color,
-}
-
-/// Speakers across and down, and their size against a 12-inch one.
-fn speakers(model: usize) -> (usize, usize, f32) {
-    match model {
-        0 => (1, 1, 1.0),
-        1 => (2, 1, 1.0),
-        2 => (2, 2, 1.0),
-        3 => (1, 1, 0.83),
-        _ => (2, 4, 0.83),
-    }
-}
-
-/// Where a cabinet of `model` sits in a plot of `size`: the box's corner
-/// and size, its logo plate's height, the grille, and the first speaker's
-/// centre and radius.
-struct CabinetLayout {
-    origin: Point,
-    box_size: Size,
-    plate_h: f32,
-    grille: Rectangle,
-    cell: Size,
-    radius: f32,
-    first: Point,
-}
-
-impl CabinetLayout {
-    fn of(model: usize, size: Size) -> Self {
-        let (across, down, scale) = speakers(model);
-        // The box keeps a cabinet's proportions inside the plot.
-        let aspect = (across as f32 + 0.3) / (down as f32 + 0.55);
-        let box_h = (size.height - 6.0)
-            .min((size.width - 20.0) / aspect)
-            .max(20.0);
-        let box_w = box_h * aspect;
-        let origin = Point::new((size.width - box_w) / 2.0, 3.0);
-        let plate_h = box_h * 0.13;
-        let grille = Rectangle::new(
-            Point::new(origin.x + 6.0, origin.y + plate_h + 2.0),
-            Size::new(box_w - 12.0, box_h - plate_h - 8.0),
-        );
-        let cell = Size::new(grille.width / across as f32, grille.height / down as f32);
-        Self {
-            origin,
-            box_size: Size::new(box_w, box_h),
-            plate_h,
-            grille,
-            cell,
-            radius: cell.width.min(cell.height) * 0.42 * scale,
-            first: Point::new(grille.x + cell.width * 0.5, grille.y + cell.height * 0.5),
-        }
-    }
-
-    /// The microphone's head: across the cone with Mic Position, lower as
-    /// Distance steps it back.
-    fn mic(&self, mic: f32, distance: f32) -> Point {
-        Point::new(
-            self.first.x + self.radius * 0.85 * mic.clamp(0.0, 1.0),
-            self.first.y + self.radius * 0.6 * distance.clamp(0.0, 1.0),
-        )
-    }
-}
-
-impl crate::widgets::plot_points::PlotPoints for Cabinet {
-    fn edit(&self) -> crate::widgets::plot_points::Edit {
-        self.edit
-    }
-
-    fn points(&self, size: Size) -> Vec<Point> {
-        vec![CabinetLayout::of(self.model, size).mic(self.mic, self.distance)]
-    }
-
-    fn dragged(&self, size: Size, _index: usize, at: Point) -> Vec<(usize, f32)> {
-        use foniq_dsp::cabinet::param;
-        let layout = CabinetLayout::of(self.model, size);
-        let mic = (at.x - layout.first.x) / (layout.radius * 0.85).max(1.0);
-        let distance = (at.y - layout.first.y) / (layout.radius * 0.6).max(1.0);
-        vec![
-            (param::MIC, mic.clamp(0.0, 1.0)),
-            (param::DISTANCE, distance.clamp(0.0, 1.0)),
-        ]
-    }
-}
-
-impl canvas::Program<Message> for Cabinet {
-    type State = crate::widgets::plot_points::PointDrag;
-
-    fn update(
-        &self,
-        state: &mut crate::widgets::plot_points::PointDrag,
-        event: canvas::Event,
-        bounds: Rectangle,
-        cursor: mouse::Cursor,
-    ) -> (canvas::event::Status, Option<Message>) {
-        crate::widgets::plot_points::update(self, state, event, bounds, cursor)
-    }
-
-    fn mouse_interaction(
-        &self,
-        state: &crate::widgets::plot_points::PointDrag,
-        bounds: Rectangle,
-        cursor: mouse::Cursor,
-    ) -> mouse::Interaction {
-        crate::widgets::plot_points::interaction(self, state, bounds, cursor)
-    }
-
-    fn draw(
-        &self,
-        state: &crate::widgets::plot_points::PointDrag,
-        renderer: &iced::Renderer,
-        _theme: &iced::Theme,
-        bounds: Rectangle,
-        cursor: iced::mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), th::bg_dark());
-        let (across, down, _) = speakers(self.model);
-        let layout = CabinetLayout::of(self.model, bounds.size());
-        let (origin, box_w, box_h) = (layout.origin, layout.box_size.width, layout.box_size.height);
-        let tolex = Color::from_rgb(0.08, 0.08, 0.09);
-        let cabinet = canvas::Path::rounded_rectangle(origin, Size::new(box_w, box_h), 5.0.into());
-        frame.fill(&cabinet, tolex);
-        // The piping round the front.
-        frame.stroke(
-            &cabinet,
-            canvas::Stroke::default()
-                .with_color(Color::from_rgb(0.75, 0.72, 0.62))
-                .with_width(1.5),
-        );
-        // The logo plate across the top.
-        let plate_h = layout.plate_h;
-        frame.fill_text(canvas::Text {
-            content: foniq_dsp::cabinet::MODELS[self.model].to_uppercase(),
-            position: Point::new(origin.x + box_w / 2.0, origin.y + plate_h * 0.6),
-            color: Color::from_rgb(0.85, 0.82, 0.7),
-            size: iced::Pixels((plate_h * 0.7).clamp(7.0, 11.0)),
-            horizontal_alignment: iced::alignment::Horizontal::Center,
-            vertical_alignment: iced::alignment::Vertical::Center,
-            ..Default::default()
-        });
-        // The grille cloth: a dark weave.
-        let grille = layout.grille;
-        frame.fill_rectangle(
-            grille.position(),
-            grille.size(),
-            Color::from_rgb(0.16, 0.15, 0.13),
-        );
-        let weave = th::with_alpha(Color::from_rgb(0.32, 0.3, 0.25), 0.5);
-        let mut x = -grille.height;
-        while x < grille.width {
-            let from = Point::new(grille.x + x.max(0.0), grille.y + (-x).max(0.0));
-            let length = (grille.width - x.max(0.0)).min(grille.height - (-x).max(0.0));
-            frame.stroke(
-                &canvas::Path::line(from, from + Vector::new(length, length)),
-                canvas::Stroke::default().with_color(weave).with_width(1.0),
-            );
-            x += 5.0;
-        }
-        // The speakers behind the cloth.
-        let (cell, radius) = (layout.cell, layout.radius);
-        for row in 0..down {
-            for col in 0..across {
-                let centre = Point::new(
-                    grille.x + cell.width * (col as f32 + 0.5),
-                    grille.y + cell.height * (row as f32 + 0.5),
-                );
-                frame.fill(
-                    &canvas::Path::circle(centre, radius),
-                    th::with_alpha(Color::BLACK, 0.45),
-                );
-                frame.stroke(
-                    &canvas::Path::circle(centre, radius),
-                    canvas::Stroke::default()
-                        .with_color(th::with_alpha(Color::from_rgb(0.4, 0.38, 0.32), 0.8))
-                        .with_width(1.0),
-                );
-                frame.fill(
-                    &canvas::Path::circle(centre, radius * 0.28),
-                    th::with_alpha(Color::from_rgb(0.3, 0.28, 0.24), 0.9),
-                );
-            }
-        }
-        // The microphone, seen from the front, before the first speaker:
-        // from the cone's centre to its edge with Mic Position, smaller as
-        // Distance steps it back.
-        let scale = 1.0 - 0.4 * self.distance.clamp(0.0, 1.0);
-        let head = (radius * 0.3).clamp(5.0, 14.0) * scale;
-        let at = layout.mic(self.mic, self.distance);
-        // Its body runs down from the head, as on a stand.
-        let body_w = head * 0.9;
-        frame.fill(
-            &canvas::Path::rounded_rectangle(
-                Point::new(at.x - body_w / 2.0, at.y),
-                Size::new(body_w, head * 2.4),
-                (body_w / 2.5).into(),
-            ),
-            Color::from_rgb(0.12, 0.12, 0.13),
-        );
-        frame.fill(
-            &canvas::Path::circle(at, head + 1.5),
-            th::with_alpha(Color::BLACK, 0.35),
-        );
-        frame.fill(
-            &canvas::Path::circle(at, head),
-            Color::from_rgb(0.62, 0.63, 0.66),
-        );
-        frame.fill(
-            &canvas::Path::circle(at, head * 0.78),
-            Color::from_rgb(0.3, 0.31, 0.33),
-        );
-        // The grille's mesh.
-        let mesh = (head * 0.78 / 2.5).floor().max(1.0) as i32;
-        for dx in -mesh..=mesh {
-            for dy in -mesh..=mesh {
-                let dot = Point::new(at.x + dx as f32 * 2.5, at.y + dy as f32 * 2.5);
-                if dot.distance(at) < head * 0.7 {
-                    frame.fill(
-                        &canvas::Path::circle(dot, 0.6),
-                        Color::from_rgb(0.55, 0.56, 0.6),
-                    );
-                }
-            }
-        }
-        // A ring in the accent: where the mic points.
-        frame.stroke(
-            &canvas::Path::circle(at, head),
-            canvas::Stroke::default()
-                .with_color(self.accent)
-                .with_width(1.5),
-        );
         crate::widgets::plot_points::draw(self, state, &mut frame, bounds, cursor, self.accent);
         vec![frame.into_geometry()]
     }
