@@ -4,6 +4,7 @@
 use super::*;
 use foniq_core::id::{ClipId, TrackId};
 use foniq_core::midi::{InstrumentKind, MidiNote};
+use foniq_core::midi_expression::{ControllerEvent, MidiExpression};
 use foniq_core::midi_sync::{SyncSettings, TimecodeRate};
 use foniq_core::track::TrackMidiOutput;
 use graph_test_support::{graph_engine, routing_channel};
@@ -22,6 +23,11 @@ impl Rig {
     /// One MIDI track with a built-in instrument and one note of
     /// `beats` beats at pitch 60, velocity 100, at the start.
     fn new(beats: f64) -> Self {
+        Self::with_controllers(beats, Vec::new())
+    }
+
+    /// The same, with `controllers` written in the clip.
+    fn with_controllers(beats: f64, controllers: Vec<ControllerEvent>) -> Self {
         let track = TrackId::new();
         let (mut engine, mut commands, _events) =
             graph_engine(&[routing_channel(track), routing_channel(TrackId::MASTER)]);
@@ -50,7 +56,8 @@ impl Rig {
                     0.0,
                     0.0,
                     foniq_core::perform::GrooveGrid::Off,
-                ),
+                )
+                .with_controllers(controllers),
             })
             .unwrap();
         commands
@@ -269,4 +276,70 @@ fn a_count_in_sends_nothing_and_the_start_comes_with_the_take() {
         1
     );
     assert!(heard.iter().any(|(_, bytes)| *bytes == vec![0xF8]));
+}
+
+#[test]
+fn the_wheels_and_aftertouch_of_a_clip_go_to_the_port_and_back_to_rest() {
+    let at_start = |expression| ControllerEvent {
+        beat: 0.0,
+        expression,
+    };
+    let mut rig = Rig::with_controllers(
+        8.0,
+        vec![
+            at_start(MidiExpression::PitchBend(4096)),
+            at_start(MidiExpression::ModWheel(70)),
+            at_start(MidiExpression::Pressure(30)),
+        ],
+    );
+    let track = rig.track;
+    rig.send(EngineCommand::SetTrackMidiOutput(
+        track,
+        Some(TrackMidiOutput::new(0, 2)),
+    ));
+    rig.send(EngineCommand::Play);
+    rig.run(4);
+    let heard: Vec<_> = rig.heard().into_iter().map(|(_, bytes)| bytes).collect();
+    let wanted = [vec![0xE2, 0, 96], vec![0xB2, 1, 70], vec![0xD2, 30]];
+    for message in &wanted {
+        assert_eq!(
+            heard.iter().filter(|sent| *sent == message).count(),
+            1,
+            "{heard:?}"
+        );
+    }
+    // The bend is there before the note it bends.
+    let place = |message: &[u8]| heard.iter().position(|sent| sent == message);
+    assert!(place(&[0xE2, 0, 96]) < place(&[0x92, 60, 100]), "{heard:?}");
+
+    rig.send(EngineCommand::Stop);
+    rig.run(2);
+    let heard: Vec<_> = rig.heard().into_iter().map(|(_, bytes)| bytes).collect();
+    for message in [vec![0xE2, 0, 64], vec![0xB2, 1, 0], vec![0xD2, 0]] {
+        assert!(heard.contains(&message), "{heard:?}");
+    }
+}
+
+#[test]
+fn a_track_removed_lets_go_of_what_the_hardware_holds() {
+    let mut rig = Rig::with_controllers(
+        8.0,
+        vec![ControllerEvent {
+            beat: 0.0,
+            expression: MidiExpression::ModWheel(70),
+        }],
+    );
+    let track = rig.track;
+    rig.send(EngineCommand::SetTrackMidiOutput(
+        track,
+        Some(TrackMidiOutput::new(0, 0)),
+    ));
+    rig.send(EngineCommand::Play);
+    rig.run(4);
+    rig.heard();
+    rig.send(EngineCommand::RemoveTrack(track));
+    rig.run(1);
+    let heard = rig.heard();
+    assert!(heard.contains(&(0, vec![0x80, 60, 0])), "{heard:?}");
+    assert!(heard.contains(&(0, vec![0xB0, 1, 0])), "{heard:?}");
 }

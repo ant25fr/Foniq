@@ -491,6 +491,26 @@ impl PreparedRouting {
         Ok(())
     }
 
+    /// Starts `effect` afresh on the side of its bypass it comes back on: no
+    /// change to fade across.
+    pub(crate) fn forget_bypass(
+        &mut self,
+        channel: foniq_core::id::TrackId,
+        effect: foniq_core::id::EffectId,
+    ) {
+        let node = foniq_core::routing::RoutingNode {
+            channel,
+            stage: foniq_core::routing::NodeStage::Effect(effect),
+        };
+        if let Some(&index) = self.node_indices.get(&node) {
+            let node = &mut self.nodes[index];
+            node.bypass_state = None;
+            node.wet_warmup = 0;
+            node.wet_fade_in = 0;
+            node.wet_fade_out = 0;
+        }
+    }
+
     pub fn clear_history(&mut self) {
         self.compensation.clear_history();
         self.presentation.clear();

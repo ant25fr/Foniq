@@ -1,12 +1,13 @@
-//! The audio files a project names and could not find: which they are, how
-//! many clips play each, and where a search found them again.
+//! The audio files a project names and could not find: which they are, what
+//! plays each, and where a search found them again.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use foniq_core::track::MediaSourceRef;
+use foniq_core::track::{InstrumentStateInfo, MediaSourceRef};
+use foniq_project::Project;
 
 use crate::message::{ProjectLoadResult, UnresolvedTimelineClip};
 
@@ -40,6 +41,8 @@ pub struct MissingEntry {
     pub name: String,
     /// The clips that play it.
     pub clips: usize,
+    /// The instrument samples, pads, tables and Grid modules that play it.
+    pub devices: usize,
     /// How long the file must last for every clip of it, in seconds, when
     /// the clips tell (not warped nor stretched).
     pub needed_seconds: Option<f64>,
@@ -160,6 +163,7 @@ pub fn missing_of(unresolved: &[UnresolvedTimelineClip], sample_rate: u32) -> Ve
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 clips: 1,
+                devices: 0,
                 needed_seconds: needed,
                 found: None,
             }),
@@ -167,6 +171,82 @@ pub fn missing_of(unresolved: &[UnresolvedTimelineClip], sample_rate: u32) -> Ve
     }
     entries.sort_by_key(|entry| entry.name.to_lowercase());
     entries
+}
+
+/// Runs `visit` on every file the instruments and Grid modules of `project`
+/// name.
+fn for_each_device_source(project: &mut Project, mut visit: impl FnMut(&mut MediaSourceRef)) {
+    let channels = project
+        .tracks
+        .iter_mut()
+        .chain(project.buses.iter_mut())
+        .chain(project.master.iter_mut());
+    for track in channels {
+        match &mut track.native_instrument {
+            Some(InstrumentStateInfo::Sampler { source, zones, .. }) => {
+                source.iter_mut().for_each(&mut visit);
+                zones.iter_mut().for_each(|zone| visit(&mut zone.source));
+            }
+            Some(InstrumentStateInfo::HybridSynth { table, .. }) => {
+                table.iter_mut().for_each(&mut visit);
+            }
+            Some(InstrumentStateInfo::DrumRack { pads }) => pads
+                .iter_mut()
+                .filter_map(|pad| pad.source.as_mut())
+                .for_each(&mut visit),
+            _ => {}
+        }
+        for sample in track.grid_samples_mut() {
+            visit(&mut sample.source);
+        }
+    }
+}
+
+/// Adds to `entries` the local files the devices of `project` name that are
+/// not on disk.
+pub fn add_missing_devices(entries: &mut Vec<MissingEntry>, project: &mut Project) {
+    for_each_device_source(project, |source| {
+        let MediaSourceRef::LocalFile { path } = source else {
+            return;
+        };
+        if path.is_file() {
+            return;
+        }
+        match entries.iter_mut().find(|entry| entry.original == *path) {
+            Some(entry) => entry.devices += 1,
+            None => entries.push(MissingEntry {
+                original: path.clone(),
+                name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                clips: 0,
+                devices: 1,
+                needed_seconds: None,
+                found: None,
+            }),
+        }
+    });
+    entries.sort_by_key(|entry| entry.name.to_lowercase());
+}
+
+/// Points every device of `project` whose file was found at it; how many.
+pub fn relink_devices(project: &mut Project, entries: &[MissingEntry]) -> usize {
+    let mut moved = 0;
+    for_each_device_source(project, |source| {
+        let MediaSourceRef::LocalFile { path } = source else {
+            return;
+        };
+        if let Some(found) = entries
+            .iter()
+            .find(|entry| entry.original == *path)
+            .and_then(|entry| entry.found.clone())
+        {
+            *path = found;
+            moved += 1;
+        }
+    });
+    moved
 }
 
 /// How much of its file a clip plays, in seconds: the end of its loop or of

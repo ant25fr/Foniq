@@ -179,12 +179,15 @@ impl MpeTracker {
         ]
     }
 
-    /// The note held on `channel` goes up. The channel's gestures are
+    /// The note `pitch` of `channel` goes up. The channel's gestures are
     /// forgotten with it: the next note starts at rest (unless the
-    /// controller says otherwise before it).
-    pub fn note_off(&mut self, channel: u8) {
+    /// controller says otherwise before it). The release of an older note,
+    /// whose channel a newer one has taken since, changes nothing.
+    pub fn note_off(&mut self, channel: u8, pitch: u8) {
         if let Some(state) = self.channels.get_mut(usize::from(channel)) {
-            *state = Channel::default();
+            if state.pitch.is_none_or(|held| held == pitch) {
+                *state = Channel::default();
+            }
         }
     }
 

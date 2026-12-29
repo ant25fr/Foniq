@@ -88,15 +88,19 @@ pub fn render_joined_audio(clips: &[UiClip]) -> JoinedAudio {
                 let Some(frame) = dst.get_mut(offset + local as usize) else {
                     break;
                 };
-                let source_frame = clip.source_frame_at(local) as usize;
-                if let Some(sample) =
-                    clip.audio.channels[channel.min(last_channel)].get(source_frame)
-                {
-                    *frame += *sample
-                        * clip.gain_db.linear()
-                        * clip.fades.gain_at(local, clip.duration)
-                        * clip.gain_envelope.gain_at(local, clip.duration);
-                }
+                // Read between the samples, as playback does: the nearest
+                // one would distort a warped Clip.
+                let at = clip.source_frame_position_at(local);
+                let step = (clip.source_frame_position_at(local + 1) - at).abs();
+                // A larger step is a loop wrap, not a speed.
+                let speed = if step <= 16.0 { step } else { 1.0 };
+                let sample = clip
+                    .audio
+                    .sample_sinc_at_rate(channel.min(last_channel), at, speed);
+                *frame += sample
+                    * clip.gain_db.linear()
+                    * clip.fades.gain_at(local, clip.duration)
+                    * clip.gain_envelope.gain_at(local, clip.duration);
             }
         }
     }

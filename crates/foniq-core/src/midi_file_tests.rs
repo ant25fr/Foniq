@@ -448,3 +448,59 @@ fn a_corrupt_delta_cannot_stretch_the_file_past_a_note_clip() {
     assert_eq!(file.length_beats, end);
     assert_eq!(file.tracks[0].notes, vec![note(60, 100, 0.0, end)]);
 }
+
+#[test]
+fn a_wheel_written_on_a_track_without_notes_reaches_the_track_on_its_channel() {
+    use midly::{Format, Header, MidiMessage, PitchBend, Smf, Timing, TrackEvent, TrackEventKind};
+    let event = |delta: u32, channel: u8, message| TrackEvent {
+        delta: delta.into(),
+        kind: TrackEventKind::Midi {
+            channel: channel.into(),
+            message,
+        },
+    };
+    let note = |channel| {
+        vec![
+            event(
+                0,
+                channel,
+                MidiMessage::NoteOn {
+                    key: 60.into(),
+                    vel: 100.into(),
+                },
+            ),
+            event(
+                960,
+                channel,
+                MidiMessage::NoteOff {
+                    key: 60.into(),
+                    vel: 0.into(),
+                },
+            ),
+        ]
+    };
+    let mut smf = Smf::new(Header::new(Format::Parallel, Timing::Metrical(480.into())));
+    smf.tracks.push(vec![event(
+        480,
+        2,
+        MidiMessage::PitchBend {
+            bend: PitchBend::from_int(4096),
+        },
+    )]);
+    smf.tracks.push(note(2));
+    smf.tracks.push(note(5));
+    let mut bytes = Vec::new();
+    smf.write_std(&mut bytes).unwrap();
+
+    let file = MidiFile::read(&bytes).unwrap();
+
+    assert_eq!(file.tracks.len(), 2);
+    assert_eq!(
+        file.tracks[0].controllers,
+        [ControllerEvent {
+            beat: 1.0,
+            expression: MidiExpression::PitchBend(4096),
+        }]
+    );
+    assert!(file.tracks[1].controllers.is_empty());
+}

@@ -1,5 +1,9 @@
 # Mémo du 03/12/2026
 
+## Demande : vingt bugs de plus, troisième série (29/12/2026)
+
+À connaître : MP3 et Ogg sont lus sans le silence de l'encodeur (`file_io::gapless`) ; `EngineTrack::hardware_controllers` suit ce que le port MIDI a reçu ; les zones de Sampler au fichier disparu sont dans `ProjectTrack::missing_zones` (donc dans l'annulation), plus dans `ProjectState` ; les coupes et les places de zones s'annulent sans reconstruction (`same_channels.rs`, `control_swap.rs`) ; « Missing Files » passe par `domains/missing_files.rs::for_each_device_source` : tout nouvel appareil qui nomme un fichier s'y ajoute. Les fichiers `app/views_perform*.rs` (sauf `_header`) et `domains/perform_tests.rs` ne sont pas compilés. Détail : `BUGS.md`, historique du 29/12/2026 (troisième série).
+
 ## Demande : vingt autres bugs (29/12/2026)
 
 Pour un réglage qui doit glisser : `Glide` (niveau, mélange), `Sweep` (fréquence), `GlidingCut` (coupe-bas/haut avec fondu), tous dans `foniq-dsp/src/glide.rs` ; `Times::follow` (sustain d'une note tenue) ; `SamplerVoice::jump` (la tête de lecture saute, fondu de 2 ms) ; bypass du moteur : `mixer/effect_slot.rs::WetSwitch`, partagé par le graphe et les chaînes parallèles. Ligne de commande : `CommandError::NotAMidiTrack`. Import Ableton : `Speaker` est la coupure de piste, `On` celle du mixeur ; les envois vers les retours ne sont pas lus (limite). Détail : `BUGS.md`, historique du 29/12/2026 (suite).

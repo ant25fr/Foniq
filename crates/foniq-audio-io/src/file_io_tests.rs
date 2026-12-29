@@ -543,3 +543,26 @@ fn a_long_wav_on_disk_is_decoded_to_its_last_frame() {
     eprintln!("REAL head frames {}", head.num_frames());
     assert_eq!(whole.num_frames(), 41_338_752 / 4);
 }
+
+#[test]
+fn an_exported_mp3_reads_back_as_long_as_it_was_and_on_time() {
+    let mut channel = vec![0.0f32; 44_100];
+    channel[10_000] = 1.0;
+    channel[10_001] = 1.0;
+    let audio = DecodedAudio {
+        channels: vec![channel.clone(), channel],
+        sample_rate: 44_100,
+    };
+    let bytes = crate::export_encode::encode_mp3(&audio, "Loop").unwrap();
+
+    let out = decode_audio_cursor(std::io::Cursor::new(bytes), Some("mp3")).unwrap();
+
+    let peak = out.channels[0]
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .map(|(frame, _)| frame)
+        .unwrap();
+    assert!(peak.abs_diff(10_000) <= 2, "click landed on frame {peak}");
+    assert_eq!(out.num_frames(), 44_100);
+}

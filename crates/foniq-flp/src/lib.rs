@@ -118,9 +118,9 @@ impl<'a> Cursor<'a> {
 
 /// A text event: UTF-16 in recent versions, bytes before, ending in a zero.
 fn text(data: &[u8]) -> String {
-    let wide = data.len() >= 2
-        && data.len().is_multiple_of(2)
-        && data.iter().skip(1).step_by(2).all(|b| *b == 0);
+    // UTF-16 ends in two zeros, the older byte strings in one. Looking for
+    // zero high bytes would miss any title that is not Latin-1.
+    let wide = data.len().is_multiple_of(2) && data.ends_with(&[0, 0]);
     let text = if wide {
         let units: Vec<u16> = data
             .as_chunks::<2>()

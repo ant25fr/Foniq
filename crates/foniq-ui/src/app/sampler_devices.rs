@@ -340,6 +340,104 @@ mod tests {
     }
 
     #[test]
+    fn undoing_a_cut_or_a_zone_move_leaves_the_tracks_running() {
+        use foniq_engine::commands::EngineCommand;
+        let (mut app, id) = sampler_app();
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        app.state.project.history = Default::default();
+        let spec = app.state.find_track(id).unwrap().sample_zones[0].spec;
+        let _ = app.update(Message::SetSamplerCuts {
+            track_id: id,
+            cuts: Some(vec![0.5]),
+        });
+        let _ = app.update(Message::SetSamplerZone {
+            track_id: id,
+            index: 0,
+            spec: foniq_instruments::sampler_zones::SampleZoneSpec {
+                key_high: 80,
+                ..spec
+            },
+        });
+
+        let (producer, mut commands) = rtrb::RingBuffer::new(4096);
+        app.cmd_tx = crate::domains::EngineCommandQueue::new(
+            producer,
+            foniq_engine::transport_ring::transport_ring().0,
+        );
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+
+        let sent: Vec<_> = std::iter::from_fn(|| commands.pop().ok()).collect();
+        assert!(!sent
+            .iter()
+            .any(|command| matches!(command, EngineCommand::RemoveTrack(_))));
+        assert!(sent.iter().any(|command| matches!(
+            command,
+            EngineCommand::SetSamplerZoneSpec { index: 0, spec: back, .. } if *back == spec
+        )));
+        assert!(sent
+            .iter()
+            .any(|command| matches!(command, EngineCommand::SetSamplerCuts { cuts: None, .. })));
+    }
+
+    #[test]
+    fn a_zone_whose_file_is_missing_is_saved_until_the_zones_are_replaced() {
+        let (mut app, id) = sampler_app();
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        app.state.find_track_mut(id).unwrap().missing_zones =
+            vec![foniq_core::track::SamplerZoneInfo {
+                source: foniq_core::track::MediaSourceRef::LocalFile {
+                    path: "lost.wav".into(),
+                },
+                root: 36,
+                key_low: 30,
+                key_high: 40,
+                velocity_low: 1,
+                velocity_high: 127,
+            }];
+        app.state.project.history = Default::default();
+        let saved = |app: &App| {
+            let project = app.project_for_save();
+            match &project.tracks[0].native_instrument {
+                Some(foniq_core::track::InstrumentStateInfo::Sampler { zones, .. }) => zones.len(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(saved(&app), 3);
+
+        let _ = app.update(Message::ClearSamplerZones(id));
+        assert_eq!(saved(&app), 0);
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        assert_eq!(saved(&app), 3);
+
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 1)))));
+        assert_eq!(saved(&app), 1);
+        let _ = app.update(Message::Devices(DevicesMsg::SetTrackInstrument(
+            id,
+            InstrumentKind::Sampler,
+        )));
+        assert_eq!(saved(&app), 0);
+    }
+
+    #[test]
+    fn loading_or_clearing_zones_is_an_edit_that_can_be_undone() {
+        let (mut app, id) = sampler_app();
+        app.state.project.dirty = false;
+        let _ = app.update(Message::ClearSamplerZones(id));
+        assert!(!app.state.project.dirty, "nothing to clear");
+
+        let _ = app.update(Message::SamplerZonesLoaded(id, Ok(Box::new(loaded(id, 2)))));
+        assert!(app.state.project.dirty);
+        let zones = |app: &App| app.state.find_track(id).unwrap().sample_zones.len();
+        let _ = app.update(Message::ClearSamplerZones(id));
+        assert_eq!(zones(&app), 0);
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        assert_eq!(zones(&app), 2);
+        let _ = app.update(Message::Project(crate::domains::project::ProjectMsg::Undo));
+        assert_eq!(zones(&app), 0);
+    }
+
+    #[test]
     fn the_waveform_goes_over_the_arrangement_one_scope_at_a_time() {
         let (mut app, id) = sampler_app();
         app.state.view.detail_panel_tab = crate::state::DetailPanelTab::Devices;

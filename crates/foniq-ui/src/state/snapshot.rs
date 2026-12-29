@@ -39,8 +39,6 @@ pub struct ProjectState {
     /// the arrangement, but serialized back into every save so unavailable
     /// media stays relinkable instead of silently vanishing.
     pub unresolved_clips: Vec<crate::message::UnresolvedTimelineClip>,
-    /// Multisample zones whose file was missing at load, saved back as they were.
-    pub unresolved_zones: Vec<(foniq_core::id::TrackId, foniq_core::track::SamplerZoneInfo)>,
     /// Whether the save/discard/cancel dialog raised by a close request with
     /// unsaved edits is up.
     pub close_confirm_open: bool,

@@ -208,7 +208,7 @@ pub fn encode_mp3(audio: &DecodedAudio, title: &str) -> Result<Vec<u8>, FileIoEr
 /// the encoder.
 fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoError> {
     use mp3lame_encoder::{
-        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushNoGap, MonoPcm, Quality, VbrMode,
+        max_required_buffer_size, Bitrate, Builder, DualPcm, FlushGap, MonoPcm, Quality, VbrMode,
     };
 
     /// Frames handed to the encoder at a time.
@@ -275,8 +275,16 @@ fn mp3_frames(audio: &DecodedAudio, rate: Mp3Rate) -> Result<Vec<u8>, FileIoErro
     }
     bytes.reserve(FLUSH_BYTES);
     encoder
-        .flush_to_vec::<FlushNoGap>(&mut bytes)
+        .flush_to_vec::<FlushGap>(&mut bytes)
         .map_err(|error| failed(&error))?;
+    // The encoder left the first frame empty for the tag that says how many
+    // samples it added at both ends: without it, players keep them all.
+    let mut tag = Vec::with_capacity(encoder.lame_tag_size());
+    if encoder.lame_tag_encode_to_vec(&mut tag).is_some() {
+        if let Some(first) = bytes.get_mut(..tag.len()) {
+            first.copy_from_slice(&tag);
+        }
+    }
     Ok(bytes)
 }
 

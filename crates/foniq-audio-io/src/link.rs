@@ -71,11 +71,58 @@ pub fn reconcile(agreed: Agreed, local: State, session: State) -> Reconciled {
     out
 }
 
+/// What a round remembers of the last ones.
+#[derive(Debug, Clone, Copy)]
+pub struct Follower {
+    agreed: Agreed,
+    /// This app's tempo when it last could not take the session's.
+    declined: Option<f64>,
+}
+
+impl Follower {
+    pub fn new(agreed: Agreed) -> Self {
+        Self {
+            agreed,
+            declined: None,
+        }
+    }
+
+    /// One [`reconcile`] with what was agreed. A tempo this app kept because
+    /// it could not take the session's is not one it set: given back, it
+    /// would override every other app.
+    pub fn round(&mut self, local: State, session: State) -> Reconciled {
+        let mut seen = local;
+        if let Some(kept) = self.declined {
+            if differs(local.bpm, kept) {
+                self.declined = None;
+            } else {
+                seen.bpm = self.agreed.bpm;
+            }
+        }
+        let result = reconcile(self.agreed, seen, session);
+        self.agreed = result.agreed;
+        if result.take_bpm.is_some() || result.give_bpm.is_some() {
+            self.declined = None;
+        }
+        result
+    }
+
+    /// The session's tempo could not be taken: this app stays at `kept`.
+    pub fn decline_bpm(&mut self, kept: f64) {
+        self.declined = Some(kept);
+    }
+
+    /// The session's tempo still to be taken, after a [`Self::decline_bpm`].
+    pub fn waiting_bpm(&self) -> Option<f64> {
+        self.declined.map(|_| self.agreed.bpm)
+    }
+}
+
 /// A Link session this app has joined.
 pub struct LinkSession {
     link: AblLink,
     state: SessionState,
-    agreed: Agreed,
+    follower: Follower,
 }
 
 impl LinkSession {
@@ -89,11 +136,21 @@ impl LinkSession {
         Self {
             link,
             state: SessionState::new(),
-            agreed: Agreed {
+            follower: Follower::new(Agreed {
                 bpm,
                 playing: false,
-            },
+            }),
         }
+    }
+
+    /// See [`Follower::decline_bpm`].
+    pub fn decline_bpm(&mut self, kept: f64) {
+        self.follower.decline_bpm(kept);
+    }
+
+    /// See [`Follower::waiting_bpm`].
+    pub fn waiting_bpm(&self) -> Option<f64> {
+        self.follower.waiting_bpm()
     }
 
     /// How many other apps are in the session.
@@ -109,8 +166,7 @@ impl LinkSession {
             bpm: self.state.tempo(),
             playing: self.state.is_playing(),
         };
-        let result = reconcile(self.agreed, local, session);
-        self.agreed = result.agreed;
+        let result = self.follower.round(local, session);
         if result.give_bpm.is_some() || result.give_playing.is_some() {
             let now = self.link.clock_micros();
             if let Some(bpm) = result.give_bpm {
@@ -215,6 +271,27 @@ mod tests {
         let r3 = reconcile(r2.agreed, AT_120, playing);
         assert_eq!(r3.give_playing, Some(false));
         assert_eq!(r3.take_playing, None);
+    }
+
+    #[test]
+    fn a_tempo_that_could_not_be_taken_is_not_given_back() {
+        let mut follower = Follower::new(AT_120);
+        let session = State {
+            bpm: 140.0,
+            ..AT_120
+        };
+        assert_eq!(follower.round(AT_120, session).take_bpm, Some(140.0));
+        follower.decline_bpm(120.0);
+        let next = follower.round(AT_120, session);
+        assert_eq!((next.take_bpm, next.give_bpm), (None, None));
+        assert_eq!(follower.waiting_bpm(), Some(140.0));
+        // A tempo set here afterwards is this app's own, and goes out.
+        let local = State {
+            bpm: 100.0,
+            ..AT_120
+        };
+        assert_eq!(follower.round(local, session).give_bpm, Some(100.0));
+        assert_eq!(follower.waiting_bpm(), None);
     }
 
     #[test]

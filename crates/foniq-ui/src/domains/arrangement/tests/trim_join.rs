@@ -769,3 +769,28 @@ fn a_split_leaves_no_note_of_no_length() {
     assert_eq!(a.tracks[1].note_clips.len(), 2);
     assert!(a.tracks[1].note_clips[1].notes.is_empty());
 }
+
+#[test]
+fn joining_a_warped_clip_reads_between_the_samples_as_playback_does() {
+    let mut a = arrangement_with_tracks(1);
+    // Two hundred frames played at half speed over four hundred.
+    let (track_id, first) = add_audio_clip(&mut a, 0, 0, 400);
+    let (_, second) = add_audio_clip(&mut a, 0, 400, 100);
+    let clip = &mut a.tracks[0].clips[0];
+    clip.audio = Arc::new(foniq_core::audio_buffer::DecodedAudio {
+        channels: vec![(0..200).map(|frame| frame as f32 / 1_000.0).collect()],
+        sample_rate: 44_100,
+    });
+    assert!(clip.warp_markers.add(100, 200, 0, 200, 400));
+    for clip_id in [first, second] {
+        a.selected_clips
+            .insert(ArrangementSelection::AudioClip { track_id, clip_id });
+    }
+    let mut engine = RecordingEngine::default();
+
+    join_selected_audio(&mut a, &mut engine);
+
+    // Frame 101 falls half-way between samples 50 and 51.
+    let joined = a.tracks[0].clips[0].audio.channels[0][101];
+    assert!((joined - 0.0505).abs() < 1e-4, "{joined}");
+}

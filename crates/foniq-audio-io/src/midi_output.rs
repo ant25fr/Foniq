@@ -105,9 +105,83 @@ impl Drop for MidiOutputHost {
     }
 }
 
+/// What a port was left sounding: the keys down and the pedals held, a bit
+/// a key and a bit a channel.
+#[derive(Debug, Default)]
+struct Held {
+    keys: [u128; 16],
+    pedals: u16,
+}
+
+impl Held {
+    const PEDAL: u8 = 64;
+
+    fn note(&mut self, message: &[u8]) {
+        let &[status, first, second] = message else {
+            return;
+        };
+        let channel = usize::from(status & 0x0F);
+        let key = 1u128 << (first & 0x7F);
+        match status & 0xF0 {
+            0x90 if second > 0 => self.keys[channel] |= key,
+            0x80 | 0x90 => self.keys[channel] &= !key,
+            0xB0 if first == Self::PEDAL => {
+                if second >= 64 {
+                    self.pedals |= 1 << channel;
+                } else {
+                    self.pedals &= !(1 << channel);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The messages that let everything go.
+    fn releases(&mut self) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        for (channel, keys) in (0u8..).zip(self.keys.iter_mut()) {
+            if self.pedals & (1 << channel) != 0 {
+                out.push([0xB0 | channel, Self::PEDAL, 0]);
+            }
+            out.extend(
+                (0..128u8)
+                    .filter(|key| *keys & (1u128 << key) != 0)
+                    .map(|key| [0x80 | channel, key, 0]),
+            );
+            *keys = 0;
+        }
+        self.pedals = 0;
+        out
+    }
+}
+
+/// A message too late to be worth sending: a note or a clock tick from
+/// nowhere. A release is sent however late, or its note would never end.
+fn drop_when_stale(message: &[u8]) -> bool {
+    matches!(message, [status, _, velocity] if status & 0xF0 == 0x90 && *velocity > 0)
+        || matches!(message, [0xF8])
+}
+
 struct Port {
     name: String,
     connection: MidiOutputConnection,
+    held: Held,
+}
+
+impl Port {
+    fn send(&mut self, message: &[u8]) {
+        if self.connection.send(message).is_ok() {
+            self.held.note(message);
+        }
+    }
+
+    /// Lets go of what still sounds: the device would hold it for ever once
+    /// nothing is sent to it any more.
+    fn release(&mut self) {
+        for message in self.held.releases() {
+            let _ = self.connection.send(&message);
+        }
+    }
 }
 
 /// What identifies a port across a replug: the name without what the system
@@ -172,6 +246,17 @@ fn connect(name: &str) -> Result<MidiOutputConnection, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Puts `message` among those waiting. The ring takes a block's messages
+/// track after track, not in time order: one behind a later one would wait
+/// for it. Blocks stay in the order they were rendered.
+fn queue(pending: &mut VecDeque<MidiOutMessage>, message: MidiOutMessage) {
+    let at = pending
+        .iter()
+        .rposition(|held| held.block_start != message.block_start || held.frame <= message.frame)
+        .map_or(0, |before| before + 1);
+    pending.insert(at, message);
+}
+
 fn run(mut ring: MidiOutReceiver, orders: Receiver<Order>, reports: Sender<OutputReport>) {
     timer::raise_resolution();
     let mut slots: Vec<Option<Port>> = (0..MIDI_OUT_SLOTS).map(|_| None).collect();
@@ -181,6 +266,7 @@ fn run(mut ring: MidiOutReceiver, orders: Receiver<Order>, reports: Sender<Outpu
         loop {
             match orders.try_recv() {
                 Ok(Order::Stop) | Err(TryRecvError::Disconnected) => {
+                    slots.iter_mut().flatten().for_each(Port::release);
                     timer::restore_resolution();
                     return;
                 }
@@ -190,7 +276,7 @@ fn run(mut ring: MidiOutReceiver, orders: Receiver<Order>, reports: Sender<Outpu
             }
         }
         while let Ok(message) = ring.pop() {
-            pending.push_back(message);
+            queue(&mut pending, message);
         }
         let now = Instant::now();
         let mut next_due: Option<Instant> = None;
@@ -202,10 +288,11 @@ fn run(mut ring: MidiOutReceiver, orders: Receiver<Order>, reports: Sender<Outpu
             }
             // Something that waited far too long is stale: playing it now would
             // be a note out of nowhere, a clock out of step.
-            let stale = now.saturating_duration_since(due) > MAX_HOLD;
+            let stale =
+                now.saturating_duration_since(due) > MAX_HOLD && drop_when_stale(message.bytes());
             if !stale {
                 if let Some(Some(port)) = slots.get_mut(usize::from(message.slot)) {
-                    let _ = port.connection.send(message.bytes());
+                    port.send(message.bytes());
                 }
             }
             pending.pop_front();
@@ -231,14 +318,18 @@ fn reconnect(
             (None, None) => continue,
             _ => {}
         }
-        // The old connection closes as it is dropped.
-        *place = None;
+        // The old connection closes as it is dropped, once its notes are let
+        // go.
+        if let Some(mut old) = place.take() {
+            old.release();
+        }
         let Some(name) = target else { continue };
         match connect(name) {
             Ok(connection) => {
                 *place = Some(Port {
                     name: name.to_owned(),
                     connection,
+                    held: Held::default(),
                 });
                 let _ = reports.send(OutputReport::Connected {
                     slot,
@@ -294,6 +385,60 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_messages_of_a_block_are_sent_in_time_order_and_blocks_as_they_came() {
+        let message = |block_start, frame, pitch| MidiOutMessage {
+            slot: 0,
+            len: 3,
+            bytes: [0x90, pitch, 100, 0, 0, 0, 0, 0, 0, 0],
+            block_start,
+            frame,
+            sample_rate: 48_000,
+        };
+        let first = Instant::now();
+        let second = first + Duration::from_millis(1);
+        let mut pending = VecDeque::new();
+        for held in [
+            message(first, 500, 1),
+            message(first, 0, 2),
+            message(first, 500, 3),
+            message(second, 0, 4),
+        ] {
+            queue(&mut pending, held);
+        }
+        let pitches: Vec<u8> = pending.iter().map(|held| held.bytes[1]).collect();
+        assert_eq!(pitches, [2, 1, 3, 4]);
+    }
+
+    #[test]
+    fn what_a_port_was_left_sounding_is_let_go() {
+        let mut held = Held::default();
+        for message in [
+            [0x90, 60, 100],
+            [0x91, 62, 100],
+            [0x90, 64, 100],
+            [0x90, 64, 0],
+            [0xB0, 64, 127],
+        ] {
+            held.note(&message);
+        }
+        assert_eq!(
+            held.releases(),
+            [[0xB0, 64, 0], [0x80, 60, 0], [0x81, 62, 0]]
+        );
+        assert!(held.releases().is_empty());
+    }
+
+    #[test]
+    fn a_late_release_is_still_sent_and_a_late_note_is_not() {
+        assert!(drop_when_stale(&[0x90, 60, 100]));
+        assert!(drop_when_stale(&[0xF8]));
+        assert!(!drop_when_stale(&[0x80, 60, 0]));
+        assert!(!drop_when_stale(&[0x90, 60, 0]));
+        assert!(!drop_when_stale(&[0xB0, 64, 0]));
+        assert!(!drop_when_stale(&[0xFC]));
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! pitch-synchronous overlap-add, so the sound keeps its length and timbre.
 
 use crate::audio_buffer::DecodedAudio;
-use crate::audio_to_midi::{mono, pitch_of};
+use crate::audio_to_midi::{for_pitch, mono, pitch_of};
 use crate::onset::{detect_onsets, TransientSensitivity};
 use crate::pitch_purity::{hann, is_single_voice, WINDOW as PURITY_WINDOW};
 
@@ -117,21 +117,21 @@ pub fn analyze(audio: &DecodedAudio) -> Vec<PitchNote> {
     let rate = audio.sample_rate as f32;
     let hop = ((rate * HOP_SECONDS) as usize).max(1);
     let weight = hann(PURITY_WINDOW);
+    let (low, low_rate, factor) = for_pitch(&samples, audio.sample_rate);
     let readings: Vec<Option<f32>> = (0..samples.len())
         .step_by(hop)
         .map(|start| {
-            let window = &samples[start..(start + WINDOW).min(samples.len())];
-            let head = &window[..hop.min(window.len())];
+            let head = &samples[start..(start + hop).min(samples.len())];
             let level = head.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+            let at = (start / factor).min(low.len());
             (level > peak * 0.05)
-                .then(|| pitch_of(window, rate))
+                .then(|| pitch_of(&low[at..(at + WINDOW).min(low.len())], low_rate))
                 .flatten()
                 // A chord or a noise is not a note sung: it is left out.
                 .filter(|pitch| {
-                    let from = start.saturating_sub((PURITY_WINDOW - WINDOW) / 2);
-                    samples
-                        .get(from..from + PURITY_WINDOW)
-                        .is_some_and(|wide| is_single_voice(wide, &weight, *pitch, rate))
+                    let from = at.saturating_sub((PURITY_WINDOW - WINDOW) / 2);
+                    low.get(from..from + PURITY_WINDOW)
+                        .is_some_and(|wide| is_single_voice(wide, &weight, *pitch, low_rate))
                 })
                 .and_then(midi_of)
         })

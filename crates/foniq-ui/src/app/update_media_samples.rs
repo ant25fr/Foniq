@@ -339,7 +339,10 @@ impl App {
         let count = self
             .state
             .find_track_mut(track_id)
-            .map(|track| std::mem::take(&mut track.sample_zones).len())
+            .map(|track| {
+                track.missing_zones.clear();
+                std::mem::take(&mut track.sample_zones).len()
+            })
             .unwrap_or(0);
         // Each removal shifts the rest down, so the first goes `count` times.
         for _ in 0..count {

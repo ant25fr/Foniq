@@ -528,6 +528,7 @@ impl canvas::Program<Message> for AutomationLaneWidget {
             || state.erase_drag.is_some()
             || state.height_drag.is_some()
             || state.pencil_drag.is_some()
+            || state.shape_drag.is_some()
             || state.clip_drag.is_some();
         let clamped_fallback = || {
             dragging

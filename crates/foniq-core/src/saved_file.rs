@@ -7,9 +7,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Writes `bytes` beside `path`, then renames them over it, so an
-/// interrupted write leaves the earlier file as it was.
+/// interrupted write leaves the earlier file as it was. A link is followed to
+/// the file it names, and a file keeps the permissions it had.
 pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    // Renaming over a link would put a file in its place and leave the one
+    // it names as it was. A link that leads nowhere is replaced.
+    let followed = path
+        .is_symlink()
+        .then(|| std::fs::canonicalize(path).ok())
+        .flatten();
+    let path = followed.as_deref().unwrap_or(path);
+    let permissions = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|held| held.permissions())
+        .filter(|held| !held.readonly());
     let temporary = sibling(
         path,
         &format!(
@@ -20,6 +33,10 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     );
     let written = std::fs::File::create(&temporary)
         .and_then(|mut file| {
+            if let Some(permissions) = permissions {
+                // Refused on some shares: the file is still worth writing.
+                let _ = file.set_permissions(permissions);
+            }
             file.write_all(bytes)?;
             // On disk before it takes the old file's place.
             file.sync_all()
@@ -92,6 +109,26 @@ mod tests {
 
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_and_the_permissions_of_a_file_are_kept() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let folder = folder("link");
+        let real = folder.join("song.foniq");
+        std::fs::write(&real, "old").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = folder.join("latest.foniq");
+        symlink(&real, &link).unwrap();
+
+        replace_file(&link, b"new").unwrap();
+
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

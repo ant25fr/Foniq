@@ -104,3 +104,29 @@ fn silence_and_noise_hold_no_melody() {
     assert!(notes_of(&sound(samples), Reading::Melody).is_empty());
     assert!(notes_of(&sound(vec![f32::NAN; 4_096]), Reading::Melody).is_empty());
 }
+
+#[test]
+fn a_low_note_is_heard_at_high_sample_rates_too() {
+    for rate in [48_000u32, 96_000, 192_000] {
+        // C2, 65.4 Hz, for half a second.
+        let length = rate as usize / 2;
+        let channel: Vec<f32> = (0..length)
+            .map(|n| (TAU * 65.406 * n as f32 / rate as f32).sin() * 0.6)
+            .collect();
+        let audio = DecodedAudio {
+            channels: vec![channel],
+            sample_rate: rate,
+        };
+
+        let notes = notes_of(&audio, Reading::Melody);
+
+        let pitches: Vec<u8> = notes.iter().map(|note| note.pitch).collect();
+        assert_eq!(pitches.first(), Some(&36), "{rate} Hz: {notes:?}");
+        assert!(
+            crate::pitch_correction::analyze(&audio)
+                .iter()
+                .any(|note| (note.center - 36.0).abs() < 0.3),
+            "{rate} Hz"
+        );
+    }
+}

@@ -55,6 +55,9 @@ pub struct ProjectTrack {
     /// The zones of a multisample Sampler, in the order the engine holds
     /// them.
     pub sample_zones: Vec<UiSampleZone>,
+    /// Saved zones whose file was missing at load, saved back as they were.
+    /// They go with the track's zones: cleared and undone together.
+    pub missing_zones: Vec<foniq_core::track::SamplerZoneInfo>,
     /// Slice cuts placed by hand; `None` while the slice controls place them.
     pub sample_cuts: Option<Vec<f32>>,
     pub instrument_params: Vec<f32>,
@@ -121,6 +124,7 @@ impl ProjectTrack {
             sample_source: None,
             sample_audio: None,
             sample_zones: Vec::new(),
+            missing_zones: Vec::new(),
             sample_cuts: None,
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),
@@ -171,6 +175,7 @@ impl ProjectTrack {
             sample_source: None,
             sample_audio: None,
             sample_zones: Vec::new(),
+            missing_zones: Vec::new(),
             sample_cuts: None,
             instrument_params: Vec::new(),
             drum_rack_pads: default_drum_rack_pads(),

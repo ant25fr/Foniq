@@ -274,7 +274,13 @@ impl ParamFormat {
             return Some(0.0);
         }
         // A decimal comma would otherwise cut the number short.
-        let text = text.replace(',', ".");
+        let mut text = text.replace(',', ".");
+        // A rate divider reads "1/8": typed back, it is 8 and not 1.
+        if matches!(self, Self::RateDivider { host_rate: None }) {
+            if let Some(divider) = text.strip_prefix("1/") {
+                text = divider.trim().to_string();
+            }
+        }
         let split = text
             .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+')))
             .unwrap_or(text.len());

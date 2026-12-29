@@ -176,6 +176,8 @@ pub struct EngineTrack {
     pickup_launch_notes: bool,
     /// The wheels and aftertouch the clips have last given the instrument.
     pub(crate) written_controllers: [foniq_core::midi_expression::MidiExpression; 3],
+    /// The clip gestures the hardware port last had.
+    pub(crate) hardware_controllers: [foniq_core::midi_expression::MidiExpression; 3],
     pub solo: bool,
     /// The rendered clip that stands for the track while it is frozen.
     pub frozen: Option<ClipId>,

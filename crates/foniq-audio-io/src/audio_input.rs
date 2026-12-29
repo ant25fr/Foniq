@@ -118,6 +118,13 @@ impl StereoRing {
         true
     }
 
+    /// How many frames wait to be read, as the consumer sees it.
+    fn len(&self) -> usize {
+        let head = self.head.load(Ordering::Acquire);
+        let tail = self.tail.load(Ordering::Relaxed);
+        (head + self.slots.len() - tail) % self.slots.len()
+    }
+
     fn pop(&self) -> Option<[f32; 2]> {
         let tail = self.tail.load(Ordering::Relaxed);
         if tail == self.head.load(Ordering::Acquire) {
@@ -139,6 +146,8 @@ impl StereoRing {
 /// and UI thread without locks.
 pub struct AudioInputBridge {
     input: StereoRing,
+    /// The most frames the device has handed over at once.
+    input_block: AtomicUsize,
     recorded: StereoRing,
     route: AtomicU32,
     target_track: AtomicU64,
@@ -169,6 +178,7 @@ impl AudioInputBridge {
     pub fn new(capacity_frames: usize) -> Self {
         Self {
             input: StereoRing::new(capacity_frames),
+            input_block: AtomicUsize::new(0),
             recorded: StereoRing::new(capacity_frames),
             route: AtomicU32::new(0),
             target_track: AtomicU64::new(0),
@@ -362,6 +372,18 @@ impl AudioInputBridge {
         if counting_in {
             self.counted.drain();
         }
+        // Input that waited through blocks the output never asked for (a
+        // stream starting, a locked engine, a faster device clock) would
+        // stay late for good: past twice what the two block sizes explain,
+        // the oldest is let go.
+        let expected =
+            destination.len() / channels.max(1) + self.input_block.load(Ordering::Relaxed);
+        let waiting = self.input.len();
+        if waiting > expected * 2 {
+            for _ in expected..waiting {
+                self.input.pop();
+            }
+        }
         if recording {
             self.latch_record_start_position(if self.uses_output_clock() {
                 output_position
@@ -459,6 +481,8 @@ impl AudioInputBridge {
         if self.resample_source_track_raw().is_some() {
             return;
         }
+        self.input_block
+            .fetch_max(data.len() / channels.max(1), Ordering::Relaxed);
         let route = self.route();
         let mut peak_l = 0.0f32;
         let mut peak_r = 0.0f32;
@@ -762,6 +786,24 @@ mod tests {
         bridge.push_interleaved(&[0.1f32, 0.2], 2);
         assert_eq!(bridge.meter(), (0.8, 0.6));
         assert_eq!(bridge.meter(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn input_left_waiting_does_not_stay_late_for_good() {
+        let bridge = AudioInputBridge::new(64);
+        bridge.set_target(Some(TrackId::new()), true);
+        bridge.set_route(AudioInputRoute::Mono { channel: 0 });
+        // Twenty blocks arrive while the output asks for none.
+        for block in 0..20 {
+            let value = block as f32 / 100.0;
+            bridge.push_interleaved(&[value, value], 1);
+        }
+        let mut output = [0.0; 4];
+        bridge.clock_output(&mut output, 2, 0, 0);
+        // What is heard is the latest input, not the first.
+        assert_eq!(output, [0.18, 0.18, 0.18, 0.18]);
+        bridge.clock_output(&mut output, 2, 0, 0);
+        assert_eq!(output, [0.19, 0.19, 0.19, 0.19]);
     }
 
     #[test]

@@ -368,6 +368,11 @@ impl AudioEngine {
                 self.apply_pending_device_parameters(track_id, Some(slot.id), |index, value| {
                     slot.effect.set_param(index, value)
                 });
+                // Bypassed while it was away, its dry signal is already heard:
+                // there is nothing to fade from.
+                if pending.bypass {
+                    self.routing.forget_bypass(track_id, slot.id);
+                }
                 if let Some(track) = self.channel_mut(track_id) {
                     if track.effects.len() == track.effects.capacity()
                         && reserved_effects.capacity() > track.effects.len()

@@ -133,8 +133,8 @@ pub fn translate_mpe(
                 *slot = as_event(gesture);
             }
         }
-        MidiEvent::NoteOff { .. } => {
-            tracker.note_off(channel);
+        MidiEvent::NoteOff { pitch } => {
+            tracker.note_off(channel, pitch);
             out[0] = Some(event);
         }
         MidiEvent::PitchBend { value } => {

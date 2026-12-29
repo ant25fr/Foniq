@@ -103,6 +103,13 @@ fn what_is_not_an_flp_or_is_cut_is_an_error_never_a_panic() {
 }
 
 #[test]
+fn a_title_beyond_latin_1_is_read() {
+    let title = "\u{2019}t\u{e9} \u{591c}";
+    let info = inspect(&file(&[event(194, &wide(title))])).unwrap();
+    assert_eq!(info.title.as_deref(), Some(title));
+}
+
+#[test]
 fn the_extension_is_recognised() {
     assert!(is_flp(Path::new("a.FLP")));
     assert!(!is_flp(Path::new("a.als")));

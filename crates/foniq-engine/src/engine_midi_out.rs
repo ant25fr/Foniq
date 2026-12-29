@@ -1,11 +1,12 @@
 //! What a block sends to MIDI hardware: the notes of tracks that have an
-//! output port, and the clock, transport messages and time code of the
-//! project (`foniq_core::midi_sync`).
+//! output port, the wheels and aftertouch their clips write, and the clock,
+//! transport messages and time code of the project (`foniq_core::midi_sync`).
 //!
 //! Everything here runs on the audio thread: it writes to a ring of fixed
 //! capacity and never waits, allocates or talks to a driver.
 
 use super::*;
+use foniq_core::midi_expression::MidiExpression;
 use foniq_core::midi_sync::{SyncBlock, MAX_MESSAGE_BYTES};
 use foniq_core::note_output::BlockNote;
 use foniq_core::track::TrackMidiOutput;
@@ -38,6 +39,7 @@ impl AudioEngine {
                 track.hardware_notes.clear();
                 track.hardware_held = 0;
                 track.hardware_release_pending = false;
+                track.hardware_controllers = MidiExpression::AT_REST;
                 continue;
             };
             if std::mem::take(&mut track.hardware_release_pending) {
@@ -50,6 +52,16 @@ impl AudioEngine {
                     rate,
                 );
             }
+            // Ahead of the notes: a bend is there when its note starts.
+            write_gestures(
+                &mut self.midi_out,
+                output,
+                &mut track.hardware_controllers,
+                track.written_controllers,
+                base,
+                started,
+                rate,
+            );
             // A release before a strike on the same frame.
             track
                 .hardware_notes
@@ -87,6 +99,15 @@ impl AudioEngine {
                 &mut self.midi_out,
                 old,
                 &mut track.hardware_held,
+                0,
+                started,
+                rate,
+            );
+            write_gestures(
+                &mut self.midi_out,
+                old,
+                &mut track.hardware_controllers,
+                MidiExpression::AT_REST,
                 0,
                 started,
                 rate,
@@ -163,6 +184,33 @@ fn write_note(
         [0x80 | channel, note.pitch & 127, 0]
     };
     writer.write(output.slot, &bytes, base + note.frame, started, rate);
+}
+
+/// Sends the gestures that differ from the ones the port last had.
+fn write_gestures(
+    writer: &mut crate::midi_out::MidiOutWriter,
+    output: TrackMidiOutput,
+    held: &mut [MidiExpression; 3],
+    wanted: [MidiExpression; 3],
+    frame: u32,
+    started: std::time::Instant,
+    rate: u32,
+) {
+    for (gesture, held) in wanted.into_iter().zip(held) {
+        if gesture == *held {
+            continue;
+        }
+        *held = gesture;
+        let mut bytes = gesture.bytes();
+        bytes[0] |= output.channel & 15;
+        // Channel aftertouch has one data byte.
+        let length = if matches!(gesture, MidiExpression::Pressure(_)) {
+            2
+        } else {
+            3
+        };
+        writer.write(output.slot, &bytes[..length], frame, started, rate);
+    }
 }
 
 /// Ends every note the hardware was told to hold, and says all notes off.

@@ -1,5 +1,5 @@
 //! The Missing files dialog: finding a project's audio files again and
-//! relinking its clips to them.
+//! relinking its clips and devices to them.
 
 use std::path::PathBuf;
 
@@ -16,11 +16,9 @@ impl App {
     /// After a project opens: lists its missing files and, when there are
     /// any, opens the dialog and searches the usual places for them.
     pub(super) fn find_missing_files(&mut self) -> Task<Message> {
+        let entries = self.missing_entries();
         let state = &mut self.state.missing_files;
-        state.entries = missing_files::missing_of(
-            &self.state.project.unresolved_clips,
-            self.state.transport.sample_rate,
-        );
+        state.entries = entries;
         state.open = !state.entries.is_empty();
         if !state.open {
             return Task::none();
@@ -32,6 +30,16 @@ impl App {
                 .chain(self.state.browser.roots.iter().cloned())
                 .collect();
         self.search_missing(folders)
+    }
+
+    /// The files the project's clips and devices name and cannot find.
+    fn missing_entries(&self) -> Vec<missing_files::MissingEntry> {
+        let mut entries = missing_files::missing_of(
+            &self.state.project.unresolved_clips,
+            self.state.transport.sample_rate,
+        );
+        missing_files::add_missing_devices(&mut entries, &mut self.project_for_save());
+        entries
     }
 
     fn search_missing(&mut self, folders: Vec<PathBuf>) -> Task<Message> {
@@ -113,23 +121,33 @@ impl App {
         Task::none()
     }
 
-    /// Points the clips at the files found and opens the project again with
+    /// Points the clips and devices at the files found and opens the project again with
     /// them, in the background.
     fn relink_missing_files(&mut self) -> Task<Message> {
         let moved = missing_files::relinked(
             &mut self.state.project.unresolved_clips,
             &self.state.missing_files.entries,
         );
-        if moved == 0 {
+        let devices = missing_files::relink_devices(
+            &mut self.project_for_save(),
+            &self.state.missing_files.entries,
+        );
+        if moved + devices == 0 {
             return Task::none();
         }
-        self.state.status_text = format!("Relinking {moved} clips...");
+        self.state.status_text = format!("Relinking {} files...", self.found_missing_count());
         self.reload_relinked()
+    }
+
+    fn found_missing_count(&self) -> usize {
+        self.state.missing_files.found_count()
     }
 
     fn reload_relinked(&mut self) -> Task<Message> {
         self.state.missing_files.relinking = Some(self.save_runtime.project_revision());
-        let project = self.project_for_save();
+        let mut project = self.project_for_save();
+        // Devices keep their paths in the document itself.
+        missing_files::relink_devices(&mut project, &self.state.missing_files.entries);
         let current = self.state.project.current_path.clone();
         let path = current.clone().unwrap_or_else(|| PathBuf::from("Untitled"));
         // A container keeps the project's own media beside the clips relinked.
@@ -173,10 +191,7 @@ impl App {
         self.state.project.current_path = current;
         self.state.view.workspace = workspace;
         self.state.project.dirty = true;
-        let left = missing_files::missing_of(
-            &self.state.project.unresolved_clips,
-            self.state.transport.sample_rate,
-        );
+        let left = self.missing_entries();
         // Others may have gone missing meanwhile.
         let relinked = self
             .state
@@ -254,13 +269,7 @@ impl App {
                         ]
                         .spacing(2)
                         .width(Length::Fill),
-                        text(format!(
-                            "{} clip{}",
-                            entry.clips,
-                            if entry.clips == 1 { "" } else { "s" }
-                        ))
-                        .size(10)
-                        .color(th::text_dim()),
+                        text(players_label(entry)).size(10).color(th::text_dim()),
                         action("Locate...", Some(MissingFilesMsg::Locate(index)), false),
                     ]
                     .spacing(10)
@@ -296,8 +305,8 @@ impl App {
             column![
                 header,
                 text(
-                    "These audio files were not where the project left them; their clips stay \
-                     silent until they are found. Apply relinks the clips to the files found."
+                    "These audio files were not where the project left them; what plays them \
+                     stays silent until they are found. Apply relinks it to the files found."
                 )
                 .size(11)
                 .color(th::text_dim()),
@@ -316,6 +325,20 @@ impl App {
             MenuOverlay::MissingFiles,
         )
     }
+}
+
+/// What plays a missing file: "2 clips", "1 device", or both.
+fn players_label(entry: &missing_files::MissingEntry) -> String {
+    let count = |count: usize, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    [count(entry.clips, "clip"), count(entry.devices, "device")]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -399,6 +422,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_moved_instrument_sample_is_found_and_relinked() {
+        use foniq_core::track::InstrumentStateInfo;
+
+        let folder = tempfile::tempdir().unwrap();
+        let rate = super::super::test_support::app()
+            .state
+            .transport
+            .sample_rate;
+        let audio = foniq_core::audio_buffer::DecodedAudio {
+            channels: vec![vec![0.25; 2_000]; 2],
+            sample_rate: rate,
+        };
+        let (mut app, track) = app_with_two_break_clips(folder.path(), &audio);
+        app.state.arrange_content_mut(track).clips.clear();
+        app.state.find_track_mut(track).unwrap().kind = foniq_core::midi::TrackKind::Midi;
+        let wav = folder.path().join("kick.wav");
+        foniq_audio_io::file_io::write_wav_file(&wav, &audio).unwrap();
+        let _ = app.update(Message::Devices(
+            crate::domains::devices::DevicesMsg::SetTrackInstrument(
+                track,
+                foniq_core::midi::InstrumentKind::Sampler,
+            ),
+        ));
+        let mut project = app.project_for_save();
+        let gone = folder.path().join("gone").join("kick.wav");
+        let Some(InstrumentStateInfo::Sampler { source, .. }) =
+            &mut project.tracks[0].native_instrument
+        else {
+            panic!("a Sampler");
+        };
+        *source = Some(MediaSourceRef::LocalFile { path: gone });
+        let project_path = folder.path().join("song.foniq");
+        super::super::save_project_async(project_path.clone(), None, project)
+            .await
+            .unwrap();
+
+        let mut reopened = super::super::test_support::app();
+        run_until_idle(
+            &mut reopened,
+            Message::ProjectOpenPathSelected(Some(project_path)),
+        )
+        .await;
+
+        let state = &reopened.state.missing_files;
+        assert!(state.open);
+        assert_eq!(state.entries.len(), 1);
+        assert_eq!(players_label(&state.entries[0]), "1 device");
+        assert_eq!(state.entries[0].found.as_deref(), Some(wav.as_path()));
+
+        run_until_idle(&mut reopened, Message::MissingFiles(MissingFilesMsg::Apply)).await;
+
+        assert!(!reopened.state.missing_files.open);
+        let sampler = &reopened.state.project_tracks.tracks[0];
+        assert!(sampler.sample_audio.is_some());
+        assert!(reopened.state.project.dirty);
+    }
+
+    #[tokio::test]
     async fn more_files_gone_during_a_relink_are_counted_without_underflow() {
         let folder = tempfile::tempdir().unwrap();
         let audio = foniq_core::audio_buffer::DecodedAudio {
@@ -433,6 +514,7 @@ mod tests {
             original: PathBuf::from("gone/break.wav"),
             name: "break.wav".into(),
             clips: 2,
+            devices: 0,
             needed_seconds: None,
             found: None,
         }];

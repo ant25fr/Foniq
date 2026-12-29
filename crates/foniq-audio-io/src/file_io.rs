@@ -143,7 +143,7 @@ fn probe_unguarded(path: &Path) -> Option<f64> {
         .format(
             &extension_hint(path),
             mss,
-            &FormatOptions::default(),
+            &gapless(),
             &MetadataOptions::default(),
         )
         .ok()?;
@@ -250,7 +250,7 @@ fn decode_unguarded(
 ) -> Result<DecodedAudio, FileIoError> {
     // Probe the format.
     let probe = symphonia::default::get_probe();
-    let format_opts = FormatOptions::default();
+    let format_opts = gapless();
     let metadata_opts = MetadataOptions::default();
 
     let probed = probe
@@ -393,6 +393,15 @@ fn decode_unguarded(
         channels: channel_data,
         sample_rate,
     })
+}
+
+/// Leaves out the samples a lossy encoder added at both ends, where the file
+/// says how many: a loop stays as long as it was made, and starts on time.
+fn gapless() -> FormatOptions {
+    FormatOptions {
+        enable_gapless: true,
+        ..FormatOptions::default()
+    }
 }
 
 /// Build a symphonia [`Hint`] from the file extension.

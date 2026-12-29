@@ -371,12 +371,27 @@ impl MidiFile {
         let beats = |tick: u64| (tick as f64 / ticks_per_beat).min(NOTE_CONTENT_END_BEATS);
         let mut end_tick = 0;
         let mut tracks = Vec::new();
-        for events in &smf.tracks {
-            let track = TickTrack::read(events);
+        let read: Vec<_> = smf
+            .tracks
+            .iter()
+            .map(|events| TickTrack::read(events))
+            .collect();
+        // Wheels written on a track of their own belong to the notes of
+        // their channel.
+        let loose: Vec<_> = read
+            .iter()
+            .filter(|track| track.notes.is_empty())
+            .flat_map(|track| track.controllers.iter().copied())
+            .collect();
+        for track in read {
             end_tick = end_tick.max(track.end_tick);
             if track.notes.is_empty() {
                 continue;
             }
+            let channels = track
+                .notes
+                .iter()
+                .fold(0u16, |mask, note| mask | 1 << (note.channel & 0x0f));
             let mut notes: Vec<_> = track
                 .notes
                 .iter()
@@ -395,7 +410,12 @@ impl MidiFile {
             let mut controllers: Vec<_> = track
                 .controllers
                 .iter()
-                .map(|&(tick, expression)| ControllerEvent {
+                .chain(
+                    loose
+                        .iter()
+                        .filter(|(_, channel, _)| channels & (1 << (channel & 0x0f)) != 0),
+                )
+                .map(|&(tick, _, expression)| ControllerEvent {
                     beat: beats(tick),
                     expression,
                 })
@@ -575,8 +595,8 @@ struct TickNote {
 struct TickTrack {
     name: Option<String>,
     notes: Vec<TickNote>,
-    /// Wheel and aftertouch moves with their ticks.
-    controllers: Vec<(u64, MidiExpression)>,
+    /// Wheel and aftertouch moves with their ticks and channels.
+    controllers: Vec<(u64, u8, MidiExpression)>,
     end_tick: u64,
 }
 
@@ -624,7 +644,7 @@ impl TickTrack {
                         }
                         message => {
                             if let Some(expression) = expression_of(message) {
-                                reader.controllers.push((tick, expression));
+                                reader.controllers.push((tick, channel, expression));
                             }
                         }
                     }

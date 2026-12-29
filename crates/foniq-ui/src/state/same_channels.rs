@@ -78,7 +78,8 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         sample_source,
         sample_audio,
         sample_zones,
-        sample_cuts,
+        missing_zones: _,
+        sample_cuts: _,
         instrument_params,
         drum_rack_pads,
         selected_drum_pad: _,
@@ -106,12 +107,11 @@ fn same_track(track: &ProjectTrack, other: &ProjectTrack) -> bool {
         && *sample_name == other.sample_name
         && *sample_source == other.sample_source
         && same_audio(sample_audio, &other.sample_audio)
-        && *sample_cuts == other.sample_cuts
         && sample_zones.len() == other.sample_zones.len()
         && sample_zones
             .iter()
             .zip(&other.sample_zones)
-            .all(|(zone, other)| zone.source == other.source && zone.spec == other.spec)
+            .all(|(zone, other)| zone.source == other.source)
         && (instrument_kind.is_some() || *instrument_params == other.instrument_params)
         && all_same(drum_rack_pads, &other.drum_rack_pads, same_pad)
         && *plugin_instrument_name == other.plugin_instrument_name

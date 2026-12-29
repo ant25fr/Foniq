@@ -457,3 +457,12 @@ fn the_wheel_reads_a_percentage_in_whole_points() {
     let up = ParamFormat::Percent.wheel(0.5, 0.0, 1.0, 1.0, false);
     assert!((up - 0.51).abs() < 1e-5, "{up}");
 }
+
+#[test]
+fn a_rate_divider_typed_as_it_reads_is_that_divider() {
+    let format = ParamFormat::RateDivider { host_rate: None };
+    for value in [1.0, 8.0, 32.0] {
+        assert_eq!(format.parse(&format.format(value), 1.0, 64.0), Some(value));
+    }
+    assert_eq!(format.parse("8", 1.0, 64.0), Some(8.0));
+}

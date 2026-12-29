@@ -347,6 +347,7 @@ impl UiClip {
         self.fades = self.fades.clamped_to(self.duration);
     }
 
+    #[cfg(test)]
     pub(crate) fn source_frame_at(&self, clip_frame: u64) -> u64 {
         self.source_frame_position_at(clip_frame).round() as u64
     }

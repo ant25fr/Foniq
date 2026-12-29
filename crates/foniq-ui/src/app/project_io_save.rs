@@ -398,12 +398,15 @@ impl App {
                 timeline.clips.push(unresolved.info.clone());
             }
         }
-        for (id, zone) in &self.state.project.unresolved_zones {
-            let saved = project.tracks.iter_mut().find(|track| track.id == *id);
+        for track in &self.state.project_tracks.tracks {
+            if track.missing_zones.is_empty() {
+                continue;
+            }
+            let saved = project.tracks.iter_mut().find(|saved| saved.id == track.id);
             if let Some(foniq_core::track::InstrumentStateInfo::Sampler { zones, .. }) =
-                saved.and_then(|track| track.native_instrument.as_mut())
+                saved.and_then(|saved| saved.native_instrument.as_mut())
             {
-                zones.push(zone.clone());
+                zones.extend(track.missing_zones.iter().cloned());
             }
         }
         project

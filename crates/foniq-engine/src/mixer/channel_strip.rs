@@ -33,6 +33,7 @@ impl EngineTrack {
             launch_declick: GainRamp::default(),
             pickup_launch_notes: false,
             written_controllers: foniq_core::midi_expression::MidiExpression::AT_REST,
+            hardware_controllers: foniq_core::midi_expression::MidiExpression::AT_REST,
             solo: false,
             frozen: None,
             modulation: ModulationState::default(),

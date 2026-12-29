@@ -206,3 +206,21 @@ fn pressing_a_bar_picks_its_clip() {
         }))
     ));
 }
+
+#[test]
+fn a_line_dragged_out_of_the_lane_follows_to_its_edge() {
+    let mut widget = widget(Vec::new());
+    widget.pencil = true;
+    widget.shape = DrawShape::Line;
+    let from = Point::new(widget.beat_to_x(1.0), LANE_HEIGHT / 2.0);
+    let above = Point::new(widget.beat_to_x(3.0), -30.0);
+
+    let message = drag(&widget, &mut LaneInteraction::default(), from, above);
+
+    let Some(Message::Automation(AutomationMsg::ShapeDraw { points, .. })) = message else {
+        panic!("{message:?}");
+    };
+    let end = points.last().copied().unwrap_or_default();
+    near(end.0, 3.0);
+    near(f64::from(end.1), 1.0);
+}

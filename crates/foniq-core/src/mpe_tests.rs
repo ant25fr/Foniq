@@ -65,10 +65,21 @@ fn a_note_that_goes_up_leaves_its_channel_at_rest() {
     let mut tracker = MpeTracker::default();
     let _ = tracker.note_on(5, 50);
     let _ = tracker.bend(5, 8191, 48.0);
-    tracker.note_off(5);
+    tracker.note_off(5, 50);
     assert_eq!(tracker.pitch_on(5), None);
     // The next note on that channel starts at rest, with nothing to apply.
     assert_eq!(tracker.note_on(5, 52), [None; 3]);
+}
+
+#[test]
+fn releasing_the_older_of_two_notes_leaves_the_newer_one_its_gestures() {
+    let mut tracker = MpeTracker::default();
+    let _ = tracker.note_on(5, 50);
+    // A controller out of channels plays a second note on the same one.
+    let _ = tracker.note_on(5, 62);
+    tracker.note_off(5, 50);
+    assert_eq!(tracker.pitch_on(5), Some(62));
+    assert_eq!(tracker.bend(5, 8191, 48.0).unwrap().pitch, 62);
 }
 
 #[test]

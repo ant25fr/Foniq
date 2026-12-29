@@ -69,9 +69,13 @@ impl App {
         let saved_layout = project.perform_layout;
         let mut requests = rebuild::PluginRequests::default();
         self.restore_document(&project, unresolved_clips);
-        self.state.project.unresolved_zones = zones_not_loaded(&project, &sampler_zones);
         for track_info in &project.tracks {
             self.restore_track(&project, track_info, &mut requests);
+        }
+        for (track_id, zone) in zones_not_loaded(&project, &sampler_zones) {
+            if let Some(track) = self.state.find_track_mut(track_id) {
+                track.missing_zones.push(zone);
+            }
         }
         crate::domains::midi_from::drop_impossible(
             &mut Arc::make_mut(&mut self.state.project_tracks).tracks,

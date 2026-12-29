@@ -69,8 +69,9 @@ pub fn swap_changed_controls(
         sample_name: _,
         sample_source: _,
         sample_audio: _,
-        sample_zones: _,
-        sample_cuts: _,
+        sample_zones,
+        missing_zones: _,
+        sample_cuts,
         selected_drum_pad: _,
         plugin_instrument_name: _,
         plugin_instrument_ref: _,
@@ -91,6 +92,24 @@ pub fn swap_changed_controls(
     }
     if current.solo != *solo {
         engine.send(EngineCommand::SetTrackSolo(track_id, *solo));
+    }
+    for (index, (zone, current_zone)) in sample_zones.iter().zip(&current.sample_zones).enumerate()
+    {
+        if zone.spec != current_zone.spec {
+            engine.send(EngineCommand::SetSamplerZoneSpec {
+                track_id,
+                index,
+                spec: zone.spec,
+            });
+        }
+    }
+    if *sample_cuts != current.sample_cuts {
+        engine.send(EngineCommand::SetSamplerCuts {
+            track_id,
+            cuts: sample_cuts
+                .as_deref()
+                .map(foniq_instruments::sampler_slices::ManualCuts::new),
+        });
     }
     if current.swing_offset != *swing_offset {
         engine.send(EngineCommand::SetTrackSwingOffset(track_id, *swing_offset));

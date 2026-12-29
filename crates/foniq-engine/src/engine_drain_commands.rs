@@ -407,6 +407,8 @@ impl AudioEngine {
                 self.recalculate_audio_length();
             }
             EngineCommand::RemoveTrack(id) => {
+                // What its hardware port holds ends with it.
+                self.set_track_midi_output(id, None);
                 if let Some(pos) = self.tracks.iter().position(|t| t.id == id) {
                     let track = self.tracks.remove(pos);
                     self.dispose_channel(track, allowance);

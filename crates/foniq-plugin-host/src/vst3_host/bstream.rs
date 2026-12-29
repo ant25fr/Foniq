@@ -23,6 +23,11 @@ const IBSTREAM_IID: [u8; 16] = crate::vst3_tuid([
 const K_RESULT_OK: i32 = 0;
 const K_NO_INTERFACE: i32 = -1;
 const K_INVALID_ARGUMENT: i32 = 2;
+const K_RESULT_FALSE: i32 = 1;
+
+/// The most a plugin's state may hold: far past any real one, short of what a
+/// stray position would ask the host to allocate.
+const MAX_STREAM_BYTES: usize = 1 << 29;
 
 // IBStream::seek modes
 const K_IB_SEEK_SET: i32 = 0;
@@ -98,6 +103,9 @@ unsafe extern "system" fn read(
     let want = num_bytes.max(0) as usize;
     let available = s.data.len().saturating_sub(s.pos);
     let n = want.min(available);
+    if n > 0 && buffer.is_null() {
+        return K_INVALID_ARGUMENT;
+    }
     if n > 0 {
         std::ptr::copy_nonoverlapping(s.data.as_ptr().add(s.pos), buffer as *mut u8, n);
         s.pos += n;
@@ -116,13 +124,26 @@ unsafe extern "system" fn write(
 ) -> i32 {
     let s = &mut *this;
     let n = num_bytes.max(0) as usize;
+    if !num_written.is_null() {
+        *num_written = 0;
+    }
     if n > 0 {
-        let src = std::slice::from_raw_parts(buffer as *const u8, n);
-        if s.pos + n > s.data.len() {
-            s.data.resize(s.pos + n, 0);
+        if buffer.is_null() {
+            return K_INVALID_ARGUMENT;
         }
-        s.data[s.pos..s.pos + n].copy_from_slice(src);
-        s.pos += n;
+        let Some(end) = s.pos.checked_add(n).filter(|&end| end <= MAX_STREAM_BYTES) else {
+            return K_RESULT_FALSE;
+        };
+        let src = std::slice::from_raw_parts(buffer as *const u8, n);
+        if end > s.data.len() {
+            // Running out of memory must not take the host down.
+            if s.data.try_reserve(end - s.data.len()).is_err() {
+                return K_RESULT_FALSE;
+            }
+            s.data.resize(end, 0);
+        }
+        s.data[s.pos..end].copy_from_slice(src);
+        s.pos = end;
     }
     if !num_written.is_null() {
         *num_written = n as i32;
@@ -138,10 +159,9 @@ unsafe extern "system" fn seek(this: *mut Stream, pos: i64, mode: i32, result: *
         K_IB_SEEK_END => s.data.len() as i64,
         _ => return K_INVALID_ARGUMENT,
     };
-    let new_pos = base + pos;
-    if new_pos < 0 {
+    let Some(new_pos) = base.checked_add(pos).filter(|&at| at >= 0) else {
         return K_INVALID_ARGUMENT;
-    }
+    };
     s.pos = new_pos as usize;
     if !result.is_null() {
         *result = new_pos;
@@ -248,6 +268,29 @@ mod tests {
             assert_eq!(&buf[..read_n as usize], payload);
         }
         assert_eq!(stream.data(), payload);
+    }
+
+    #[test]
+    fn an_absurd_position_from_a_plugin_is_refused_without_a_crash() {
+        let stream = MemoryStream::with_data(vec![1, 2, 3]);
+        let ptr = stream.as_ibstream() as *mut Stream;
+        unsafe {
+            let mut result = 0i64;
+            assert_eq!(seek(ptr, 2, K_IB_SEEK_SET, &mut result), K_RESULT_OK);
+            assert_eq!(
+                seek(ptr, i64::MAX, K_IB_SEEK_CUR, &mut result),
+                K_INVALID_ARGUMENT
+            );
+            assert_eq!(seek(ptr, i64::MAX, K_IB_SEEK_SET, &mut result), K_RESULT_OK);
+            let mut byte = 7u8;
+            let mut written = -1;
+            assert_eq!(
+                write(ptr, (&mut byte as *mut u8).cast(), 1, &mut written),
+                K_RESULT_FALSE
+            );
+            assert_eq!(written, 0);
+        }
+        assert_eq!(stream.data(), [1, 2, 3]);
     }
 
     #[test]

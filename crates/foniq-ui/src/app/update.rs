@@ -435,6 +435,11 @@ impl App {
                 } if self.quantize_applies(*location, *track_id, *old_clip_id, success))
                 || matches!(&message, Message::ClipAudioDecoded(track_id, ..)
                 if self.state.find_track(*track_id).is_some())
+                || matches!(&message, Message::SamplerZonesLoaded(track_id, Ok(_))
+                if self.state.find_track(*track_id).is_some())
+                || matches!(&message, Message::ClearSamplerZones(track_id)
+                if self.state.find_track(*track_id).is_some_and(|track|
+                    !track.sample_zones.is_empty() || !track.missing_zones.is_empty()))
                 || matches!(&message, Message::ClipWarpReady {
                     location, track_id, clip_id, record_undo: true, result: Ok(success),
                 } if self.warp_target(*location, *track_id, *clip_id, success)

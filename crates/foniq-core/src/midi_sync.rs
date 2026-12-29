@@ -241,6 +241,9 @@ pub struct MidiSync {
     /// Where a stopped device was last told the song is, in beats: moving the
     /// playhead while stopped tells it again (Song Position).
     told_beat: Option<f64>,
+    /// The sixteenth a device waits at to be told to continue, when playback
+    /// started between two: a Song Position counts in sixteenths only.
+    continue_at: Option<f64>,
 }
 
 /// A jump bigger than this many beats from where the last block ended is a
@@ -256,6 +259,7 @@ impl MidiSync {
             next_clock: 0,
             next_quarter_frame: 0,
             told_beat: None,
+            continue_at: None,
         }
     }
 
@@ -286,6 +290,7 @@ impl MidiSync {
             self.locate(block, false, settings, out);
         } else if !block.playing && self.running {
             self.running = false;
+            self.continue_at = None;
             self.told_beat = Some(block.start_beat);
             if settings.transport {
                 out(SyncEvent {
@@ -305,6 +310,7 @@ impl MidiSync {
         if settings.clock {
             self.emit_clocks(block, out);
         }
+        self.emit_continue(block, block.end_beat, out);
         if let Some(rate) = settings.mtc {
             self.emit_quarter_frames(block, rate, out);
         }
@@ -345,6 +351,7 @@ impl MidiSync {
         settings: SyncSettings,
         out: &mut impl FnMut(SyncEvent),
     ) {
+        self.continue_at = None;
         if settings.transport {
             if was_running {
                 out(SyncEvent {
@@ -358,15 +365,14 @@ impl MidiSync {
                     message: SyncMessage::Start,
                 });
             } else {
-                let sixteenths = (block.start_beat * SONG_POSITIONS_PER_BEAT).floor();
+                // The next sixteenth the playhead reaches: told the one
+                // behind, the device would stay late by what lies between.
+                let sixteenths = (block.start_beat * SONG_POSITIONS_PER_BEAT - 1e-6).ceil();
                 out(SyncEvent {
                     frame: 0,
                     message: SyncMessage::SongPosition(sixteenths.clamp(0.0, 16383.0) as u16),
                 });
-                out(SyncEvent {
-                    frame: 0,
-                    message: SyncMessage::Continue,
-                });
+                self.continue_at = Some(sixteenths / SONG_POSITIONS_PER_BEAT);
             }
         }
         self.next_clock = (block.start_beat * CLOCKS_PER_BEAT - 1e-6).ceil() as i64;
@@ -391,6 +397,8 @@ impl MidiSync {
                 break;
             }
             if beat >= block.start_beat - 1e-9 {
+                // Continue goes ahead of the pulse of its own beat.
+                self.emit_continue(block, beat + 1e-6, out);
                 let along = ((beat - block.start_beat) / span).clamp(0.0, 1.0);
                 out(SyncEvent {
                     frame: frame_in(block.frames, along),
@@ -399,6 +407,22 @@ impl MidiSync {
             }
             self.next_clock += 1;
         }
+    }
+
+    /// Says Continue once the awaited sixteenth falls before `until`.
+    fn emit_continue(&mut self, block: SyncBlock, until: f64, out: &mut impl FnMut(SyncEvent)) {
+        let Some(at) = self.continue_at.filter(|at| *at < until) else {
+            return;
+        };
+        self.continue_at = None;
+        let span = block.end_beat - block.start_beat;
+        out(SyncEvent {
+            frame: frame_in(
+                block.frames,
+                ((at - block.start_beat) / span).clamp(0.0, 1.0),
+            ),
+            message: SyncMessage::Continue,
+        });
     }
 
     fn emit_quarter_frames(

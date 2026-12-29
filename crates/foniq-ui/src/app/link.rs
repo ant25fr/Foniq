@@ -29,6 +29,8 @@ impl App {
         if !self.link.on {
             return Task::none();
         }
+        let ctx = self.transport_ctx();
+        let held = ctx.perform_tempo_locked || ctx.tempo_automated || ctx.tempo_frozen;
         let transport = &self.state.transport;
         let local = State {
             bpm: transport.bpm,
@@ -42,8 +44,19 @@ impl App {
             .session
             .get_or_insert_with(|| LinkSession::join(local.bpm));
         let round = session.sync(local);
+        // A tempo held here (recording, automated or frozen) is not taken,
+        // and is taken once it is free again.
+        let take_bpm = match round.take_bpm {
+            Some(_) if held => {
+                session.decline_bpm(local.bpm);
+                self.state.status_text = "Link: the tempo holds here for now".into();
+                None
+            }
+            Some(bpm) => Some(bpm),
+            None => session.waiting_bpm().filter(|_| !held),
+        };
         let mut tasks = Vec::new();
-        if let Some(bpm) = round.take_bpm {
+        if let Some(bpm) = take_bpm {
             tasks.push(
                 self.update(Message::Transport(TransportMsg::BpmChanged(tempo_text(
                     bpm,

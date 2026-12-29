@@ -149,6 +149,18 @@ fn drum_hits(audio: &DecodedAudio, mono: &[f32], peak: f32) -> Vec<HeardNote> {
     notes
 }
 
+/// `samples` brought to 48 kHz or less, with the rate and the factor. A
+/// pitch is read over a fixed number of samples, which at 96 or 192 kHz is
+/// too short a time for a low note.
+pub(crate) fn for_pitch(samples: &[f32], sample_rate: u32) -> (Vec<f32>, f32, usize) {
+    let factor = sample_rate.div_ceil(48_000).max(1) as usize;
+    let low = samples
+        .chunks(factor)
+        .map(|chunk| chunk.iter().sum::<f32>() / chunk.len() as f32)
+        .collect();
+    (low, sample_rate as f32 / factor as f32, factor)
+}
+
 /// The pitch of `window` in hertz by the YIN method, if it has a clear one.
 pub(crate) fn pitch_of(window: &[f32], sample_rate: f32) -> Option<f32> {
     const THRESHOLD: f32 = 0.15;
@@ -211,15 +223,18 @@ fn melody(audio: &DecodedAudio, mono: &[f32], peak: f32) -> Vec<HeardNote> {
     const WINDOW: usize = 2_048;
     let rate = audio.sample_rate;
     let hop = (rate as usize / 100).max(1);
+    let (low, low_rate, factor) = for_pitch(mono, rate);
     // One reading every 10 ms, taken from the sound that follows it.
     let mut readings: Vec<(Option<u8>, f32)> = (0..mono.len())
         .step_by(hop)
         .map(|start| {
-            let window = &mono[start..(start + WINDOW).min(mono.len())];
-            let head = &window[..hop.min(window.len())];
+            let head = &mono[start..(start + hop).min(mono.len())];
             let level = head.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
             let heard = (level > peak * 0.05)
-                .then(|| pitch_of(window, rate as f32))
+                .then(|| {
+                    let from = (start / factor).min(low.len());
+                    pitch_of(&low[from..(from + WINDOW).min(low.len())], low_rate)
+                })
                 .flatten()
                 .and_then(note_of);
             (heard, level)

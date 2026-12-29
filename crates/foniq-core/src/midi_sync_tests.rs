@@ -156,6 +156,23 @@ fn playing_from_the_middle_says_song_position_then_continue() {
 }
 
 #[test]
+fn a_start_between_two_sixteenths_continues_on_the_next_one() {
+    let mut sync = MidiSync::new(transport_and_clock());
+    // Sample 50 000 is 8.33 sixteenths: the ninth starts at sample 54 000.
+    let events = run(&mut sync, 50_000, 12, 120.0, true);
+    assert_eq!(events[0], (50_000, SyncMessage::SongPosition(9)));
+    let at = events
+        .iter()
+        .position(|(_, m)| *m == SyncMessage::Continue)
+        .unwrap();
+    assert!(events[at].0.abs_diff(54_000) <= 1, "{}", events[at].0);
+    // Ahead of the pulse of its beat, and after the pulses before it.
+    assert_eq!(events[at + 1].1, SyncMessage::Clock);
+    assert!(events[at + 1].0.abs_diff(54_000) <= 1);
+    assert!(events.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+}
+
+#[test]
 fn stopping_says_stop_once() {
     let mut sync = MidiSync::new(transport_and_clock());
     run(&mut sync, 0, 4, 120.0, true);

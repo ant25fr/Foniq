@@ -383,7 +383,7 @@ panoramique, nouveaux effets, Analog Drums et Odin2. Rien n'a été écouté.
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Un NaN ou un infini envoyé à l'engine (gain, pan, délai, envoi, réglage d'effet, d'instrument ou de pad, tempo, pitch bend, modulation, geste d'automation, bornes de clip de notes) est refusé : la valeur reste ce qu'elle était. Dans les données qui voyagent avec un tas (`AddClip`, `QueueClips`, `QueueScene`, notes, voies d'automation), il est lu comme neutre (gain 0, durée 0, tempo absent) ou, pour un point d'automation, le point est retiré. Les points d'une voie remis dans le désordre sont triés à la préparation | `foniq-engine/src/commands.rs` (`has_non_finite_number`, `clean_non_finite_payload`), `clip_insertion.rs`, `playback_source.rs` | Corrigé le 20/12/2026 ; couvert par `tests/non_finite_commands.rs` et le fuzz `command_fuzz.rs` (3 000 graines). Reste : les nombres d'un `AddClip` autres que son gain (fondus, enveloppe de gain, marqueurs), d'un `SetMidiEffects` (entiers, sans objet) non filtrés. `SetModulator` et `SetModulationLink` le sont depuis le 26/12/2026 |
+| Un NaN ou un infini envoyé à l'engine (gain, pan, délai, envoi, réglage d'effet, d'instrument ou de pad, tempo, pitch bend, modulation, geste d'automation, bornes de clip de notes) est refusé : la valeur reste ce qu'elle était. Dans les données qui voyagent avec un tas (`AddClip`, `QueueClips`, `QueueScene`, notes, voies d'automation), il est lu comme neutre (gain 0, durée 0, tempo absent) ou, pour un point d'automation, le point est retiré. Les points d'une voie remis dans le désordre sont triés à la préparation | `foniq-engine/src/commands.rs` (`has_non_finite_number`, `clean_non_finite_payload`), `clip_insertion.rs`, `playback_source.rs` | Corrigé le 20/12/2026 ; couvert par `tests/non_finite_commands.rs` et le fuzz `command_fuzz.rs` (3 000 graines). Les autres nombres d'un `AddClip` n'ont pas besoin de filtre : fondus et marqueurs sont des entiers, l'enveloppe de gain borne ses points à la construction (vérifié le 29/12/2026). `SetModulator` et `SetModulationLink` le sont depuis le 26/12/2026 |
 
 ### Interface : messages hostiles (20/12/2026)
 
@@ -433,7 +433,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Pas de boucle de câbles (un câble qui en ferait une est refusé), 64 modules au plus (32 jusqu'au 12/12/2026 ; une version plus ancienne ne garde que les 32 premiers), aucune modulation vers un autre appareil. Le module Steps (4 pas, avancés par l'entrée Clock) est un séquenceur minimal : ni longueur réglable, ni calage sur le tempo | `foniq-core/src/grid.rs`, `grid_voice.rs` | Limite réduite le 12/12/2026 |
 | Changer le câblage reconstruit l'appareil : les notes tenues et les queues de delay sont coupées. Depuis le 11/12/2026 la queue d'un Delay de l'instrument sonne après la note (20 s au plus), si chaque oscillateur passe par un Amp piloté par une enveloppe ; sinon la voix est coupée au relâchement | `domains/grid.rs`, `foniq-instruments/src/grid.rs` | Limite connue |
 | La vue de chaque patch est gardée le temps de la session, pas dans le projet. Au pavé tactile, deux doigts déplacent et Ctrl (Cmd) + défilement zoome ; pas de pincement | `widgets/grid_editor.rs` | Limite réduite le 12/12/2026 (non vu) |
-| Sampler de Grid : l'échantillon se choisit par la boîte de dialogue seulement (pas de glisser-déposer depuis le navigateur), pas de fin réglable ; un fichier disparu laisse le module muet. Depuis le 12/12/2026 la boucle se fond sur 10 ms et les lectures transposées vers l'aigu moyennent les images sautées (8 au plus) : le repliement est réduit, pas supprimé | `foniq-core/src/grid_voice.rs`, `widgets/grid_editor.rs` | Limite réduite le 12/12/2026 (écart avec Bitwig) |
+| Sampler de Grid : l'échantillon se choisit par la boîte de dialogue seulement (pas de glisser-déposer depuis le navigateur), pas de fin réglable ; un fichier disparu laisse le module muet ; depuis le 29/12/2026 il figure dans « Missing Files » et peut être relié. Depuis le 12/12/2026 la boucle se fond sur 10 ms et les lectures transposées vers l'aigu moyennent les images sautées (8 au plus) : le repliement est réduit, pas supprimé | `foniq-core/src/grid_voice.rs`, `widgets/grid_editor.rs` | Limite réduite le 12/12/2026 (écart avec Bitwig) |
 | Wavetable de Grid : les tables intégrées seulement, pas d'import ni d'unisson | `foniq-core/src/wavetables.rs` | Limite connue (écart avec Bitwig) |
 | Les patchs de Grid s'enregistrent et se chargent par des fichiers (« Save Patch », « Load Patch »), pas depuis le navigateur ni le menu des presets ; un patch ne garde que le chemin de ses échantillons. Ni Grid ni Grid FX ne vont dans un rack | `app/grid_presets.rs` | Limite réduite le 13/12/2026 (non essayé à la souris) |
 
@@ -447,7 +447,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Le tempo qui change dans un bloc est pris linéaire entre les deux bouts du bloc (64 images au plus en automation) pour placer les pulsations de l'horloge | `engine_midi_out.rs` | Limite connue |
 | Aucune horloge à l'arrêt (ni en attente) : un appareil qui veut des pulsations avant Start n'en reçoit pas. Depuis le 17/12/2026, un appareil arrêté reçoit un Song Position quand la tête de lecture bouge (une fois par déplacement, jamais pour le seul fait d'être ouvert) | `foniq-core/src/midi_sync.rs` | Limite réduite le 17/12/2026 (non essayée sur un appareil) |
 | La sortie suit la tête de lecture d'Arrange ou de Perform ; pendant un décompte d'enregistrement rien ne part (ni Start ni pulsation) ; le Start arrive avec la prise (test `a_count_in_sends_nothing_and_the_start_comes_with_the_take`, 17/12/2026) | `engine_process_block.rs` | Limite levée le 17/12/2026 (non essayée sur un appareil) |
-| Les notes d'une piste sortent avec leur vélocité et leur hauteur ; ni molette de hauteur, ni contrôleurs, ni aftertouch, ni changement de programme, ni sélection de banque. Pas de réception de l'horloge (Foniq ne suit pas un maître externe) ni de MTC en entrée | `engine_midi_out.rs` | Limite connue |
+| Les notes d'une piste sortent avec leur vélocité et leur hauteur ; depuis le 29/12/2026 la molette de hauteur, la molette de modulation et l'aftertouch de canal écrits dans les clips partent aussi. Pas les gestes joués en direct au clavier, ni les autres contrôleurs, ni le changement de programme, ni la sélection de banque. Pas de réception de l'horloge (Foniq ne suit pas un maître externe) ni de MTC en entrée | `engine_midi_out.rs` | Limite réduite le 29/12/2026 (non essayé sur du matériel) |
 | Huit sorties au plus ; le nom d'un port est celui du système : un périphérique rebranché sous un autre numéro (« 2- Nom » de Windows, « 20:0 » d'ALSA) est retrouvé s'il est le seul de ce nom (`find_port`) ; renommé autrement, il ne l'est pas | `app/midi_out.rs`, `foniq-audio-io/src/midi_output.rs` | Limite réduite le 17/12/2026 (non essayée sur un appareil) |
 | Le MTC est envoyé en quarts de trame depuis le début du morceau : un saut de lecture renvoie une trame complète (SysEx) mais un appareil qui ignore ce message attend le cycle suivant | `foniq-core/src/midi_sync.rs` | Limite connue |
 
@@ -458,7 +458,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Les courbes de molette et d'aftertouch d'un clip ne se voient ni ne s'éditent : on les efface au menu du clip, toutes ou une sorte à la fois (molette de hauteur, molette de modulation, aftertouch ; 14/12/2026) | `views_overlays.rs` | Limite connue (écart avec Ableton et Bitwig) |
 | Les autres contrôleurs (CC) ne s'enregistrent pas : ils servent au mappage MIDI | `domains/hardware_keys.rs` | Limite connue |
 | La valeur d'un clip s'applique au début de chaque bloc audio | `mixer/channel_strip.rs` | Limite connue (quelques millisecondes) |
-| La Capture ne reprend pas les contrôleurs (DAWproject les garde depuis le 13/12/2026, dans un commentaire que les autres logiciels ignorent) ; l'import d'un fichier MIDI reprend molette de hauteur, molette de modulation et aftertouch de canal (pas ceux d'une piste du fichier qui n'a aucune note) | `domains/perform/capture`, `dawproject.rs`, `midi_file.rs` | Limite réduite le 13/12/2026 |
+| La Capture reprend les contrôleurs des clips joués, pas les gestes faits en direct au clavier pendant la capture. DAWproject les garde dans un commentaire que les autres logiciels ignorent ; l'import d'un fichier MIDI reprend molette de hauteur, molette de modulation et aftertouch de canal, y compris ceux d'une piste sans note, joints aux pistes du même canal (29/12/2026) | `domains/perform/capture.rs`, `dawproject.rs`, `midi_file.rs` | Limite réduite le 29/12/2026 |
 
 ### Fichiers manquants, mises à jour et stems
 
@@ -592,7 +592,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 |---|---|---|
 | Mute Clip : un clip muet reste sur la ligne de temps (voilé) et ne joue rien ; l'état est enregistré avec le projet (anciens projets : non muet). Le rendu hors ligne, le lanceur de clips, les Sections, la capture vers l'Arrange, Join, l'export MIDI et DAWproject (`enable="false"`) le respectent (10/12/2026, chapitre 5). Join de clips dont une partie seulement est muette ne garde pas ce qui était muet (Annuler le rend) | `domains/arrangement/clip_mute.rs`, moteur `playback_source.rs` | Choix |
 | Mute Clip a un raccourci (07/12/2026) : « 0 » (comme Live), réassignable dans Settings > Shortcuts (« Mute or unmute clip »), Ctrl+0 reste Zoom to Fit. Un clip muet reste muet une fois copié-collé (audio et MIDI, test `a_muted_clip_stays_muted_when_copied_and_pasted`) ; le glisser déplace le même clip, donc son drapeau ne change pas. Reste : pas de mute dans les clips de Section, et la touche n'a pas été essayée dans la vraie fenêtre (chapitre 2) | `shortcuts.rs`, `domains/arrangement/clipboard_tests.rs` | Corrigé |
-| Trim Start / End to Playhead : coupe le début ou la fin du clip (audio ou MIDI) à la tête de lecture ; sans effet si la tête n'est pas strictement dans le clip. Pas de trim de plusieurs clips à des positions différentes, ni de bascule « ripple » | `domains/arrangement/clip_trims.rs` | Limite connue |
+| Trim Start / End to Playhead : coupe le début ou la fin du clip (audio ou MIDI) à la tête de lecture ; sans effet si la tête n'est pas strictement dans le clip. Tous les clips sélectionnés que la tête traverse sont coupés ; pas de bascule « ripple » | `domains/arrangement/clip_trims.rs` | Limite connue |
 | Le Multiband Dynamics a un scope de spectre empilé sur l'historique : mesure sur la sortie de chaque bande, mêmes 96 barres que l'Imager (résolution 23 Hz) | `multiband_dynamics.rs`, `band_analysis.rs` | Choix |
 | Key Finder : analyse FFT de 16 384 échantillons (une mesure tous les 4 096), chroma moyenné sur Memory (2 à 60 s), corrélation avec les profils de Krumhansl ou de Temperley pour les 24 tonalités. Il ne nomme que le mode majeur et le mineur naturel (pas de modes grecs), suppose un seul centre tonal sur la durée de Memory (une modulation met Memory à se remplir), et se trompe sur le son percussif ou atonal : un bruit seul reçoit encore une tonalité, de confiance moyenne (environ 44 % sur 20 essais), car l'ajustement d'un bruit atteint parfois celui d'une vraie musique et aucun seuil sûr ne les sépare. L'accord est trouvé tout seul (Auto Tune, par défaut) sur les pics tonals entre 150 Hz et 4 kHz, seulement quand ils s'accordent plus que le hasard ne le ferait ; un morceau accordé à près de 50 centimes reste ambigu (un demi-ton de plus ou de moins), et l'accord utilisé est écrit à l'écran depuis le 08/12/2026 (« A 442.1 Hz (+15 ct) », rien à 440 Hz), Tuning garde sa valeur réglée. Un morceau aux instruments accordés différemment ou à l'accord qui bouge (vibrato large, glissandos) peut ne pas se verrouiller : le réglage reste alors à 440 Hz. Non écouté sur de la vraie musique : vérifié sur des textures synthétiques, avec ou sans bruit blanc | `foniq-dsp/src/key_finder.rs`, `widgets/key_finder_display.rs` | Limite connue |
 | Key Finder (corrigé le 07/12/2026) : le chroma sommait les bins de la FFT, or les aigus en ont environ 20 fois plus par demi-ton que les graves : un bruit ou des cymbales faisaient pencher le chroma vers les classes du haut de la plage (1,7 fois) et un bruit blanc était nommé do mineur à 35 % de confiance ; à 0 dB de rapport signal/bruit, 8 tonalités majeures sur 12 seulement étaient justes. Corrigé : le bin le plus fort de chaque demi-ton compte, moins le plancher de bruit des demi-tons voisins (25ᵉ centile sur une octave, dans la plage lue). 12 sur 12 jusqu'à −6 dB. 2 tests de plus | `foniq-dsp/src/key_finder.rs`, `key_finder_tests.rs` | Corrigé |
@@ -693,7 +693,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Sous automation du tempo, l'audio suit en changeant de hauteur (comme Re-Pitch) : pas d'étirement en direct, et les clips non warpés suivent aussi | `mixer/channel_strip.rs`, `render_repitched` | Limite connue (écart avec Live) |
 | L'automation du tempo interdit l'enregistrement audio, le freeze et le bounce d'une piste | `app/audio_recording.rs`, `app/track_freeze.rs` | Limite connue |
 | Le piano roll compte dans la signature de l'endroit où le clip d'Arrange commence (10/12/2026) ; il la garde sur tout le clip. La longueur affichée sous le piano roll suit la même ; les pas plus fins qu'une mesure restent comptés en noires | `state/mod.rs`, `sync_grid_meter` | Limite connue |
-| Le métronome et le décompte suivent la signature (celle de la scène lancée dans Perform) ; seul le nombre de mesures des sections Perform se compte encore en 4 temps (corrigé le 16/12/2026 : la ligne disait que tout comptait en 4/4) | `engine_metronome.rs`, `engine_count_in.rs` | Limite réduite |
+| Le métronome et le décompte suivent la signature (celle de la scène lancée dans Perform). Les Sections ne sont plus affichées : leur ancien compte de mesures en 4 temps n'a plus d'objet | `engine_metronome.rs`, `engine_count_in.rs` | Levée (ligne vérifiée le 29/12/2026) |
 | Les potards d'un paramètre modulé montrent sa valeur de base et la portée des modulateurs (anneau), pas la valeur du moment | `widgets/effect_knob.rs`, `widgets/device_controls.rs` | Limite connue |
 | Les plugins, sends, mute et swing ne sont pas modulables ; 8 modulateurs par canal et 16 cibles par modulateur (4 et 8 jusqu'au 11/12/2026 ; une version plus ancienne ne garde que les 4 premiers et 8 cibles) | `foniq-core/src/modulation.rs` | Limite connue |
 | La courbe du LFO suit l'horloge de la vue affichée (Arrange, ou Perform depuis le 11/12/2026) ; à l'arrêt, sa phase peut différer de celle du moteur (la vitesse est la même) | `app/modulator_devices.rs` | Limite connue |
@@ -803,6 +803,12 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Key Match, Gain, Cabinet, formes de dessin : non essayés à la souris dans la vraie fenêtre | interface | À vérifier |
 
 ## 4. Zones relues
+
+- 29/12/2026 (troisième série) : sortie et entrée MIDI, synchronisation, MPE,
+  Link, entrée audio ; import et export MP3 ; FLP ; audio vers MIDI ;
+  enregistrement des fichiers ; mise à jour ; kits et presets ; prises, découpe,
+  tempo ; formes d'automation et Key Match ; découpage et zones du Sampler ;
+  flux d'état VST3.
 
 - 29/12/2026 (suite) : réglages continus et choix des effets et instruments ;
   commandes de `foniq-session` et `foniq-cli` ; bypass des effets dans le
@@ -1093,6 +1099,82 @@ Le 30/11/2026 : ordre des pistes et des groupes dans Arrange (ajout,
 sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
+
+### 29/12/2026 (troisième série) — vingt-deux bugs, trois limites
+
+Fichiers audio et projets :
+
+- Export MP3 : la fin du son était coupée.
+- Export MP3 : une trame muette en tête et aucune indication du délai de
+  l'encodeur. Le fichier porte désormais l'en-tête LAME.
+- Import MP3 et Ogg : le silence ajouté par l'encodeur n'était pas retiré.
+  Dans un projet existant, un clip MP3 commence de ce fait 25 à 50 ms plus tôt.
+  L'amorce AAC/M4A reste (bibliothèque).
+- Enregistrer à travers un lien symbolique remplaçait le lien par un fichier, et
+  les permissions étaient perdues.
+- `.flp` : un titre hors du latin 1 était mal lu.
+- Conversion en MIDI et correction de hauteur : les notes graves n'étaient pas
+  entendues à 96 et 192 kHz.
+
+MIDI, entrée audio et synchronisation :
+
+- Sortie matérielle : notes et pédale tenues au changement de port ou à la
+  fermeture.
+- Sortie matérielle : supprimer une piste (ou l'annulation qui la rejoue)
+  laissait ses notes tenues sur l'appareil.
+- Sortie matérielle : les messages d'un même bloc pouvaient partir dans le
+  désordre.
+- Entrée : une note-off arrivée après une nouvelle note sur le canal était jetée.
+- MPE : relâcher une ancienne note effaçait les gestes de la plus récente.
+- Synchronisation : un départ entre deux doubles croches décalait l'appareil.
+- Link : un tempo refusé par Foniq était renvoyé aux autres participants.
+- Entrée audio : un retard accumulé restait pour toujours.
+
+Interface :
+
+- Saisie d'un diviseur de tempo : « 1/8 », tel qu'il est affiché, valait 1.
+- Join d'un clip warpé : lecture à l'échantillon le plus proche, différente de la
+  lecture.
+- Formes d'automation : le glisser d'une ligne ou d'une onde cessait de suivre
+  hors de la voie.
+
+Sampler :
+
+- Annuler le déplacement d'une coupe ou d'une zone démontait et rechargeait tout
+  le projet dans le moteur (plugins rechargés, fenêtres fermées, son coupé).
+- Les zones dont le fichier manquait revenaient à l'enregistrement après qu'on
+  les avait remplacées ou effacées.
+- Charger un multisample ou « Clear zones » ne marquait pas le projet comme
+  modifié et ne s'annulait pas : on pouvait quitter sans qu'on propose
+  d'enregistrer.
+
+Plugins :
+
+- VST3 : une position absurde demandée par un plugin dans son flux d'état
+  plantait l'hôte.
+- Effet mis en bypass pendant que son plugin se reconfigurait : au retour, le son
+  direct retombait presque au silence avant de remonter. Régression du fondu de
+  bypass de la série précédente, restée invisible parce que seuls les tests
+  `--lib` de `foniq-plugin-host` avaient été lancés (`tests/recovery_processing.rs`).
+
+Limites levées (chapitre 3) :
+
+- La sortie MIDI matérielle envoie la molette de hauteur, la molette de
+  modulation et l'aftertouch de canal écrits dans les clips.
+- Import MIDI : les molettes écrites sur une piste sans note rejoignent les notes
+  de leur canal.
+- « Missing Files » liste aussi les échantillons disparus des Samplers, pads,
+  tables d'Hybrid et modules de The Grid, et les relie.
+
+Lignes périmées du chapitre 3 corrigées (rien à changer dans le code) : nombres
+d'un `AddClip`, Trim de plusieurs clips, mesures des Sections, contrôleurs à la
+Capture.
+
+Constaté : `app/views_perform.rs`, `views_perform_pads.rs`,
+`views_perform_instrument.rs`, `views_perform_playhead.rs`,
+`views_perform_record.rs`, `views_perform_sections.rs` et
+`domains/perform_tests.rs` ne sont déclarés nulle part, donc ni compilés ni
+testés. Laissés en place.
 
 ### 29/12/2026 (suite) — vingt autres bugs
 
