@@ -3,6 +3,7 @@
 //! those levels. The carrier is noise, a sawtooth, or the sidechain, as in
 //! Live's Vocoder.
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor, ScopeMeter, SCOPE_SLICES};
 use foniq_core::routing::{ExternalInputBlock, ExternalInputDescriptor, ExternalInputId};
 
@@ -94,6 +95,8 @@ pub struct VocoderEffect {
     /// How much each band is raised, so that all bands together keep the
     /// level of the modulator.
     makeup: f32,
+    /// Mix and makeup as they glide to their knobs.
+    knobs: Glide<2>,
     bands: usize,
     dirty: bool,
     phase: f32,
@@ -116,6 +119,7 @@ impl VocoderEffect {
             carrier: [Biquad::default(); MAX_BANDS],
             envelope: [0.0; MAX_BANDS],
             makeup: 1.0,
+            knobs: Glide::new(sample_rate),
             bands: 16,
             dirty: true,
             phase: 0.0,
@@ -281,6 +285,7 @@ impl AudioEffect for VocoderEffect {
             // What the bands still hold is all but gone: let the card read
             // silence rather than a frozen level.
             self.envelope = [0.0; MAX_BANDS];
+            self.knobs.reset();
             return;
         }
         if self.dirty {
@@ -322,7 +327,8 @@ impl AudioEffect for VocoderEffect {
                 }
                 wet += self.carrier[band].process(carried) * *envelope;
             }
-            let wet = wet * self.makeup;
+            let [mix, makeup] = self.knobs.frame([mix, self.makeup]);
+            let wet = wet * makeup;
             for sample in frame.iter_mut().take(2) {
                 *sample = finite(*sample) * (1.0 - mix) + wet * mix;
             }
@@ -333,6 +339,7 @@ impl AudioEffect for VocoderEffect {
     fn reset(&mut self) {
         self.quiet.wake();
         self.envelope = [0.0; MAX_BANDS];
+        self.knobs.reset();
         // The carrier starts over too, so a restart sounds as the first start.
         self.phase = 0.0;
         self.noise = NOISE_SEED;

@@ -9,6 +9,7 @@ use foniq_core::grid_voice::{GridInput, GridProgram, GridVoice};
 use foniq_core::midi::InstrumentKind;
 
 use crate::pitch_bend::PitchBend;
+use crate::velocity::Velocity;
 use crate::Instrument;
 
 pub const VOICES: usize = 8;
@@ -70,7 +71,7 @@ pub static GRID_SYNTH_PARAMS: &[ParamDescriptor] = &[
 struct Voice {
     voice: GridVoice,
     pitch: u8,
-    velocity: f32,
+    velocity: Velocity,
     gate: bool,
     active: bool,
     fade: f32,
@@ -115,7 +116,7 @@ impl GridSynth {
             .map(|_| Voice {
                 voice: GridVoice::new(&program, sample_rate),
                 pitch: 0,
-                velocity: 0.0,
+                velocity: Velocity::default(),
                 gate: false,
                 active: false,
                 fade: 0.0,
@@ -215,7 +216,7 @@ impl Instrument for GridSynth {
             voice.voice.restart();
         }
         voice.pitch = pitch;
-        voice.velocity = f32::from(velocity.min(127)) / 127.0;
+        voice.velocity.strike(velocity, voice.active);
         voice.gate = true;
         voice.active = true;
         voice.age = self.started;
@@ -274,11 +275,12 @@ impl Instrument for GridSynth {
                 } else {
                     voice.glide - voice.glide_step.copysign(voice.glide)
                 };
+                let velocity = voice.velocity.tick(self.sample_rate);
                 let input = GridInput {
                     audio: [0.0; 2],
                     pitch: semitones / 12.0,
                     gate: voice.gate,
-                    velocity: voice.velocity,
+                    velocity,
                 };
                 let heard = voice.voice.tick(&self.program, &input);
                 // Released, every envelope done and no echo left: fade out
@@ -299,7 +301,7 @@ impl Instrument for GridSynth {
                     voice.active = false;
                     continue;
                 }
-                let touch = 1.0 - p[param::VELOCITY] * (1.0 - voice.velocity);
+                let touch = 1.0 - p[param::VELOCITY] * (1.0 - velocity);
                 let level = voice.fade * VOICE_LEVEL * touch;
                 mixed[0] += heard[0] * level;
                 mixed[1] += heard[1] * level;

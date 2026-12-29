@@ -176,7 +176,9 @@ fn master_effect_chain_processes_the_summed_mix() {
         "master LF cut should attenuate the constant mix well below {flat}, got {last_rms}"
     );
 
-    // Bypassing the master EQ restores the flat mix.
+    // Bypassing the master EQ restores the flat mix, faded over 64 frames
+    // so that it does not click.
+    let heard = buf[buf.len() - 2];
     cmd_tx
         .push(EngineCommand::SetEffectBypass {
             track_id: TrackId::MASTER,
@@ -187,9 +189,14 @@ fn master_effect_chain_processes_the_summed_mix() {
     buf.fill(0.0);
     engine.process(&mut buf, 2);
     assert!(
-        (buf[0] - flat).abs() < 1e-3,
-        "bypassed master chain should pass the mix through, got {}",
+        (buf[0] - heard).abs() < flat / 32.0,
+        "the bypass starts from what was heard, {heard}, got {}",
         buf[0]
+    );
+    assert!(
+        (buf[128] - flat).abs() < 1e-3,
+        "bypassed master chain should pass the mix through, got {}",
+        buf[128]
     );
 }
 

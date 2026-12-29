@@ -23,6 +23,7 @@ const MIDI_TRACK: &str = r#"
  <DeviceChain>
   <Mixer>
    <On><Manual Value="true"/></On>
+   <Speaker><Manual Value="true"/></Speaker>
    <Volume><Manual Value="0.5"/></Volume>
    <Pan><Manual Value="-1"/></Pan>
   </Mixer>
@@ -53,7 +54,7 @@ const AUDIO_TRACK: &str = r#"
 <AudioTrack Id="6">
  <Name><EffectiveName Value="Drums"/><UserName Value=""/></Name>
  <DeviceChain>
-  <Mixer><On><Manual Value="false"/></On><Volume><Manual Value="1"/></Volume><Pan><Manual Value="0"/></Pan></Mixer>
+  <Mixer><On><Manual Value="true"/></On><Speaker><Manual Value="false"/></Speaker><Volume><Manual Value="1"/></Volume><Pan><Manual Value="0"/></Pan></Mixer>
   <MainSequencer><Sample><ArrangerAutomation><Events>
     <AudioClip Id="0" Time="0"/><AudioClip Id="1" Time="4"/>
   </Events></ArrangerAutomation></Sample></MainSequencer>
@@ -111,7 +112,8 @@ fn what_is_left_out_is_counted() {
         imported.skipped,
         Skipped {
             audio_clips: 2,
-            session_clips: 1
+            session_clips: 1,
+            ..Default::default()
         }
     );
     assert!(imported.skipped.summary().contains("2 audio clips"));
@@ -195,4 +197,27 @@ fn solo_and_groups_come_across_and_no_group_holds_itself() {
     assert_eq!(find("Verb").output, None);
     assert!(find("Inner").solo);
     assert!(!find("Lead").solo);
+}
+
+#[test]
+fn devices_and_moving_automation_are_said_to_be_left_out() {
+    let envelope = |points: usize| {
+        format!(
+            "<AutomationEnvelope><Automation><Events>{}</Events></Automation></AutomationEnvelope>",
+            "<FloatEvent/>".repeat(points)
+        )
+    };
+    let text = set(&format!(
+        r#"<MidiTrack><Name><UserName Value="T"/></Name>
+<AutomationEnvelopes><Envelopes>{}{}</Envelopes></AutomationEnvelopes>
+<DeviceChain><DeviceChain><Devices><Operator/><Reverb/></Devices></DeviceChain></DeviceChain>
+</MidiTrack>"#,
+        envelope(3),
+        envelope(1),
+    ));
+
+    let skipped = import_bytes(text.as_bytes(), "x", 48_000).unwrap().skipped;
+
+    assert_eq!((skipped.devices, skipped.automation), (2, 1));
+    assert!(skipped.summary().contains("2 devices, 1 automation lanes"));
 }

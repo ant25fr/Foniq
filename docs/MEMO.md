@@ -1,5 +1,17 @@
 # Mémo du 03/12/2026
 
+## Demande : vingt autres bugs (29/12/2026)
+
+Pour un réglage qui doit glisser : `Glide` (niveau, mélange), `Sweep` (fréquence), `GlidingCut` (coupe-bas/haut avec fondu), tous dans `foniq-dsp/src/glide.rs` ; `Times::follow` (sustain d'une note tenue) ; `SamplerVoice::jump` (la tête de lecture saute, fondu de 2 ms) ; bypass du moteur : `mixer/effect_slot.rs::WetSwitch`, partagé par le graphe et les chaînes parallèles. Ligne de commande : `CommandError::NotAMidiTrack`. Import Ableton : `Speaker` est la coupure de piste, `On` celle du mixeur ; les envois vers les retours ne sont pas lus (limite). Détail : `BUGS.md`, historique du 29/12/2026 (suite).
+
+## Demande : fuzz de nuit et vingt bugs (29/12/2026)
+
+Fuzz de nuit : les journaux GitHub demandent une connexion ; les tâches se rejouent ici avec `FONIQ_FUZZ_FIRST=<graine> FONIQ_FUZZ_SEEDS=1` (`FONIQ_FUZZ_TRACE=1` pour la suite des messages). La graine du jour vaut jours depuis 1970 × 1 000 000 + 1. Nouveautés à connaître : `foniq-dsp/src/glide.rs` (tout réglage de niveau ou de mélange passe par `Glide`) ; `foniq-instruments/src/velocity.rs` (vélocité d'une voix) ; rack, paramètres intérieurs à partir de 100 adressés à partir de `WIDE_BASE` (`foniq-core/src/rack.rs`) ; `GeneratorSettings::bar_beats` ; `CommandError::TempoLocked`. Détail : `BUGS.md`, historique du 29/12/2026.
+
+## Demande : agents, manuel, effet Distortion (26/12/2026)
+
+`foniq-dsp/src/distortion.rs` : cinq courbes à 4x (`oversampled.rs`), Tight avant, Tone après, latence de `LATENCY_SAMPLES`. Carte : `widgets/distortion_display.rs` (points à glisser : Drive et Bias sur la courbe, Tight et Tone sur la réponse), une couleur par type. Drive et Saturator restent la saturation douce. Constats des agents restants : `BUGS.md`.
+
 ## Demande : formes d'automation, Key Match, cartes Gain et Cabinet (26/12/2026)
 
 Formes de dessin : `domains/automation/shapes.rs` (Libre, Ligne, Sinus, Carré ; période = temps de la grille affichée ; référence : outil ligne de Cubase). Pré-écoute arrêtée au dépôt sur Arrange ou Perform (`app/media_import.rs`). Step Sequencer : lignes de mesure et de temps. Gain : `widgets/gain_device.rs` en couleur. Cabinet : `widgets/cabinet_picture.rs`, micro non dessiné (plus de glisser à la souris, les potards restent). Key Match : `foniq-dsp/src/key_match.rs` ; il analyse lui-même la piste branchée en sidechain (pas besoin d'un Key Finder là-bas) ; Notes (correction par période) ou Transpose (grains). 40 ms de latence.

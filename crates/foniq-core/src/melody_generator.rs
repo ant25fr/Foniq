@@ -33,8 +33,10 @@ impl GeneratorKind {
 pub struct GeneratorSettings {
     pub kind: GeneratorKind,
     pub scale: Scale,
-    /// How long the part is, in beats of a 4/4 bar. At most [`MAX_BEATS`].
+    /// How long the part is, in quarter notes. At most [`MAX_BEATS`].
     pub length_beats: f64,
+    /// How long a bar is, in quarter notes: 4 in 4/4, 3 in 3/4 or 6/8.
+    pub bar_beats: f64,
     /// 0 (a few notes) to 1 (every sixteenth that fits).
     pub density: f32,
     pub seed: u64,
@@ -44,7 +46,6 @@ pub struct GeneratorSettings {
 pub const MAX_BEATS: f64 = 256.0;
 
 const STEP: f64 = 0.25;
-const STEPS_PER_BAR: usize = 16;
 
 /// The scale a part is made in when the project and the Clip name none.
 pub const FALLBACK_SCALE: Scale = Scale {
@@ -112,11 +113,28 @@ pub fn generate(settings: &GeneratorSettings) -> Vec<MidiNote> {
     } else {
         0.5
     };
+    let bar = if settings.bar_beats.is_finite() && settings.bar_beats > 0.0 {
+        ((settings.bar_beats / STEP).round() as usize).clamp(1, 512)
+    } else {
+        16
+    };
     let mut rng = Rng::new(settings.seed);
     let progression = PROGRESSIONS[rng.below(PROGRESSIONS.len())];
     let mut notes = match settings.kind {
-        GeneratorKind::Melody => melody(settings.scale, steps, density, &progression, &mut rng),
-        GeneratorKind::Bass => bass(settings.scale, steps, density, &progression, &mut rng),
+        GeneratorKind::Melody => melody(
+            settings.scale,
+            (steps, bar),
+            density,
+            &progression,
+            &mut rng,
+        ),
+        GeneratorKind::Bass => bass(
+            settings.scale,
+            (steps, bar),
+            density,
+            &progression,
+            &mut rng,
+        ),
     };
     MidiNote::sort(&mut notes);
     notes
@@ -158,7 +176,7 @@ fn set_lengths(notes: &mut [MidiNote], steps: usize, longest: f64) {
 
 fn melody(
     scale: Scale,
-    steps: usize,
+    (steps, steps_per_bar): (usize, usize),
     density: f32,
     progression: &[i32; 4],
     rng: &mut Rng,
@@ -170,8 +188,8 @@ fn melody(
     let mut previous_move = 0_i32;
     let mut out: Vec<MidiNote> = Vec::new();
     for step in 0..steps {
-        let in_bar = step % STEPS_PER_BAR;
-        let bar = step / STEPS_PER_BAR;
+        let in_bar = step % steps_per_bar;
+        let bar = step / steps_per_bar;
         let strong = in_bar.is_multiple_of(4);
         let probability = if in_bar == 0 {
             0.95
@@ -225,7 +243,7 @@ fn melody(
         cursor = pitch;
         let velocity = match in_bar {
             0 => 104,
-            4 | 8 | 12 => 92,
+            _ if strong => 92,
             _ if in_bar.is_multiple_of(2) => 80,
             _ => 70,
         } + rng.below(9) as i32
@@ -256,7 +274,7 @@ const BASS_RHYTHMS: [&[usize]; 6] = [
 
 fn bass(
     scale: Scale,
-    steps: usize,
+    (steps, steps_per_bar): (usize, usize),
     density: f32,
     progression: &[i32; 4],
     rng: &mut Rng,
@@ -270,18 +288,23 @@ fn bass(
         (wanted as isize + jitter).clamp(0, BASS_RHYTHMS.len() as isize - 1) as usize
     };
     let rhythm = BASS_RHYTHMS[pick(rng)];
-    let bars = steps.div_ceil(STEPS_PER_BAR);
+    let bars = steps.div_ceil(steps_per_bar);
     let mut out: Vec<MidiNote> = Vec::new();
     for bar in 0..bars {
         let root = chord_root(scale, tonic, progression[bar % progression.len()]).clamp(LOW, HIGH);
         let next_root =
             chord_root(scale, tonic, progression[(bar + 1) % progression.len()]).clamp(LOW, HIGH);
-        for (index, &position) in rhythm.iter().enumerate() {
-            let step = bar * STEPS_PER_BAR + position;
+        let hits: Vec<usize> = (0..steps_per_bar)
+            .step_by(16)
+            .flat_map(|from| rhythm.iter().map(move |position| from + position))
+            .filter(|&position| position < steps_per_bar)
+            .collect();
+        for (index, &position) in hits.iter().enumerate() {
+            let step = bar * steps_per_bar + position;
             if step >= steps {
                 continue;
             }
-            let last_hit = index + 1 == rhythm.len();
+            let last_hit = index + 1 == hits.len();
             let pitch = if position == 0 {
                 root
             } else if last_hit && bar % 4 == 3 && rng.chance(0.6) {
@@ -327,6 +350,7 @@ mod tests {
                 kind: ScaleKind::Dorian,
             },
             length_beats: 16.0,
+            bar_beats: 4.0,
             density: 0.6,
             seed,
         }
@@ -467,5 +491,23 @@ mod tests {
         assert_eq!(scale_for(None, Some(b)), b);
         assert_eq!(scale_for(Some(chromatic), Some(b)), b);
         assert_eq!(scale_for(None, None), FALLBACK_SCALE);
+    }
+
+    #[test]
+    fn each_bar_starts_where_the_signature_puts_it() {
+        for seed in 0..20 {
+            let notes = generate(&GeneratorSettings {
+                bar_beats: 3.0,
+                length_beats: 12.0,
+                ..settings(GeneratorKind::Bass, seed)
+            });
+            for bar in 0..4 {
+                let start = f64::from(bar) * 3.0;
+                assert!(
+                    notes.iter().any(|note| note.start_beat == start),
+                    "seed {seed}: no downbeat in bar {bar}"
+                );
+            }
+        }
     }
 }

@@ -119,6 +119,7 @@ fn main() {
         EffectType::Vocoder,
         EffectType::KeyFinder,
         EffectType::KeyMatch,
+        EffectType::Distortion,
         EffectType::Cabinet,
         EffectType::Convolution,
         EffectType::Tremolo,

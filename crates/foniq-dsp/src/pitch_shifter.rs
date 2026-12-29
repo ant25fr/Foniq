@@ -59,6 +59,10 @@ pub(crate) struct Voice {
     t: f64,
     /// Crossfade length in output samples (half the grain).
     hop: f64,
+    /// Where the current and the previous grain read. Each moves on by the
+    /// ratio of its sample, so turning the pitch never throws a pointer.
+    head: f64,
+    tail: f64,
 }
 
 impl Voice {
@@ -79,6 +83,8 @@ impl Voice {
             lookback,
             t: 0.0,
             hop: 1_000.0,
+            head: -lookback,
+            tail: -lookback,
         }
     }
 
@@ -108,20 +114,23 @@ impl Voice {
         while self.t >= hop {
             self.start += hop;
             self.t -= hop;
+            // The grain that ends goes on under the new one while it fades.
+            self.tail = self.head;
+            self.head = self.start + self.t * ratio;
         }
         let frac = (self.t / hop).clamp(0.0, 1.0) as f32;
-        // The current grain reads from `start`, the previous one from
-        // `start - hop`; both advance at `ratio` inside the crossfade.
-        let cur = self.start + self.t * ratio;
-        let prev = self.start - hop + (self.t + hop) * ratio;
-        let out = self.read_abs(cur) * (1.0 - frac) + self.read_abs(prev) * frac;
+        // The new grain fades in as the one before fades out, so at the
+        // boundary the grain heard in full is the one that goes on.
+        let out = self.read_abs(self.head) * frac + self.read_abs(self.tail) * (1.0 - frac);
+        self.head += ratio;
+        self.tail += ratio;
         self.t += 1.0;
         out
     }
 
     /// Moves the grains over `frames` of rest, in which the history is all
     /// silence.
-    fn rest(&mut self, frames: usize, hop: f64) {
+    fn rest(&mut self, frames: usize, ratio: f64, hop: f64) {
         self.buf.fill(0.0);
         self.hop = hop;
         self.written += frames as u64;
@@ -130,6 +139,8 @@ impl Voice {
         let ended = ((self.t - 1.0) / hop).floor().max(0.0);
         self.start += ended * hop;
         self.t -= ended * hop;
+        self.head = self.start + self.t * ratio;
+        self.tail = self.start - hop + (self.t + hop) * ratio;
     }
 
     pub(crate) fn clear(&mut self) {
@@ -137,6 +148,8 @@ impl Voice {
         self.written = 0;
         self.start = -self.lookback;
         self.t = 0.0;
+        self.head = -self.lookback;
+        self.tail = -self.lookback;
     }
 }
 
@@ -226,7 +239,7 @@ impl AudioEffect for PitchShifterEffect {
         {
             let frames = buffer.len() / channels;
             for voice in self.voices.iter_mut().take(channels) {
-                voice.rest(frames, hop);
+                voice.rest(frames, ratio, hop);
             }
             return;
         }
@@ -348,6 +361,49 @@ mod tests {
             fx.process(&mut buf, 2);
             assert!(buf.iter().all(|s| s.is_finite()));
         }
+    }
+
+    #[test]
+    fn turning_the_pitch_while_it_plays_does_not_click() {
+        let sr = 48_000.0;
+        let mut fx = PitchShifterEffect::new(sr);
+        let mut phase = 0.0_f32;
+        let (mut last, mut worst) = (0.0_f32, 0.0_f32);
+        for block in 0..400 {
+            fx.set_param(param::FINE, (block % 40) as f32 * 2.0);
+            let mut buf = [0.0_f32; 128];
+            for sample in &mut buf {
+                *sample = phase.sin() * 0.5;
+                phase += std::f32::consts::TAU * 100.0 / sr;
+            }
+            fx.process(&mut buf, 1);
+            if block > 100 {
+                for &sample in &buf {
+                    worst = worst.max((sample - last).abs());
+                    last = sample;
+                }
+            } else {
+                last = buf[127];
+            }
+        }
+        // A 100 Hz sine at half scale moves by 0.007 a sample.
+        assert!(worst < 0.02, "a step of {worst}");
+    }
+
+    #[test]
+    fn a_shifted_tone_has_no_step_at_the_grain_boundaries() {
+        let sr = 48_000.0;
+        let mut fx = PitchShifterEffect::new(sr);
+        fx.set_param(param::SEMITONES, 5.0);
+        let mut buf: Vec<f32> = (0..48_000)
+            .map(|i| (i as f32 * std::f32::consts::TAU * 100.0 / sr).sin() * 0.5)
+            .collect();
+        fx.process(&mut buf, 1);
+        let worst = buf[24_000..]
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(worst < 0.02, "a step of {worst}");
     }
 
     #[test]

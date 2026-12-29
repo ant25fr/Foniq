@@ -5,8 +5,8 @@
 //! tempo and first time signature, the MIDI, audio, group and return tracks
 //! with their name, colour, volume, pan, mute, solo and group, and the MIDI
 //! Clips of the arrangement with their notes, loop and start marker. It does not read
-//! audio Clips, Session View clips, devices, automation or warp: they are
-//! counted in [`Skipped`] so the producer is told what did not come across.
+//! audio Clips, Session View clips, devices or automation: they are counted in
+//! [`Skipped`] so the producer is told what did not come across.
 //!
 //! The file is outside data. A set that is cut, not gzip, not XML or not a Live
 //! Set is an error, never a panic.
@@ -63,11 +63,15 @@ impl From<std::io::Error> for AlsError {
 pub struct Skipped {
     pub audio_clips: usize,
     pub session_clips: usize,
+    /// Instruments and effects, Live's own and plugins alike.
+    pub devices: usize,
+    /// Automation lanes that move something.
+    pub automation: usize,
 }
 
 impl Skipped {
     pub fn is_empty(&self) -> bool {
-        self.audio_clips == 0 && self.session_clips == 0
+        *self == Self::default()
     }
 
     /// One line for the status bar.
@@ -78,6 +82,12 @@ impl Skipped {
         }
         if self.session_clips > 0 {
             parts.push(format!("{} Session clips", self.session_clips));
+        }
+        if self.devices > 0 {
+            parts.push(format!("{} devices", self.devices));
+        }
+        if self.automation > 0 {
+            parts.push(format!("{} automation lanes", self.automation));
         }
         format!("Not imported from the Live Set: {}", parts.join(", "))
     }
@@ -152,6 +162,11 @@ pub fn import_bytes(bytes: &[u8], name: &str, sample_rate: u32) -> Result<AlsImp
         }
     }
 
+    if let Some(main) = main {
+        skipped.devices += devices(main);
+        skipped.automation += automation_lanes(main);
+    }
+
     let Some(tracks) = set.child("Tracks") else {
         return Err(AlsError::Missing("Tracks"));
     };
@@ -182,10 +197,11 @@ pub fn import_bytes(bytes: &[u8], name: &str, sample_rate: u32) -> Result<AlsImp
             track.gain = manual(mixer.child("Volume")).unwrap_or(1.0).clamp(0.0, 2.0) as f32;
             track.pan =
                 ((manual(mixer.child("Pan")).unwrap_or(0.0).clamp(-1.0, 1.0) + 1.0) / 2.0) as f32;
-            // Live 10 and later call the track switch "On", earlier ones "Speaker".
+            // "Speaker" is the track's switch. "On" beside it is the mixer
+            // device's own, on in every set.
             let active = mixer
-                .child("On")
-                .or_else(|| mixer.child("Speaker"))
+                .child("Speaker")
+                .or_else(|| mixer.child("On"))
                 .and_then(|node| node.child("Manual"))
                 .and_then(|manual| manual.attr("Value"));
             track.mute = active == Some("false");
@@ -212,6 +228,8 @@ pub fn import_bytes(bytes: &[u8], name: &str, sample_rate: u32) -> Result<AlsImp
         }
         skipped.audio_clips += arrangement_clips(node, "AudioClip").count();
         skipped.session_clips += session_clips(node);
+        skipped.devices += devices(node);
+        skipped.automation += automation_lanes(node);
         if is_return || is_group {
             project.buses.push(track);
         } else {
@@ -280,6 +298,32 @@ fn arrangement_clips<'a>(
         .filter_map(|part| part.child("ArrangerAutomation"))
         .filter_map(|automation| automation.child("Events"))
         .flat_map(move |events| events.all(kind))
+}
+
+/// How many instruments and effects the track holds.
+fn devices(track: &XmlNode) -> usize {
+    track
+        .child("DeviceChain")
+        .and_then(|chain| chain.child("DeviceChain"))
+        .and_then(|chain| chain.child("Devices"))
+        .map_or(0, |devices| devices.children.len())
+}
+
+/// How many of the track's automation envelopes move. Live writes an envelope
+/// of one point for what is only held, the set's own tempo among them.
+fn automation_lanes(track: &XmlNode) -> usize {
+    track
+        .child("AutomationEnvelopes")
+        .and_then(|envelopes| envelopes.child("Envelopes"))
+        .into_iter()
+        .flat_map(|envelopes| envelopes.all("AutomationEnvelope"))
+        .filter(|envelope| {
+            envelope
+                .child("Automation")
+                .and_then(|automation| automation.child("Events"))
+                .is_some_and(|events| events.children.len() > 1)
+        })
+        .count()
 }
 
 /// How many clips sit in the track's Session View slots.

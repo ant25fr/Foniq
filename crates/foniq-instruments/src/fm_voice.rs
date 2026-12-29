@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use crate::envelope::{Envelope, Times};
 use crate::fm_params::{Algorithm, OPERATORS};
+use crate::velocity::Velocity;
 
 const SINE_SIZE: usize = 2048;
 /// A modulator at full level moves its target's phase this many cycles
@@ -122,7 +123,7 @@ pub struct Frame<'a> {
 pub struct Voice {
     pub pitch: u8,
     pub age: u64,
-    velocity: f32,
+    velocity: Velocity,
     /// The operators the voice sounds through, so it ends with them.
     carriers: u8,
     stack: Stack,
@@ -174,7 +175,7 @@ impl Voice {
         self.pitch = pitch;
         self.tracked_for = [f32::NAN; OPERATORS];
         self.age = age;
-        self.velocity = f32::from(velocity) / 127.0;
+        self.velocity.strike(velocity, self.active());
         self.carriers = carriers;
         for envelope in &mut self.envelopes {
             envelope.trigger();
@@ -212,7 +213,8 @@ impl Voice {
             levels[operator] = frame.levels[operator] * envelope * self.tracked[operator];
             increments[operator] = self.increment * frame.ratios[operator];
         }
-        let softened = 1.0 - frame.velocity_sense * (1.0 - self.velocity);
+        let velocity = self.velocity.tick(frame.sample_rate);
+        let softened = 1.0 - frame.velocity_sense * (1.0 - velocity);
         let operators = Operators {
             increments,
             levels,
@@ -220,6 +222,6 @@ impl Voice {
             depth: frame.depth * softened,
         };
         let out = self.stack.tick(frame.algorithm, &operators);
-        out * self.velocity * frame.volume
+        out * velocity * frame.volume
     }
 }

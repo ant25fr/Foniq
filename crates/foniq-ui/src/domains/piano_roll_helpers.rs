@@ -167,7 +167,7 @@ pub(super) fn generate_note_clip(
     tracks: &mut TimelineContent,
     (track_id, clip_id): (TrackId, ClipId),
     (kind, seed): (foniq_core::melody_generator::GeneratorKind, Option<u64>),
-    project_key: Option<Scale>,
+    (project_key, meter): (Option<Scale>, &foniq_core::meter::MeterMap),
     engine: &mut impl EngineHandle,
     action: &mut PianoRollAction,
 ) {
@@ -189,6 +189,7 @@ pub(super) fn generate_note_clip(
         kind,
         scale,
         length_beats: length,
+        bar_beats: meter.bar_length_at(clip.position_beats),
         density: 0.55,
         seed: seed.unwrap_or_else(fresh_seed),
     });

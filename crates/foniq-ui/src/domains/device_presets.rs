@@ -154,6 +154,7 @@ fn parameter_keys(device: &DeviceParams) -> Result<Vec<PresetParam>, String> {
         EffectType::Imager => Ok(IMAGER_KEYS.to_vec()),
         EffectType::KeyFinder => Ok(KEY_FINDER_KEYS.to_vec()),
         EffectType::KeyMatch => Ok(KEY_MATCH_KEYS.to_vec()),
+        EffectType::Distortion => Ok(DISTORTION_KEYS.to_vec()),
         EffectType::PitchShifter => Ok(PITCH_SHIFTER_KEYS.to_vec()),
         EffectType::RingModulator => Ok(RING_MODULATOR_KEYS.to_vec()),
         EffectType::FrequencyShifter => Ok(FREQUENCY_SHIFTER_KEYS.to_vec()),

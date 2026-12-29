@@ -105,6 +105,8 @@ const DETECT_HOP: usize = 64;
 const PERIODIC: f32 = 0.15;
 /// A key is followed from this confidence on.
 const SURE: u8 = 40;
+/// The channels delayed with the effect; any past these stay as they came.
+const DRY_CHANNELS: usize = 8;
 /// Frames of sidechain mixed to the analyser at a time.
 const CHUNK: usize = 256;
 
@@ -276,6 +278,10 @@ pub struct KeyMatchEffect {
     wanted: f32,
     applied: f32,
     scratch: [f32; CHUNK],
+    /// The signal as it came in, `latency_samples` behind, to mix with: one
+    /// ring per channel.
+    dry: Vec<Vec<f32>>,
+    dry_at: usize,
 }
 
 impl KeyMatchEffect {
@@ -314,6 +320,8 @@ impl KeyMatchEffect {
             wanted: 0.0,
             applied: 0.0,
             scratch: [0.0; CHUNK],
+            dry: vec![vec![0.0; (GRAIN_MS / 1000.0 * sample_rate) as usize]; DRY_CHANNELS],
+            dry_at: 0,
         }
     }
 
@@ -331,6 +339,12 @@ impl KeyMatchEffect {
             Some((tonic, minor)) if self.following => (tonic, usize::from(minor)),
             _ => (self.choice(param::KEY) % 12, self.choice(param::SCALE)),
         }
+    }
+
+    /// Plugged into a track no key has been heard on: nothing is moved, as
+    /// the key set by hand is not the one asked for.
+    fn waiting(&self) -> bool {
+        self.following && self.heard_target.is_none()
     }
 
     /// Takes the key `ear` hears into `heard`, once it is sure of it.
@@ -370,7 +384,11 @@ impl KeyMatchEffect {
                 let note = 69.0 + 12.0 * (rate / period / 440.0).log2();
                 let (tonic, scale) = self.target();
                 self.period = f64::from(period) * self.decimation as f64;
-                correction(note, tonic, scale)
+                if self.waiting() {
+                    0.0
+                } else {
+                    correction(note, tonic, scale)
+                }
             }
             // Between notes and in breaths nothing is moved.
             None => 0.0,
@@ -473,7 +491,8 @@ impl AudioEffect for KeyMatchEffect {
                 self.own_ear.listen(&self.scratch[..frames], 1);
             }
             Self::take(&mut self.own_ear, &mut self.heard_own);
-            self.wanted = self.heard_own.map_or(0.0, |own| {
+            let own_key = self.heard_own.filter(|_| !self.waiting());
+            self.wanted = own_key.map_or(0.0, |own| {
                 let (tonic, scale) = self.target();
                 // A chromatic target has no mode of its own.
                 let minor = scale == 1 || (scale == 2 && own.1);
@@ -496,8 +515,19 @@ impl AudioEffect for KeyMatchEffect {
             }
             let ratio = 2.0_f64.powf(f64::from(self.applied) / 12.0);
             // Channels past the second stay dry: they have no voice.
-            for (channel, sample) in frame.iter_mut().take(2).enumerate() {
+            let length = self.dry.first().map_or(0, Vec::len);
+            for (channel, sample) in frame.iter_mut().enumerate().take(DRY_CHANNELS) {
                 let input = if sample.is_finite() { *sample } else { 0.0 };
+                // What came in a latency ago, in time with the wet signal.
+                let Some(held) = self.dry[channel].get_mut(self.dry_at) else {
+                    continue;
+                };
+                let dry = std::mem::replace(held, input);
+                // Channels past the second have no reader: delayed only.
+                if channel >= 2 {
+                    *sample = dry;
+                    continue;
+                }
                 // Both keep their history, so Mode changes without a gap.
                 let grains = self.voices[channel].process_sample(
                     input,
@@ -510,12 +540,13 @@ impl AudioEffect for KeyMatchEffect {
                     self.period,
                 );
                 let wet = if transposes { grains } else { periods };
-                // The dry side is the signal as it came in: a mix under 1
-                // doubles the voice against itself.
-                *sample = input + (wet - input) * mix;
+                *sample = dry + (wet - dry) * mix;
                 if !sample.is_finite() {
                     *sample = 0.0;
                 }
+            }
+            if length > 0 {
+                self.dry_at = (self.dry_at + 1) % length;
             }
         }
     }
@@ -532,6 +563,8 @@ impl AudioEffect for KeyMatchEffect {
         self.sum = 0.0;
         self.wanted = 0.0;
         self.applied = 0.0;
+        self.dry.iter_mut().for_each(|ring| ring.fill(0.0));
+        self.dry_at = 0;
     }
 }
 

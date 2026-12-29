@@ -606,17 +606,13 @@ unsafe fn render_effect(
         }
         track.apply_modulation(NodeStage::Effect(effect_id));
         if let Some(slot) = track.effects.iter_mut().find(|slot| slot.id == effect_id) {
-            if this
-                .bypass_state
-                .is_some_and(|previous| previous != slot.bypass)
-                && !slot.bypass
-            {
-                // Stopped wet DSP must not replay input from before bypass.
-                slot.effect.reset();
-                this.wet_warmup = block.device_latencies[index];
-                this.wet_fade_in = 64;
-            }
-            this.bypass_state = Some(slot.bypass);
+            let mut switch = crate::mixer::WetSwitch {
+                was: &mut this.bypass_state,
+                warmup: &mut this.wet_warmup,
+                fade_in: &mut this.wet_fade_in,
+                fade_out: &mut this.wet_fade_out,
+            };
+            let runs = switch.follow(slot, block.device_latencies[index]);
             slot.effect
                 .set_audio_context(foniq_core::audio_context::DeviceAudioContext {
                     musical_sample: graph_render::at_tempo(
@@ -633,31 +629,19 @@ unsafe fn render_effect(
                     bpm: heard_bpm,
                     playing: !block.idle,
                 });
-            if !slot.bypass {
+            if runs {
                 slot.effect.process_with_inputs(
                     &mut this.samples[offset * channels..end * channels],
                     channels,
                     &[],
                 );
-                for frame in offset..end {
-                    let blend = if this.wet_warmup > 0 {
-                        this.wet_warmup -= 1;
-                        0.0
-                    } else if this.wet_fade_in > 0 {
-                        let blend = 1.0 - this.wet_fade_in as f32 / 64.0;
-                        this.wet_fade_in -= 1;
-                        blend
-                    } else {
-                        1.0
-                    };
-                    if blend < 1.0 {
-                        for channel in 0..channels {
-                            let sample = frame * channels + channel;
-                            this.samples[sample] =
-                                bypass[sample] * (1.0 - blend) + this.samples[sample] * blend;
-                        }
-                    }
-                }
+                switch.blend(
+                    slot.bypass,
+                    &mut this.samples,
+                    bypass,
+                    channels,
+                    offset..end,
+                );
             } else {
                 this.samples[offset * channels..end * channels]
                     .copy_from_slice(&bypass[offset * channels..end * channels]);

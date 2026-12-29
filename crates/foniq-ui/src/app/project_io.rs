@@ -53,6 +53,7 @@ impl App {
     pub(super) fn rebuild_from_loaded_project(&mut self, mut loaded: ProjectLoadResult) {
         super::project_sections::sanitize_loaded_crossfades(&mut loaded.clips);
         super::project_sections::sanitize_loaded_routing(&mut loaded.project);
+        super::project_sections::sanitize_loaded_mix(&mut loaded.project);
         let remote_provenance = first_remote_provenance_label(&loaded.project);
         self.clear_project_runtime();
         let ProjectLoadResult {

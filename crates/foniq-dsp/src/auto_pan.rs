@@ -41,7 +41,14 @@ pub const SYNC_BEATS: [f64; 7] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.125];
 /// Continuous controls glide this long after an edit, so a moved knob does
 /// not click.
 const GLIDE_SECONDS: f32 = 0.01;
-const GLIDED: [usize; 4] = [param::DEPTH, param::MODE, param::PHASE, param::OFFSET];
+const GLIDED: [usize; 5] = [
+    param::DEPTH,
+    param::MODE,
+    param::PHASE,
+    param::OFFSET,
+    // A morph from one wave to the next, so it glides like the rest.
+    param::SHAPE,
+];
 
 pub static AUTO_PAN_PARAMS: &[ParamDescriptor] = &[
     ParamDescriptor {

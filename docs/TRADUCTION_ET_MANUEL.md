@@ -104,6 +104,7 @@ Fluent et le manuel Word sont validés. Socle et pilote de la traduction codés 
   glossaire ; version française et anglaise. Texte seulement, pas de nouvelle figure ; mise en page
   non vérifiée (ni Word ni LibreOffice sous la main). Le MPE n'a pas été essayé sur un vrai
   contrôleur.
+- **Fait** (26/12/2026, nuit) : effet Distortion (10.4 et 10.6).
 - **Fait** (26/12/2026, soir) : formes de dessin (7.1), arrêt de la pré-écoute (2.2), Key Match (10.4 et 10.5), cartes Gain et Cabinet recapturées.
 - **Fait** (26/12/2026) : cartes d'instruments recapturées, section 10.4 (une carte par
   effet), couleurs de vélocité, Step Sequencer, barre de contrôle, menu Fichier, pages

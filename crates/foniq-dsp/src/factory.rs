@@ -59,6 +59,7 @@ pub fn create_effect(effect_type: EffectType, sample_rate: f32) -> Box<dyn Audio
         EffectType::Imager => Box::new(ImagerEffect::new(sample_rate)),
         EffectType::KeyFinder => Box::new(crate::key_finder::KeyFinderEffect::new(sample_rate)),
         EffectType::KeyMatch => Box::new(crate::key_match::KeyMatchEffect::new(sample_rate)),
+        EffectType::Distortion => Box::new(crate::distortion::DistortionEffect::new(sample_rate)),
         EffectType::PitchShifter => Box::new(PitchShifterEffect::new(sample_rate)),
         EffectType::RingModulator => Box::new(RingModulatorEffect::new(sample_rate)),
         EffectType::FrequencyShifter => Box::new(FrequencyShifterEffect::new(sample_rate)),

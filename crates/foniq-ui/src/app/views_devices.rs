@@ -57,6 +57,7 @@ enum Flexible {
     Imager,
     KeyFinder,
     KeyMatch,
+    Distortion,
     Duck,
     Maximizer,
     Spyglass,
@@ -174,7 +175,8 @@ impl Flexible {
             | Self::TransientShaper
             | Self::Imager
             | Self::KeyFinder
-            | Self::KeyMatch => {
+            | Self::KeyMatch
+            | Self::Distortion => {
                 let count = self.simple_descriptors().map_or(0, <[_]>::len);
                 simple_fx_device::SimpleKind::widths(count)
             }
@@ -212,6 +214,7 @@ impl Flexible {
             Self::Imager => Some(foniq_dsp::imager::IMAGER_PARAMS),
             Self::KeyFinder => Some(foniq_dsp::key_finder::KEY_FINDER_PARAMS),
             Self::KeyMatch => Some(foniq_dsp::key_match::KEY_MATCH_PARAMS),
+            Self::Distortion => Some(foniq_dsp::distortion::DISTORTION_PARAMS),
             _ => None,
         }
     }
@@ -233,6 +236,7 @@ impl Flexible {
             Self::Imager => Some(SimpleKind::Imager),
             Self::KeyFinder => Some(SimpleKind::KeyFinder),
             Self::KeyMatch => Some(SimpleKind::KeyMatch),
+            Self::Distortion => Some(SimpleKind::Distortion),
             _ => None,
         }
     }
@@ -564,6 +568,8 @@ impl App {
                 Some(Flexible::KeyFinder)
             } else if is_native_type(effect, foniq_core::effect::EffectType::KeyMatch) {
                 Some(Flexible::KeyMatch)
+            } else if is_native_type(effect, foniq_core::effect::EffectType::Distortion) {
+                Some(Flexible::Distortion)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Duck) {
                 Some(Flexible::Duck)
             } else if is_native_type(effect, foniq_core::effect::EffectType::Maximizer) {

@@ -379,12 +379,17 @@ impl Transport {
     ) -> Result<(), TransportError> {
         self.poll();
         let (mut live, warnings, bpm) = engine_of(project, path, self.sample_rate)?;
+        // The playhead and the loop stay on their beats at a restored tempo.
+        let ratio = self.bpm / bpm;
+        let moved = |at: u64| (at as f64 * ratio).round() as u64;
+        let position = moved(self.position);
+        let loop_region = (moved(self.loop_region.0), moved(self.loop_region.1));
         let restore = |commands: &mut rtrb::Producer<EngineCommand>, this: &Self| {
-            let mut all = vec![EngineCommand::Seek(this.position)];
+            let mut all = vec![EngineCommand::Seek(position)];
             if this.looping {
                 all.push(EngineCommand::SetArrangementLoopRegion {
-                    start: this.loop_region.0,
-                    end: this.loop_region.1,
+                    start: loop_region.0,
+                    end: loop_region.1,
                 });
                 all.push(EngineCommand::SetArrangementLoop(true));
             }
@@ -406,6 +411,8 @@ impl Transport {
         self.commands = live.commands;
         self.events = live.events;
         self.bpm = bpm;
+        self.position = position;
+        self.loop_region = loop_region;
         self.warnings = warnings;
         Ok(())
     }

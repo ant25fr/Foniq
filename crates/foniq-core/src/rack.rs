@@ -19,6 +19,11 @@ pub const PARAM_COUNT: usize = CHAIN_ON + MAX_CHAINS;
 const INNER_BASE: usize = 1_000;
 const DEVICE_SPAN: usize = 100;
 const CHAIN_SPAN: usize = DEVICE_SPAN * MAX_CHAIN_DEVICES;
+/// Parameters from [`DEVICE_SPAN`] on (the higher bands of a Parametric EQ)
+/// are addressed here, so that the addresses of the others stay as they were.
+const WIDE_BASE: usize = 1_000_000;
+const WIDE_DEVICE_SPAN: usize = 1_000;
+const WIDE_CHAIN_SPAN: usize = WIDE_DEVICE_SPAN * MAX_CHAIN_DEVICES;
 
 /// Where what was at `at` is once the device at `from` has moved to `to`.
 pub fn index_after_move(at: usize, from: usize, to: usize) -> usize {
@@ -35,7 +40,11 @@ pub fn index_after_move(at: usize, from: usize, to: usize) -> usize {
 
 /// The index that sets `param` of the device at `device` in `chain`.
 pub fn inner_param(chain: usize, device: usize, param: usize) -> usize {
-    INNER_BASE + chain * CHAIN_SPAN + device * DEVICE_SPAN + param
+    if param < DEVICE_SPAN {
+        INNER_BASE + chain * CHAIN_SPAN + device * DEVICE_SPAN + param
+    } else {
+        WIDE_BASE + chain * WIDE_CHAIN_SPAN + device * WIDE_DEVICE_SPAN + param
+    }
 }
 
 /// Where a macro's range over a device parameter is set: each mapping's
@@ -58,10 +67,13 @@ pub fn split_range_param(index: usize) -> Option<(usize, usize, usize, bool)> {
 
 /// The chain, device and parameter an inner index addresses.
 pub fn split_inner_param(index: usize) -> Option<(usize, usize, usize)> {
-    let offset = index.checked_sub(INNER_BASE)?;
-    let chain = offset / CHAIN_SPAN;
-    let rest = offset % CHAIN_SPAN;
-    (chain < MAX_CHAINS).then_some((chain, rest / DEVICE_SPAN, rest % DEVICE_SPAN))
+    let (offset, device_span, chain_span) = match index.checked_sub(WIDE_BASE) {
+        Some(offset) => (offset, WIDE_DEVICE_SPAN, WIDE_CHAIN_SPAN),
+        None => (index.checked_sub(INNER_BASE)?, DEVICE_SPAN, CHAIN_SPAN),
+    };
+    let chain = offset / chain_span;
+    let rest = offset % chain_span;
+    (chain < MAX_CHAINS).then_some((chain, rest / device_span, rest % device_span))
 }
 
 const fn macro_knob(name: &'static str) -> ParamDescriptor {
@@ -327,6 +339,19 @@ mod range_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_high_parameter_keeps_to_its_own_device() {
+        for (chain, device, param) in [(0, 0, 99), (0, 0, 100), (1, 2, 265), (3, 3, 288)] {
+            let index = inner_param(chain, device, param);
+            assert_eq!(split_inner_param(index), Some((chain, device, param)));
+            assert_eq!(split_range_param(index), None);
+            let range = range_param(chain, device, param, true);
+            assert_eq!(split_range_param(range), Some((chain, device, param, true)));
+        }
+        // The addresses already in use are unchanged.
+        assert_eq!(inner_param(1, 2, 3), 1_000 + 400 + 200 + 3);
+    }
 
     #[test]
     fn a_mapping_follows_its_device_when_a_nested_rack_is_dropped() {

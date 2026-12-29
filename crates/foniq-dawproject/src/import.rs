@@ -458,120 +458,131 @@ pub(super) fn import_with(
                 target.note_clips.push(read);
                 continue;
             }
-            // Audio: directly in the clip or in a nested clip.
+            // Audio: directly in the clip, or one piece per nested clip.
             // `window` is the clip that holds the audio, whose content unit
             // its `playStart` is written in.
-            let (window, audio) = match clip.child("Audio") {
-                Some(audio) => (clip, Some(audio)),
-                None => clip
-                    .child("Clips")
-                    .and_then(|c| {
-                        c.all("Clip")
-                            .find_map(|inner| Some((inner, Some(inner.child("Audio")?))))
+            let pieces = audio_pieces(clip, duration, to_beats, beats_per_second);
+            let last = pieces.len().saturating_sub(1);
+            for (index, piece) in pieces.into_iter().enumerate() {
+                let AudioPiece {
+                    window,
+                    audio,
+                    at,
+                    duration,
+                    skipped,
+                } = piece;
+                let name = name.clone();
+                let time = finite_beats(time + at);
+                let Some(file) = audio.child("File").and_then(|f| f.attr("path")) else {
+                    continue;
+                };
+                let source = staged
+                    .entry(file.to_string())
+                    .or_insert_with(|| {
+                        let mut bytes = Vec::new();
+                        if !read_audio {
+                            return stage(file, &bytes);
+                        }
+                        archive
+                            .by_name(file)
+                            .ok()?
+                            .take(2 * 1024 * 1024 * 1024)
+                            .read_to_end(&mut bytes)
+                            .ok()?;
+                        stage(file, &bytes)
                     })
-                    .unwrap_or((clip, None)),
-            };
-            let Some(file) = audio
-                .and_then(|a| a.child("File"))
-                .and_then(|f| f.attr("path"))
-            else {
-                continue;
-            };
-            let source = staged
-                .entry(file.to_string())
-                .or_insert_with(|| {
-                    let mut bytes = Vec::new();
-                    if !read_audio {
-                        return stage(file, &bytes);
-                    }
-                    archive
-                        .by_name(file)
-                        .ok()?
-                        .take(2 * 1024 * 1024 * 1024)
-                        .read_to_end(&mut bytes)
-                        .ok()?;
-                    stage(file, &bytes)
-                })
-                .clone();
-            let Some(source) = source else {
-                missing.push(name);
-                continue;
-            };
-            let offset_of = |node: &XmlNode| {
-                let start = node.num("playStart")?;
-                // Audio content counts in seconds unless it says beats.
-                let beats = node.attr("contentTimeUnit") == Some("beats");
-                Some(if beats {
-                    start / beats_per_second
+                    .clone();
+                let Some(source) = source else {
+                    missing.push(name);
+                    continue;
+                };
+                let offset_of = |node: &XmlNode| {
+                    let start = node.num("playStart")?;
+                    // Audio content counts in seconds unless it says beats.
+                    let beats = node.attr("contentTimeUnit") == Some("beats");
+                    Some(if beats {
+                        start / beats_per_second
+                    } else {
+                        start
+                    })
+                };
+                let play_start = offset_of(window).unwrap_or(0.0) + skipped;
+                let in_beats = window.attr("contentTimeUnit") == Some("beats");
+                let content_seconds = |key: &str| {
+                    let value = window.num(key)?;
+                    Some(if in_beats {
+                        value / beats_per_second
+                    } else {
+                        value
+                    })
+                };
+                let region = content_seconds("loopStart").unwrap_or(0.0).max(0.0);
+                let looped = content_seconds("loopEnd").filter(|end| *end > region);
+                let start = seconds_to_samples(play_start);
+                let (loop_start, loop_end) = looped.map_or((0, 0), |end| {
+                    (seconds_to_samples(region), seconds_to_samples(end))
+                });
+                // A looped clip's window opens at its loop or its start,
+                // whichever comes first.
+                let source_offset = if looped.is_some() {
+                    start.min(loop_start)
                 } else {
                     start
-                })
-            };
-            let play_start = offset_of(window).or_else(|| offset_of(clip)).unwrap_or(0.0);
-            let in_beats = window.attr("contentTimeUnit") == Some("beats");
-            let content_seconds = |key: &str| {
-                let value = window.num(key)?;
-                Some(if in_beats {
-                    value / beats_per_second
-                } else {
-                    value
-                })
-            };
-            let region = content_seconds("loopStart").unwrap_or(0.0).max(0.0);
-            let looped = content_seconds("loopEnd").filter(|end| *end > region);
-            let start = seconds_to_samples(play_start);
-            let (loop_start, loop_end) = looped.map_or((0, 0), |end| {
-                (seconds_to_samples(region), seconds_to_samples(end))
-            });
-            // A looped clip's window opens at its loop or its start,
-            // whichever comes first.
-            let source_offset = if looped.is_some() {
-                start.min(loop_start)
-            } else {
-                start
-            };
-            let gain_envelope = window
-                .attr("comment")
-                .and_then(|comment| comment.strip_prefix(GAIN_COMMENT))
-                .and_then(|json| serde_json::from_str::<foniq_core::track::GainEnvelope>(json).ok())
-                .unwrap_or_default();
-            let value = serde_json::json!({
-                "gain_envelope": gain_envelope,
-                "muted": disabled(clip) || disabled(window),
-                "id": ClipId::new(),
-                "track_id": track_id,
-                "name": name,
-                "position": beats_to_samples(time),
-                "source_offset": source_offset,
-                "start_marker": (start != source_offset).then_some(start),
-                "loop_enabled": looped.is_some(),
-                "loop_start": loop_start,
-                "loop_end": loop_end,
-                "duration": beats_to_samples(duration),
-                "source": source,
-                "color_index": clip.attr("color").map(parse_color),
-            });
-            if let Ok(mut info) = serde_json::from_value::<ClipInfo>(value) {
-                // Fades other programs write; ours are in the rendered file.
-                let fade = |key: &str| {
-                    let node = [clip, window].into_iter().find(|n| n.attr(key).is_some())?;
-                    let time = node.num(key)?;
-                    let seconds = if node.attr("fadeTimeUnit") == Some("seconds") {
-                        time
-                    } else {
-                        time / beats_per_second
-                    };
-                    Some(seconds_to_samples(seconds))
                 };
-                let (rise, fall) = (fade("fadeInTime"), fade("fadeOutTime"));
-                if rise.is_some() || fall.is_some() {
-                    info.fades = foniq_core::track::ClipFades::new(
-                        rise.unwrap_or(0),
-                        fall.unwrap_or(0),
-                        info.duration,
-                    );
+                let gain_envelope = window
+                    .attr("comment")
+                    .and_then(|comment| comment.strip_prefix(GAIN_COMMENT))
+                    .and_then(|json| {
+                        serde_json::from_str::<foniq_core::track::GainEnvelope>(json).ok()
+                    })
+                    .unwrap_or_default();
+                let value = serde_json::json!({
+                    "gain_envelope": gain_envelope,
+                    "muted": disabled(clip) || disabled(window),
+                    "id": ClipId::new(),
+                    "track_id": track_id,
+                    "name": name,
+                    "position": beats_to_samples(time),
+                    "source_offset": source_offset,
+                    "start_marker": (start != source_offset).then_some(start),
+                    "loop_enabled": looped.is_some(),
+                    "loop_start": loop_start,
+                    "loop_end": loop_end,
+                    "duration": beats_to_samples(duration),
+                    "source": source,
+                    "color_index": clip.attr("color").map(parse_color),
+                });
+                if let Ok(mut info) = serde_json::from_value::<ClipInfo>(value) {
+                    // Fades other programs write; ours are in the rendered file.
+                    // The outer Clip's fades are those of its two ends.
+                    let fade = |key: &str| {
+                        let outer = if key == "fadeInTime" {
+                            index == 0
+                        } else {
+                            index == last
+                        };
+                        let node = [outer.then_some(clip), Some(window)]
+                            .into_iter()
+                            .flatten()
+                            .find(|n| n.attr(key).is_some())?;
+                        let time = node.num(key)?;
+                        let seconds = if node.attr("fadeTimeUnit") == Some("seconds") {
+                            time
+                        } else {
+                            time / beats_per_second
+                        };
+                        Some(seconds_to_samples(seconds))
+                    };
+                    let (rise, fall) = (fade("fadeInTime"), fade("fadeOutTime"));
+                    if rise.is_some() || fall.is_some() {
+                        info.fades = foniq_core::track::ClipFades::new(
+                            rise.unwrap_or(0),
+                            fall.unwrap_or(0),
+                            info.duration,
+                        );
+                    }
+                    target.clips.push(info);
                 }
-                target.clips.push(info);
             }
         }
         if let Some(row) = row {
@@ -590,4 +601,67 @@ pub(super) fn import_with(
         project,
         missing_media: missing,
     })
+}
+
+/// One stretch of audio a Clip holds.
+struct AudioPiece<'a> {
+    /// The Clip that holds the `<Audio>` itself.
+    window: &'a XmlNode,
+    audio: &'a XmlNode,
+    /// Beats after the start of the outer Clip, and how long it lasts.
+    at: f64,
+    duration: f64,
+    /// Seconds of its content the outer Clip starts past.
+    skipped: f64,
+}
+
+/// The audio of `clip`, `duration` beats long: its own, or that of each of
+/// its nested Clips, held to the outer Clip's window.
+fn audio_pieces<'a>(
+    clip: &'a XmlNode,
+    duration: f64,
+    to_beats: f64,
+    beats_per_second: f64,
+) -> Vec<AudioPiece<'a>> {
+    if let Some(audio) = clip.child("Audio") {
+        return vec![AudioPiece {
+            window: clip,
+            audio,
+            at: 0.0,
+            duration,
+            skipped: 0.0,
+        }];
+    }
+    let Some(holder) = clip.child("Clips") else {
+        return Vec::new();
+    };
+    // The unit the nested Clips are placed in.
+    let unit = match clip
+        .attr("contentTimeUnit")
+        .or_else(|| holder.attr("timeUnit"))
+    {
+        Some("seconds") => beats_per_second,
+        Some("beats") => 1.0,
+        _ => to_beats,
+    };
+    let start = finite_beats(clip.num("playStart").unwrap_or(0.0) * unit);
+    holder
+        .all("Clip")
+        .filter_map(|inner| {
+            let audio = inner.child("Audio")?;
+            let from = finite_beats(inner.num("time").unwrap_or(0.0) * unit) - start;
+            let length = inner
+                .num("duration")
+                .map_or(duration - from, |length| length * unit);
+            let at = from.max(0.0);
+            let end = (from + length).min(duration);
+            (end > at).then(|| AudioPiece {
+                window: inner,
+                audio,
+                at,
+                duration: end - at,
+                skipped: (at - from) / beats_per_second,
+            })
+        })
+        .collect()
 }

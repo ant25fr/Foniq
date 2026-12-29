@@ -9,6 +9,7 @@ use foniq_core::audio_context::DeviceAudioContext;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::glide::Glide;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -28,6 +29,8 @@ pub mod param {
 /// All-pass stages for each Stages choice.
 pub const STAGE_COUNTS: [usize; 5] = [2, 4, 6, 8, 12];
 const MAX_STAGES: usize = 12;
+/// How long a new stage count takes to replace the old one, in seconds.
+const STAGE_FADE_SECONDS: f32 = 0.02;
 /// Beats per LFO cycle for each Sync choice after "Free".
 pub const SYNC_BEATS: [f64; 6] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25];
 /// How far the sweep reaches above the centre at full depth.
@@ -192,6 +195,12 @@ pub struct PhaserEffect {
     z: [[f32; MAX_STAGES]; 2],
     /// Previous wet output per channel (for feedback).
     fb: [f32; 2],
+    /// Centre, Depth, signed Feedback and Mix as they glide to their knobs.
+    knobs: Glide<4>,
+    /// The stage count heard, the one being left and how much of it still is.
+    stages: usize,
+    previous: usize,
+    fade: f32,
     quiet: Quiet,
 }
 
@@ -210,6 +219,10 @@ impl PhaserEffect {
             phase: 0.0,
             z: [[0.0; MAX_STAGES]; 2],
             fb: [0.0; 2],
+            knobs: Glide::new(sample_rate),
+            stages: 0,
+            previous: 0,
+            fade: 0.0,
         }
     }
 
@@ -256,10 +269,6 @@ impl AudioEffect for PhaserEffect {
             _ => value,
         }
         .clamp(descriptor.min, descriptor.max);
-        if index == param::STAGES && value != self.params[index] {
-            // Stages coming into use start from silence.
-            self.z = [[0.0; MAX_STAGES]; 2];
-        }
         if self.params[index] != value {
             self.quiet.wake();
         }
@@ -287,6 +296,14 @@ impl AudioEffect for PhaserEffect {
                 1.0
             };
         let mix = self.params[param::MIX];
+        let targets = [
+            self.params[param::CENTRE],
+            self.params[param::DEPTH],
+            feedback,
+            mix,
+        ];
+        let fade_step = 1.0 / (STAGE_FADE_SECONDS * self.sample_rate);
+        let mut params = self.params;
 
         let heard_nothing = Quiet::silence(buffer);
         if self
@@ -294,6 +311,8 @@ impl AudioEffect for PhaserEffect {
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
             // The sweep runs on, as if the frames had been worked.
+            self.knobs.reset();
+            self.stages = 0;
             for _ in buffer.chunks_exact(channels) {
                 self.phase += phase_inc;
                 if self.phase > std::f32::consts::TAU {
@@ -303,7 +322,26 @@ impl AudioEffect for PhaserEffect {
             return;
         }
 
+        // A new count is heard by fading from the old one's last stage, one
+        // change at a time.
+        if self.stages == 0 {
+            self.stages = stages;
+            self.fade = 0.0;
+        } else if stages != self.stages && self.fade <= 0.0 {
+            self.previous = self.stages;
+            self.stages = stages;
+            self.fade = 1.0;
+            // Stages coming into use start from silence.
+            for z in &mut self.z {
+                z[self.previous.min(stages)..stages].fill(0.0);
+            }
+        }
+
         for frame in buffer.chunks_exact_mut(channels) {
+            let [centre, depth, feedback, mix] = self.knobs.frame(targets);
+            params[param::CENTRE] = centre;
+            params[param::DEPTH] = depth;
+            let params = &params;
             let coefficient_at = |phase: f32| {
                 // The sine keeps the original's radian phase arithmetic exactly.
                 let lfo = if shape >= 0.5 {
@@ -311,7 +349,7 @@ impl AudioEffect for PhaserEffect {
                 } else {
                     0.5 + 0.5 * phase.sin()
                 };
-                coefficient(break_hz(&self.params, lfo), self.sample_rate)
+                coefficient(break_hz(params, lfo), self.sample_rate)
             };
             let left = coefficient_at(self.phase);
             let coefficients = [
@@ -325,15 +363,32 @@ impl AudioEffect for PhaserEffect {
             for (c, &a) in coefficients.iter().enumerate().take(ch) {
                 let dry = if frame[c].is_finite() { frame[c] } else { 0.0 };
                 let mut x = dry + self.fb[c] * feedback;
-                for z in &mut self.z[c][..stages] {
+                let used = if self.fade > 0.0 {
+                    self.stages.max(self.previous)
+                } else {
+                    self.stages
+                };
+                let (mut new, mut old) = (x, x);
+                for (stage, z) in self.z[c][..used].iter_mut().enumerate() {
                     let y = -a * x + *z;
                     *z = flush(x + a * y);
                     x = y;
+                    if stage + 1 == self.stages {
+                        new = x;
+                    }
+                    if stage + 1 == self.previous {
+                        old = x;
+                    }
+                }
+                x = new;
+                if self.fade > 0.0 {
+                    x += (old - new) * self.fade;
                 }
                 self.fb[c] = flush(x);
                 frame[c] = dry * (1.0 - mix) + x * mix;
             }
 
+            self.fade = (self.fade - fade_step).max(0.0);
             self.phase += phase_inc;
             if self.phase > std::f32::consts::TAU {
                 self.phase -= std::f32::consts::TAU;
@@ -347,6 +402,8 @@ impl AudioEffect for PhaserEffect {
         self.z = [[0.0; MAX_STAGES]; 2];
         self.fb = [0.0; 2];
         self.phase = 0.0;
+        self.knobs.reset();
+        self.stages = 0;
     }
 }
 

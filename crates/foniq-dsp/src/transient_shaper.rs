@@ -7,6 +7,7 @@
 //! the sound a millisecond later (the lookahead, reported as latency), so
 //! the lifted attack is already in place when the hit itself arrives.
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
@@ -126,6 +127,8 @@ pub struct TransientShaperEffect {
     rate: f32,
     detector: Detector,
     quiet: Quiet,
+    /// Output, Attack and Sustain as they glide to their knobs.
+    knobs: Glide<3>,
     /// The last `lookahead` frames heard, `DELAYED_CHANNELS` values a frame.
     delayed: Box<[f32]>,
     lookahead: usize,
@@ -145,6 +148,7 @@ impl TransientShaperEffect {
             rate,
             detector: Detector::default(),
             quiet: Quiet::default(),
+            knobs: Glide::new(rate),
             delayed: vec![0.0; lookahead * DELAYED_CHANNELS].into_boxed_slice(),
             lookahead,
             position: 0,
@@ -196,10 +200,13 @@ impl AudioEffect for TransientShaperEffect {
         let heard_nothing = Quiet::silence(buffer);
         let hold = 4.0 * self.params[param::LENGTH] / 1_000.0 + 0.1;
         if self.quiet.rests(heard_nothing, hold, self.rate) {
+            self.knobs.reset();
             return;
         }
         let mix = self.params[param::MIX];
         let output = 10f32.powf(self.params[param::OUTPUT] / 20.0);
+        let mut params = self.params;
+        let targets = [output, params[param::ATTACK], params[param::SUSTAIN]];
         for frame in buffer.chunks_exact_mut(channels) {
             let mut level = 0.0f32;
             for sample in frame.iter_mut() {
@@ -208,7 +215,10 @@ impl AudioEffect for TransientShaperEffect {
                 }
                 level = level.max(sample.abs().min(1.0e6));
             }
-            let gain_db = self.detector.gain_db(level, &self.params, self.rate);
+            let [output, attack, sustain] = self.knobs.frame(targets);
+            params[param::ATTACK] = attack;
+            params[param::SUSTAIN] = sustain;
+            let gain_db = self.detector.gain_db(level, &params, self.rate);
             let gain = (mix * 10f32.powf(gain_db / 20.0) + 1.0 - mix) * output;
             // The gain of the sound coming in goes on the sound that came in
             // a lookahead ago.
@@ -231,6 +241,7 @@ impl AudioEffect for TransientShaperEffect {
         self.detector = Detector::default();
         self.delayed.fill(0.0);
         self.position = 0;
+        self.knobs.reset();
         self.quiet.wake();
     }
 }

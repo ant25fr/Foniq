@@ -44,6 +44,7 @@ pub enum SimpleKind {
     Imager,
     KeyFinder,
     KeyMatch,
+    Distortion,
 }
 
 impl SimpleKind {
@@ -284,6 +285,27 @@ impl<'a> SimpleFxView<'a> {
                 )
                 .into()
             }
+            SimpleKind::Distortion => {
+                use foniq_dsp::distortion::{param, DISTORTION_PARAMS};
+                let value = |index: usize| {
+                    params
+                        .get(index)
+                        .copied()
+                        .unwrap_or(DISTORTION_PARAMS[index].default)
+                };
+                self.scope(
+                    "Curve and filters",
+                    crate::widgets::distortion_display::DistortionPicture {
+                        edit,
+                        kind: value(param::TYPE).round().max(0.0) as usize,
+                        drive: value(param::DRIVE),
+                        tone: value(param::TONE),
+                        tight: value(param::TIGHT),
+                        bias: value(param::BIAS),
+                    },
+                )
+                .into()
+            }
             SimpleKind::Microshift => self
                 .scope(
                     "Voices: delay and tuning",
@@ -318,6 +340,12 @@ impl<'a> SimpleFxView<'a> {
             (SimpleKind::KeyFinder, foniq_dsp::key_finder::param::AUTO_TUNE) => {
                 param.switch("Auto Tune")
             }
+            (SimpleKind::Distortion, foniq_dsp::distortion::param::TYPE) => column![
+                heading("Type"),
+                param.choices(&foniq_dsp::distortion::TYPE_NAMES, 0)
+            ]
+            .spacing(4)
+            .into(),
             (SimpleKind::KeyMatch, foniq_dsp::key_match::param::MODE) => column![
                 heading("Mode"),
                 param.choices(&foniq_dsp::key_match::MODE_NAMES, 0)

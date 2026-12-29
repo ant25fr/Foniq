@@ -75,6 +75,15 @@ fn slice_region(cuts: &Cuts, whole: Option<Region>, slice: usize) -> Option<Regi
 }
 
 /// Whether the control at `index` moves where a sample is cut.
+/// Controls that change, at once, what a sounding voice reads or how it is
+/// filtered.
+fn moves_the_read(index: usize) -> bool {
+    matches!(
+        index,
+        param::FILTER_TYPE | param::STRETCH | param::FREEZE | param::LOOP
+    ) || shapes_the_cut(index)
+}
+
 fn shapes_the_cut(index: usize) -> bool {
     matches!(
         index,
@@ -433,6 +442,12 @@ impl Instrument for Sampler {
             _ => value,
         }
         .clamp(descriptor.min, descriptor.max);
+        // A sounding voice fades over what this changes in what it reads.
+        if self.params[index] != value && moves_the_read(index) {
+            for voice in &mut self.voices {
+                voice.jump();
+            }
+        }
         self.params[index] = value;
         // A one-shot frozen after its key went up would never end.
         if index == param::FREEZE && value >= 0.5 {
@@ -516,7 +531,8 @@ impl Instrument for Sampler {
             reverse: false,
             crossfade: 0.0,
         });
-        if self.region.is_none() && self.zones.is_empty() {
+        // A part closed to nothing under a note still renders: the note fades.
+        if self.region.is_none() && self.zones.is_empty() && !self.sounding() {
             return;
         }
         if channels == 0 {

@@ -32,6 +32,7 @@ pub mod device_chrome;
 pub mod device_controls;
 pub mod device_layout;
 pub(crate) mod device_preset_bar;
+pub mod distortion_display;
 pub mod double_click;
 pub mod drag;
 pub mod drag_phase;

@@ -259,6 +259,7 @@ fn quantize_snaps_notes_and_reports_count() {
         PianoRollCtx {
             snap_grid: SnapGrid::QUARTER,
             project_key: None,
+            ..Default::default()
         },
     );
     let clip = &tracks.get(tid).unwrap().note_clips[0];
@@ -803,6 +804,7 @@ fn run(tracks: &mut TimelineEditorState, msg: PianoRollMsg, grid: SnapGrid) {
         PianoRollCtx {
             snap_grid: grid,
             project_key: None,
+            ..Default::default()
         },
     );
 }
@@ -917,6 +919,7 @@ fn step_input_writes_inside_a_shortened_clip_and_never_twice() {
             PianoRollCtx {
                 snap_grid: SnapGrid::QUARTER,
                 project_key: None,
+                ..Default::default()
             },
         );
     };

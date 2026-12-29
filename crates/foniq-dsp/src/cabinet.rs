@@ -5,6 +5,7 @@
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::glide::Glide;
 use crate::quiet::Quiet;
 use crate::rbj::Biquad;
 
@@ -110,11 +111,20 @@ pub static CABINET_PARAMS: &[ParamDescriptor] = &[
     },
 ];
 
+/// How long a new response takes to replace the old one, in seconds.
+const FADE_SECONDS: f32 = 0.02;
+
 pub struct CabinetEffect {
     params: [f32; param::COUNT],
     sample_rate: f32,
     /// The response reversed, so each output is one run along the history.
     response: Vec<f32>,
+    /// The response being left, heard while `fade` runs out.
+    previous: Vec<f32>,
+    /// What is left of the old response, from 1 down to 0.
+    fade: f32,
+    /// Whether `response` has been heard, so a change must fade.
+    heard: bool,
     /// Each channel's input, written twice so its last `length` samples
     /// always lie in one run.
     history: [Vec<f32>; 2],
@@ -122,6 +132,8 @@ pub struct CabinetEffect {
     length: usize,
     dirty: bool,
     quiet: Quiet,
+    /// Mix and output gain as they glide to their knobs.
+    knobs: Glide<2>,
 }
 
 impl CabinetEffect {
@@ -136,11 +148,15 @@ impl CabinetEffect {
             params: std::array::from_fn(|index| CABINET_PARAMS[index].default),
             sample_rate,
             response: vec![0.0; length],
+            previous: vec![0.0; length],
+            fade: 0.0,
+            heard: false,
             history: [vec![0.0; 2 * length], vec![0.0; 2 * length]],
             write: 0,
             length,
             dirty: true,
             quiet: Quiet::default(),
+            knobs: Glide::new(sample_rate),
         }
     }
 
@@ -243,36 +259,58 @@ impl AudioEffect for CabinetEffect {
         let heard_nothing = Quiet::silence(buffer);
         // Once its history is silent, so is everything it gives.
         let hold = self.length as f32 / self.sample_rate + 0.05;
-        if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
-            return;
-        }
-        if self.dirty {
-            self.build();
-        }
+        let fade_step = 1.0 / (FADE_SECONDS * self.sample_rate);
         let mix = self.params[param::MIX];
         let output = 10f32.powf(self.params[param::OUTPUT] / 20.0);
+        if self.quiet.rests(heard_nothing, hold, self.sample_rate) {
+            self.knobs.jump([mix, output]);
+            self.heard = false;
+            self.fade = 0.0;
+            return;
+        }
+        // One change at a time: a knob still turning is taken up once the
+        // last fade is over.
+        if self.dirty && self.fade <= 0.0 {
+            if self.heard {
+                std::mem::swap(&mut self.previous, &mut self.response);
+                self.fade = 1.0;
+            }
+            self.build();
+        }
+        self.heard = true;
         let length = self.length;
         for frame in buffer.chunks_exact_mut(channels) {
+            let [mix, output] = self.knobs.frame([mix, output]);
             for (channel, sample) in frame.iter_mut().take(2).enumerate() {
                 let dry = if sample.is_finite() { *sample } else { 0.0 };
                 let history = &mut self.history[channel];
                 history[self.write] = dry;
                 history[self.write + length] = dry;
                 let recent = &history[self.write + 1..self.write + 1 + length];
-                let wet: f32 = recent
-                    .iter()
-                    .zip(&self.response)
-                    .map(|(input, tap)| input * tap)
-                    .sum();
+                let through = |response: &[f32]| -> f32 {
+                    recent
+                        .iter()
+                        .zip(response)
+                        .map(|(input, tap)| input * tap)
+                        .sum()
+                };
+                let mut wet = through(&self.response);
+                if self.fade > 0.0 {
+                    wet += (through(&self.previous) - wet) * self.fade;
+                }
                 *sample = (dry * (1.0 - mix) + wet * mix) * output;
             }
             self.write = (self.write + 1) % length;
+            self.fade = (self.fade - fade_step).max(0.0);
         }
         self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
         self.quiet.wake();
+        self.knobs.reset();
+        self.heard = false;
+        self.fade = 0.0;
         self.history
             .iter_mut()
             .for_each(|history| history.fill(0.0));
@@ -307,6 +345,18 @@ mod tests {
         assert!((middle - 0.5).abs() < 0.05, "{middle}");
         assert!(tone(12_000.0, &[]) < 0.05);
         assert!(tone(30.0, &[]) < 0.2);
+    }
+
+    #[test]
+    fn a_turned_output_glides_instead_of_clicking() {
+        let mut cabinet = CabinetEffect::new(RATE);
+        cabinet.set_param(param::MIX, 0.0);
+        let mut first = vec![0.5_f32; 128];
+        cabinet.process(&mut first, 1);
+        cabinet.set_param(param::OUTPUT, -24.0);
+        let mut next = vec![0.5_f32; 128];
+        cabinet.process(&mut next, 1);
+        assert!((next[0] - first[127]).abs() < 0.01, "{}", next[0]);
     }
 
     #[test]

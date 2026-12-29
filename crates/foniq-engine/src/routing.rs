@@ -22,6 +22,7 @@ pub struct PreparedNode {
     pub bypass_state: Option<bool>,
     pub wet_warmup: u32,
     pub wet_fade_in: u32,
+    pub wet_fade_out: u32,
     /// Frames an effect node has heard and made only silence while stopped
     /// (see `effect_sleep`).
     pub quiet_frames: u32,
@@ -268,6 +269,7 @@ impl PreparedRouting {
                 bypass_state: None,
                 wet_warmup: 0,
                 wet_fade_in: 0,
+                wet_fade_out: 0,
                 quiet_frames: 0,
                 channel: channels
                     .iter()
@@ -503,6 +505,7 @@ impl PreparedRouting {
             node.bypass_state = None;
             node.wet_warmup = 0;
             node.wet_fade_in = 0;
+            node.wet_fade_out = 0;
         }
         for delay in &mut self.bypass_delays {
             delay.clear();

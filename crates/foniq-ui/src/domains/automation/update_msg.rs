@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How close to a drawn shape the points that fence it off are put.
+const SHAPE_EDGE_BEATS: f64 = 0.001;
+
 impl AutomationState {
     pub fn update(
         &mut self,
@@ -571,8 +574,26 @@ impl AutomationState {
                 if replaces {
                     let first = points.first().map_or(0.0, |point| point.0.max(0.0));
                     let last = points.last().map_or(0.0, |point| point.0);
+                    // The curve outside the shape stays as it was: a point on
+                    // each side holds what it read there.
+                    let before = (first - SHAPE_EDGE_BEATS).max(0.0);
+                    let anchors = [before, last + SHAPE_EDGE_BEATS]
+                        .into_iter()
+                        .filter(|&at| at < first || at > last)
+                        .filter_map(|at| {
+                            let value = lane.value_at(at)?;
+                            Some(AutomationPoint {
+                                beat: at,
+                                value,
+                                curve: 0.0,
+                            })
+                        })
+                        .collect::<Vec<_>>();
                     lane.points
                         .retain(|point| point.beat < first || point.beat > last);
+                    for anchor in anchors {
+                        lane.insert_point(anchor);
+                    }
                 }
                 let stepped = lane.target.is_stepped();
                 let mut last_beat = None;

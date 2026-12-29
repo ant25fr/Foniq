@@ -813,3 +813,180 @@ fn a_render_of_an_arrange_longer_than_an_hour_is_refused() {
         Err(CommandError::OutOfRange(_))
     ));
 }
+
+#[test]
+fn the_tempo_is_held_by_a_frozen_track_and_by_a_tempo_lane() {
+    use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
+    let set = r#"{"command":"set_bpm","bpm":90}"#;
+
+    let mut s = session();
+    s.apply_json(r#"{"command":"add_track","name":"A"}"#)
+        .unwrap();
+    s.project.tracks[0].frozen_clip = Some(foniq_core::id::ClipId::new());
+    assert!(matches!(
+        s.apply_json(set),
+        Err(CommandError::TempoLocked(_))
+    ));
+
+    let mut s = session();
+    let mut lane = AutomationLane::new(AutomationTarget::Tempo);
+    lane.insert_point(AutomationPoint {
+        beat: 0.0,
+        value: 0.5,
+        curve: 0.0,
+    });
+    s.project
+        .arrange
+        .automation
+        .push(foniq_project::TimelineAutomationInfo {
+            track_id: foniq_core::id::TrackId::MASTER,
+            lanes: vec![lane],
+        });
+    assert!(matches!(
+        s.apply_json(set),
+        Err(CommandError::TempoLocked(_))
+    ));
+    assert!(!s.is_dirty());
+}
+
+#[test]
+fn a_save_over_a_project_keeps_the_version_before() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("song.foniq");
+    let mut s = session();
+    s.apply(ProjectCommand::SaveAs { path: path.clone() })
+        .unwrap();
+    s.apply_json(r#"{"command":"add_track","name":"A"}"#)
+        .unwrap();
+    s.apply(ProjectCommand::Save).unwrap();
+    let kept = std::fs::read_dir(directory.path().join("Backup"))
+        .unwrap()
+        .count();
+    assert_eq!(kept, 1);
+}
+
+#[test]
+fn a_render_hears_the_automation_of_the_arrange() {
+    use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
+    let mut s = session();
+    s.apply_json(r#"{"command":"add_midi_track","name":"A"}"#)
+        .unwrap();
+    s.apply_json(
+        r#"{"command":"add_note_clip","index":0,"name":"n","position_beats":0,"duration_beats":1}"#,
+    )
+    .unwrap();
+    let mut lane = AutomationLane::new(AutomationTarget::TrackGain);
+    lane.insert_point(AutomationPoint {
+        beat: 0.0,
+        value: 0.0,
+        curve: 0.0,
+    });
+    let track_id = s.project.tracks[0].id;
+    s.project
+        .arrange
+        .automation
+        .push(foniq_project::TimelineAutomationInfo {
+            track_id,
+            lanes: vec![lane.clone()],
+        });
+    let (request, _) = crate::player::prepare_request(&s.project, None, None).unwrap();
+    assert_eq!(request.tracks[0].automation, vec![lane]);
+}
+
+#[test]
+fn a_tempo_change_keeps_a_warped_clip_on_its_beats() {
+    use foniq_core::id::{ClipId, TrackId};
+    use foniq_core::track::ClipInfo;
+    let mut s = session();
+    s.project.bpm = 120.0;
+    let clip: ClipInfo = serde_json::from_value(serde_json::json!({
+        "id": ClipId::new(),
+        "track_id": TrackId::new(),
+        "name": "loop",
+        "position": 96_000,
+        "duration": 48_000,
+        "source_offset": 1_000,
+        "warped": true,
+        "original_bpm": 100.0,
+        "warped_to_bpm": 120.0,
+    }))
+    .unwrap();
+    s.project.arrange.clips.push(clip);
+    s.apply_json(r#"{"command":"set_bpm","bpm":60}"#).unwrap();
+    let clip = &s.project.arrange.clips[0];
+    assert_eq!(
+        (clip.position, clip.duration, clip.source_offset),
+        (192_000, 96_000, 2_000)
+    );
+    assert_eq!(clip.warped_to_bpm, Some(60.0));
+    s.apply(ProjectCommand::Undo).unwrap();
+    assert_eq!(s.project.arrange.clips[0].position, 96_000);
+}
+
+#[test]
+fn an_audio_track_takes_neither_an_instrument_nor_notes() {
+    let mut s = session();
+    run(&mut s, r#"{"command":"add_track","name":"Audio"}"#);
+    for json in [
+        r#"{"command":"set_track_instrument","index":0,"instrument":"FmSynth"}"#,
+        r#"{"command":"add_note_clip","index":0,"name":"c","position_beats":0,"duration_beats":4}"#,
+    ] {
+        assert_eq!(
+            s.apply_json(json),
+            Err(CommandError::NotAMidiTrack(0)),
+            "{json}"
+        );
+    }
+    assert_eq!(s.project.tracks[0].instrument, None);
+    assert!(s.project.arrange.note_clips.is_empty());
+}
+
+#[test]
+fn setting_one_control_of_a_short_effect_leaves_the_others_at_their_defaults() {
+    let mut s = session();
+    run(&mut s, r#"{"command":"add_track","name":"Audio"}"#);
+    run(
+        &mut s,
+        r#"{"command":"add_effect","index":0,"effect":"Delay"}"#,
+    );
+    run(
+        &mut s,
+        r#"{"command":"add_master_effect","effect":"Delay"}"#,
+    );
+    // As an older project saved it, before the later controls existed.
+    s.project.tracks[0].effects[0].params.truncate(1);
+    s.project.master.as_mut().unwrap().effects[0].params.clear();
+    let descriptors = foniq_dsp::factory::param_descriptors(foniq_core::effect::EffectType::Delay);
+    let last = descriptors.len() - 1;
+    let value = descriptors[last].max;
+    run(
+        &mut s,
+        &format!(
+            r#"{{"command":"set_effect_param","index":0,"effect_index":0,"param":{last},"value":{value}}}"#
+        ),
+    );
+    run(
+        &mut s,
+        &format!(
+            r#"{{"command":"set_master_effect_param","effect_index":0,"param":{last},"value":{value}}}"#
+        ),
+    );
+    let mut expected: Vec<f32> = descriptors.iter().map(|d| d.default).collect();
+    expected[last] = value;
+    assert_eq!(s.project.tracks[0].effects[0].params, expected);
+    assert_eq!(s.project.master.unwrap().effects[0].params, expected);
+}
+
+#[test]
+fn saving_does_not_write_over_a_file_of_another_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let theirs = dir.path().join("song.als");
+    std::fs::write(&theirs, b"a Live set").unwrap();
+    let mut s = session();
+    s.apply(ProjectCommand::SaveAs {
+        path: theirs.clone(),
+    })
+    .unwrap();
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"a Live set");
+    assert_eq!(s.path(), Some(dir.path().join("song.als.foniq").as_path()));
+}

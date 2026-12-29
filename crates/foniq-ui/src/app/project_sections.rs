@@ -339,6 +339,26 @@ pub(super) fn sanitize_loaded_routing(project: &mut foniq_project::Project) {
     }
 }
 
+/// Holds every channel's fader, pan and sends to what a mixer can show: a
+/// file can hold any number, and a pan of 1e30 is no arc to draw.
+pub(super) fn sanitize_loaded_mix(project: &mut foniq_project::Project) {
+    let held = |value: f32, high: f32, neutral: f32| {
+        if value.is_finite() {
+            value.clamp(0.0, high)
+        } else {
+            neutral
+        }
+    };
+    let channels = project.tracks.iter_mut().chain(&mut project.buses);
+    for channel in channels.chain(&mut project.master) {
+        channel.gain = held(channel.gain, 4.0, 1.0);
+        channel.pan = held(channel.pan, 1.0, 0.5);
+        for (_, amount) in &mut channel.sends {
+            *amount = held(*amount, 4.0, 0.0);
+        }
+    }
+}
+
 pub(super) fn sanitize_loaded_crossfades(clips: &mut [crate::message::LoadedTimelineClip]) {
     for loaded in clips.iter_mut() {
         loaded.clip.info.fades = loaded.clip.info.fades.clamped_to(loaded.clip.info.duration);
@@ -609,5 +629,21 @@ mod tests {
         assert_eq!(clip.notes.len(), 1);
         assert_eq!(clip.notes[0].pitch, 36);
         assert!(clip.selected_notes.is_empty(), "selection is runtime-only");
+    }
+}
+
+#[cfg(test)]
+mod loaded_mix_tests {
+    #[test]
+    fn a_loaded_fader_pan_and_send_are_held_to_what_a_mixer_shows() {
+        let mut project = foniq_project::Project::default();
+        let mut track = foniq_core::track::TrackInfo::new("A");
+        track.gain = f32::INFINITY;
+        track.pan = 1.0e30;
+        track.sends = vec![(foniq_core::id::TrackId::new(), -3.0)];
+        project.tracks.push(track);
+        super::sanitize_loaded_mix(&mut project);
+        let track = &project.tracks[0];
+        assert_eq!((track.gain, track.pan, track.sends[0].1), (1.0, 1.0, 0.0));
     }
 }

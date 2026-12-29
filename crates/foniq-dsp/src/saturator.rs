@@ -22,6 +22,7 @@ use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
+use crate::glide::GlidingCut;
 use crate::oversampled::{quality, rates, Delay, Fade, Path, LATENCY, X2_PAD};
 pub use crate::oversampled::{LATENCY_SAMPLES, RAMP_FRAMES};
 use crate::quiet::Quiet;
@@ -397,7 +398,7 @@ pub struct SaturatorEffect {
     quality: Fade<{ quality::COUNT }>,
     paths: [Path; 2],
     pre: ButterworthFilter,
-    post: ButterworthFilter,
+    post: GlidingCut,
     dc_state: [f32; 2],
     dc_input: [f32; 2],
     dc_coefficient: f32,
@@ -429,7 +430,7 @@ impl SaturatorEffect {
             quality: Fade::at(quality::X4),
             paths: [Path::new(), Path::new()],
             pre: ButterworthFilter::EMPTY,
-            post: ButterworthFilter::EMPTY,
+            post: GlidingCut::new(sample_rate, false),
             dc_state: [0.0; 2],
             dc_input: [0.0; 2],
             dc_coefficient: (-std::f32::consts::TAU * DC_HZ / sample_rate).exp(),
@@ -461,11 +462,6 @@ impl SaturatorEffect {
         let pre = PRE_FILTER_HZ[self.params[param::PRE_FILTER] as usize];
         if pre > 0.0 {
             self.pre.configure(self.sample_rate, pre, true);
-        }
-        let post = POST_FILTER_HZ[self.params[param::POST_FILTER] as usize];
-        if post > 0.0 {
-            self.post
-                .configure(self.sample_rate, post.min(self.sample_rate * 0.45), false);
         }
     }
 
@@ -546,12 +542,8 @@ impl SaturatorEffect {
         }
         // A filter coming back into use starts from silence, not from
         // whatever it last heard.
-        if self.params[index] == 0.0 {
-            match index {
-                param::PRE_FILTER => self.pre.reset(),
-                param::POST_FILTER => self.post.reset(),
-                _ => {}
-            }
+        if self.params[index] == 0.0 && index == param::PRE_FILTER {
+            self.pre.reset();
         }
         self.params[index] = value;
         self.quiet.wake();
@@ -606,10 +598,12 @@ impl AudioEffect for SaturatorEffect {
         }
         let ch = channels.min(2);
         let pre_on = self.params[param::PRE_FILTER] > 0.0;
-        let post_on = self.params[param::POST_FILTER] > 0.0;
+        let post = POST_FILTER_HZ[self.params[param::POST_FILTER] as usize];
+        let post = (post > 0.0).then(|| post.min(self.sample_rate * 0.45));
         let dc_on = self.params[param::DC_REMOVAL] >= 0.5;
         for frame in buffer.chunks_exact_mut(channels) {
             self.started = true;
+            self.post.frame(post);
             let drive = self.drive.next();
             let bias = self.bias.next();
             let asymmetry = self.asymmetry.next();
@@ -667,9 +661,7 @@ impl AudioEffect for SaturatorEffect {
                     self.dc_state[c] = if blocked.abs() < 1e-20 { 0.0 } else { blocked };
                     wet = blocked;
                 }
-                if post_on {
-                    wet = finite(self.post.process(wet, c));
-                }
+                wet = finite(self.post.process(wet, c));
                 frame[c] = finite(dry[c] * (1.0 - mix) + wet * gain * mix);
             }
         }

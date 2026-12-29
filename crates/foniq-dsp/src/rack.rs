@@ -49,7 +49,7 @@ impl RackEffect {
     /// Build the rack `state` describes, with the effect's saved `params`.
     pub fn new(state: &RackState, sample_rate: f32, params: &[f32]) -> Self {
         let state = state.clone().sanitized();
-        let mut chains: Vec<Chain> = state
+        let chains: Vec<Chain> = state
             .chains
             .iter()
             .map(|chain| Chain {
@@ -71,32 +71,16 @@ impl RackEffect {
                 gain: 1.0,
             })
             .collect();
-        let latency_of = |chain: &Chain| {
-            chain
-                .devices
-                .iter()
-                .filter(|(_, bypass)| !bypass)
-                .map(|(device, _)| device.latency_samples())
-                .sum::<u32>()
-        };
-        let latency = chains.iter().map(latency_of).max().unwrap_or(0);
-        for chain in &mut chains {
-            let wait = latency - latency_of(chain);
-            if wait > 0 {
-                let samples = wait as usize * CHANNELS;
-                chain.delay = CompensationDelay::prepare(wait, CHANNELS, samples * 2).ok();
-            }
-        }
         let mut rack = Self {
             params: std::array::from_fn(|index| RACK_PARAMS[index].default),
             chains,
             mappings: state.mappings,
-            latency,
+            latency: 0,
             input: vec![0.0; BLOCK_SAMPLES],
             work: vec![0.0; BLOCK_SAMPLES],
             sum: vec![0.0; BLOCK_SAMPLES],
             pair: vec![0.0; BLOCK_SAMPLES],
-            passed: vec![0.0; latency as usize * PASSED],
+            passed: Vec::new(),
             passed_at: 0,
         };
         for (index, value) in params.iter().copied().take(PARAM_COUNT).enumerate() {
@@ -110,7 +94,41 @@ impl RackEffect {
         }
         // The inner devices start at what the macros gave them.
         rack.settle();
+        // We are on the main thread: a device that needs more to work as
+        // set (a Spectral band) is given it before the first block.
+        for (device, _) in rack.chains.iter_mut().flat_map(|chain| &mut chain.devices) {
+            if device.reconfiguration_requested() {
+                // A refusal leaves the device working as it was made.
+                let _ = device.reconfigure_on_main_thread();
+            }
+        }
+        rack.line_up();
         rack
+    }
+
+    /// The rack's latency, and the delays that bring every chain to it.
+    fn line_up(&mut self) {
+        let latency_of = |chain: &Chain| {
+            chain
+                .devices
+                .iter()
+                .filter(|(_, bypass)| !bypass)
+                .map(|(device, _)| device.latency_samples())
+                .sum::<u32>()
+        };
+        let latency = self.chains.iter().map(latency_of).max().unwrap_or(0);
+        for chain in &mut self.chains {
+            let wait = latency - latency_of(chain);
+            chain.delay = (wait > 0)
+                .then(|| {
+                    let samples = wait as usize * CHANNELS;
+                    CompensationDelay::prepare(wait, CHANNELS, samples * 2).ok()
+                })
+                .flatten();
+        }
+        self.latency = latency;
+        self.passed = vec![0.0; latency as usize * PASSED];
+        self.passed_at = 0;
     }
 
     fn apply_macro(&mut self, index: usize, automated: bool) {
@@ -264,6 +282,25 @@ impl AudioEffect for RackEffect {
                 .map_or(0.0, |(device, _)| device.get_param(param));
         }
         self.params.get(index).copied().unwrap_or(0.0)
+    }
+
+    /// A device inside asks for what its new setting needs.
+    fn reconfiguration_requested(&self) -> bool {
+        self.chains
+            .iter()
+            .flat_map(|chain| &chain.devices)
+            .any(|(device, _)| device.reconfiguration_requested())
+    }
+
+    fn reconfigure_on_main_thread(&mut self) -> Result<(), String> {
+        let mut result = Ok(());
+        for (device, _) in self.chains.iter_mut().flat_map(|chain| &mut chain.devices) {
+            if device.reconfiguration_requested() {
+                result = result.and(device.reconfigure_on_main_thread());
+            }
+        }
+        self.line_up();
+        result
     }
 
     fn set_audio_context(&mut self, context: DeviceAudioContext) {

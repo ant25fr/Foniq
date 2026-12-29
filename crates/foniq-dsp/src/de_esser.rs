@@ -2,6 +2,7 @@
 //! loud, as Cubase's DeEsser does. The band is taken out by a band-pass and
 //! put back attenuated, so with nothing to reduce the signal passes exactly.
 
+use crate::glide::Glide;
 use foniq_core::effect::{DynamicsMeter, EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
@@ -112,6 +113,8 @@ pub struct DeEsserEffect {
     bands: [Biquad; 2],
     envelope: f32,
     dirty: bool,
+    /// Output and Listen as they glide to their knobs.
+    knobs: Glide<2>,
     /// The deepest reduction since the meter was last read, in dB.
     meter: DynamicsMeter,
     quiet: Quiet,
@@ -130,6 +133,7 @@ impl DeEsserEffect {
             bands: [Biquad::default(); 2],
             envelope: 0.0,
             dirty: true,
+            knobs: Glide::new(rate),
             meter: DynamicsMeter::default(),
             quiet: Quiet::default(),
         }
@@ -184,6 +188,7 @@ impl AudioEffect for DeEsserEffect {
         }
         let heard_nothing = Quiet::silence(buffer);
         if self.quiet.rests(heard_nothing, 0.3, self.rate) {
+            self.knobs.reset();
             return;
         }
         if self.dirty {
@@ -200,7 +205,11 @@ impl AudioEffect for DeEsserEffect {
         let release = 1.0 - (-1.0 / (self.params[param::RELEASE] / 1_000.0 * self.rate)).exp();
         let output = 10f32.powf(self.params[param::OUTPUT] / 20.0);
         let used = channels.min(2);
-        let listen = self.params[param::LISTEN] >= 0.5;
+        let listening = if self.params[param::LISTEN] >= 0.5 {
+            1.0
+        } else {
+            0.0
+        };
         let mut deepest = 0.0f32;
         let mut heard = 0.0f32;
         for frame in buffer.chunks_exact_mut(channels) {
@@ -228,13 +237,11 @@ impl AudioEffect for DeEsserEffect {
             let keep = 10f32.powf(-cut / 20.0);
             deepest = deepest.max(cut);
             heard = heard.max(loudest);
+            let [output, listen] = self.knobs.frame([output, listening]);
             for channel in 0..used {
                 // Listening, the band alone, as the detector hears it.
-                let value = if listen {
-                    band[channel] * output
-                } else {
-                    (frame[channel] - band[channel] * (1.0 - keep)) * output
-                };
+                let eased = frame[channel] - band[channel] * (1.0 - keep);
+                let value = (eased + (band[channel] - eased) * listen) * output;
                 frame[channel] = if value.is_finite() { value } else { 0.0 };
             }
         }
@@ -246,6 +253,7 @@ impl AudioEffect for DeEsserEffect {
     }
 
     fn reset(&mut self) {
+        self.knobs.reset();
         self.meter = DynamicsMeter::default();
         for band in &mut self.bands {
             band.clear();

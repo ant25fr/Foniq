@@ -178,3 +178,18 @@ fn a_tempo_change_leaves_the_stopped_playhead_and_the_loop_on_their_beats() {
         assert!((3.9..8.1).contains(&beats), "left the loop: {beats}");
     }
 }
+
+#[test]
+fn a_rebuild_at_another_tempo_keeps_the_playhead_on_its_beat() {
+    let mut project = project_with_melody();
+    let mut transport = Transport::new(&project, None, RATE).unwrap();
+    transport
+        .apply(TransportCommand::Seek { beats: 6.0 })
+        .unwrap();
+    transport.pump(1024).unwrap();
+    project.bpm = 60.0;
+    transport.rebuild(&project, None).unwrap();
+    transport.pump(1024).unwrap();
+    let state = transport.state();
+    assert!((state.position_beats - 6.0).abs() < 0.01, "{state:?}");
+}

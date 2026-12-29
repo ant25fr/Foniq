@@ -35,6 +35,7 @@ mod synth_filter;
 pub mod synth_oscillator;
 pub mod synth_params;
 mod synth_voice;
+mod velocity;
 pub mod wavetable;
 pub mod wavetable_params;
 mod wavetable_voice;

@@ -3,6 +3,7 @@
 //! phase between the sides, age narrows the band, wow bends the pitch, and
 //! dust crackles while the record turns.
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
@@ -72,6 +73,8 @@ pub struct VinylEffect {
     wow: [Vec<f32>; 2],
     wow_write: usize,
     wow_phase: f32,
+    /// Wow depth and Mix as they glide to their knobs.
+    knobs: Glide<2>,
     click: [f32; 2],
     click_decay: f32,
     random: u32,
@@ -100,6 +103,7 @@ impl VinylEffect {
             wow: [vec![0.0; wow], vec![0.0; wow]],
             wow_write: 0,
             wow_phase: 0.0,
+            knobs: Glide::new(sample_rate),
             click: [0.0; 2],
             // A click dies in about a third of a millisecond.
             click_decay: (-1.0 / (0.000_3 * sample_rate)).exp(),
@@ -209,6 +213,7 @@ impl AudioEffect for VinylEffect {
             // The motor turns on: wow stays where the time puts it.
             let turns = (buffer.len() / channels) as f64 * f64::from(WOW_HZ / self.sample_rate);
             self.wow_phase = (f64::from(self.wow_phase) + turns).fract() as f32;
+            self.knobs.reset();
             return;
         }
         if self.dirty {
@@ -223,6 +228,7 @@ impl AudioEffect for VinylEffect {
         let finite = |sample: f32| if sample.is_finite() { sample } else { 0.0 };
         for frame in buffer.chunks_exact_mut(channels) {
             self.wow_phase = (self.wow_phase + wow_step).fract();
+            let [wow_depth, mix] = self.knobs.frame([wow_depth, mix]);
             let lag = wow_depth * 0.5 * (1.0 - (std::f32::consts::TAU * self.wow_phase).cos());
             if crackle > 0.0 && self.random() < clicks {
                 let strength = crackle * (0.05 + 0.25 * self.random());
@@ -288,6 +294,7 @@ impl AudioEffect for VinylEffect {
         // first start does.
         self.wow_write = 0;
         self.wow_phase = 0.0;
+        self.knobs.reset();
         self.random = RANDOM_SEED;
         self.click = [0.0; 2];
         for side in 0..2 {

@@ -11,6 +11,7 @@ pub enum EffectType {
     Delay,
     Reverb,
     Drive,
+    Distortion,
     Bitcrush,
     Compressor,
     AutoPan,
@@ -71,6 +72,7 @@ impl EffectType {
             EffectType::Echo => "Echo",
             EffectType::Reverb => "Reverb",
             EffectType::Drive => "Drive",
+            EffectType::Distortion => "Distortion",
             EffectType::Saturator => "Saturator",
             EffectType::Bitcrush => "Bitcrush",
             EffectType::Compressor => "Compressor",
@@ -121,6 +123,7 @@ impl EffectType {
             EffectType::DeEsser,
             EffectType::TransientShaper,
             EffectType::Drive,
+            EffectType::Distortion,
             EffectType::Saturator,
             EffectType::Bitcrush,
             EffectType::Delay,
@@ -416,7 +419,7 @@ mod tests {
     #[test]
     fn effect_type_all() {
         let all = EffectType::all();
-        assert_eq!(all.len(), 40);
+        assert_eq!(all.len(), 41);
     }
 
     #[test]

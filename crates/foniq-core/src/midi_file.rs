@@ -442,6 +442,48 @@ impl MidiFile {
         (20.0..=999.0).contains(&bpm).then_some(bpm)
     }
 
+    /// Every Set Tempo of a file as `(beat, bpm)`, in beat order. Of two on
+    /// one tick the later wins, and a tempo that changes nothing is left out.
+    /// Empty for a file with none that makes sense.
+    pub fn read_tempo_changes(bytes: &[u8]) -> Vec<(f64, f64)> {
+        let Some(smf) = std::panic::catch_unwind(|| midly::Smf::parse(bytes))
+            .ok()
+            .and_then(Result::ok)
+        else {
+            return Vec::new();
+        };
+        let midly::Timing::Metrical(ticks) = smf.header.timing else {
+            return Vec::new();
+        };
+        let ticks_per_beat = f64::from(ticks.as_int().max(1));
+        let mut found = Vec::new();
+        for events in &smf.tracks {
+            let mut tick = 0u64;
+            for event in events {
+                tick = tick.saturating_add(u64::from(event.delta.as_int()));
+                if let midly::TrackEventKind::Meta(midly::MetaMessage::Tempo(tempo)) = event.kind {
+                    let bpm = 60_000_000.0 / f64::from(tempo.as_int().max(1));
+                    if (20.0..=999.0).contains(&bpm) {
+                        let beat = (tick as f64 / ticks_per_beat).min(NOTE_CONTENT_END_BEATS);
+                        found.push((beat, bpm));
+                    }
+                }
+            }
+        }
+        // Stable: of two on one tick, the later in the file stays last.
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut changes: Vec<(f64, f64)> = Vec::with_capacity(found.len());
+        for (beat, bpm) in found {
+            if changes.last().is_some_and(|last| last.0 == beat) {
+                changes.pop();
+            }
+            if changes.last().is_none_or(|last| last.1 != bpm) {
+                changes.push((beat, bpm));
+            }
+        }
+        changes
+    }
+
     /// The time signatures of a file, on the bars they fall on. A change
     /// inside a bar moves to the nearest bar line; signatures Foniq cannot
     /// count are skipped, and 4/4 holds until the first one.

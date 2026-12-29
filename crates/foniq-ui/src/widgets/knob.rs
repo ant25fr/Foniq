@@ -183,8 +183,15 @@ impl canvas::Program<Message> for KnobWidget {
         );
 
         // Value arc (filled portion) using track color
-        let value_angle = ARC_START + self.value * (ARC_END - ARC_START);
-        if self.value > 0.005 {
+        // A value off the sweep is drawn at its end: the arc builder panics
+        // on a point that is no number.
+        let value = if self.value.is_finite() {
+            self.value.clamp(0.0, 1.0)
+        } else {
+            self.rest()
+        };
+        let value_angle = ARC_START + value * (ARC_END - ARC_START);
+        if value > 0.005 {
             let value_arc = build_arc(center, arc_radius, ARC_START, value_angle);
             frame.stroke(
                 &value_arc,

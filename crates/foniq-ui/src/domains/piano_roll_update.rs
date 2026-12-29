@@ -599,7 +599,7 @@ impl PianoRollState {
                     tracks,
                     (track_id, clip_id),
                     (kind, seed),
-                    ctx.project_key,
+                    (ctx.project_key, &ctx.meter),
                     engine,
                     action,
                 );

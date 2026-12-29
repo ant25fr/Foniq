@@ -8,6 +8,7 @@
 use crate::envelope::{Envelope, Times};
 use crate::granular_source::{sources, BASE_HZ, LENGTH, SOURCE_RATE};
 use crate::synth_filter::{Coefficients, Svf};
+use crate::velocity::Velocity;
 
 /// Grains one voice keeps sounding; a new grain past it takes the oldest's
 /// place.
@@ -109,7 +110,7 @@ impl Grain {
 pub struct Voice {
     sample_rate: f32,
     pitch: u8,
-    velocity: u8,
+    velocity: Velocity,
     age_stamp: u64,
     amp: Envelope,
     filter_envelope: Envelope,
@@ -129,7 +130,7 @@ impl Voice {
         Self {
             sample_rate,
             pitch: 0,
-            velocity: 0,
+            velocity: Velocity::default(),
             age_stamp: 0,
             amp: Envelope::default(),
             filter_envelope: Envelope::default(),
@@ -179,7 +180,7 @@ impl Voice {
     pub fn start(&mut self, pitch: u8, velocity: u8, age: u64) {
         let retrigger = !self.active();
         self.pitch = pitch;
-        self.velocity = velocity;
+        self.velocity.strike(velocity, !retrigger);
         self.age_stamp = age;
         self.amp.trigger();
         self.filter_envelope.trigger();
@@ -273,7 +274,8 @@ impl Voice {
             grain.position += grain.step * f64::from(bend);
             grain.age += 1;
         }
-        let gain = level * (1.0 - c.velocity + c.velocity * f32::from(self.velocity) / 127.0);
+        let velocity = self.velocity.tick(self.sample_rate);
+        let gain = level * (1.0 - c.velocity + c.velocity * velocity);
         if c.filter == filter_type::OFF {
             return [sum[0] * gain, sum[1] * gain];
         }

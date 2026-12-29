@@ -688,7 +688,8 @@ fn a_drawn_shape_takes_the_place_of_the_points_it_covers() {
         .iter()
         .map(|point| point.beat)
         .collect();
-    assert_eq!(beats, vec![0.0, 1.0, 4.0, 9.0]);
+    // A point on each side of the shape keeps the curve around it.
+    assert_eq!(beats, vec![0.0, 0.999, 1.0, 4.0, 4.001, 9.0]);
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! does, from a sine to a near square by Shape, the right channel's cycle
 //! offset by Spread for a stereo movement.
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use foniq_core::audio_context::DeviceAudioContext;
@@ -125,6 +126,8 @@ pub struct TremoloEffect {
     phase: f64,
     /// Depth as heard, eased so a turn of the knob does not click.
     depth: f32,
+    /// Output gain as it glides to its knob.
+    output: Glide<1>,
     bpm: f64,
     quiet: Quiet,
 }
@@ -141,6 +144,7 @@ impl TremoloEffect {
             rate,
             phase: 0.0,
             depth: TREMOLO_PARAMS[param::DEPTH].default,
+            output: Glide::new(rate),
             bpm: foniq_core::constants::DEFAULT_BPM,
             quiet: Quiet::default(),
         }
@@ -198,6 +202,7 @@ impl AudioEffect for TremoloEffect {
 
     fn settle(&mut self) {
         self.depth = self.params[param::DEPTH];
+        self.output.reset();
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
@@ -210,6 +215,7 @@ impl AudioEffect for TremoloEffect {
             // The LFO runs on while the level has nothing to shape.
             let frames = (buffer.len() / channels) as f64;
             self.phase = (self.phase + step * frames).fract();
+            self.output.reset();
             return;
         }
         let offset = f64::from(self.params[param::SPREAD] / 360.0);
@@ -219,6 +225,7 @@ impl AudioEffect for TremoloEffect {
         let ease = 1.0 - (-1.0 / (0.01 * self.rate)).exp();
         for frame in buffer.chunks_exact_mut(channels) {
             self.depth += (target - self.depth) * ease;
+            let [output] = self.output.frame([output]);
             let left = level(self.depth, shape, self.phase) * output;
             let right = level(self.depth, shape, self.phase + offset) * output;
             for (channel, sample) in frame.iter_mut().enumerate() {
@@ -234,6 +241,7 @@ impl AudioEffect for TremoloEffect {
     fn reset(&mut self) {
         self.phase = 0.0;
         self.depth = self.params[param::DEPTH];
+        self.output.reset();
         self.quiet.wake();
     }
 }

@@ -82,6 +82,7 @@ fn choice_names(effect: E, name: &str) -> Option<&'static [&'static str]> {
         (E::KeyMatch, "Mode") => &foniq_dsp::key_match::MODE_NAMES,
         (E::KeyMatch, "Key") => &foniq_dsp::key_finder::NOTE_NAMES,
         (E::KeyMatch, "Scale") => &foniq_dsp::key_match::SCALE_NAMES,
+        (E::Distortion, "Type") => &foniq_dsp::distortion::TYPE_NAMES,
         _ => return None,
     })
 }

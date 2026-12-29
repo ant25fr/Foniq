@@ -35,6 +35,7 @@ impl AudioEngine {
                     next.bypass_state = old.bypass_state;
                     next.wet_warmup = old.wet_warmup;
                     next.wet_fade_in = old.wet_fade_in;
+                    next.wet_fade_out = old.wet_fade_out;
                 }
             }
             for next in &mut prepared.channel_clocks {

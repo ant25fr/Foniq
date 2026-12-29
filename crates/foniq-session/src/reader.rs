@@ -77,11 +77,16 @@ pub fn open_project(path: &Path, sample_rate: u32) -> Result<Opened, OpenError> 
             foniq_dawproject::stage_imported_audio(&archive, name, bytes)
         })
         .map_err(invalid)?;
+        let notes = imported
+            .missing_media
+            .iter()
+            .map(|name| format!("Missing audio left out: {name}"))
+            .collect();
         return Ok(opened(
             imported.project,
             SourceFormat::DawProject,
             None,
-            Vec::new(),
+            notes,
         ));
     }
     if foniq_als::is_als(path) {

@@ -3,6 +3,7 @@
 //! same however its block is cut.
 
 use crate::synth_filter::{Coefficients, Svf};
+use crate::velocity::Velocity;
 use crate::wavetables::TableRef;
 
 /// Detuned saws in the Swarm oscillator.
@@ -66,6 +67,8 @@ pub struct EnvelopeTimes {
     attack_step: f32,
     decay_falloff: f32,
     sustain: f32,
+    /// How much of the way to a moved Sustain a held note goes each sample.
+    follow: f32,
     release_falloff: f32,
     mode: usize,
 }
@@ -86,6 +89,7 @@ impl EnvelopeTimes {
                 envelope_mode::AR => 1.0,
                 _ => sustain.clamp(0.0, 1.0),
             },
+            follow: (1.0 / (0.005 * sample_rate)).min(1.0),
             release_falloff: falloff(release, sample_rate),
             mode,
         }
@@ -160,7 +164,14 @@ impl Envelope {
                     self.stage = Stage::Sustain;
                 }
             }
-            Stage::Sustain => self.level = times.sustain,
+            Stage::Sustain => {
+                if self.level != times.sustain {
+                    self.level += (times.sustain - self.level) * times.follow;
+                    if (times.sustain - self.level).abs() < 1e-4 {
+                        self.level = times.sustain;
+                    }
+                }
+            }
             Stage::Release => {
                 self.level *= times.release_falloff;
                 if self.level < SILENT {
@@ -333,7 +344,7 @@ pub fn vowel_formants(character: f32, cutoff: f32, sample_rate: f32) -> [f32; 3]
 pub struct Voice {
     pub pitch: u8,
     pub age: u64,
-    velocity: f32,
+    velocity: Velocity,
     /// How far the note sounding lies from `pitch`, in semitones, shrinking
     /// to zero under glide; kept apart from the pitch so a slow glide does
     /// not stall on the rounding of a large number.
@@ -368,7 +379,7 @@ impl Voice {
         Self {
             pitch: 0,
             age: 0,
-            velocity: 0.0,
+            velocity: Velocity::default(),
             offset: 0.0,
             phase: 0.0,
             sub_phase: 0.0,
@@ -428,7 +439,7 @@ impl Voice {
         let was_silent = !self.active();
         self.pitch = pitch.min(127);
         self.age = age;
-        self.velocity = f32::from(velocity.min(127)) / 127.0;
+        self.velocity.strike(velocity, !was_silent);
         self.offset = from.map_or(0.0, |from| from - f32::from(self.pitch));
         if was_silent {
             // Every voice of a chord starts from its own place in the swarm.
@@ -648,7 +659,8 @@ impl Voice {
         let raw = self.oscillate(c, table);
         let [left, right] = self.filter(c, raw);
         let amp = self.amp.tick(&c.amp_times);
-        let gain = amp * (1.0 - c.velocity + c.velocity * self.velocity);
+        let velocity = self.velocity.tick(c.sample_rate);
+        let gain = amp * (1.0 - c.velocity + c.velocity * velocity);
         let out = [left * gain, right * gain];
         if out.iter().all(|sample| sample.is_finite()) {
             out

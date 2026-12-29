@@ -12,7 +12,8 @@
 //! Each command prints one line of JSON: the reply, or `{"error": "..."}`.
 //! The exit code is 0 when every command worked, 1 when one was refused, 2 for
 //! a bad command line or a file that does not open. A project that fails to
-//! save is a refused command (exit 1).
+//! save is a refused command (exit 1). `--save` writes nothing when a command
+//! was refused. A file saved over is first copied to its `Backup` folder.
 //! `render` writes the Arrange to a `.wav`, `.flac` or `.mp3` through the
 //! engine's own mixer, with no sound device.
 
@@ -185,7 +186,9 @@ fn run(arguments: Arguments) -> Result<ExitCode, String> {
             refused = true;
         }
     }
-    if let Some(destination) = arguments.save {
+    // A list of commands that did not all run is not what was asked for: the
+    // file is left as it was.
+    if let Some(destination) = arguments.save.filter(|_| !refused) {
         let saved = live.apply(foniq_session::ProjectCommand::SaveAs { path: destination });
         refused |= !answer(saved.map(LiveReply::Project).map_err(|e| e.to_string()));
     }

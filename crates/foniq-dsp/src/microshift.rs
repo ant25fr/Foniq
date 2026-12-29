@@ -1,6 +1,7 @@
 //! Microshift: two copies of the signal, one tuned a few cents up on the left
 //! and one as far down on the right, for width without an audible sweep.
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
@@ -57,6 +58,8 @@ struct Voice {
 pub struct MicroshiftEffect {
     params: [f32; param::COUNT],
     delay_ms: f32,
+    /// Mix as it glides to its knob.
+    mix: Glide<1>,
     voices: [Voice; VOICES],
     write: usize,
     /// False until a sample has been heard: settings made before then apply
@@ -79,6 +82,7 @@ impl MicroshiftEffect {
         let mut effect = Self {
             params,
             delay_ms: params[param::DELAY_MS],
+            mix: Glide::new(sample_rate),
             voices: std::array::from_fn(|_| Voice {
                 line: vec![0.0; length],
                 position: 0.0,
@@ -188,6 +192,7 @@ impl AudioEffect for MicroshiftEffect {
             }
             self.write = (self.write + frames) % length;
             self.delay_ms = delay_target;
+            self.mix.reset();
             return;
         }
         // Each pair of channels has its two voices; a channel alone, as a
@@ -195,6 +200,7 @@ impl AudioEffect for MicroshiftEffect {
         let pairs = channels.min(VOICES).div_ceil(2);
         for frame in buffer.chunks_exact_mut(channels) {
             self.delay_ms += (delay_target - self.delay_ms) * smoothing;
+            let [mix] = self.mix.frame([mix]);
             for pair in 0..pairs {
                 let first = 2 * pair;
                 let left = finite(frame[first]);
@@ -227,6 +233,7 @@ impl AudioEffect for MicroshiftEffect {
         }
         self.write = 0;
         self.started = false;
+        self.mix.reset();
     }
 }
 

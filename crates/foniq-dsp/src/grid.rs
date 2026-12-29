@@ -1,6 +1,7 @@
 //! Grid FX: an effect the user wires out of modules (see
 //! [`foniq_core::grid`]).
 
+use crate::glide::Glide;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 use foniq_core::grid::{split_amount_param, split_module_param, GridPatch};
 use foniq_core::grid_voice::{GridInput, GridProgram, GridVoice};
@@ -35,6 +36,8 @@ pub struct GridEffect {
     voice: GridVoice,
     params: [f32; param::COUNT],
     sample_rate: f32,
+    /// Mix and Output as they glide to their knobs.
+    knobs: Glide<2>,
 }
 
 impl GridEffect {
@@ -46,6 +49,7 @@ impl GridEffect {
             voice,
             params: std::array::from_fn(|index| GRID_FX_PARAMS[index].default),
             sample_rate,
+            knobs: Glide::new(sample_rate),
         };
         for (index, &value) in params.iter().take(param::COUNT).enumerate() {
             effect.set_param(index, value);
@@ -122,6 +126,7 @@ impl AudioEffect for GridEffect {
                     velocity: 1.0,
                 },
             );
+            let [mix, level] = self.knobs.frame([mix, level]);
             let blend = |dry: f32, wet: f32| (dry * (1.0 - mix) + wet * mix) * level;
             if channels == 1 {
                 frame[0] = blend(left, 0.5 * (wet[0] + wet[1]));
@@ -134,6 +139,7 @@ impl AudioEffect for GridEffect {
 
     fn reset(&mut self) {
         self.voice.reset();
+        self.knobs.reset();
     }
 }
 

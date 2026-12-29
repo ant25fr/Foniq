@@ -5,6 +5,7 @@ use crate::envelope::{Envelope, Times};
 use crate::synth_filter::{Coefficients, Svf};
 use crate::synth_oscillator::{fract, sample, Waveform};
 use crate::synth_params::filter_type;
+use crate::velocity::Velocity;
 
 /// A moving cutoff is worked out again every this many samples, well
 /// above any envelope or LFO speed.
@@ -42,7 +43,7 @@ pub struct Voice {
     pub pitch: u8,
     /// The note count when this voice started; smallest is oldest.
     pub age: u64,
-    velocity: f32,
+    velocity: Velocity,
     /// The sounding pitch in semitones, gliding toward `pitch`.
     current: f32,
     glide_step: f32,
@@ -115,7 +116,7 @@ impl Voice {
         self.bend_target = 0.0;
         self.slide_octaves = 0.0;
         self.pressure = 0.0;
-        self.velocity = f32::from(velocity) / 127.0;
+        self.velocity.strike(velocity, self.amp.active());
         let target = f32::from(pitch);
         match from {
             Some(from) if glide_frames > 0 => {
@@ -235,6 +236,7 @@ impl Voice {
             filter_type::BP12 => first.band,
             _ => first.low,
         };
-        filtered * level * self.velocity * (1.0 + PRESSURE_GAIN * self.pressure)
+        let velocity = self.velocity.tick(frame.sample_rate);
+        filtered * level * velocity * (1.0 + PRESSURE_GAIN * self.pressure)
     }
 }

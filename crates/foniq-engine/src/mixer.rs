@@ -36,7 +36,7 @@ mod render_context;
 mod routed_notes;
 mod track_delay;
 pub use effect_slot::EffectSlot;
-pub(crate) use effect_slot::MeterSide;
+pub(crate) use effect_slot::{MeterSide, WetSwitch};
 pub(crate) use glide::{glide_frames, Glide, SendGlides};
 use groove::collect_timed_note_events;
 pub(crate) use groove::frame_for_beat;

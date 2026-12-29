@@ -21,12 +21,18 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
-| Synthés (soustractif, wavetable, FM, hybride, granulaire, Grid) : saut de niveau quand une note est rejouée avec une autre vélocité | voix des synthés | Probable |
 | Plucked : rejouer une note coupe la corde en cours | `plucked.rs` | Probable |
-| Session : changer le tempo ne recale pas les clips étirés | `foniq-session/src/project_command.rs` | Probable |
-| Rendu d'un Arrange sans son refusé avec le message de la pré-écoute | `foniq-session/src/player.rs` | Probable |
 | Le clap et la caisse claire d'Analog Drums : le couplage de l'attaque signalé n'a pas été reproduit ; seul le Decay était partagé (corrigé) | `analog_drums.rs` | À confirmer à l'oreille |
 | Grésillement au martèlement signalé sur Analog Drums : aucune cause trouvée | | À préciser |
+
+### Relevés par les agents le 26/12/2026, non corrigés
+
+Lecture du code seulement.
+
+| Effet | Piste | Statut |
+|---|---|---|
+| Sampler : interpolation linéaire à la transposition | `sampler_voice.rs` | Amélioration |
+| 56 fichiers `.rs` suivis mais jamais compilés (environ 20 700 lignes) : anciennes copies et restes des Sections | `foniq-project`, `foniq-engine`, `foniq-ui` | À supprimer après examen des tests |
 
 ### Audio
 
@@ -40,6 +46,7 @@ code ; sinon « Probable ».
 
 | Effet | Piste | Statut |
 |---|---|---|
+| Fuzz de nuit, tâche « Interface messages » : échecs du 21 au 28/12/2026 (après 28 à 41 min, journaux réservés aux comptes connectés) ; les mêmes graines rejouées ici en version optimisée ne donnent rien, et les nuits des 27 et 28/12 passent en version debug sur le code corrigé (300 graines chacune) | `nightly-fuzz.yml`, `message_fuzz_tests` | Cause inconnue : lire le journal GitHub |
 | `Test (macos-15-intel)` a échoué une fois sur `ddbda1c8` (12/12/2026) alors que le même code passait au commit précédent ; test non identifié (journal réservé aux comptes connectés) | [run 48986785582](https://github.com/ant25fr/Foniq/actions/runs/48986785582) | Probablement instable, à lire |
 | v1.2.0 : l'empaquetage macOS arm64 a échoué à « Package .dmg », les sommes signées ont été sautées | [run 48988517982](https://github.com/ant25fr/Foniq/actions/runs/48988517982) ; « Re-run failed jobs ». `hdiutil` est désormais réessayé | Paquets réussis à la relance |
 | v1.2.0 : la signature des sommes échouait, l'étape « Package sums » n'ayant pas téléchargé le dépôt | `release.yml` | Corrigé sur `main` ; l'étiquette v1.2.0 désigne encore l'ancien workflow |
@@ -402,10 +409,10 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Effet | Piste | Statut |
 |---|---|---|
 | `.flp` : seuls l'en-tête, la version, le titre et le tempo sont lus ; aucun vrai fichier FL Studio n'a été essayé, et Ouvrir ne propose pas `.flp` | `crates/foniq-flp` | Limite connue |
-| Un Live Set (`.als`) s'ouvre comme un nouveau projet non enregistré : tempo, première signature, pistes MIDI, audio, groupes et retours (nom, couleur, volume, pan, coupure, solo depuis le 22/12/2026), clips MIDI de l'Arrange (notes, boucle, marqueur de départ). Les clips audio et les clips de la vue Session ne sont pas repris : le message d'ouverture les compte. Appareils, automation et warp non repris | `foniq-project/src/als.rs` | Limite connue |
+| Un Live Set (`.als`) s'ouvre comme un nouveau projet non enregistré : tempo, première signature, pistes MIDI, audio, groupes et retours (nom, couleur, volume, pan, coupure, solo depuis le 22/12/2026), clips MIDI de l'Arrange (notes, boucle, marqueur de départ). Les clips audio et les clips de la vue Session ne sont pas repris ; les appareils et les automations non plus : le message d'ouverture les compte (appareils et automations depuis le 29/12/2026). Envois vers les retours et warp non repris | `foniq-als/src/lib.rs` | Limite connue |
 | Les pistes d'un Live Set rejoignent leur groupe (imbrication comprise), même listé après elles, et le solo est lu ; une boucle de groupes est refusée. Non essayé avec un vrai fichier de Live | `crates/foniq-als` | Limite levée le 26/12/2026 (tests) |
-| Un fichier MIDI s'ouvre comme un projet : une piste MIDI et un clip par piste du fichier (batterie → Drum Rack, sinon synthé soustractif), au tempo du fichier, clip arrondi à la mesure. Depuis le 22/12/2026 les signatures du fichier sont reprises (un changement au milieu d'une mesure va à la barre la plus proche). Pas de changement de tempo en cours de morceau | `foniq-project/src/midi_project.rs` | Limite connue |
-| Le générateur (menu du clip MIDI : « Generate melody », « Generate bass line ») remplace les notes du clip par une mélodie ou une ligne de basse dans la gamme du clip, sinon dans la tonalité du projet, sinon do mineur. Chaque demande est une nouvelle version, annulable d'un pas. Densité fixe (0,55), signature 4/4 supposée | `foniq-core/src/melody_generator.rs`, `domains/piano_roll_helpers.rs` | Limite connue |
+| Un fichier MIDI s'ouvre comme un projet : une piste MIDI et un clip par piste du fichier (batterie → Drum Rack, sinon synthé soustractif), au tempo du fichier, clip arrondi à la mesure. Depuis le 22/12/2026 les signatures du fichier sont reprises (un changement au milieu d'une mesure va à la barre la plus proche). Depuis le 29/12/2026 les changements de tempo deviennent une voie de tempo en paliers, bornée de 40 à 240 BPM (comme toute voie de tempo, elle interdit enregistrement audio, freeze et bounce). Un fichier lâché dans un projet ouvert ne change pas son tempo | `foniq-midi-project/src/lib.rs` | Limite réduite le 29/12/2026 |
+| Le générateur (menu du clip MIDI : « Generate melody », « Generate bass line ») remplace les notes du clip par une mélodie ou une ligne de basse dans la gamme du clip, sinon dans la tonalité du projet, sinon do mineur. Chaque demande est une nouvelle version, annulable d'un pas. Densité fixe (0,55). La mesure suit la signature à l'endroit du clip depuis le 29/12/2026 (celle du début du clip vaut pour tout le clip) | `foniq-core/src/melody_generator.rs`, `domains/piano_roll_helpers.rs` | Limite connue |
 
 ### Petits fichiers d'utilisateur abîmés (20/12/2026)
 
@@ -779,7 +786,7 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 |---|---|---|
 | Il écrit les notes du clip MIDI : pas de type de clip à part comme dans Live 13, donc pas de longueur, de vitesse ni de sens de lecture propres à une rangée | `domains/piano_roll/steps.rs` | Limite connue (écart avec Live) |
 | Pas de voie de pitch bend par pas, pas d'ajout ni de réordonnancement de rangées ; les rangées qui n'ont pas 16 px de haut se font défiler à la molette | `widgets/step_sequencer.rs`, `app/views_step_sequencer.rs` | Limite connue |
-| Changer la résolution ne déplace aucune note : deux notes d'un même pas n'en montrent qu'une. La voie du bas règle Velocity, Repeat et Chance de toutes les notes du pas depuis le 14/12/2026 ; Offset et Length ne changent que la première (les déplacer ensemble les empilerait) | `widgets/step_sequencer.rs` | Limite réduite le 14/12/2026 |
+| Changer la résolution ne déplace aucune note : deux notes d'un même pas n'en montrent qu'une. La voie du bas règle Velocity, Repeat et Chance de toutes les notes du pas depuis le 14/12/2026 ; Offset et Length aussi depuis le 29/12/2026 (Offset les déplace ensemble sans changer leur écart ni les sortir du pas) | `widgets/step_sequencer.rs` | Limite réduite le 29/12/2026 |
 | « Steps » règle la longueur de la boucle : il n'apparaît que pour un clip bouclé | `app/views_step_sequencer.rs` | Choix |
 | MPE (17/12/2026) : seule la zone basse est lue ; le geste d'une voix va au synthé soustractif seul (les autres instruments et les plugins l'ignorent) ; rien n'est enregistré ni affiché au piano roll, et il n'y a pas de sortie MPE. Un geste d'une note tenue sur un canal qui en tient deux n'agit que sur la dernière. Testé par des octets simulés, pas sur un vrai contrôleur | `foniq-core/src/mpe.rs`, `foniq-audio-io/src/midi_input.rs`, `foniq-instruments/src/synth.rs` | Limite |
 | Multi-échantillons (17/12/2026) : les zones se posent par un dossier dont les noms disent la note (C4, 61) et la couche (v80, soft) ; pas d'éditeur de zones à la souris, pas de réglage par zone (accord, gain, boucle propres), pas de round-robin ; les zones se partagent les réglages du Sampler (découpe, boucle, enveloppes). Un fichier illisible à l'ouverture d'un projet est écarté (avertissement) et disparaît à la sauvegarde suivante. Seul l'écran de la carte Sampler est concerné : le Drum Rack n'a pas de zones. Essayé sur des sinus et des fichiers synthétiques, pas sur une vraie banque | `foniq-instruments/src/sampler.rs`, `sampler_layout.rs`, `app/update_media_samples.rs` | Limite |
@@ -796,6 +803,14 @@ Les importeurs sont maintenant une crate par format (`foniq-als`, `foniq-dawproj
 | Key Match, Gain, Cabinet, formes de dessin : non essayés à la souris dans la vraie fenêtre | interface | À vérifier |
 
 ## 4. Zones relues
+
+- 29/12/2026 (suite) : réglages continus et choix des effets et instruments ;
+  commandes de `foniq-session` et `foniq-cli` ; bypass des effets dans le
+  moteur ; aller-retour DAWproject ; MIDI (effets, fichiers) ; import Ableton.
+
+- 29/12/2026 : journaux du fuzz de nuit sur GitHub ; tous les effets intégrés
+  balayés pour les sauts au changement d'un réglage ; vélocité des six synthés ;
+  `foniq-session`, rack d'effets, import DAWproject et MIDI.
 
 - 26/12/2026 : `foniq-session` et `foniq-cli` (entiers) ; instruments et effets
   de `foniq-dsp` (en partie) ; annulation, enregistrement et réouverture des
@@ -1078,6 +1093,87 @@ Le 30/11/2026 : ordre des pistes et des groupes dans Arrange (ajout,
 sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
+
+### 29/12/2026 (suite) — vingt autres bugs
+
+Son (les sauts mesurés par balayage) :
+
+- Sustain d'une note tenue : il sautait (Sampler, FM, Wavetable, Granular et
+  les autres enveloppes), puis de même dans Hybrid ; il glisse désormais.
+- Sampler : déplacer Start ou End, ou changer le type de filtre, Stretch,
+  Freeze ou Loop, claquait sur une note tenue (fondu de 2 ms).
+- Hybrid : Resonance et Character glissent.
+- Phaser : Stages (fondu de 20 ms) et Centre, Depth, Feedback, Mix.
+- Reverb (Low Cut, High Cut), Saturator (Post Filter), Imager (croisements),
+  Auto Pan (Shape), Transient Shaper (Output, Attack, Sustain).
+- Mettre un effet en bypass coupait le son traité d'un coup : fondu de 64
+  échantillons, comme à la réactivation. Deux tests du moteur qui attendaient la
+  coupure instantanée vérifient maintenant le fondu puis le son direct.
+
+Ligne de commande :
+
+- `set_track_instrument`, `set_sampler_source` et `set_drum_pad` sur une piste
+  audio remplaçaient ses clips par un instrument muet : refusés.
+- `add_note_clip` sur une piste audio créait un clip qui ne joue jamais : refusé.
+- Régler un effet enregistré par une ancienne version mettait à zéro les
+  réglages absents au lieu de leur valeur par défaut.
+- `save_as` et `--save` vers `morceau.als` (ou `.json`…) écrivaient un projet
+  Foniq par-dessus ce fichier : `.foniq` est ajouté, comme dans l'interface.
+
+Imports :
+
+- Ableton : une piste coupée arrivait non coupée (`<On>` du mixeur lu à la place
+  de `<Speaker>`). La fixture de test reproduit maintenant les deux éléments.
+- Ableton : les effets et automations non repris n'étaient pas signalés.
+- MIDI : un fichier dont le seul changement de tempo vient après le début
+  s'ouvrait tout entier à ce tempo au lieu de 120 jusque-là.
+
+### 29/12/2026 — fuzz de nuit, réglages qui claquaient, session et imports
+
+Fuzz de nuit (GitHub) :
+
+- Un projet abîmé avec un pan ou un gain non fini ou hors bornes faisait
+  planter l'interface au dessin d'un potard (`lyon`, « p.x.is_finite() »). Gain,
+  pan et envois sont bornés au chargement, et le potard borne ce qu'il dessine.
+
+Session et CLI :
+
+- Le rendu et la lecture de la CLI ignoraient toute l'automation.
+- `set_bpm` est refusé avec une piste gelée ou une voie de tempo ; les clips
+  étirés gardent leurs temps quand le tempo change.
+- L'enregistrement garde une copie de la version écrasée ; `--save` n'écrit plus
+  après une commande refusée.
+- Le message d'un rendu silencieux parle de l'Arrange, plus de la pré-écoute.
+
+Son :
+
+- Pitch Shifter : clic à chaque grain dès qu'il transposait (fondu inversé), et
+  en tournant le réglage.
+- Synthés : rejouer une note tenue avec une autre vélocité ne saute plus (suivi
+  en 5 ms).
+- Réglages de niveau ou de mélange appliqués d'un coup, désormais lissés :
+  Ring Modulator (Mix), Frequency Shifter (Mix, et Shift passant par zéro),
+  Cabinet (Mix, Output, et fondu de 20 ms pour Cabinet, Mic et Distance),
+  Tremolo, Multiband Dynamics, Parametric EQ, Transient Shaper, DeEsser
+  (Output, Listen), Microshift (Mix), Vocoder (Mix, Gain), Vinyl (Wow, Mix),
+  Grid FX (Mix, Output). Test : `foniq-dsp/tests/turned_knobs.rs`.
+
+Rack et import :
+
+- Effect Rack : une bande Spectral intérieure n'avait jamais son étage ; les
+  paramètres à partir de 100 d'un effet intérieur visaient l'effet voisin.
+- DAWproject : dans un clip imbriqué, seul le premier audio était lu, à la
+  mauvaise place.
+
+Limites réduites : générateur et signature, Offset et Length du Step Sequencer,
+changements de tempo d'un fichier MIDI.
+
+### 26/12/2026 (nuit) — Distorsion et constats des agents
+
+- Key Match : la partie sèche du Mix est retardée comme la partie traitée ; rien n'est corrigé tant que la piste en sidechain n'a pas donné de tonalité.
+- Session : annuler un changement de tempo laisse la tête et la boucle sur leurs temps.
+- Ligne, Sinus, Carré : la courbe hors de la zone tracée ne change plus.
+- DAWproject ouvert par la session : les médias manquants sont signalés.
 
 ### 26/12/2026 (soir) — cinq corrections
 

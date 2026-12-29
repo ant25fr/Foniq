@@ -4,10 +4,10 @@
 //! wet signal, and Freeverb's freeze. At their defaults these leave the
 //! original sound untouched, so older projects play the same.
 
+use crate::glide::GlidingCut;
 use foniq_core::audio_context::DeviceAudioContext;
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
-use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
 use crate::quiet::Quiet;
 
@@ -266,8 +266,8 @@ pub struct ReverbEffect {
     predelay: Ramp,
     predelay_line: Vec<f32>,
     predelay_pos: usize,
-    low_cut: ButterworthFilter,
-    high_cut: ButterworthFilter,
+    low_cut: GlidingCut,
+    high_cut: GlidingCut,
     quiet: Quiet,
 }
 
@@ -308,8 +308,8 @@ impl ReverbEffect {
             predelay: Ramp::at(0.0),
             predelay_line: vec![0.0; (MAX_PREDELAY_SECONDS * f64::from(sample_rate)) as usize + 2],
             predelay_pos: 0,
-            low_cut: ButterworthFilter::EMPTY,
-            high_cut: ButterworthFilter::EMPTY,
+            low_cut: GlidingCut::new(sample_rate, true),
+            high_cut: GlidingCut::new(sample_rate, false),
         };
         reverb.update_combs();
         reverb
@@ -351,13 +351,6 @@ impl ReverbEffect {
         }
     }
 
-    fn configure_filters(&mut self) {
-        self.low_cut
-            .configure(self.sample_rate, self.value(param::LOW_CUT_HZ), true);
-        self.high_cut
-            .configure(self.sample_rate, self.value(param::HIGH_CUT_HZ), false);
-    }
-
     fn edit(&mut self, index: usize, value: f32, automated: bool) -> bool {
         let Some(descriptor) = REVERB_PARAMS.get(index) else {
             return false;
@@ -371,7 +364,6 @@ impl ReverbEffect {
             _ => value,
         }
         .clamp(descriptor.min, descriptor.max);
-        let was = self.params[index];
         if self.params[index] != value {
             self.quiet.wake();
         }
@@ -389,18 +381,6 @@ impl ReverbEffect {
             }
             param::FREEZE => self.freeze.toward(value, RAMP_FRAMES),
             param::PREDELAY_MS | param::PREDELAY_SYNC => self.retarget_predelay(immediate),
-            param::LOW_CUT_HZ => {
-                if was <= LOW_CUT_OFF_HZ && value > LOW_CUT_OFF_HZ {
-                    self.low_cut.reset();
-                }
-                self.configure_filters();
-            }
-            param::HIGH_CUT_HZ => {
-                if was >= HIGH_CUT_OFF_HZ && value < HIGH_CUT_OFF_HZ {
-                    self.high_cut.reset();
-                }
-                self.configure_filters();
-            }
             _ => {}
         }
         true
@@ -475,8 +455,8 @@ impl AudioEffect for ReverbEffect {
         }
         let ch = channels.min(2);
         let diffusion = self.value(param::DIFFUSION);
-        let low_cut = self.value(param::LOW_CUT_HZ) > LOW_CUT_OFF_HZ;
-        let high_cut = self.value(param::HIGH_CUT_HZ) < HIGH_CUT_OFF_HZ;
+        let low_cut = Some(self.value(param::LOW_CUT_HZ)).filter(|&hz| hz > LOW_CUT_OFF_HZ);
+        let high_cut = Some(self.value(param::HIGH_CUT_HZ)).filter(|&hz| hz < HIGH_CUT_OFF_HZ);
         for frame in buffer.chunks_exact_mut(channels) {
             self.started = true;
             self.mix.advance(self.value(param::MIX));
@@ -516,14 +496,12 @@ impl AudioEffect for ReverbEffect {
             for ap in &mut self.allpasses_r {
                 wet_r = ap.process(wet_r, diffusion);
             }
-            if low_cut {
-                wet_l = flush(self.low_cut.process(wet_l, 0));
-                wet_r = flush(self.low_cut.process(wet_r, 1));
-            }
-            if high_cut {
-                wet_l = flush(self.high_cut.process(wet_l, 0));
-                wet_r = flush(self.high_cut.process(wet_r, 1));
-            }
+            self.low_cut.frame(low_cut);
+            wet_l = flush(self.low_cut.process(wet_l, 0));
+            wet_r = flush(self.low_cut.process(wet_r, 1));
+            self.high_cut.frame(high_cut);
+            wet_l = flush(self.high_cut.process(wet_l, 0));
+            wet_r = flush(self.high_cut.process(wet_r, 1));
 
             // Freeverb wet gain with stereo width cross-feed
             let mix = self.mix.value;

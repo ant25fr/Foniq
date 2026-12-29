@@ -222,8 +222,7 @@ impl StepGrid {
 
     /// The edit drawing the lane at `value` (0 to 1) over `step`.
     fn lane_edit(&self, step: usize, value: f64, gesture: UndoGestureId) -> Option<Message> {
-        // Velocity, Repeat and Chance go to every note the step holds; the
-        // timing lanes would stack them, and move the first only.
+        // Every note the step holds takes the edit, not only the first.
         let held = notes_in_step(&self.notes, self.row?, self.step_start(step), self.step);
         let index = *held.first()?;
         let note = *self.notes.get(index)?;
@@ -246,30 +245,53 @@ impl StepGrid {
                 let offset = (value - 0.5) * 2.0 * MOST_OFFSET;
                 // To a hundredth of a step, and never before the clip.
                 let offset = (offset * 100.0).round() / 100.0;
-                let start_beat = (self.step_start(step) + offset * self.step).max(0.0);
-                (start_beat != note.start_beat).then_some(PianoRollMsg::EditNote(
+                let origin = self.step_start(step);
+                let drawn = (origin + offset * self.step).max(0.0);
+                // The notes move together, keeping their spacing, and none
+                // leaves the step for a neighbouring one.
+                let earliest = (origin - MOST_OFFSET * self.step).max(0.0);
+                let latest = origin + MOST_OFFSET * self.step;
+                let (mut back, mut forward) = (f64::NEG_INFINITY, f64::INFINITY);
+                for &held in &held {
+                    back = back.max(earliest - self.notes[held].start_beat);
+                    forward = forward.min(latest - self.notes[held].start_beat);
+                }
+                let shift = (drawn - note.start_beat).clamp(back.min(0.0), forward.max(0.0));
+                let moves: Vec<_> = held
+                    .iter()
+                    .map(|&index| (index, self.notes[index]))
+                    .map(|(index, note)| (index, note.start_beat + shift, note.pitch))
+                    .collect();
+                (shift != 0.0).then_some(PianoRollMsg::MoveNotesAbsolute {
                     track_id,
                     clip_id,
-                    index,
-                    MidiNote { start_beat, ..note },
-                ))?
+                    moves,
+                })?
             }
             StepLane::Length => {
                 // Quarter steps, stopping where the row's next note begins.
                 let steps = (value * LANE_STEPS_LONG * 4.0).round().max(1.0) / 4.0;
-                let next = self
-                    .notes
+                let durations: Vec<_> = held
                     .iter()
-                    .filter(|other| {
-                        other.pitch == note.pitch && other.start_beat > note.start_beat + 1e-9
+                    .filter_map(|&index| {
+                        let note = self.notes[index];
+                        let next = self
+                            .notes
+                            .iter()
+                            .filter(|other| {
+                                other.pitch == note.pitch
+                                    && other.start_beat > note.start_beat + 1e-9
+                            })
+                            .map(|other| other.start_beat - note.start_beat)
+                            .fold(f64::INFINITY, f64::min);
+                        let duration = (steps * self.step).min(next);
+                        (duration != note.duration_beats).then_some((index, duration))
                     })
-                    .map(|other| other.start_beat - note.start_beat)
-                    .fold(f64::INFINITY, f64::min);
-                let duration = (steps * self.step).min(next);
-                (duration != note.duration_beats).then(|| PianoRollMsg::SetNoteDurations {
+                    .collect();
+                (!durations.is_empty()).then_some(PianoRollMsg::SetNoteDurations {
                     track_id,
                     clip_id,
-                    durations: vec![(index, duration)],
+                    durations,
                 })?
             }
             StepLane::Repeat | StepLane::Chance => {
@@ -628,6 +650,48 @@ mod tests {
             panic!("{edit:?}");
         };
         assert_eq!(velocities, [(0, 64), (1, 64)]);
+    }
+
+    #[test]
+    fn the_timing_lanes_move_and_stretch_every_note_of_a_step() {
+        let note = |start_beat| MidiNote {
+            pitch: 36,
+            velocity: 100,
+            start_beat,
+            duration_beats: 0.01,
+            play: Default::default(),
+        };
+        let message = |lane, value| {
+            let mut grid = grid(vec![note(1.0), note(1.05)]);
+            grid.lane = lane;
+            let edited = grid.lane_edit(4, value, UndoGestureId::new());
+            let Some(Message::UndoGesture { edit, .. }) = edited else {
+                panic!("{edited:?}");
+            };
+            let Message::PianoRoll(edit) = *edit else {
+                panic!("{edit:?}");
+            };
+            edit
+        };
+
+        // Drawn all the way up, both move by what the later one still can.
+        let PianoRollMsg::MoveNotesAbsolute { moves, .. } = message(StepLane::Offset, 1.0) else {
+            panic!("the offset lane moves notes");
+        };
+        let shift = MOST_OFFSET * 0.25 - 0.05;
+        assert_eq!(moves.len(), 2);
+        assert!((moves[0].1 - (1.0 + shift)).abs() < 1e-9, "{moves:?}");
+        assert!((moves[1].1 - (1.05 + shift)).abs() < 1e-9, "{moves:?}");
+
+        // One step long: the first stops where the second starts.
+        let PianoRollMsg::SetNoteDurations { durations, .. } =
+            message(StepLane::Length, 1.0 / LANE_STEPS_LONG)
+        else {
+            panic!("the length lane stretches notes");
+        };
+        assert_eq!(durations.len(), 2);
+        assert!((durations[0].1 - 0.05).abs() < 1e-9, "{durations:?}");
+        assert!((durations[1].1 - 0.25).abs() < 1e-9, "{durations:?}");
     }
 
     #[test]

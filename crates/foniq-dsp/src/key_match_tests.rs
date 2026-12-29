@@ -110,3 +110,32 @@ fn any_block_shape_and_hostile_input_stay_finite() {
     fx.process(&mut [0.5], 0);
     fx.reset();
 }
+
+#[test]
+fn the_dry_side_of_the_mix_is_in_time_with_the_wet_one() {
+    let mut fx = KeyMatchEffect::new(SR);
+    fx.set_param(param::MIX, 0.0);
+    let dry = tone(431.0, 0.2);
+    let mut out = dry.clone();
+    fx.process(&mut out, 2);
+    let delay = fx.latency_samples() as usize * 2;
+    assert!(out[..delay].iter().all(|s| *s == 0.0));
+    assert_eq!(&out[delay..], &dry[..dry.len() - delay]);
+}
+
+#[test]
+fn nothing_is_moved_while_the_other_track_has_given_no_key() {
+    let mut fx = KeyMatchEffect::new(SR);
+    fx.set_param(param::SPEED, 0.0);
+    // C sharp, out of the C major set by hand.
+    let mut buffer = tone(277.18, 0.5);
+    let silent = vec![0.0; buffer.len()];
+    let inputs = [ExternalInputBlock {
+        id: KEY_FROM,
+        channels: 2,
+        samples: &silent,
+        connected: true,
+    }];
+    fx.process_with_inputs(&mut buffer, 2, &inputs);
+    assert_eq!(fx.applied, 0.0);
+}

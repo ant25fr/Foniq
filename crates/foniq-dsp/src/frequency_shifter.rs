@@ -6,6 +6,7 @@
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::glide::Glide;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -98,6 +99,8 @@ pub struct FrequencyShifterEffect {
     phase: f32,
     sample_rate: f32,
     quiet: Quiet,
+    /// The Mix as it glides to its knob.
+    mix: Glide<1>,
 }
 
 impl FrequencyShifterEffect {
@@ -109,6 +112,7 @@ impl FrequencyShifterEffect {
         };
         Self {
             quiet: Quiet::default(),
+            mix: Glide::new(sample_rate),
             params: std::array::from_fn(|index| FREQUENCY_SHIFTER_PARAMS[index].default),
             channels: std::iter::repeat_with(History::new)
                 .take(MAX_CHANNELS)
@@ -166,19 +170,18 @@ impl AudioEffect for FrequencyShifterEffect {
         }
         let shift = self.params[param::SHIFT];
         let mix = self.params[param::MIX];
-        let sign = if shift >= 0.0 { 1.0 } else { -1.0 };
-        let inc = std::f32::consts::TAU * shift.abs() / self.sample_rate;
+        // Signed, so a Shift crossing zero turns the carrier back from where
+        // it is instead of flipping the shifted copy.
+        let inc = std::f32::consts::TAU * shift / self.sample_rate;
         let heard_nothing = Quiet::silence(buffer);
         if self
             .quiet
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
+            self.mix.jump([mix]);
             // The carrier runs on, as if the frames had been worked.
             for _ in buffer.chunks_exact(channels) {
-                self.phase += inc;
-                if self.phase >= std::f32::consts::TAU {
-                    self.phase -= std::f32::consts::TAU;
-                }
+                self.phase = (self.phase + inc).rem_euclid(std::f32::consts::TAU);
             }
             return;
         }
@@ -186,6 +189,7 @@ impl AudioEffect for FrequencyShifterEffect {
             // One carrier phase per frame, shared by every channel, so the
             // shift does not depend on the channel count.
             let (sin, cos) = self.phase.sin_cos();
+            let [mix] = self.mix.frame([mix]);
             for (sample, history) in frame.iter_mut().zip(self.channels.iter_mut()) {
                 history.push(*sample);
                 // Time-aligned dry copy (delayed by the FIR's group delay).
@@ -197,22 +201,20 @@ impl AudioEffect for FrequencyShifterEffect {
                         analytic += coeff * history.read_back(TAPS - 1 - k);
                     }
                 }
-                let shifted = dry * cos - sign * analytic * sin;
+                let shifted = dry * cos - analytic * sin;
                 *sample = dry * (1.0 - mix) + shifted * mix;
                 if !sample.is_finite() {
                     *sample = 0.0;
                 }
             }
-            self.phase += inc;
-            if self.phase >= std::f32::consts::TAU {
-                self.phase -= std::f32::consts::TAU;
-            }
+            self.phase = (self.phase + inc).rem_euclid(std::f32::consts::TAU);
         }
         self.quiet.note(heard_nothing, buffer, channels);
     }
 
     fn reset(&mut self) {
         self.quiet.wake();
+        self.mix.reset();
         for history in &mut self.channels {
             history.clear();
         }

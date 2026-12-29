@@ -183,6 +183,12 @@ pub struct SamplerVoice {
     /// the voice over while it sounded.
     last: [f32; 2],
     ghost: [f32; 2],
+    /// A setting moved what the voice reads: the next sample starts from the
+    /// last one and fades to the new one.
+    jumped: bool,
+    /// Left outside the part played: only the fading ghost is heard, then the
+    /// voice stops.
+    cut: bool,
 }
 
 impl SamplerVoice {
@@ -205,6 +211,8 @@ impl SamplerVoice {
         } else {
             [0.0; 2]
         };
+        self.jumped = false;
+        self.cut = false;
         self.zone = zone;
         self.slice = 0;
         self.grains = None;
@@ -250,6 +258,11 @@ impl SamplerVoice {
 
     pub fn released(&self) -> bool {
         self.amp.released()
+    }
+
+    /// What the voice reads is about to change under it.
+    pub fn jump(&mut self) {
+        self.jumped = true;
     }
 
     pub fn stop(&mut self) {
@@ -470,6 +483,13 @@ impl SamplerVoice {
             }
         }
 
+        if self.cut {
+            out = [0.0; 2];
+        } else if std::mem::take(&mut self.jumped) {
+            for (ghost, (last, new)) in self.ghost.iter_mut().zip(self.last.iter().zip(out)) {
+                *ghost = last - new;
+            }
+        }
         if region.reverse {
             self.position -= speed;
         } else {
@@ -477,7 +497,20 @@ impl SamplerVoice {
         }
         match folded(self.position, region) {
             Some(position) => self.position = position,
-            None => self.stop(),
+            // A part played to its end has faded out by itself; one cut
+            // short by a moved bound is still loud.
+            None if out.iter().all(|sample| sample.abs() < 0.01) || self.cut => {
+                if self.ghost == [0.0; 2] {
+                    self.stop();
+                } else {
+                    self.cut = true;
+                }
+            }
+            None => {
+                self.cut = true;
+                self.ghost = out;
+                out = [0.0; 2];
+            }
         }
         if self.ghost != [0.0; 2] {
             let decay = (-1.0 / (DECLICK_SECONDS * frame.sample_rate)).exp();

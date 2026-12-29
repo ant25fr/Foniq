@@ -192,3 +192,38 @@ fn a_rack_on_many_channels_never_crashes_and_leaves_those_past_the_pair() {
         assert!((buffer[channels - 1] - 0.5).abs() < 1e-6, "{channels}");
     }
 }
+
+#[test]
+fn a_spectral_band_inside_a_rack_is_given_its_stage() {
+    use crate::parametric_eq::{band_param, field, spectral_param, ParametricEqEffect};
+    let band_on = spectral_param(0);
+    let defaults = ParametricEqEffect::new(48_000.0);
+    let mut params: Vec<f32> = (0..defaults.param_descriptors().len())
+        .map(|index| defaults.get_param(index))
+        .collect();
+    params[band_param(0, field::ENABLED)] = 1.0;
+    let state = |params: Vec<f32>| RackState {
+        chains: vec![RackChain {
+            devices: vec![RackDevice {
+                effect_type: foniq_core::effect::EffectType::ParametricEq,
+                params,
+                bypass: false,
+            }],
+        }],
+        mappings: Vec::new(),
+    };
+    // Turned on while it plays, it asks, and the rack passes the question up.
+    let mut rack = RackEffect::new(&state(params.clone()), 48_000.0, &[]);
+    assert!(!rack.reconfiguration_requested());
+    assert!(rack.set_param(inner_param(0, 0, band_on), 1.0));
+    assert!(rack.reconfiguration_requested());
+    rack.reconfigure_on_main_thread().unwrap();
+    assert!(!rack.reconfiguration_requested());
+    let latency = rack.latency_samples();
+    assert!(latency > 0);
+    // Saved on, it is there from the first block.
+    params[band_on] = 1.0;
+    let rack = RackEffect::new(&state(params), 48_000.0, &[]);
+    assert!(!rack.reconfiguration_requested());
+    assert_eq!(rack.latency_samples(), latency);
+}

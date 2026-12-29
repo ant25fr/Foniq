@@ -16,6 +16,7 @@ use foniq_core::effect::{BandSpectraMeter, EffectType, ParamDescriptor, BAND_SPE
 use crate::band_analysis::BandAnalysis;
 use crate::butterworth_filter::ButterworthFilter;
 use crate::effect::AudioEffect;
+use crate::glide::Sweep;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -156,6 +157,9 @@ pub struct ImagerEffect {
     /// How much of each band is heard, following Solo.
     levels: [f32; BANDS],
     width_coefficient: f32,
+    /// The three crossovers as they are tuned, sweeping to their knobs.
+    sweeps: [Sweep; 3],
+    tuned: [f32; 3],
     analysis: BandAnalysis,
     quiet: Quiet,
 }
@@ -179,6 +183,8 @@ impl ImagerEffect {
             widths: WIDTH_PARAMS.map(|index| params[index]),
             levels: [1.0; BANDS],
             width_coefficient: 1.0 - (-1.0 / (WIDTH_SMOOTHING_MS * 0.001 * sample_rate)).exp(),
+            sweeps: std::array::from_fn(|_| Sweep::new(sample_rate)),
+            tuned: crossovers(&params, sample_rate),
             analysis: BandAnalysis::new(sample_rate, BANDS),
             quiet: Quiet::default(),
         };
@@ -186,8 +192,23 @@ impl ImagerEffect {
         effect
     }
 
+    /// One frame of the crossovers toward their knobs.
+    fn follow_crossovers(&mut self) {
+        let targets = crossovers(&self.params, self.sample_rate);
+        let mut moved = false;
+        for ((sweep, tuned), target) in self.sweeps.iter_mut().zip(&mut self.tuned).zip(targets) {
+            if let Some(hz) = sweep.frame(target) {
+                moved |= hz != *tuned;
+                *tuned = hz;
+            }
+        }
+        if moved {
+            self.configure_crossovers();
+        }
+    }
+
     fn configure_crossovers(&mut self) {
-        let [first, second, third] = crossovers(&self.params, self.sample_rate);
+        let [first, second, third] = self.tuned;
         let rate = self.sample_rate;
         self.middle.configure(rate, second);
         self.lower.configure(rate, first);
@@ -216,6 +237,9 @@ impl ImagerEffect {
     fn snap(&mut self) {
         self.widths = WIDTH_PARAMS.map(|index| self.params[index]);
         self.levels = std::array::from_fn(|band| self.solo_level(band));
+        self.sweeps.iter_mut().for_each(Sweep::reset);
+        self.tuned = crossovers(&self.params, self.sample_rate);
+        self.configure_crossovers();
     }
 
     fn follow_widths(&mut self) {
@@ -263,9 +287,6 @@ impl AudioEffect for ImagerEffect {
         }
         self.quiet.wake();
         self.params[index] = value;
-        if index <= param::XOVER_3 {
-            self.configure_crossovers();
-        }
         true
     }
 
@@ -291,6 +312,7 @@ impl AudioEffect for ImagerEffect {
         }
         for frame in buffer.chunks_exact_mut(channels) {
             self.follow_widths();
+            self.follow_crossovers();
             // A stray NaN or infinity would stay in the filters for good.
             let finite = |sample: f32| if sample.is_finite() { sample } else { 0.0 };
             let left = self.bands(finite(frame[0]), 0);

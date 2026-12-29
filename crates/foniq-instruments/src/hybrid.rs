@@ -304,6 +304,8 @@ pub struct HybridSynth {
     volume: f32,
     gain: f32,
     smoothing: f32,
+    /// Resonance and Character as heard, gliding to their knobs.
+    tone: [f32; 2],
     started: bool,
     age: u64,
     bend: PitchBend,
@@ -337,6 +339,7 @@ impl HybridSynth {
             controls: Self::controls_for(&params, sample_rate),
             params,
             smoothing: 1.0 - (-1.0 / (SMOOTHING_SECONDS * sample_rate)).exp(),
+            tone: [params[param::RESONANCE], params[param::CHARACTER]],
             started: false,
             age: 0,
             bend: PitchBend::new(sample_rate),
@@ -449,6 +452,10 @@ impl HybridSynth {
         }
         let pitch = pitch.min(127);
         self.age += 1;
+        // Nothing sounds to be stepped: take the knobs as they stand.
+        if !self.voices.iter().any(Voice::active) {
+            self.tone = [self.controls.resonance, self.controls.character];
+        }
         if self.mode() == voice_mode::POLY {
             let count = (self.params[param::VOICES] as usize).clamp(1, MAX_VOICES);
             let index = crate::poly::choose(&self.voices[..count], pitch);
@@ -525,6 +532,11 @@ impl HybridSynth {
         }
         let mut controls = self.controls;
         controls.transpose += self.bend.tick();
+        let targets = [controls.resonance, controls.character];
+        for (now, target) in self.tone.iter_mut().zip(targets) {
+            *now += (target - *now) * self.smoothing;
+        }
+        [controls.resonance, controls.character] = self.tone;
         let table = table_of(
             self.params[param::TABLE],
             controls.timbre,
@@ -546,6 +558,7 @@ impl HybridSynth {
             self.gain = 10f32.powf(self.volume / 20.0);
         }
         self.bend.snap();
+        self.tone = [self.controls.resonance, self.controls.character];
     }
 
     pub fn render(&mut self, buffer: &mut [f32], channels: usize) {

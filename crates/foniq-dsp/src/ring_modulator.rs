@@ -4,6 +4,7 @@
 use foniq_core::effect::{EffectType, ParamDescriptor};
 
 use crate::effect::AudioEffect;
+use crate::glide::Glide;
 use crate::quiet::Quiet;
 
 pub mod param {
@@ -37,6 +38,8 @@ pub struct RingModulatorEffect {
     phase: f32,
     sample_rate: f32,
     quiet: Quiet,
+    /// The Mix as it glides to its knob.
+    mix: Glide<1>,
 }
 
 impl RingModulatorEffect {
@@ -48,6 +51,7 @@ impl RingModulatorEffect {
         };
         Self {
             quiet: Quiet::default(),
+            mix: Glide::new(sample_rate),
             params: std::array::from_fn(|index| RING_MODULATOR_PARAMS[index].default),
             phase: 0.0,
             sample_rate,
@@ -102,6 +106,7 @@ impl AudioEffect for RingModulatorEffect {
             .quiet
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
+            self.mix.jump([mix]);
             // The carrier runs on, as if the frames had been worked.
             for _ in buffer.chunks_exact(channels) {
                 self.phase += inc;
@@ -115,6 +120,7 @@ impl AudioEffect for RingModulatorEffect {
             // One carrier value per frame, shared by every channel, so the
             // carrier's frequency does not depend on the channel count.
             let carrier = self.phase.sin();
+            let [mix] = self.mix.frame([mix]);
             for sample in frame.iter_mut() {
                 let dry = *sample;
                 *sample = dry * (1.0 - mix) + dry * carrier * mix;
@@ -132,6 +138,7 @@ impl AudioEffect for RingModulatorEffect {
 
     fn reset(&mut self) {
         self.quiet.wake();
+        self.mix.reset();
         self.phase = 0.0;
     }
 }
@@ -139,6 +146,19 @@ impl AudioEffect for RingModulatorEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turned_mix_glides_instead_of_clicking() {
+        let mut fx = RingModulatorEffect::new(48_000.0);
+        fx.set_param(param::FREQUENCY, 10.0);
+        fx.set_param(param::MIX, 0.0);
+        let mut buf = vec![0.5_f32; 128];
+        fx.process(&mut buf, 1);
+        fx.set_param(param::MIX, 1.0);
+        let mut next = vec![0.5_f32; 128];
+        fx.process(&mut next, 1);
+        assert!((next[0] - buf[127]).abs() < 0.01, "{}", next[0]);
+    }
 
     #[test]
     fn mix_zero_is_identity() {

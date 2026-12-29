@@ -7,6 +7,8 @@
 const DONE: f32 = 0.001;
 /// Below this a released voice is silent and stops.
 const SILENT: f32 = 0.0001;
+/// The time constant a held note follows a moved Sustain with, in seconds.
+const FOLLOW_SECONDS: f32 = 0.005;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Stage {
@@ -27,6 +29,8 @@ pub struct Times {
     hold_frames: u32,
     decay_falloff: f32,
     sustain: f32,
+    /// How much of the way to a moved Sustain a held note goes each sample.
+    follow: f32,
     release_falloff: f32,
 }
 
@@ -37,6 +41,7 @@ impl Times {
             hold_frames: 0,
             decay_falloff: falloff(decay, sample_rate),
             sustain: sustain.clamp(0.0, 1.0),
+            follow: (1.0 / (FOLLOW_SECONDS * sample_rate)).min(1.0),
             release_falloff: falloff(release, sample_rate),
         }
     }
@@ -119,7 +124,14 @@ impl Envelope {
                     self.stage = Stage::Sustain;
                 }
             }
-            Stage::Sustain => self.level = times.sustain,
+            Stage::Sustain => {
+                if self.level != times.sustain {
+                    self.level += (times.sustain - self.level) * times.follow;
+                    if (times.sustain - self.level).abs() < 1e-4 {
+                        self.level = times.sustain;
+                    }
+                }
+            }
             Stage::Release => {
                 self.level *= times.release_falloff;
                 if self.level < SILENT {

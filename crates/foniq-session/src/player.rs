@@ -183,6 +183,26 @@ pub fn render_request(
     )
 }
 
+/// Gives each channel the Arrange's automation of it: a project keeps the
+/// lanes with its timeline, and the engine reads them from the channel.
+fn attach_automation(
+    project: &Project,
+    tracks: &mut [foniq_core::track::TrackInfo],
+    buses: &mut [foniq_core::track::TrackInfo],
+    master: &mut Option<foniq_core::track::TrackInfo>,
+) {
+    for saved in &project.arrange.automation {
+        if let Some(channel) = tracks
+            .iter_mut()
+            .chain(buses.iter_mut())
+            .chain(master.iter_mut())
+            .find(|channel| channel.id == saved.track_id)
+        {
+            channel.automation = saved.lanes.clone();
+        }
+    }
+}
+
 /// The request of a project with nothing in its Arrange: its channels, ready
 /// to play what is added. `None` when the project has no sample rate.
 pub fn empty_request(project: &Project) -> Option<(BounceRequest, Vec<String>)> {
@@ -229,6 +249,7 @@ fn build_request(
     }
     let mut buses = project.buses.clone();
     let mut master = project.master.clone();
+    attach_automation(project, &mut tracks, &mut buses, &mut master);
     tracks
         .iter_mut()
         .chain(buses.iter_mut())
@@ -362,7 +383,11 @@ pub fn render_project(
         .iter()
         .all(|channel| channel.iter().all(|s| *s == 0.0))
     {
-        return Err("The start of the Arrange is silent".into());
+        return Err(match limit_seconds {
+            Some(_) => "The start of the Arrange is silent",
+            None => "The Arrange is silent: there is nothing to write",
+        }
+        .into());
     }
     Ok(Rendered {
         audio: Arc::new(result.audio),

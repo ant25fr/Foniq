@@ -575,6 +575,7 @@ impl App {
                 let ctx = crate::domains::piano_roll::PianoRollCtx {
                     snap_grid: self.clip_editor_grid(),
                     project_key: self.state.project_tracks.key,
+                    meter: self.state.transport.meter,
                 };
                 self.audition_step_key(&msg);
                 let action = self.route_piano_roll_editor_message(msg, ctx);

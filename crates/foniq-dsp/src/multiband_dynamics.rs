@@ -10,6 +10,7 @@
 //! the shared attack (reducing) and release (recovering) coefficients so
 //! parameter changes never click.
 
+use crate::glide::Glide;
 use foniq_core::effect::{BandSpectraMeter, DynamicsMeter, EffectType, ParamDescriptor};
 
 use crate::band_analysis::BandAnalysis;
@@ -172,6 +173,8 @@ pub struct MultibandDynamicsEffect {
     attack_coefficient: f32,
     release_coefficient: f32,
     output_gain: f32,
+    /// Output gain as it glides to its knob.
+    output: Glide<1>,
     meter: DynamicsMeter,
     /// The spectrum of each band after its compression, for the scope.
     analysis: BandAnalysis,
@@ -205,6 +208,7 @@ impl MultibandDynamicsEffect {
             attack_coefficient: 0.0,
             release_coefficient: 0.0,
             output_gain: 1.0,
+            output: Glide::new(sample_rate),
             meter: DynamicsMeter::default(),
             analysis: BandAnalysis::new(sample_rate, BANDS),
         };
@@ -345,12 +349,14 @@ impl AudioEffect for MultibandDynamicsEffect {
             .rests(heard_nothing, REST_SECONDS, self.sample_rate)
         {
             self.analysis.clear();
+            self.output.reset();
             return;
         }
         let ch = channels.min(2);
         self.started = true;
         for frame in buffer.chunks_exact_mut(channels) {
             let mut heard = [[0.0_f32; 2]; BANDS];
+            let [output_gain] = self.output.frame([self.output_gain]);
             for (channel, sample) in frame.iter_mut().take(ch).enumerate() {
                 let input = *sample;
                 let low = self.lp1.process(input, channel);
@@ -360,9 +366,9 @@ impl AudioEffect for MultibandDynamicsEffect {
                 let low = self.compress(low, BAND_LOW, channel);
                 let mid = self.compress(mid, BAND_MID, channel);
                 let high = self.compress(high, BAND_HIGH, channel);
-                *sample = (low + mid + high) * self.output_gain;
+                *sample = (low + mid + high) * output_gain;
                 for (band, value) in [low, mid, high].into_iter().enumerate() {
-                    let value = value * self.output_gain;
+                    let value = value * output_gain;
                     heard[band][channel] = if value.is_finite() { value } else { 0.0 };
                 }
             }
@@ -386,6 +392,7 @@ impl AudioEffect for MultibandDynamicsEffect {
             band.envelope = [0.0; 2];
         }
         self.rest_gains();
+        self.output.reset();
         self.meter = DynamicsMeter::default();
         self.analysis.clear();
     }

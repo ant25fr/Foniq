@@ -5,6 +5,7 @@
 //!
 //! Nothing enabled passes the signal exactly.
 
+use crate::glide::Glide;
 use std::sync::OnceLock;
 
 use foniq_core::effect::{EffectType, ParamDescriptor};
@@ -223,6 +224,8 @@ pub struct ParametricEqEffect {
     bands: Vec<BandState>,
     dirty: [bool; BANDS],
     output: f32,
+    /// Output as it glides to its knob.
+    glide: Glide<1>,
     /// The spectral stage, there while the effect reports its latency.
     spectral: Option<Box<Spectral>>,
     spectral_dirty: bool,
@@ -241,6 +244,7 @@ impl ParametricEqEffect {
             bands: vec![BandState::default(); BANDS],
             dirty: [true; BANDS],
             output: 1.0,
+            glide: Glide::new(rate),
             spectral: None,
             spectral_dirty: true,
         }
@@ -500,6 +504,7 @@ impl AudioEffect for ParametricEqEffect {
             state.gain_db = self.params[band_param(band, field::GAIN)];
         }
         self.dirty = [true; BANDS];
+        self.glide.reset();
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: usize) {
@@ -523,14 +528,16 @@ impl AudioEffect for ParametricEqEffect {
                 spectral.process(buffer, channels);
             }
         }
-        if (self.output - 1.0).abs() > f32::EPSILON {
-            for sample in buffer.iter_mut() {
-                *sample *= self.output;
+        for frame in buffer.chunks_exact_mut(channels) {
+            let [output] = self.glide.frame([self.output]);
+            for sample in frame {
+                *sample *= output;
             }
         }
     }
 
     fn reset(&mut self) {
+        self.glide.reset();
         for (band, state) in self.bands.iter_mut().enumerate() {
             for filter in state.filters.iter_mut().chain(state.detectors.iter_mut()) {
                 filter.clear();

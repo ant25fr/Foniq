@@ -488,6 +488,19 @@ pub(super) const IMAGER_KEYS: [(usize, &str, bool); 7] = {
     ]
 };
 
+pub(super) const DISTORTION_KEYS: [(usize, &str, bool); 7] = {
+    use foniq_dsp::distortion::param::*;
+    [
+        (TYPE, "type", true),
+        (DRIVE, "drive", false),
+        (TONE, "tone", false),
+        (TIGHT, "tight", false),
+        (BIAS, "bias", false),
+        (OUTPUT, "output", false),
+        (MIX, "mix", false),
+    ]
+};
+
 pub(super) const KEY_MATCH_KEYS: [(usize, &str, bool); 6] = {
     use foniq_dsp::key_match::param::*;
     [

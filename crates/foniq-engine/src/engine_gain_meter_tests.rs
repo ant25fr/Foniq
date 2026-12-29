@@ -365,6 +365,13 @@ fn gain_meter_reports_bypass_and_audible_reenable_fade() {
                 bypass,
             })
             .unwrap();
+        // Going into bypass fades over the first block: read the one after.
+        if bypass {
+            engine.process_block(
+                AudioProcessBlock::new(&mut output, 2).with_live_input(track_id.raw(), &input),
+            );
+            while events.pop().is_ok() {}
+        }
         engine.process_block(
             AudioProcessBlock::new(&mut output, 2).with_live_input(track_id.raw(), &input),
         );

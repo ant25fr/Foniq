@@ -26,6 +26,7 @@ pub(super) fn first_factory_presets(effect_type: EffectType) -> Vec<DevicePreset
         EffectType::Imager => imager_factory_presets(),
         EffectType::KeyFinder => key_finder_factory_presets(),
         EffectType::KeyMatch => key_match_factory_presets(),
+        EffectType::Distortion => distortion_factory_presets(),
         EffectType::PitchShifter => pitch_shifter_factory_presets(),
         EffectType::RingModulator => ring_modulator_factory_presets(),
         EffectType::FrequencyShifter => frequency_shifter_factory_presets(),
@@ -508,6 +509,38 @@ pub(super) fn key_finder_factory_presets() -> Vec<DevicePreset> {
         DevicePresetKind::Effect(EffectType::KeyFinder),
         &KEY_FINDER_KEYS,
         foniq_dsp::key_finder::KEY_FINDER_PARAMS,
+        &presets,
+    )
+}
+
+pub(super) fn distortion_factory_presets() -> Vec<DevicePreset> {
+    let presets: [(&str, &[(&str, f32)]); 6] = [
+        ("Init", &[]),
+        (
+            "Warm Overdrive",
+            &[("type", 0.0), ("drive", 14.0), ("tone", 5000.0)],
+        ),
+        (
+            "Heavy Riff",
+            &[("drive", 34.0), ("tight", 180.0), ("output", -3.0)],
+        ),
+        (
+            "Velcro Fuzz",
+            &[("type", 2.0), ("drive", 30.0), ("bias", -0.6)],
+        ),
+        (
+            "Wave Folder",
+            &[("type", 3.0), ("drive", 16.0), ("tone", 9000.0)],
+        ),
+        (
+            "Octave Up",
+            &[("type", 4.0), ("tight", 220.0), ("mix", 0.7)],
+        ),
+    ];
+    keyed_presets(
+        DevicePresetKind::Effect(EffectType::Distortion),
+        &DISTORTION_KEYS,
+        foniq_dsp::distortion::DISTORTION_PARAMS,
         &presets,
     )
 }

@@ -1,14 +1,16 @@
 //! A Standard MIDI File opened as a project: one MIDI track and one Clip per
-//! track of the file, at the file's tempo.
+//! track of the file, at the file's tempo. A file whose tempo changes gets an
+//! Arrange tempo lane.
 
 use std::path::Path;
 
-use foniq_core::id::ClipId;
+use foniq_core::automation::{AutomationLane, AutomationPoint, AutomationTarget};
+use foniq_core::id::{ClipId, TrackId};
 use foniq_core::midi::{InstrumentKind, NoteClipInfo, TrackKind};
 use foniq_core::midi_file::{MidiFile, MidiFileError};
 use foniq_core::track::TrackInfo;
 
-use foniq_project::Project;
+use foniq_project::{Project, TimelineAutomationInfo};
 
 /// How far past a bar line a file may end and still end on it: a last
 /// note-off often lands a tick or two late.
@@ -40,6 +42,7 @@ pub fn import_bytes(bytes: &[u8], name: &str, sample_rate: u32) -> Result<Projec
     if let Some(bpm) = MidiFile::read_tempo(bytes) {
         project.bpm = bpm;
     }
+    follow_tempo_changes(&mut project, MidiFile::read_tempo_changes(bytes));
     project.time_signatures = MidiFile::read_signatures(bytes);
     // Whole bars, so the Clip ends where the file does.
     let meter = &project.time_signatures;
@@ -81,6 +84,42 @@ pub fn import_bytes(bytes: &[u8], name: &str, sample_rate: u32) -> Result<Projec
         project.tracks.push(track);
     }
     Ok(project)
+}
+
+/// Writes the file's tempo changes as a lane of held steps on the master
+/// channel. A file keeping one tempo needs none.
+fn follow_tempo_changes(project: &mut Project, mut changes: Vec<(f64, f64)>) {
+    // Until its first Set Tempo a file runs at 120.
+    if changes.first().is_some_and(|first| first.0 > 0.0) {
+        changes.insert(0, (0.0, 120.0));
+        changes.dedup_by(|next, held| next.1 == held.1);
+    }
+    let Some(&(_, opening)) = changes.first() else {
+        return;
+    };
+    project.bpm = opening;
+    if changes.len() < 2 {
+        return;
+    }
+    let mut points = Vec::with_capacity(changes.len() * 2);
+    let mut held = None;
+    for (beat, bpm) in changes {
+        let value = foniq_core::tempo::normalized_from_bpm(bpm);
+        let point = |value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+        };
+        points.extend(held.map(point));
+        points.push(point(value));
+        held = Some(value);
+    }
+    let mut lane = AutomationLane::new(AutomationTarget::Tempo);
+    lane.points = points;
+    project.arrange.automation.push(TimelineAutomationInfo {
+        track_id: TrackId::MASTER,
+        lanes: vec![lane],
+    });
 }
 
 #[cfg(test)]
@@ -161,6 +200,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tempo_that_changes_in_the_file_becomes_a_tempo_lane() {
+        let note = MidiNote {
+            pitch: 60,
+            velocity: 100,
+            start_beat: 12.0,
+            duration_beats: 0.5,
+            play: Default::default(),
+        };
+        let track = MidiExportTrack {
+            name: "Lead".into(),
+            notes: vec![note],
+            controllers: Vec::new(),
+            drums: false,
+        };
+        let file = write_timed(&[track], &[(0.0, 100.0), (8.0, 150.0)], &[]).unwrap();
+
+        let project = import_bytes(&file, "rubato", 48_000).unwrap();
+
+        assert!((project.bpm - 100.0).abs() < 0.01);
+        let lanes = &project.arrange.automation[0].lanes;
+        let bpm = |beat| foniq_core::tempo::bpm_at(lanes, beat, project.bpm);
+        // The tempo holds, then steps.
+        assert!((bpm(7.99) - 100.0).abs() < 0.01, "{}", bpm(7.99));
+        assert!((bpm(8.0) - 150.0).abs() < 0.01, "{}", bpm(8.0));
+
+        let steady = import_bytes(&bytes(&[("Lead", false)], 93.0), "a", 48_000).unwrap();
+        assert!(steady.arrange.automation.is_empty());
+    }
+
+    #[test]
     fn what_is_not_a_midi_file_is_refused() {
         for junk in [&b""[..], b"MThd", b"hello", &[0xff; 64]] {
             assert!(import_bytes(junk, "x", 48_000).is_err());
@@ -172,5 +241,30 @@ mod tests {
         assert!(is_midi(Path::new("a.MID")));
         assert!(is_midi(Path::new("a.midi")));
         assert!(!is_midi(Path::new("a.wav")));
+    }
+
+    #[test]
+    fn a_file_runs_at_120_until_its_first_set_tempo() {
+        let note = MidiNote {
+            pitch: 60,
+            velocity: 100,
+            start_beat: 0.0,
+            duration_beats: 8.0,
+            play: Default::default(),
+        };
+        let track = MidiExportTrack {
+            name: "Lead".into(),
+            notes: vec![note],
+            controllers: Vec::new(),
+            drums: false,
+        };
+        // One Set Tempo only, four beats in.
+        let file = write_timed(&[track], &[(4.0, 90.0)], &[]).unwrap();
+
+        let project = import_bytes(&file, "late", 48_000).unwrap();
+
+        assert_eq!(project.bpm, 120.0);
+        let lane = &project.arrange.automation[0].lanes[0];
+        assert_eq!(lane.points.last().unwrap().beat, 4.0);
     }
 }

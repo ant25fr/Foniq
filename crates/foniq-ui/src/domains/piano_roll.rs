@@ -46,6 +46,8 @@ pub struct PianoRollCtx {
     pub snap_grid: SnapGrid,
     /// The key a Clip without a scale of its own follows.
     pub project_key: Option<Scale>,
+    /// The Arrange's signatures, which give a generated part its bars.
+    pub meter: foniq_core::meter::MeterMap,
 }
 
 impl Default for PianoRollCtx {
@@ -53,6 +55,7 @@ impl Default for PianoRollCtx {
         Self {
             snap_grid: SnapGrid::EIGHTH,
             project_key: None,
+            meter: foniq_core::meter::MeterMap::FOUR_FOUR,
         }
     }
 }

@@ -454,6 +454,7 @@ fn step_of(kind: DevicePresetKind, index: usize, name: &str) -> Option<f32> {
             E::KeyFinder => matches!(name, "Profile" | "Auto Tune"),
             E::Imager => name == "Solo",
             E::KeyMatch => matches!(name, "Mode" | "Key" | "Scale"),
+            E::Distortion => name == "Type",
             _ => false,
         },
         _ => false,
@@ -482,6 +483,9 @@ pub fn param_format(
         }
         (DevicePresetKind::Effect(EffectType::Imager), _) if descriptor.name == "Solo" => {
             ParamFormat::Names(&foniq_dsp::imager::SOLO_NAMES)
+        }
+        (DevicePresetKind::Effect(EffectType::Distortion), _) if descriptor.name == "Type" => {
+            ParamFormat::Names(&foniq_dsp::distortion::TYPE_NAMES)
         }
         (DevicePresetKind::Effect(EffectType::KeyMatch), index) => match index {
             foniq_dsp::key_match::param::MODE => {

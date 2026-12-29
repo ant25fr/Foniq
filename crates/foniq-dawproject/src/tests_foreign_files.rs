@@ -199,3 +199,25 @@ fn notes_in_a_nested_clip_are_read() {
     );
     assert_eq!(project.arrange.note_clips[0].notes.len(), 1);
 }
+
+#[test]
+fn every_audio_clip_nested_in_a_clip_is_read_where_it_sits() {
+    let audio =
+        r#"<Audio channels="2" duration="1" sampleRate="48000"><File path="a.wav"/></Audio>"#;
+    let project = read_foreign(
+        "",
+        &format!(
+            r#"<Clip time="4" duration="6" playStart="1"><Clips>
+               <Clip time="0" duration="2">{audio}</Clip>
+               <Clip time="4" duration="8">{audio}</Clip></Clips></Clip>"#
+        ),
+    );
+    let clips = &project.arrange.clips;
+    // At 120 beats a minute a beat is half a second of samples.
+    let beat = 24_000;
+    let shape: Vec<_> = clips
+        .iter()
+        .map(|clip| (clip.position, clip.duration, clip.source_offset))
+        .collect();
+    assert_eq!(shape, vec![(4 * beat, beat, beat), (7 * beat, 3 * beat, 0)]);
+}

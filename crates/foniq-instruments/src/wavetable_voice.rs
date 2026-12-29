@@ -4,6 +4,7 @@
 
 use crate::envelope::{Envelope, Times};
 use crate::synth_filter::{Coefficients, Svf};
+use crate::velocity::Velocity;
 use crate::wavetable_params::{
     dest, filter_type, MAX_UNISON, MOD_CUTOFF_OCTAVES, MOD_PITCH_SEMITONES,
 };
@@ -95,7 +96,7 @@ pub struct Frame<'a> {
 pub struct Voice {
     pub pitch: u8,
     pub age: u64,
-    velocity: f32,
+    velocity: Velocity,
     /// Each oscillator's unison voices' phases.
     phases: [[f32; MAX_UNISON]; 2],
     /// The pitch, in semitones, `increment` was worked out for.
@@ -149,7 +150,7 @@ impl Voice {
         }
         self.pitch = pitch;
         self.age = age;
-        self.velocity = f32::from(velocity) / 127.0;
+        self.velocity.strike(velocity, self.amp.active());
         self.amp.trigger();
         self.env2.trigger();
     }
@@ -226,7 +227,8 @@ impl Voice {
             self.moved = Some((coefficients, left));
             coefficients
         };
-        let gain = level * self.velocity * (1.0 + push[dest::VOLUME]).clamp(0.0, 2.0);
+        let velocity = self.velocity.tick(frame.sample_rate);
+        let gain = level * velocity * (1.0 + push[dest::VOLUME]).clamp(0.0, 2.0);
         let mut out = [0.0; 2];
         for (channel, sample) in mixed.into_iter().enumerate() {
             let stages = &mut self.filters[channel];

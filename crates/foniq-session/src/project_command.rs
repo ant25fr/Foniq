@@ -204,6 +204,8 @@ pub enum CommandError {
     /// The text is not a command.
     NotACommand(String),
     NoSuchTrack(usize),
+    /// The track holds audio: it takes neither instrument nor notes.
+    NotAMidiTrack(usize),
     NoSuchEffect(usize),
     NoSuchNoteClip(usize),
     NoSuchNote(usize),
@@ -211,6 +213,8 @@ pub enum CommandError {
     OutOfRange(&'static str),
     /// A list that is full.
     TooMany(&'static str),
+    /// The tempo cannot move, for the reason given.
+    TempoLocked(&'static str),
     /// There is nothing to undo or redo.
     NothingToDo,
     /// `save` of a project that was never given a file.
@@ -226,11 +230,16 @@ impl std::fmt::Display for CommandError {
         match self {
             Self::NotACommand(why) => write!(f, "not a project command: {why}"),
             Self::NoSuchTrack(index) => write!(f, "there is no track {index}"),
+            Self::NotAMidiTrack(index) => write!(
+                f,
+                "track {index} is an audio track: only MIDI tracks take instruments and notes"
+            ),
             Self::NoSuchEffect(index) => write!(f, "there is no effect {index}"),
             Self::NoSuchNoteClip(index) => write!(f, "there is no note clip {index}"),
             Self::NoSuchNote(index) => write!(f, "there is no note {index}"),
             Self::OutOfRange(what) => write!(f, "{what} is out of range"),
             Self::TooMany(what) => write!(f, "there are too many {what}"),
+            Self::TempoLocked(why) => write!(f, "the tempo cannot change: {why}"),
             Self::NothingToDo => f.write_str("nothing to undo or redo"),
             Self::NoFile => f.write_str("the project has no file yet: use save_as"),
             Self::File(why) | Self::Render(why) => f.write_str(why),
@@ -363,11 +372,23 @@ impl ProjectSession {
     }
 
     /// Saves as a `.foniq` container, to `destination` or the file the project
-    /// came from.
+    /// came from. A destination named for another kind of file is not written
+    /// over: as in the interface, the project's extension is added to it.
     fn save(&mut self, destination: Option<PathBuf>) -> Result<String, CommandError> {
         let destination = destination
+            .map(|path| {
+                foniq_core::saved_file::with_file_extension(
+                    path,
+                    foniq_project_file::PROJECT_EXTENSION,
+                    &foniq_project_file::OPENABLE_PROJECT_EXTENSIONS,
+                )
+            })
             .or_else(|| self.path.clone())
             .ok_or(CommandError::NoFile)?;
+        // The version written over is kept, as the interface keeps it. A
+        // project that cannot be backed up is still saved.
+        let not_backed_up =
+            foniq_project_file::backup::back_up(&destination, std::time::SystemTime::now()).err();
         let saved = foniq_project_file::project_format_v1::save_project_v1(
             &destination,
             self.path.as_deref(),
@@ -380,7 +401,11 @@ impl ProjectSession {
         self.project = saved.project;
         self.path = Some(destination.clone());
         self.dirty = false;
-        Ok(format!("saved {}", destination.display()))
+        let mut detail = format!("saved {}", destination.display());
+        if let Some(error) = not_backed_up {
+            detail.push_str(&format!(" (the previous version was not kept: {error})"));
+        }
+        Ok(detail)
     }
 
     fn render(&self, path: &Path, seconds: Option<f64>) -> Result<String, CommandError> {
@@ -449,6 +474,33 @@ fn track(project: &mut Project, index: usize) -> Result<&mut TrackInfo, CommandE
         .tracks
         .get_mut(index)
         .ok_or(CommandError::NoSuchTrack(index))
+}
+
+/// The track, if it is one that takes an instrument and note clips. The
+/// engine plays an audio track's instrument in place of its clips.
+fn midi_track(project: &mut Project, index: usize) -> Result<&mut TrackInfo, CommandError> {
+    let found = track(project, index)?;
+    if found.kind.is_midi() {
+        Ok(found)
+    } else {
+        Err(CommandError::NotAMidiTrack(index))
+    }
+}
+
+/// Writes one control of a built-in effect. Controls its saved list does not
+/// reach keep the value they play at: their default.
+fn set_effect_value(effect: &mut EffectInfo, param: usize, value: f32) -> Result<(), CommandError> {
+    let descriptors = foniq_dsp::factory::param_descriptors(effect.effect_type);
+    let descriptor = descriptors
+        .get(param)
+        .ok_or(CommandError::OutOfRange("the parameter number"))?;
+    let value = within(value, descriptor.min, descriptor.max, "the parameter")?;
+    while effect.params.len() <= param {
+        let missing = descriptors[effect.params.len()].default;
+        effect.params.push(missing);
+    }
+    effect.params[param] = value;
+    Ok(())
 }
 
 fn note_clip(project: &mut Project, clip: usize) -> Result<&mut NoteClipInfo, CommandError> {
@@ -527,6 +579,36 @@ fn forget_track(project: &mut Project, id: foniq_core::id::TrackId) {
     }
 }
 
+/// Keeps the warped clips on their beats as the tempo moves to `bpm`, as the
+/// interface does: each starts on the same beat, and its stretch and the
+/// geometry counted in stretched samples are made for the new tempo.
+fn follow_tempo(project: &mut Project, bpm: f64) {
+    let old_bpm = project.bpm;
+    let scaled = |frames: u64, ratio: f64| (frames as f64 * ratio).round() as u64;
+    let timelines = project.timelines_mut();
+    for clip in timelines.flat_map(|(_, timeline)| &mut timeline.clips) {
+        let (true, Some(stretched_for)) = (clip.warped, clip.warped_to_bpm) else {
+            continue;
+        };
+        let ratio = stretched_for / bpm;
+        if clip.original_bpm.is_none() || !(ratio.is_finite() && ratio > 0.0) {
+            continue;
+        }
+        clip.position = scaled(clip.position, old_bpm / bpm);
+        let duration = scaled(clip.duration, ratio).max(1);
+        clip.fades = clip.fades.scaled(clip.duration, duration);
+        clip.duration = duration;
+        clip.source_offset = scaled(clip.source_offset, ratio);
+        clip.start_marker = clip.start_marker.map(|at| scaled(at, ratio));
+        clip.loop_start = scaled(clip.loop_start, ratio);
+        clip.loop_end = scaled(clip.loop_end, ratio);
+        clip.warp_markers
+            .scale_frames(ratio, ratio, u64::MAX, duration);
+        clip.transient_markers.scale_source_frames(ratio, u64::MAX);
+        clip.warped_to_bpm = Some(bpm);
+    }
+}
+
 fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), CommandError> {
     match command {
         ProjectCommand::Undo
@@ -539,6 +621,23 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
             if !(bpm.is_finite() && (MIN_BPM..=MAX_BPM).contains(&bpm)) {
                 return Err(CommandError::OutOfRange("the tempo"));
             }
+            // As in the interface: a frozen track was rendered at this tempo,
+            // and a tempo lane decides it over the project's.
+            if project
+                .tracks
+                .iter()
+                .any(|track| track.frozen_clip.is_some())
+            {
+                return Err(CommandError::TempoLocked("a track is frozen"));
+            }
+            let automated = project.arrange.automation.iter().any(|saved| {
+                saved.track_id == foniq_core::id::TrackId::MASTER
+                    && foniq_core::tempo::tempo_lane(&saved.lanes).is_some()
+            });
+            if automated {
+                return Err(CommandError::TempoLocked("it is automated"));
+            }
+            follow_tempo(project, bpm);
             project.bpm = bpm;
         }
         ProjectCommand::AddTrack { name } => {
@@ -579,7 +678,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
             project.tracks.insert(to, moved);
         }
         ProjectCommand::SetTrackInstrument { index, instrument } => {
-            let track = track(project, index)?;
+            let track = midi_track(project, index)?;
             track.instrument = Some(instrument);
             // The new instrument starts from its own defaults, and takes the
             // place of a plugin, which would otherwise load over it.
@@ -656,7 +755,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
                 return Err(CommandError::OutOfRange("the root note"));
             }
             let path = existing_audio_file(path)?;
-            let track = track(project, index)?;
+            let track = midi_track(project, index)?;
             let mut params = foniq_instruments::sampler::default_params().to_vec();
             params[foniq_instruments::sampler_params::param::ROOT_NOTE] = f32::from(root_note);
             track.instrument = Some(InstrumentKind::Sampler);
@@ -682,7 +781,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
             }
             let gain = within(gain, 0.0, 4.0, "the gain")?;
             let path = existing_audio_file(path)?;
-            let track = track(project, index)?;
+            let track = midi_track(project, index)?;
             track.instrument = Some(InstrumentKind::DrumRack);
             track.plugin_instrument = None;
             if !matches!(track.native_instrument, Some(State::DrumRack { .. })) {
@@ -734,14 +833,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
                 .as_mut()
                 .and_then(|master| master.effects.get_mut(effect_index))
                 .ok_or(CommandError::NoSuchEffect(effect_index))?;
-            let descriptor = foniq_dsp::factory::param_descriptors(effect.effect_type)
-                .get(param)
-                .ok_or(CommandError::OutOfRange("the parameter number"))?;
-            let value = within(value, descriptor.min, descriptor.max, "the parameter")?;
-            if effect.params.len() <= param {
-                effect.params.resize(param + 1, 0.0);
-            }
-            effect.params[param] = value;
+            set_effect_value(effect, param, value)?;
         }
         ProjectCommand::AddEffect { index, effect } => {
             let track = track(project, index)?;
@@ -784,14 +876,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
                 .effects
                 .get_mut(effect_index)
                 .ok_or(CommandError::NoSuchEffect(effect_index))?;
-            let descriptor = foniq_dsp::factory::param_descriptors(effect.effect_type)
-                .get(param)
-                .ok_or(CommandError::OutOfRange("the parameter number"))?;
-            let value = within(value, descriptor.min, descriptor.max, "the parameter")?;
-            if effect.params.len() <= param {
-                effect.params.resize(param + 1, 0.0);
-            }
-            effect.params[param] = value;
+            set_effect_value(effect, param, value)?;
         }
         ProjectCommand::SetEffectBypass {
             index,
@@ -810,7 +895,7 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
             position_beats,
             duration_beats,
         } => {
-            let track_id = track(project, index)?.id;
+            let track_id = midi_track(project, index)?.id;
             if project.arrange.note_clips.len() >= MAX_NOTE_CLIPS {
                 return Err(CommandError::TooMany("note clips"));
             }
@@ -880,11 +965,13 @@ fn edit_project(project: &mut Project, command: ProjectCommand) -> Result<(), Co
         ProjectCommand::ClearNotes { clip } => note_clip(project, clip)?.notes.clear(),
         ProjectCommand::GenerateNotes { clip, kind, seed } => {
             let key = project.key;
+            let meter = project.time_signatures;
             let clip = note_clip(project, clip)?;
             clip.notes = generate(&GeneratorSettings {
                 kind,
                 scale: scale_for(clip.scale, key),
                 length_beats: clip.duration_beats,
+                bar_beats: meter.bar_length_at(clip.position_beats),
                 density: 0.55,
                 seed,
             });
