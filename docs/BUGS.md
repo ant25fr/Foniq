@@ -1100,6 +1100,14 @@ sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
 
+### 29/12/2026 (après le push) — CI : Clippy
+
+La CI prend le Rust stable du jour (1.101.0), la machine de développement la 1.93 :
+Clippy y échouait depuis trois commits sans que rien ne le montre en local. Trois
+remarques corrigées, sans effet sur le comportement : `then_some` dans
+`foniq-dawproject` (`import.rs`) et dans la grille de pas, module de tests de
+`fader.rs` déplacé en fin de fichier.
+
 ### 29/12/2026 (troisième série) — vingt-deux bugs, trois limites
 
 Fichiers audio et projets :

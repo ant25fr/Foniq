@@ -2167,3 +2167,14 @@ cargo run --bin foniq
   pour le Sampler et le Granular.
 - Fuzz à graines : `hostile_input_tests.rs` des instruments et des effets,
   `FONIQ_FUZZ_SEEDS` (un dixième des graines par type).
+
+## Vérifier comme la CI (29/12/2026)
+
+- La CI utilise `dtolnay/rust-toolchain@stable`, donc une version plus récente que
+  celle de la machine. Pour la reproduire : `rustup toolchain install <version>
+  --profile minimal --component clippy`, puis
+  `cargo +<version> clippy --workspace --all-targets --exclude foniq-plugin-host -- -D warnings`
+  et `cargo +<version> clippy -p foniq-plugin-host -- -D warnings`.
+- `cargo test -p <crate> --lib` ne suffit pas : les tests d'intégration
+  (`tests/`, dont `foniq-plugin-host/tests/recovery_processing.rs`) ne tournent
+  qu'avec `cargo test --workspace`.

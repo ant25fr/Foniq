@@ -354,7 +354,7 @@ impl canvas::Program<Message> for StepGrid {
         let layout = self.layout(bounds.size());
         let steps = self.page_steps();
         let playing = (self.playhead >= self.span.start && self.playhead < self.span.end)
-            .then(|| ((self.playhead - self.span.start) / self.step) as usize);
+            .then_some(((self.playhead - self.span.start) / self.step) as usize);
         // Every other beat is shaded, so the steps count at a glance.
         let ground = |step: usize| {
             if (self.step_start(step) + 1e-6).floor().rem_euclid(2.0) < 1.0 {

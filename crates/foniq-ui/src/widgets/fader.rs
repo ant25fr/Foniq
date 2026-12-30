@@ -229,206 +229,6 @@ impl canvas::Program<Message> for HorizontalFaderWidget {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domains::arrangement::ArrangementMsg;
-    use iced::widget::canvas::Program;
-
-    #[test]
-    fn cap_grooves_cut_darker_into_a_light_cap_and_lighter_into_a_dark_one() {
-        let light = Color::from_rgb(0.86, 0.86, 0.86);
-        let dark = Color::from_rgb(0.3, 0.27, 0.22);
-        let lum = crate::theme::relative_luminance;
-        assert!(lum(groove_colour(light)) < lum(light));
-        assert!(lum(groove_colour(dark)) > lum(dark));
-    }
-    use iced::{Point, Size};
-
-    fn press(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
-        (
-            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-            mouse::Cursor::Available(cursor_at),
-        )
-    }
-
-    fn drag(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
-        (
-            canvas::Event::Mouse(mouse::Event::CursorMoved {
-                position: cursor_at,
-            }),
-            mouse::Cursor::Available(cursor_at),
-        )
-    }
-
-    fn release(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
-        (
-            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-            mouse::Cursor::Available(cursor_at),
-        )
-    }
-
-    fn gesture_of(message: Option<Message>) -> Option<UndoGestureId> {
-        match message {
-            Some(Message::UndoGesture { id, .. }) => Some(id),
-            _ => None,
-        }
-    }
-
-    fn gain_of(message: Option<Message>) -> Option<f32> {
-        match message {
-            Some(Message::UndoGesture { edit, .. }) => gain_of(Some(*edit)),
-            Some(Message::Arrangement(ArrangementMsg::SetTrackGain(_, gain))) => Some(gain),
-            _ => None,
-        }
-    }
-
-    #[test]
-    fn vertical_fader_keeps_tracking_when_cursor_leaves_bounds() {
-        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
-        let mut state = FaderState::default();
-
-        let (event, cursor) = press(Point::new(112.0, 150.0));
-        widget.update(&mut state, event, bounds, cursor);
-
-        // Drag upward while the cursor has drifted left of the strip.
-        let (event, cursor) = drag(Point::new(60.0, 130.0));
-        let (_, message) = widget.update(&mut state, event, bounds, cursor);
-        let gain = gain_of(message).expect("drag outside bounds must keep tracking");
-        assert!(gain > 1.0, "upward drag should raise gain, got {gain}");
-    }
-
-    #[test]
-    fn vertical_fader_accumulates_moves_between_view_rebuilds() {
-        // Several CursorMoved events can share one view rebuild, so
-        // the widget's `value` field stays stale across them; the
-        // drag must still apply every delta, not just the last one.
-        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
-        let mut state = FaderState::default();
-
-        let (event, cursor) = press(Point::new(112.0, 150.0));
-        widget.update(&mut state, event, bounds, cursor);
-
-        let (event, cursor) = drag(Point::new(112.0, 140.0));
-        let (_, first) = widget.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = drag(Point::new(112.0, 130.0));
-        let (_, second) = widget.update(&mut state, event, bounds, cursor);
-
-        let first = fader_position(gain_of(first).expect("first move emits"));
-        let second = fader_position(gain_of(second).expect("second move emits"));
-        let unity = fader_position(1.0);
-        let step = first - unity;
-        assert!(step > 0.0);
-        let expected = unity + 2.0 * step;
-        assert!(
-            (second - expected).abs() < 1e-4,
-            "second move must include the first delta: got {second}, expected {expected}"
-        );
-    }
-
-    #[test]
-    fn double_click_resets_a_fader_to_unity() {
-        let widget = FaderWidget::new(TrackId::MASTER, 0.25, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
-        let mut state = FaderState::default();
-        let at = Point::new(112.0, 150.0);
-
-        let (event, cursor) = press(at);
-        let (_, first) = widget.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = press(at);
-        let (_, second) = widget.update(&mut state, event, bounds, cursor);
-
-        assert!(first.is_none(), "the first click starts a drag");
-        assert_eq!(
-            gain_of(second),
-            Some(1.0),
-            "the second click of a double-click returns the fader to 0 dB"
-        );
-    }
-
-    #[test]
-    fn horizontal_fader_keeps_tracking_when_cursor_leaves_bounds() {
-        let widget = HorizontalFaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(108.0, 16.0));
-        let mut state = HorizontalFaderState::default();
-
-        let (event, cursor) = press(Point::new(150.0, 108.0));
-        widget.update(&mut state, event, bounds, cursor);
-
-        // Drag right while the cursor has drifted below the strip.
-        let (event, cursor) = drag(Point::new(170.0, 140.0));
-        let (_, message) = widget.update(&mut state, event, bounds, cursor);
-        let gain = gain_of(message).expect("drag outside bounds must keep tracking");
-        assert!(gain > 1.0, "rightward drag should raise gain, got {gain}");
-    }
-
-    #[test]
-    fn the_fader_law_round_trips_and_spans_silence_to_plus_six() {
-        assert_eq!(fader_gain(0.0), 0.0);
-        assert_eq!(fader_gain(1.0), MAX_GAIN);
-        assert!((fader_position(1.0) - 0.75).abs() < 1e-6);
-        for step in 0..=100 {
-            let position = step as f32 / 100.0;
-            let back = fader_position(fader_gain(position));
-            assert!(
-                (back - position).abs() < 1e-4,
-                "{position} came back as {back}"
-            );
-        }
-    }
-
-    #[test]
-    fn faders_follow_a_console_db_law_not_a_linear_one() {
-        // Both faders have 100 px of travel. Thirty of them down from
-        // 0 dB lands near -15 dB on a desk; a linear law gives -8 dB.
-        let vertical = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
-        let mut state = FaderState::default();
-        let (event, cursor) = press(Point::new(112.0, 150.0));
-        vertical.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = drag(Point::new(112.0, 180.0));
-        let lowered = gain_of(vertical.update(&mut state, event, bounds, cursor).1).unwrap();
-
-        let horizontal = HorizontalFaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(108.0, 16.0));
-        let mut state = HorizontalFaderState::default();
-        let (event, cursor) = press(Point::new(150.0, 108.0));
-        horizontal.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = drag(Point::new(120.0, 108.0));
-        let left = gain_of(horizontal.update(&mut state, event, bounds, cursor).1).unwrap();
-
-        for gain in [lowered, left] {
-            let db = foniq_core::level::amplitude_to_db(gain);
-            assert!((-18.0..-12.0).contains(&db), "30% below unity gave {db} dB");
-        }
-    }
-
-    #[test]
-    fn separate_fader_drags_get_distinct_undo_gestures() {
-        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
-        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
-        let mut state = FaderState::default();
-
-        let (event, cursor) = press(Point::new(112.0, 150.0));
-        widget.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = drag(Point::new(112.0, 140.0));
-        let (_, first) = widget.update(&mut state, event, bounds, cursor);
-        let first = gesture_of(first).expect("first drag emits a grouped edit");
-
-        let (event, cursor) = release(Point::new(112.0, 140.0));
-        widget.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = press(Point::new(112.0, 150.0));
-        widget.update(&mut state, event, bounds, cursor);
-        let (event, cursor) = drag(Point::new(112.0, 130.0));
-        let (_, second) = widget.update(&mut state, event, bounds, cursor);
-        let second = gesture_of(second).expect("second drag emits a grouped edit");
-
-        assert_ne!(first, second);
-    }
-}
-
 /// The mix desk's channel fader, with its dB scale beside it.
 pub struct FaderWidget {
     pub track_id: TrackId,
@@ -653,5 +453,205 @@ impl canvas::Program<Message> for FaderWidget {
         }
 
         (canvas::event::Status::Ignored, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domains::arrangement::ArrangementMsg;
+    use iced::widget::canvas::Program;
+
+    #[test]
+    fn cap_grooves_cut_darker_into_a_light_cap_and_lighter_into_a_dark_one() {
+        let light = Color::from_rgb(0.86, 0.86, 0.86);
+        let dark = Color::from_rgb(0.3, 0.27, 0.22);
+        let lum = crate::theme::relative_luminance;
+        assert!(lum(groove_colour(light)) < lum(light));
+        assert!(lum(groove_colour(dark)) > lum(dark));
+    }
+    use iced::{Point, Size};
+
+    fn press(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
+        (
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            mouse::Cursor::Available(cursor_at),
+        )
+    }
+
+    fn drag(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
+        (
+            canvas::Event::Mouse(mouse::Event::CursorMoved {
+                position: cursor_at,
+            }),
+            mouse::Cursor::Available(cursor_at),
+        )
+    }
+
+    fn release(cursor_at: Point) -> (canvas::Event, mouse::Cursor) {
+        (
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            mouse::Cursor::Available(cursor_at),
+        )
+    }
+
+    fn gesture_of(message: Option<Message>) -> Option<UndoGestureId> {
+        match message {
+            Some(Message::UndoGesture { id, .. }) => Some(id),
+            _ => None,
+        }
+    }
+
+    fn gain_of(message: Option<Message>) -> Option<f32> {
+        match message {
+            Some(Message::UndoGesture { edit, .. }) => gain_of(Some(*edit)),
+            Some(Message::Arrangement(ArrangementMsg::SetTrackGain(_, gain))) => Some(gain),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn vertical_fader_keeps_tracking_when_cursor_leaves_bounds() {
+        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+
+        let (event, cursor) = press(Point::new(112.0, 150.0));
+        widget.update(&mut state, event, bounds, cursor);
+
+        // Drag upward while the cursor has drifted left of the strip.
+        let (event, cursor) = drag(Point::new(60.0, 130.0));
+        let (_, message) = widget.update(&mut state, event, bounds, cursor);
+        let gain = gain_of(message).expect("drag outside bounds must keep tracking");
+        assert!(gain > 1.0, "upward drag should raise gain, got {gain}");
+    }
+
+    #[test]
+    fn vertical_fader_accumulates_moves_between_view_rebuilds() {
+        // Several CursorMoved events can share one view rebuild, so
+        // the widget's `value` field stays stale across them; the
+        // drag must still apply every delta, not just the last one.
+        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+
+        let (event, cursor) = press(Point::new(112.0, 150.0));
+        widget.update(&mut state, event, bounds, cursor);
+
+        let (event, cursor) = drag(Point::new(112.0, 140.0));
+        let (_, first) = widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = drag(Point::new(112.0, 130.0));
+        let (_, second) = widget.update(&mut state, event, bounds, cursor);
+
+        let first = fader_position(gain_of(first).expect("first move emits"));
+        let second = fader_position(gain_of(second).expect("second move emits"));
+        let unity = fader_position(1.0);
+        let step = first - unity;
+        assert!(step > 0.0);
+        let expected = unity + 2.0 * step;
+        assert!(
+            (second - expected).abs() < 1e-4,
+            "second move must include the first delta: got {second}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn double_click_resets_a_fader_to_unity() {
+        let widget = FaderWidget::new(TrackId::MASTER, 0.25, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+        let at = Point::new(112.0, 150.0);
+
+        let (event, cursor) = press(at);
+        let (_, first) = widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = press(at);
+        let (_, second) = widget.update(&mut state, event, bounds, cursor);
+
+        assert!(first.is_none(), "the first click starts a drag");
+        assert_eq!(
+            gain_of(second),
+            Some(1.0),
+            "the second click of a double-click returns the fader to 0 dB"
+        );
+    }
+
+    #[test]
+    fn horizontal_fader_keeps_tracking_when_cursor_leaves_bounds() {
+        let widget = HorizontalFaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(108.0, 16.0));
+        let mut state = HorizontalFaderState::default();
+
+        let (event, cursor) = press(Point::new(150.0, 108.0));
+        widget.update(&mut state, event, bounds, cursor);
+
+        // Drag right while the cursor has drifted below the strip.
+        let (event, cursor) = drag(Point::new(170.0, 140.0));
+        let (_, message) = widget.update(&mut state, event, bounds, cursor);
+        let gain = gain_of(message).expect("drag outside bounds must keep tracking");
+        assert!(gain > 1.0, "rightward drag should raise gain, got {gain}");
+    }
+
+    #[test]
+    fn the_fader_law_round_trips_and_spans_silence_to_plus_six() {
+        assert_eq!(fader_gain(0.0), 0.0);
+        assert_eq!(fader_gain(1.0), MAX_GAIN);
+        assert!((fader_position(1.0) - 0.75).abs() < 1e-6);
+        for step in 0..=100 {
+            let position = step as f32 / 100.0;
+            let back = fader_position(fader_gain(position));
+            assert!(
+                (back - position).abs() < 1e-4,
+                "{position} came back as {back}"
+            );
+        }
+    }
+
+    #[test]
+    fn faders_follow_a_console_db_law_not_a_linear_one() {
+        // Both faders have 100 px of travel. Thirty of them down from
+        // 0 dB lands near -15 dB on a desk; a linear law gives -8 dB.
+        let vertical = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+        let (event, cursor) = press(Point::new(112.0, 150.0));
+        vertical.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = drag(Point::new(112.0, 180.0));
+        let lowered = gain_of(vertical.update(&mut state, event, bounds, cursor).1).unwrap();
+
+        let horizontal = HorizontalFaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(108.0, 16.0));
+        let mut state = HorizontalFaderState::default();
+        let (event, cursor) = press(Point::new(150.0, 108.0));
+        horizontal.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = drag(Point::new(120.0, 108.0));
+        let left = gain_of(horizontal.update(&mut state, event, bounds, cursor).1).unwrap();
+
+        for gain in [lowered, left] {
+            let db = foniq_core::level::amplitude_to_db(gain);
+            assert!((-18.0..-12.0).contains(&db), "30% below unity gave {db} dB");
+        }
+    }
+
+    #[test]
+    fn separate_fader_drags_get_distinct_undo_gestures() {
+        let widget = FaderWidget::new(TrackId::MASTER, 1.0, Color::WHITE);
+        let bounds = Rectangle::new(Point::new(100.0, 100.0), Size::new(48.0, 100.0 + CAP_H));
+        let mut state = FaderState::default();
+
+        let (event, cursor) = press(Point::new(112.0, 150.0));
+        widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = drag(Point::new(112.0, 140.0));
+        let (_, first) = widget.update(&mut state, event, bounds, cursor);
+        let first = gesture_of(first).expect("first drag emits a grouped edit");
+
+        let (event, cursor) = release(Point::new(112.0, 140.0));
+        widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = press(Point::new(112.0, 150.0));
+        widget.update(&mut state, event, bounds, cursor);
+        let (event, cursor) = drag(Point::new(112.0, 130.0));
+        let (_, second) = widget.update(&mut state, event, bounds, cursor);
+        let second = gesture_of(second).expect("second drag emits a grouped edit");
+
+        assert_ne!(first, second);
     }
 }

@@ -655,7 +655,7 @@ fn audio_pieces<'a>(
                 .map_or(duration - from, |length| length * unit);
             let at = from.max(0.0);
             let end = (from + length).min(duration);
-            (end > at).then(|| AudioPiece {
+            (end > at).then_some(AudioPiece {
                 window: inner,
                 audio,
                 at,
