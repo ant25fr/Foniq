@@ -1100,6 +1100,18 @@ sélection, glisser des en-têtes, menus contextuels, annulation).
 
 ## 5. Historique des corrections
 
+### 01/01/2027 — vumètre général souvent rouge, fuzz de nuit
+
+- Vumètre général : le calcul est juste (crête de la sortie, en dBFS) ; les démos
+  montent à -1 ou 0 dBFS. Le rouge commençait à -3 dBFS, il commence désormais à
+  -1 dBFS (barre de contrôle, en-têtes de piste, cartes d'appareils). La table de
+  mixage reste rouge à partir de 0 dBFS.
+- Fuzz de nuit : « Interface messages » échoue sur `main`, qui n'a pas encore les
+  corrections. Les 1 200 graines des nuits des 28, 29 et 31/12 et du 01/01 passent
+  sur `automation-keymatch-fixes`.
+- Captures du README refaites en 1.3.1 ; la légende d'Arrange annonçait un Vinyl
+  et un Cabinet que la démo n'a plus.
+
 ### 29/12/2026 (après le push) — CI : Clippy
 
 La CI prend le Rust stable du jour (1.101.0), la machine de développement la 1.93 :

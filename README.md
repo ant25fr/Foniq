@@ -39,7 +39,7 @@ you can edit afterwards. Captured material keeps no reference back to its
 launcher clips, so editing one later never rewrites a take you already
 recorded.
 
-![Arrange: the drop of the Northern Signal demo, with the lead's folded synth, the Vinyl and the Cabinet below](docs/arrange-capture.png)
+![Arrange: the second drop of the Northern Signal demo, with the lead's folded synth, its EQ and its Duck below](docs/arrange-capture.png)
 
 Everything Capture writes is material you could have drawn by hand, so the rest
 of Arrange applies to it unchanged:

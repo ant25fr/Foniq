@@ -24,7 +24,9 @@ pub const WIDTH: f32 = 44.0;
 const BAR_W: f32 = 9.0;
 const BAR_GAP: f32 = 3.0;
 const YELLOW_FROM_DB: f32 = -12.0;
-const RED_FROM_DB: f32 = -3.0;
+/// Red is kept for a signal about to clip: a finished mix sits above -3 dBFS
+/// much of the time.
+const RED_FROM_DB: f32 = -1.0;
 
 /// Distance from the top of the scale, 0 at 0 dBFS and 1 at its floor.
 pub fn scale_position(db: f32) -> f32 {
@@ -50,7 +52,7 @@ pub fn meter_share(peak: f32) -> f32 {
 }
 
 /// The stretches a horizontal meter reaching `peak` fills, as shares of its
-/// width: `quiet` below -12 dB, yellow to -3 dB, red above, each where its
+/// width: `quiet` below -12 dB, yellow to -1 dB, red above, each where its
 /// levels are.
 pub fn meter_segments(
     peak: f32,
@@ -216,6 +218,15 @@ mod tests {
         assert_eq!(full[0].2, quiet, "the low part keeps its colour");
         assert_eq!(full[2].1, 1.0);
         assert!(full.windows(2).all(|pair| pair[0].1 == pair[1].0));
+    }
+
+    #[test]
+    fn red_is_kept_for_the_last_decibel_under_full_scale() {
+        let colours = |db: f32| {
+            meter_segments(foniq_core::level::db_to_amplitude(db), iced::Color::WHITE).count()
+        };
+        assert_eq!(colours(-1.5), 2, "a loud mix stays yellow");
+        assert_eq!(colours(-0.5), 3);
     }
 
     #[test]

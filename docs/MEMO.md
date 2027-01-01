@@ -2178,3 +2178,16 @@ cargo run --bin foniq
 - `cargo test -p <crate> --lib` ne suffit pas : les tests d'intégration
   (`tests/`, dont `foniq-plugin-host/tests/recovery_processing.rs`) ne tournent
   qu'avec `cargo test --workspace`.
+
+## Captures du README (01/01/2027)
+
+- `docs/arrange-capture.png` et `docs/mix.png` : `assets/demo-anthem.foniq`
+  (Northern Signal), second drop ; `docs/perform-clips.png` :
+  `assets/demo-perform.foniq`, scène « Drop II ».
+- Application en `--release` dans `Xephyr :9 -screen 1600x1000`, avec des
+  `XDG_*_HOME` à part (`ui.json` : anglais, sans écran d'accueil), puis
+  `import -window root`.
+- Pour lire sans son : `pactl load-module module-null-sink sink_name=...`,
+  `PIPEWIRE_NODE` et `PULSE_SINK` vers ce nom, et `pactl unload-module` après.
+- Dans Perform, cliquer sur le nom d'un clip le sélectionne ; plus à droite dans
+  la cellule, le clic lance un enregistrement.
